@@ -60,6 +60,9 @@ export const wireEntrySchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ ...base, kind: z.literal("hold_start") }),
   z.strictObject({ ...base, kind: z.literal("hold_end") }),
+  // The final call for a fighter who is not at the ring, and taking it back.
+  z.strictObject({ ...base, kind: z.literal("call_start"), side }),
+  z.strictObject({ ...base, kind: z.literal("call_end") }),
   z.strictObject({
     ...base,
     kind: z.literal("result"),

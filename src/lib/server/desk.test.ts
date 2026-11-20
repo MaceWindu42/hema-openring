@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_RULESET } from "@/lib/scoring/bundled";
-import { freshDb, freshEvent } from "@/test/helpers";
+import { freshDb, freshEvent, freshThreeRings } from "@/test/helpers";
 import { deviceFromToken, organiserCookie, organiserFromToken } from "./auth";
 import { closeDb, getDb, type Db } from "./db";
 import { clearDemo, loadDemo } from "./demo";
@@ -30,7 +30,7 @@ describe("first start", () => {
     expect(fs.existsSync(dbFile())).toBe(true);
     const rules = await db.ruleSet.findMany();
     expect(rules).toHaveLength(1);
-    expect(rules[0]).toMatchObject({ key: DEFAULT_RULESET.id, version: 1, builtIn: true });
+    expect(rules[0]).toMatchObject({ key: DEFAULT_RULESET.id, version: DEFAULT_RULESET.version, builtIn: true });
     expect(await db.tournament.count()).toBe(0);
   });
 
@@ -100,7 +100,7 @@ describe("passwords and sign-in tokens", () => {
 
 describe("the made-up tournament", () => {
   beforeEach(async () => {
-    db = await freshEvent();
+    db = await freshThreeRings();
   });
 
   const counts = async () => ({
@@ -110,11 +110,22 @@ describe("the made-up tournament", () => {
     entries: await db.entry.count(),
   });
 
-  it("adds eight invented people and four matches on ring 1", async () => {
-    expect(await counts()).toEqual({ people: 8, events: 2, matches: 4, entries: 8 });
+  it("adds twelve invented people in two divisions and spreads eleven matches over three rings", async () => {
+    // Three of the twelve are entered in both divisions.
+    expect(await counts()).toEqual({ people: 12, events: 3, matches: 11, entries: 15 });
     const desk = await loadDeskData(db, "desk");
     expect(desk.demoLoaded).toBe(true);
-    expect(desk.rings[0].matches.map((match) => match.status)).toEqual(["on now", "waiting", "waiting", "waiting"]);
+    expect(desk.tournament.ringCount).toBe(3);
+    expect(desk.rings.map((ring) => ring.matches.length)).toEqual([4, 4, 3]);
+    expect(desk.rings[0].matches.map((match) => match.status)).toEqual(["next", "waiting", "waiting", "waiting"]);
+    const both = desk.fighters.filter((fighter) => fighter.divisions.length === 2).map((fighter) => fighter.name);
+    expect(both.sort()).toEqual(["Ines Carvalho", "Linnea Storm", "Marit Solberg"]);
+  });
+
+  it("keeps a larger number of rings when the event already has more than three", async () => {
+    await updateSettings(db, { ringCount: 5 });
+    await loadDemo(db);
+    expect((await db.tournament.findUniqueOrThrow({ where: { id: "main" } })).ringCount).toBe(5);
   });
 
   it("adds nothing when it is loaded a second and a third time", async () => {
@@ -138,7 +149,7 @@ describe("the made-up tournament", () => {
     expect((await loadDeskData(db, "desk")).demoLoaded).toBe(false);
     // And it can be loaded again afterwards.
     await loadDemo(db);
-    expect(await db.match.count()).toBe(4);
+    expect(await db.match.count()).toBe(11);
   });
 });
 
@@ -227,34 +238,37 @@ describe("rule set files", () => {
 
   const changed = (version: number, lead: number) =>
     JSON.stringify({ ...DEFAULT_RULESET, version, end: { ...DEFAULT_RULESET.end, leadToWin: lead } });
+  // The version the app ships with, and the one an organiser would save next.
+  const SHIPPED = DEFAULT_RULESET.version;
+  const NEXT = SHIPPED + 1;
 
   it("exports a rule set that imports again as already there", async () => {
     const row = await db.ruleSet.findFirstOrThrow();
     const file = await exportRuleSet(db, row.id);
-    expect(file.fileName).toBe("priority-targets-longsword-v1.ruleset.json");
+    expect(file.fileName).toBe(`priority-targets-longsword-v${SHIPPED}.ruleset.json`);
     expect(await importRuleSet(db, file.text)).toMatchObject({ alreadyThere: true });
     expect(await db.ruleSet.count()).toBe(1);
   });
 
   it("adds a new version beside the old one", async () => {
-    expect(await importRuleSet(db, changed(2, 5))).toMatchObject({ version: 2, alreadyThere: false });
+    expect(await importRuleSet(db, changed(NEXT, 5))).toMatchObject({ version: NEXT, alreadyThere: false });
     expect(await db.ruleSet.count()).toBe(2);
   });
 
   it("refuses different settings under a version number that is already used", async () => {
-    await expect(importRuleSet(db, changed(1, 5))).rejects.toThrow(/Raise the version number/);
+    await expect(importRuleSet(db, changed(SHIPPED, 5))).rejects.toThrow(/Raise the version number/);
   });
 
   it("refuses a file with a contradiction, in plain words", async () => {
-    const bad = JSON.stringify({ ...DEFAULT_RULESET, version: 3, end: { ...DEFAULT_RULESET.end, pointsCap: 2 } });
+    const bad = JSON.stringify({ ...DEFAULT_RULESET, version: NEXT + 1, end: { ...DEFAULT_RULESET.end, pointsCap: 2 } });
     await expect(importRuleSet(db, bad)).rejects.toThrow(/points cap \(2\) is lower than the biggest single hit/);
     await expect(importRuleSet(db, "not json")).rejects.toThrow(/could not be read/);
   });
 
   it("changes the rules of matches that have not started, and never of ones that have", async () => {
-    await importRuleSet(db, changed(2, 5));
-    const versionTwo = await db.ruleSet.findFirstOrThrow({ where: { version: 2 } });
-    const versionOne = await db.ruleSet.findFirstOrThrow({ where: { version: 1 } });
+    await importRuleSet(db, changed(NEXT, 5));
+    const versionTwo = await db.ruleSet.findFirstOrThrow({ where: { version: NEXT } });
+    const versionOne = await db.ruleSet.findFirstOrThrow({ where: { version: SHIPPED } });
     await receiveEntries(db, {
       ringNumber: 1,
       deviceId: null,

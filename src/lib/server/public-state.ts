@@ -1,0 +1,211 @@
+// Builds the public picture of the whole event: every ring's current match,
+// what is waiting, and what has finished. The overview screens and the live
+// page both read it, and neither needs a sign-in, so this file is where "what
+// may a spectator see" is decided.
+//
+// Every object below is written out field by field. Nothing is copied
+// wholesale from a database row, so a new private column can never leak by
+// accident. Never add here: a match's private note (endNote), the reason
+// written against a penalty or a clock change, the list of entries, or
+// anything about a person beyond their name and club.
+import crypto from "node:crypto";
+import { waitingForText } from "@/lib/queue";
+import {
+  FINISHED_LIMIT,
+  type PublicCurrent,
+  type PublicFighter,
+  type PublicResult,
+  type PublicRing,
+  type PublicState,
+  type PublicWaiting,
+} from "@/lib/public-types";
+import { describeFinish } from "@/lib/scoring/describe";
+import type { RuleSet } from "@/lib/scoring/ruleset-schema";
+import { computeMatchState, type FinishReason, type Side, type Winner } from "@/lib/scoring/score";
+import { getTournament } from "./auth";
+import type { Db } from "./db";
+import { dbFile } from "./paths";
+import {
+  arrangeQueue,
+  callInfo,
+  loadLiveFighters,
+  loadRingLinks,
+  queuedInclude,
+  queuedOrder,
+  rulesFromConfig,
+  toLogEntry,
+  type QueuedRow,
+} from "./ring-state";
+
+const publicFighter = (row: { id: string; name: string; club: string }): PublicFighter => ({
+  id: row.id,
+  name: row.name,
+  club: row.club,
+});
+
+export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicState | null> {
+  const tournament = await getTournament(db);
+  if (!tournament) return null;
+
+  const [queued, finished, live, links] = await Promise.all([
+    db.match.findMany({
+      where: { status: "queued", ring: { number: { lte: tournament.ringCount } } },
+      orderBy: queuedOrder,
+      include: queuedInclude,
+    }),
+    db.match.findMany({
+      where: { status: "finished" },
+      // Newest first. Two results confirmed in the same instant go by their
+      // place in the list.
+      orderBy: [{ finishedAt: "desc" }, { position: "desc" }],
+      take: FINISHED_LIMIT,
+      include: { event: true, red: true, blue: true, ruleSet: true, ring: true },
+    }),
+    loadLiveFighters(db),
+    loadRingLinks(db, tournament.codeEpoch, now),
+  ]);
+
+  // Reading a stored rule set is the slow part, so each is read once.
+  const parsed = new Map<string, RuleSet>();
+  const rulesOf = (row: { ruleSetId: string; ruleSet: { config: string } }): RuleSet => {
+    let rules = parsed.get(row.ruleSetId);
+    if (!rules) {
+      rules = rulesFromConfig(row.ruleSet.config);
+      parsed.set(row.ruleSetId, rules);
+    }
+    return rules;
+  };
+
+  const results: PublicResult[] = [];
+  for (const row of finished) {
+    if (!row.winner) continue;
+    const reason = (row.endReason ?? "endedEarly") as FinishReason;
+    results.push({
+      id: row.id,
+      ringNumber: row.ring.number,
+      division: row.event.name,
+      red: publicFighter(row.red),
+      blue: publicFighter(row.blue),
+      score: { red: row.redScore ?? 0, blue: row.blueScore ?? 0 },
+      winner: row.winner as Winner,
+      reason,
+      text: describeFinish(
+        rulesOf(row),
+        { reason, winner: row.winner as Winner, side: (row.endSide ?? undefined) as Side | undefined },
+        { red: row.red.name, blue: row.blue.name },
+      ),
+      finishedAt: (row.finishedAt ?? new Date(0)).getTime(),
+    });
+  }
+
+  const current = (row: QueuedRow): PublicCurrent => {
+    const rules = rulesOf(row);
+    const state = computeMatchState(rules, row.exchanges.map(toLogEntry));
+    const names = { red: row.red.name, blue: row.blue.name };
+    return {
+      id: row.id,
+      division: row.event.name,
+      red: publicFighter(row.red),
+      blue: publicFighter(row.blue),
+      started: state.started,
+      score: { red: state.score.red, blue: state.score.blue },
+      clock: { running: state.clock.running, elapsedMs: state.clock.elapsedMs, anchorAt: state.clock.anchorAt },
+      timeLimitMs: rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000,
+      phase: state.phase,
+      onHold: state.onHold,
+      finishText: state.finish ? describeFinish(rules, state.finish, names) : null,
+      call: callInfo(rules, state, names),
+    };
+  };
+
+  const rings: PublicRing[] = [];
+  for (let number = 1; number <= tournament.ringCount; number++) {
+    const queue = arrangeQueue(
+      number,
+      queued.filter((row) => row.ring.number === number),
+      live,
+    );
+    const waiting: PublicWaiting[] = queue.waiting.map((row) => {
+      const busy = queue.busy.get(row.id);
+      return {
+        id: row.id,
+        division: row.event.name,
+        red: publicFighter(row.red),
+        blue: publicFighter(row.blue),
+        waitingFor: busy ? waitingForText(busy) : null,
+      };
+    });
+    rings.push({
+      number,
+      connected: links.get(number)?.connected ?? null,
+      current: queue.current ? current(queue.current) : null,
+      waiting,
+      lastResult: results.find((result) => result.ringNumber === number) ?? null,
+    });
+  }
+
+  return {
+    serverNow: now,
+    tournamentName: tournament.name,
+    pageSeconds: tournament.overviewPageSeconds,
+    rings,
+    finished: results,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Sharing one reading between many screens
+// ---------------------------------------------------------------------------
+
+// A hall full of phones asks for this every few seconds. The picture is read
+// from the data file at most once in this time and handed to everyone who
+// asks meanwhile, so fifty phones cost the server the same as one.
+export const PUBLIC_CACHE_MS = 1000;
+
+export interface PublicBody {
+  // The picture as JSON text, ready to send.
+  body: string;
+  // Changes only when something in the picture changes (the time it was
+  // made does not count). A screen that already has this picture is told
+  // "nothing new" instead of being sent it again.
+  etag: string;
+}
+
+interface Kept extends PublicBody {
+  file: string;
+  at: number;
+}
+
+const holder = globalThis as unknown as { __publicState?: { kept: Kept | null; pending: Promise<Kept | null> | null } };
+
+async function build(db: Db, now: number): Promise<Kept | null> {
+  const state = await loadPublicState(db, now);
+  if (!state) return null;
+  const { serverNow, ...rest } = state;
+  const core = JSON.stringify(rest);
+  const etag = `"${crypto.createHash("sha1").update(core).digest("hex").slice(0, 20)}"`;
+  return { file: dbFile(), at: now, etag, body: `{"serverNow":${serverNow},${core.slice(1)}` };
+}
+
+// Returns null when the event has not been set up.
+export async function publicBody(db: Db, now = Date.now()): Promise<PublicBody | null> {
+  const store = (holder.__publicState ??= { kept: null, pending: null });
+  const kept = store.kept;
+  if (kept && kept.file === dbFile() && now >= kept.at && now - kept.at < PUBLIC_CACHE_MS) return kept;
+  if (!store.pending) {
+    store.pending = build(db, now)
+      .then((fresh) => {
+        store.kept = fresh;
+        return fresh;
+      })
+      .finally(() => {
+        store.pending = null;
+      });
+  }
+  return store.pending;
+}
+
+// Forgets the kept picture. For tests.
+export function forgetPublicBody(): void {
+  holder.__publicState = { kept: null, pending: null };
+}

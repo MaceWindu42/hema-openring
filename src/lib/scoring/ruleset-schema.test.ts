@@ -31,7 +31,9 @@ describe("rule set files", () => {
 
   it("carries an id, a version and a format version", () => {
     expect(DEFAULT_RULESET.id).toBe("priority-targets-longsword");
-    expect(DEFAULT_RULESET.version).toBe(1);
+    // Version 2 added the 60 second final call (noShow.callSeconds).
+    expect(DEFAULT_RULESET.version).toBe(2);
+    expect(DEFAULT_RULESET.noShow.callSeconds).toBe(60);
     expect(DEFAULT_RULESET.formatVersion).toBe(RULESET_FORMAT_VERSION);
     expect(DEFAULT_RULESET.kind).toBe("match");
   });

@@ -32,6 +32,7 @@ export const POST = route(async (request) => {
         label: outcome.device.label,
         role: outcome.device.role,
         ringNumber: outcome.device.ringNumber,
+        ringNumbers: info.device?.ringNumbers ?? [],
       },
     },
     { headers },

@@ -90,12 +90,29 @@ export async function requireOrganiser(request: Request): Promise<{ id: string; 
   return organiser;
 }
 
-// The device, if it entered the event code and has claimed this ring.
+// True if the device is set as the scorekeeper for a ring. One device can
+// hold several rings: see DeviceRing in the data model.
+export async function deviceHasRing(db: DbOrTx, deviceId: string, ringNumber: number): Promise<boolean> {
+  const claim = await db.deviceRing.findUnique({ where: { deviceId_ringNumber: { deviceId, ringNumber } } });
+  return claim !== null;
+}
+
+// The device, if it entered the event code and has claimed this ring. Asking
+// also notes that this ring's scorekeeper is alive, at most once a second,
+// which is what the scoreboards and the overview go by.
 export async function requireRingDevice(request: Request, ringNumber: number): Promise<Device> {
   const device = await deviceFromRequest(request);
   if (!device) throw new HttpError(401, "This screen needs the event code before it can score.");
-  if (device.role !== "ring" || device.ringNumber !== ringNumber) {
+  const db = await getDb();
+  const claim =
+    device.role === "ring" ? await db.deviceRing.findUnique({ where: { deviceId_ringNumber: { deviceId: device.id, ringNumber } } }) : null;
+  if (!claim) {
     throw new HttpError(403, `This screen is not set as the scorekeeper for ring ${ringNumber}.`);
+  }
+  if (Date.now() - claim.lastSeenAt.getTime() > 1000) {
+    await db.deviceRing
+      .update({ where: { deviceId_ringNumber: { deviceId: device.id, ringNumber } }, data: { lastSeenAt: new Date() } })
+      .catch(() => null);
   }
   return device;
 }

@@ -71,7 +71,11 @@ export function useRing(ringNumber: number) {
 
   const queueRef = useRef<OfflineQueue | null>(null);
   const kickRef = useRef<() => void>(() => {});
-  const viewRef = useRef<RingView>({ current: null, upcoming: [], finishedHere: 0 });
+  const viewRef = useRef<RingView>({ current: null, upcoming: [], skipped: [], finishedHere: 0 });
+  // True while the server cannot be reached (or will not answer this screen).
+  // The view then stops waiting to hear that a busy fighter is free.
+  const offline = link === "offline" || link === "refused";
+  const offlineRef = useRef(offline);
 
   useEffect(() => {
     let stopped = false;
@@ -220,12 +224,13 @@ export function useRing(ringNumber: number) {
   }, [ringNumber]);
 
   const view = useMemo(
-    () => buildRingView(saved?.snapshot ?? null, pending, saved?.offsetMs ?? 0),
-    [saved, pending],
+    () => buildRingView(saved?.snapshot ?? null, pending, saved?.offsetMs ?? 0, { offline }),
+    [saved, pending, offline],
   );
   useEffect(() => {
     viewRef.current = view;
-  }, [view]);
+    offlineRef.current = offline;
+  }, [view, offline]);
 
   // Records an entry for the match on now. Returns false if there is none.
   const record = useCallback((entry: NewEntry): boolean => {
@@ -245,7 +250,7 @@ export function useRing(ringNumber: number) {
     setSaveFailed(queue.saveFailed);
     // Work out the new picture now, so that a second entry made in the same
     // moment (stop the clock, then record a hit) sees the first.
-    viewRef.current = buildRingView(saved?.snapshot ?? null, queue.pending, saved?.offsetMs ?? 0);
+    viewRef.current = buildRingView(saved?.snapshot ?? null, queue.pending, saved?.offsetMs ?? 0, { offline: offlineRef.current });
     kickRef.current();
     return true;
   }, [saved]);

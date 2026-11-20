@@ -40,11 +40,13 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
   }, [load]);
 
   const claim = useCallback(
-    async (role: "ring" | "overview", ringNumber?: number) => {
+    // "keepOthers" adds the ring to the ones this browser already has, so
+    // one computer can score several rings in several windows.
+    async (role: "ring" | "overview", ringNumber?: number, keepOthers = false) => {
       setBusy(true);
       setError(null);
       try {
-        await api("/api/device/claim", { body: { role, ringNumber } });
+        await api("/api/device/claim", { body: { role, ringNumber, keepOthers } });
         router.replace(role === "ring" ? `/ring/${ringNumber}/score` : "/overview");
       } catch (problem) {
         setError(problem instanceof ApiError ? problem.message : "That did not work. Try again.");
@@ -84,7 +86,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
     if (!device || !info) return;
     if (wantedRing && !handledWanted.current && wantedRing <= info.ringCount) {
       handledWanted.current = true;
-      void claim("ring", wantedRing);
+      void claim("ring", wantedRing, true);
       return;
     }
     if (choosing || wantedRing) return;
@@ -173,6 +175,9 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
   }
 
   const currentRing = device?.role === "ring" ? device.ringNumber : null;
+  // More than one only when this computer is scoring several rings, each in
+  // its own window.
+  const heldRings = device?.role === "ring" ? (device.ringNumbers ?? []) : [];
   const stillWaiting = currentRing ? waitingCount(currentRing) : 0;
   const rings = Array.from({ length: info.ringCount }, (_, index) => index + 1);
 
@@ -180,7 +185,9 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
     <>
       <h1 className="text-4xl font-bold sm:text-5xl">Which ring is this screen at?</h1>
       <p className="text-xl text-soft">
-        {currentRing
+        {heldRings.length > 1
+          ? `This computer is scoring rings ${heldRings.slice(0, -1).join(", ")} and ${heldRings[heldRings.length - 1]}, each in its own window. Tapping a ring here makes it that ring only.`
+          : currentRing
           ? `This screen is set as ring ${currentRing}. Tap a ring to change it.`
           : device?.role === "overview"
             ? "This screen is set as an overview screen. Tap a ring to change it."
@@ -204,7 +211,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
             key={number}
             type="button"
             disabled={busy}
-            className={`btn min-h-32 text-4xl font-black sm:min-h-40 sm:text-5xl ${number === currentRing ? "btn-primary" : ""}`}
+            className={`btn min-h-32 text-4xl font-black sm:min-h-40 sm:text-5xl ${number === currentRing || heldRings.includes(number) ? "btn-primary" : ""}`}
             onClick={() => void claim("ring", number)}
           >
             Ring {number}
@@ -228,7 +235,8 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
       )}
       <p className="text-base text-soft">
         The scoreboard for a ring is at <span className="font-semibold text-white">/ring/1/board</span> (change the number for other
-        rings), or at <span className="font-semibold text-white">/board</span> on the same device as this screen.
+        rings), or at <span className="font-semibold text-white">/board</span> on the same device as this screen. An overview
+        screen shows every ring at once.
       </p>
     </>,
   );

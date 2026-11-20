@@ -145,15 +145,34 @@ function TryIt({ data, act, busy }: SectionProps) {
       {data.demoLoaded ? (
         <>
           <p className="mt-2 text-base text-soft">
-            The made-up tournament is loaded: invented fighters and matches on ring 1. Open the two ring screens in two browser
-            windows side by side, start the clock and score a match. The scoreboard follows as you go.
+            The made-up tournament is loaded: twelve invented fighters in two divisions, with matches on rings 1, 2 and 3. Open a
+            scorekeeper for each ring in its own browser window, and the overview in another. Start the clock on ring 1 and score
+            a match: the scoreboard and the overview follow as you go.
           </p>
-          <div className="mt-4 flex flex-wrap gap-3">
-            <a className="btn btn-primary" href="/start?ring=1" target="_blank" rel="noreferrer">
-              Open the ring 1 scorekeeper
+          <p className="mt-2 text-base text-soft">
+            Three fighters are in both divisions. While Marit Solberg is fighting on ring 1, ring 2 passes over her match there and
+            offers the next one instead. Tap Not here beside a name to see the final call.
+          </p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            {[1, 2, 3]
+              .filter((number) => number <= data.tournament.ringCount)
+              .map((number) => (
+                <div key={number} className="flex flex-col gap-2">
+                  <a className="btn btn-primary" href={`/start?ring=${number}`} target="_blank" rel="noreferrer">
+                    Open the ring {number} scorekeeper
+                  </a>
+                  <a className="btn" href={`/ring/${number}/board`} target="_blank" rel="noreferrer">
+                    Ring {number} scoreboard
+                  </a>
+                </div>
+              ))}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-3">
+            <a className="btn btn-primary" href="/overview" target="_blank" rel="noreferrer">
+              Open the overview screen
             </a>
-            <a className="btn btn-primary" href="/ring/1/board" target="_blank" rel="noreferrer">
-              Open the ring 1 scoreboard
+            <a className="btn btn-primary" href="/live" target="_blank" rel="noreferrer">
+              Open the live page for phones
             </a>
             <button
               type="button"
@@ -173,8 +192,9 @@ function TryIt({ data, act, busy }: SectionProps) {
       ) : (
         <>
           <p className="mt-2 text-base text-soft">
-            Adds eight invented fighters and four matches on ring 1, so you can see how scoring works with no ring hardware. It is
-            marked as made up and one button clears it again.
+            Adds twelve invented fighters in two divisions, with matches on three rings, so you can see how scoring, the overview
+            screen and the live page work with no ring hardware. The event is given three rings if it has fewer. Everything it adds
+            is marked as made up and one button clears it again.
           </p>
           <button type="button" className="btn btn-primary mt-4" disabled={busy} onClick={() => act({ action: "loadDemo" })}>
             Load the made-up tournament
@@ -188,7 +208,13 @@ function TryIt({ data, act, busy }: SectionProps) {
 function RingScreens({ data, act, busy, origin, local }: SectionProps & { origin: string; local: boolean }) {
   const rings = Array.from({ length: data.tournament.ringCount }, (_, index) => index + 1);
   const describeRole = (device: DeskData["devices"][number]) =>
-    device.role === "ring" ? `Ring ${device.ringNumber}` : device.role === "overview" ? "Overview screen" : "Has not chosen yet";
+    device.role === "ring"
+      ? device.ringNumbers.length > 1
+        ? `Rings ${device.ringNumbers.slice(0, -1).join(", ")} and ${device.ringNumbers[device.ringNumbers.length - 1]}`
+        : `Ring ${device.ringNumbers[0] ?? device.ringNumber}`
+      : device.role === "overview"
+        ? "Overview screen"
+        : "Has not chosen yet";
 
   return (
     <section className="card">
@@ -214,19 +240,78 @@ function RingScreens({ data, act, busy, origin, local }: SectionProps & { origin
         </div>
       </dl>
 
-      <div className="mt-4 flex flex-col gap-2">
-        {rings.map((number) => (
-          <div key={number} className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-3">
-            <p className="w-20 text-lg font-bold">Ring {number}</p>
-            <a className="btn btn-small" href={`/start?ring=${number}`} target="_blank" rel="noreferrer">
-              Scorekeeper on this computer
-            </a>
-            <a className="btn btn-small" href={`/ring/${number}/board`} target="_blank" rel="noreferrer">
-              Scoreboard
-            </a>
-          </div>
-        ))}
+      <h3 className="mt-6 text-xl font-bold">Each ring now</h3>
+      <div className="mt-3 flex flex-col gap-2">
+        {rings.map((number) => {
+          const status = data.rings.find((ring) => ring.number === number)?.status;
+          return (
+            <div key={number} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line p-3" data-ring-status={number}>
+              <p className="w-20 text-lg font-bold">Ring {number}</p>
+              {status && (
+                <>
+                  <p className={`w-44 font-semibold ${status.connectedScreens > 0 ? "text-good" : status.screens > 0 ? "text-warn" : "text-soft"}`}>
+                    {status.screens === 0
+                      ? "No screen yet"
+                      : status.connectedScreens === 0
+                        ? "Screen not connected"
+                        : status.connectedScreens === 1
+                          ? "1 screen connected"
+                          : `${status.connectedScreens} screens connected`}
+                  </p>
+                  <p className="min-w-52 flex-1">
+                    {status.onNow ? (
+                      <>
+                        <span className="font-semibold text-accent">On now: </span>
+                        {status.onNow}
+                      </>
+                    ) : status.next ? (
+                      <>
+                        <span className="text-soft">Next: </span>
+                        {status.next}
+                      </>
+                    ) : status.waiting > 0 ? (
+                      <span className="text-warn">Waiting for a fighter who is on another ring</span>
+                    ) : (
+                      <span className="text-soft">Nothing waiting</span>
+                    )}
+                  </p>
+                  <p className="w-28 text-soft">{status.waiting === 1 ? "1 waiting" : `${status.waiting} waiting`}</p>
+                </>
+              )}
+              <a className="btn btn-small" href={`/start?ring=${number}`} target="_blank" rel="noreferrer">
+                Scorekeeper on this computer
+              </a>
+              <a className="btn btn-small" href={`/ring/${number}/board`} target="_blank" rel="noreferrer">
+                Scoreboard
+              </a>
+            </div>
+          );
+        })}
       </div>
+
+      <h3 className="mt-6 text-xl font-bold">Screens for everyone</h3>
+      <p className="mt-2 text-base text-soft">These only show. They need no code and cannot change a score.</p>
+      <dl className="mt-3 grid gap-4 sm:grid-cols-2">
+        <div className="rounded-xl border border-line p-4">
+          <dt className="text-sm font-semibold text-soft">Overview screen, for a TV away from the rings</dt>
+          <dd className="mt-1 break-all text-xl font-bold">{origin ? `${origin}/overview` : "/overview"}</dd>
+          <p className="hint">Every ring at once. It turns its own pages and needs no clicks. A ring screen can also choose Overview screen at start-up.</p>
+          <a className="btn btn-small mt-3" href="/overview" target="_blank" rel="noreferrer">
+            Open the overview
+          </a>
+        </div>
+        <div className="rounded-xl border border-line p-4">
+          <dt className="text-sm font-semibold text-soft">Live page, for spectators&apos; and fighters&apos; phones</dt>
+          <dd className="mt-1 break-all text-xl font-bold">{origin ? `${origin}/live` : "/live"}</dd>
+          <p className="hint">
+            Scores, what is up next, results and Find a fighter. Put this address on a poster by the door.
+            {local ? " Use this computer's network address in place of \"localhost\" on the poster." : ""}
+          </p>
+          <a className="btn btn-small mt-3" href="/live" target="_blank" rel="noreferrer">
+            Open the live page
+          </a>
+        </div>
+      </dl>
 
       <h3 className="mt-6 text-xl font-bold">Screens that have entered the code</h3>
       {data.ringClashes.map((number) => (
@@ -292,7 +377,11 @@ function Matches({ data, act, busy }: SectionProps) {
   return (
     <section className="card">
       <h2 className="text-2xl font-bold">Matches</h2>
-      <p className="mt-2 text-base text-soft">Each ring fights its matches in the order shown. A new match goes to the end of its ring&apos;s list.</p>
+      <p className="mt-2 text-base text-soft">
+        Each ring fights its matches in the order shown. A new match goes to the end of its ring&apos;s list. A match that is waiting
+        can go up or down the list, or to another ring. A match that is on now stays where it is. If a match needs a fighter who is
+        in a match on another ring, its ring passes over it for now and it keeps its place.
+      </p>
 
       {data.rings.map((ring) => (
         <div key={ring.number} className="mt-4">
@@ -311,10 +400,57 @@ function Matches({ data, act, busy }: SectionProps) {
                   </p>
                   <p className="digits w-24 font-semibold">{match.score ? `${match.score.red} to ${match.score.blue}` : ""}</p>
                   <p
-                    className={`w-32 font-semibold ${match.status === "on now" ? "text-accent" : match.status === "finished" ? "text-soft" : ""}`}
+                    className={`w-24 font-semibold ${match.status === "on now" ? "text-accent" : match.status === "finished" ? "text-soft" : ""}`}
                   >
-                    {match.status === "finished" ? "Finished" : match.status === "on now" ? "On now" : "Waiting"}
+                    {match.status === "finished" ? "Finished" : match.status === "on now" ? "On now" : match.status === "next" ? "Next" : "Waiting"}
                   </p>
+                  {match.canMove && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        disabled={busy || !match.canMoveUp}
+                        aria-label={`Move ${match.red} against ${match.blue} up the list`}
+                        onClick={() => act({ action: "shiftMatch", matchId: match.id, direction: "up" })}
+                      >
+                        Up
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        disabled={busy || !match.canMoveDown}
+                        aria-label={`Move ${match.red} against ${match.blue} down the list`}
+                        onClick={() => act({ action: "shiftMatch", matchId: match.id, direction: "down" })}
+                      >
+                        Down
+                      </button>
+                      {data.rings.length > 1 && (
+                        <>
+                          <label className="sr-only" htmlFor={`move-${match.id}`}>
+                            Move {match.red} against {match.blue} to another ring
+                          </label>
+                          <select
+                            id={`move-${match.id}`}
+                            className="field w-40"
+                            value=""
+                            disabled={busy}
+                            onChange={(event) => {
+                              if (event.target.value) void act({ action: "moveMatch", matchId: match.id, ringNumber: Number(event.target.value) });
+                            }}
+                          >
+                            <option value="">Move to ring</option>
+                            {data.rings
+                              .filter((other) => other.number !== ring.number)
+                              .map((other) => (
+                                <option key={other.number} value={other.number}>
+                                  Ring {other.number}
+                                </option>
+                              ))}
+                          </select>
+                        </>
+                      )}
+                    </div>
+                  )}
                   {match.canRemove ? (
                     <button
                       type="button"
@@ -349,6 +485,8 @@ function Matches({ data, act, busy }: SectionProps) {
                       {match.ending}.{match.note ? ` Private note: ${match.note}` : ""}
                     </p>
                   )}
+                  {match.call && <p className="w-full text-sm font-semibold text-accent">{match.call}. The call is showing on the overview and the live page.</p>}
+                  {match.waitingFor && <p className="w-full text-sm text-warn">{match.waitingFor}. This match keeps its place.</p>}
                 </li>
               ))}
             </ol>
@@ -593,11 +731,12 @@ function Settings({ data, act, busy }: SectionProps) {
   const [name, setName] = useState(data.tournament.name);
   const [eventCode, setEventCode] = useState(data.tournament.eventCode);
   const [ringCount, setRingCount] = useState(String(data.tournament.ringCount));
+  const [pageSeconds, setPageSeconds] = useState(String(data.tournament.overviewPageSeconds));
 
   return (
     <section className="card">
       <h2 className="text-2xl font-bold">Event settings</h2>
-      <div className="mt-3 grid gap-6 sm:grid-cols-3">
+      <div className="mt-3 grid gap-6 sm:grid-cols-2">
         <form
           className="flex flex-col gap-2"
           onSubmit={(event) => {
@@ -664,6 +803,33 @@ function Settings({ data, act, busy }: SectionProps) {
           />
           <button type="submit" className="btn" disabled={busy || eventCode.trim().toUpperCase() === data.tournament.eventCode}>
             Change the code
+          </button>
+        </form>
+
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void act({ action: "updateSettings", overviewPageSeconds: Number(pageSeconds) });
+          }}
+        >
+          <label className="label" htmlFor="settingPageSeconds">
+            Overview screen: seconds on each page
+          </label>
+          <input
+            id="settingPageSeconds"
+            className="field"
+            type="number"
+            inputMode="numeric"
+            min={5}
+            max={120}
+            value={pageSeconds}
+            onChange={(event) => setPageSeconds(event.target.value)}
+            required
+          />
+          <p className="hint">How long the overview shows the rings before it turns to what is up next, and back. 5 to 120.</p>
+          <button type="submit" className="btn" disabled={busy || Number(pageSeconds) === data.tournament.overviewPageSeconds}>
+            Save the page time
           </button>
         </form>
       </div>

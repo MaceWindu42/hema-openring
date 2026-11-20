@@ -8,8 +8,10 @@ import {
   MAX_RINGS,
   addDivision,
   addMatch,
+  PAGE_SECONDS,
   importRuleSet,
   loadDeskData,
+  moveMatch,
   removeDevice,
   removeDivision,
   removeMatch,
@@ -17,6 +19,7 @@ import {
   reopenMatch,
   setDivisionRecording,
   setDivisionRuleSet,
+  shiftMatch,
   updateSettings,
 } from "@/lib/server/desk";
 import { HttpError, assertSameOrigin, ok, route } from "@/lib/server/http";
@@ -37,6 +40,12 @@ const action = z.discriminatedUnion("action", [
       .int("Enter a whole number of rings.")
       .min(1, "There must be at least one ring.")
       .max(MAX_RINGS, `This version handles up to ${MAX_RINGS} rings.`)
+      .optional(),
+    overviewPageSeconds: z
+      .number("Enter a number of seconds.")
+      .int("Enter a whole number of seconds.")
+      .min(PAGE_SECONDS.min, `Each overview page needs at least ${PAGE_SECONDS.min} seconds.`)
+      .max(PAGE_SECONDS.max, `Each overview page can stay up for at most ${PAGE_SECONDS.max} seconds.`)
       .optional(),
   }),
   z.object({ action: z.literal("addDivision"), name: name("a division name", 80), ruleSetId: id }),
@@ -68,6 +77,8 @@ const action = z.discriminatedUnion("action", [
     blueFighterId: z.string("Choose the blue fighter.").min(1, "Choose the blue fighter.").max(64),
   }),
   z.object({ action: z.literal("removeMatch"), matchId: id }),
+  z.object({ action: z.literal("moveMatch"), matchId: id, ringNumber: z.number().int().min(1).max(MAX_RINGS) }),
+  z.object({ action: z.literal("shiftMatch"), matchId: id, direction: z.enum(["up", "down"]) }),
   z.object({ action: z.literal("reopenMatch"), matchId: id }),
   z.object({
     action: z.literal("importRuleSet"),
@@ -135,6 +146,13 @@ export const POST = route(async (request) => {
     case "removeMatch":
       await removeMatch(db, input.matchId);
       break;
+    case "moveMatch":
+      await moveMatch(db, input.matchId, input.ringNumber);
+      message = `The match is now last in ring ${input.ringNumber}'s list. Use the up button there to bring it forward.`;
+      break;
+    case "shiftMatch":
+      await shiftMatch(db, input.matchId, input.direction);
+      break;
     case "reopenMatch":
       await reopenMatch(db, input.matchId);
       message = "The match is open again. It is back on its ring's scorekeeper screen.";
@@ -154,7 +172,7 @@ export const POST = route(async (request) => {
       break;
     case "loadDemo":
       await loadDemo(db);
-      message = "The made-up tournament is loaded. Ring 1 has matches waiting.";
+      message = "The made-up tournament is loaded. Rings 1, 2 and 3 have matches waiting.";
       break;
     case "clearDemo":
       await clearDemo(db);

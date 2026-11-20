@@ -28,6 +28,9 @@ async function send(ring: number, entries: object[]): Promise<ReceiveResponse> {
 }
 
 const entry = (matchId: string, kind: string, extra: object = {}) => ({ id: id(), matchId, kind, clockMs: 0, createdAt: SENT_AT, ...extra });
+// A final call made long enough ago to have run out (the bundled rule set
+// gives a fighter 60 seconds to appear).
+const calledOut = (matchId: string, side: "red" | "blue") => ({ ...entry(matchId, "call_start", { side }), createdAt: SENT_AT - 61_000 });
 
 beforeEach(async () => {
   db = await freshEvent();
@@ -41,8 +44,8 @@ afterAll(async () => {
 
 describe("forfeit", () => {
   it("ends the match as a win for the opponent before it has started", async () => {
-    const result = await send(1, [entry("demo-match-1", "result", { ending: "forfeit", side: "red" })]);
-    expect(result.results).toEqual([{ status: "accepted" }]);
+    const result = await send(1, [calledOut("demo-match-1", "red"), entry("demo-match-1", "result", { ending: "forfeit", side: "red" })]);
+    expect(result.results).toEqual([{ status: "accepted" }, { status: "accepted" }]);
     const match = await db.match.findUniqueOrThrow({ where: { id: "demo-match-1" } });
     expect(match).toMatchObject({
       status: "finished",
@@ -57,7 +60,7 @@ describe("forfeit", () => {
   });
 
   it("tells the scoreboard in plain words", async () => {
-    await send(1, [entry("demo-match-1", "result", { ending: "forfeit", side: "red" })]);
+    await send(1, [calledOut("demo-match-1", "red"), entry("demo-match-1", "result", { ending: "forfeit", side: "red" })]);
     const board = await loadBoardState(db, 1);
     expect(board?.lastResult?.text).toBe("Marit Solberg (Blue) won by forfeit");
   });
@@ -230,8 +233,8 @@ describe("one person, one live match", () => {
   it("warns the scorekeeper before they try", async () => {
     await send(1, [entry("demo-match-1", "clock_start")]);
     const snapshot = await loadRingSnapshot(db, 2);
-    expect(snapshot?.blockedReason).toMatch(/Aldous Venn is in a match on ring 1/);
-    expect((await loadRingSnapshot(db, 1))?.blockedReason).toBeNull();
+    expect(snapshot?.matches[0].busy).toEqual({ side: "red", name: "Aldous Venn", ringNumber: 1 });
+    expect((await loadRingSnapshot(db, 1))?.matches.every((match) => !match.busy)).toBe(true);
   });
 
   it("lets the match start once the other one has a confirmed result", async () => {

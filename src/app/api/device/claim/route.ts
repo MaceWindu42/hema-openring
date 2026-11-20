@@ -8,6 +8,9 @@ import { HttpError, assertSameOrigin, ok, readJson, route } from "@/lib/server/h
 const schema = z.object({
   role: z.enum(["ring", "overview", "none"]),
   ringNumber: z.number().int().min(1).max(999).optional(),
+  // True to add this ring to the ones the screen already has, for a computer
+  // running several rings in several windows.
+  keepOthers: z.boolean().optional(),
 });
 
 export const POST = route(async (request) => {

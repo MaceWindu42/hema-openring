@@ -324,7 +324,7 @@ const noShow = z.strictObject({
   callSeconds: wholeOrOff(
     "noShow.callSeconds",
     "Time to appear after being called (seconds)",
-    "How long a fighter has to come to the ring before the match can be given as a forfeit. Saved for the call countdown, which is not built yet.",
+    "How long the final call lasts. Tapping Not here beside a fighter starts the call, and the match can be given as a forfeit when it runs out. With no set time, the call still goes out and the scorekeeper confirms the forfeit when the referee says so.",
     10,
     3600,
     "No set time",

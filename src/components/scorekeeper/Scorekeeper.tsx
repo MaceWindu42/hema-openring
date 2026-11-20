@@ -10,9 +10,11 @@
 // without a connection.
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { noCallText, waitingForText, type Busy } from "@/lib/queue";
 import { describeFinish, describeScored, formatClock, pointsText, sideName } from "@/lib/scoring/describe";
 import type { RecordingLevel, RuleSet } from "@/lib/scoring/ruleset-schema";
 import {
+  callEndsAt,
   clockReadingMs,
   decideOutcome,
   otherSide,
@@ -23,7 +25,7 @@ import {
   type ScoringEntry,
   type Side,
 } from "@/lib/scoring/score";
-import type { CurrentMatch } from "@/lib/ring-view";
+import type { CurrentMatch, RingView } from "@/lib/ring-view";
 import { ClockAdjust } from "./ClockAdjust";
 import { useRing, type LinkState, type NewEntry } from "./use-ring";
 
@@ -47,6 +49,7 @@ type Flow =
   | { step: "undo" }
   | { step: "clock" }
   | { step: "finish" }
+  | { step: "busy"; side: Side }
   | { step: "forfeit"; side: Side }
   | { step: "stop-side" }
   | { step: "stop-winner"; side: Side }
@@ -121,11 +124,6 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
     );
   }
 
-  // The server's warning about the first match only applies while that
-  // match is still the one on this screen.
-  const blockedReason =
-    current && !current.state.started && view.finishedHere === 0 && ring.link !== "offline" ? (ring.snapshot.blockedReason ?? null) : null;
-
   return (
     <Shell
       ringNumber={ringNumber}
@@ -152,17 +150,27 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
           </div>
         )}
 
+        <Skipped skipped={view.skipped} offered={current !== null} />
+
         {current ? (
           <MatchPanel
             current={current}
+            ringNumber={ringNumber}
             now={now}
             flow={flow}
             setFlow={setFlow}
             record={record}
             beginCall={beginCall}
-            blockedReason={blockedReason}
-            upNext={view.upcoming[0] ?? null}
+            upNext={view.upcoming.find((match) => !match.busy) ?? null}
           />
+        ) : view.skipped.length > 0 ? (
+          <div className="m-auto max-w-2xl py-10 text-center">
+            <h1 className="text-3xl font-bold">Nothing on this ring can start yet</h1>
+            <p className="mt-3 text-lg text-soft">
+              Every match that is waiting here needs a fighter who is in a match on another ring. The next one appears here by
+              itself as soon as both of its fighters are free.
+            </p>
+          </div>
         ) : (
           <div className="m-auto max-w-xl py-10 text-center">
             <h1 className="text-3xl font-bold">No matches are waiting on this ring</h1>
@@ -192,6 +200,23 @@ function Refused({ message }: { message: string | null }) {
       <Link href="/start?change=1" className="btn btn-primary">
         Set up this screen
       </Link>
+    </div>
+  );
+}
+
+// Matches that were passed over because one of their fighters is in a match
+// on another ring. Each keeps its place and comes back by itself.
+function Skipped({ skipped, offered }: { skipped: RingView["skipped"]; offered: boolean }) {
+  if (skipped.length === 0) return null;
+  return (
+    <div className="notice notice-warn" role="status">
+      {skipped.map(({ match, busy }) => (
+        <p key={match.id} className="text-lg">
+          <span className="font-bold">{waitingForText(busy)}.</span> {match.red.name} against {match.blue.name} keeps its place and
+          comes back as soon as both fighters are free.
+        </p>
+      ))}
+      {offered && <p className="mt-1 text-base text-soft">Meanwhile, the next match that can start now is below.</p>}
     </div>
   );
 }
@@ -260,21 +285,21 @@ function LinkPill({ link, pendingCount }: { link: LinkState; pendingCount: numbe
 
 function MatchPanel({
   current,
+  ringNumber,
   now,
   flow,
   setFlow,
   record,
   beginCall,
-  blockedReason,
   upNext,
 }: {
   current: CurrentMatch;
+  ringNumber: number;
   now: number;
   flow: Flow;
   setFlow: (flow: Flow) => void;
   record: (entry: NewEntry) => boolean;
   beginCall: () => void;
-  blockedReason: string | null;
   upNext: { red: { name: string }; blue: { name: string } } | null;
 }) {
   const { match, rules, state, entries } = current;
@@ -284,8 +309,26 @@ function MatchPanel({
   const limitMs = rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000;
   const shown = limitMs === null ? reading : Math.max(0, limitMs - reading);
   const names = { red: match.red.name, blue: match.blue.name };
-  const blocked = Boolean(blockedReason);
   const [note, setNote] = useState("");
+
+  // Only set when this screen is offline and was last told that one of
+  // these fighters was in a match on another ring. It cannot check, so it
+  // warns and leaves the decision to the person at the table.
+  const unchecked: Busy | null = !state.started ? (match.busy ?? null) : null;
+
+  // The final call under way for a fighter who is not here.
+  const call = !state.started ? state.call : null;
+  const callEnds = call ? callEndsAt(rules, call) : null;
+  const callLeftMs = callEnds === null ? null : Math.max(0, callEnds - now);
+  const callRunOut = call !== null && (callLeftMs === null || callLeftMs <= 0);
+
+  // "Not here" beside a name. A fighter who is in a match on another ring is
+  // never called: the screen says where they are instead.
+  const notHere = (side: Side) => {
+    if (unchecked && unchecked.side === side) setFlow({ step: "busy", side });
+    else record({ kind: "call_start", side });
+  };
+  const canMarkNotHere = !state.started && !call && flow.step === "idle";
 
   const start = (next: Flow) => {
     beginCall();
@@ -308,7 +351,7 @@ function MatchPanel({
   const afterblowKind = answerKind(rules.afterblow.mode);
   const doubleKind = answerKind(rules.doubles.mode === "priority" ? "priority" : "none");
 
-  const canStartClock = !state.clock.running && !state.onHold && !blocked && !(limitMs !== null && reading >= limitMs);
+  const canStartClock = !state.clock.running && !state.onHold && !call && !(limitMs !== null && reading >= limitMs);
 
   return (
     <>
@@ -320,7 +363,7 @@ function MatchPanel({
           club={match.red.club}
           score={state.score.red}
           penalties={state.penalties.red}
-          onNotHere={!state.started && flow.step === "idle" ? () => setFlow({ step: "forfeit", side: "red" }) : undefined}
+          onNotHere={canMarkNotHere ? () => notHere("red") : undefined}
         />
         <div className="order-last col-span-2 flex flex-row items-center justify-center gap-4 rounded-2xl border border-line bg-panel p-3 md:order-none md:col-span-1 md:w-64 md:flex-col md:gap-2">
           <div className="text-center">
@@ -365,16 +408,64 @@ function MatchPanel({
           club={match.blue.club}
           score={state.score.blue}
           penalties={state.penalties.blue}
-          onNotHere={!state.started && flow.step === "idle" ? () => setFlow({ step: "forfeit", side: "blue" }) : undefined}
+          onNotHere={canMarkNotHere ? () => notHere("blue") : undefined}
         />
       </section>
 
       {/* What to enter next */}
       <section className="flex flex-1 flex-col gap-3">
-        {blocked && flow.step === "idle" && (
+        {unchecked && !call && flow.step === "idle" && (
           <p className="notice notice-warn text-lg" role="alert">
-            This match cannot start yet. {blockedReason}
+            When this screen last heard from the server, {unchecked.name} was fighting on ring {unchecked.ringNumber}. This screen is
+            offline and cannot check. Start this match only if both fighters are here.
           </p>
+        )}
+
+        {call && flow.step === "idle" && (
+          <Step
+            title={`Final call: ${names[call.side]} to ring ${ringNumber}`}
+            tone={call.side}
+            onCancel={() => record({ kind: "call_end" })}
+            cancelLabel={`${names[call.side]} is here: cancel the call`}
+          >
+            {callLeftMs === null ? (
+              <p className="text-2xl font-bold">
+                Called <span className="digits">{formatClock(call.at === null ? 0 : Math.max(0, now - call.at))}</span> ago. This rule set
+                gives the call no set time.
+              </p>
+            ) : callRunOut ? (
+              <p className="text-3xl font-bold text-accent">The call has run out.</p>
+            ) : (
+              <p className="text-2xl font-bold">
+                Time left to appear: <span className="digits text-5xl">{formatClock(callLeftMs + 999)}</span>
+              </p>
+            )}
+            <p className="mt-2 text-lg text-soft">
+              The call is showing on the overview screens and on the live page. If {names[call.side]} arrives, cancel the call and
+              start the match as usual.{" "}
+              {callRunOut
+                ? "If not, the referee can now give the match as a forfeit."
+                : "The forfeit can be confirmed when the time runs out. It is never given automatically."}
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary mt-4 min-h-20 w-full text-2xl sm:w-auto sm:px-12"
+              disabled={!callRunOut}
+              onClick={() => setFlow({ step: "forfeit", side: call.side })}
+            >
+              Give the match as a forfeit
+            </button>
+          </Step>
+        )}
+
+        {flow.step === "busy" && unchecked && (
+          <Step title={`${names[flow.side]} may be on another ring`} tone={flow.side} onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
+            <p className="text-2xl font-bold">{noCallText(unchecked)}</p>
+            <p className="mt-2 text-lg text-soft">
+              This screen is offline, so it cannot check whether that match has finished. Wait for the fighter, or carry on with
+              another match once the connection is back.
+            </p>
+          </Step>
         )}
 
         {state.onHold && isHoldStep(flow) && (
@@ -390,7 +481,7 @@ function MatchPanel({
           </Step>
         )}
 
-        {!state.onHold && flow.step === "idle" && (
+        {!state.onHold && !call && flow.step === "idle" && (
           <>
             {state.finish && (
               <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent">
@@ -404,7 +495,6 @@ function MatchPanel({
               <button
                 type="button"
                 className="btn btn-red min-h-28 flex-col text-2xl md:min-h-36 md:text-3xl"
-                disabled={blocked}
                 onClick={() => start({ step: "hit", side: "red", modifiers: [] })}
               >
                 Red scored
@@ -413,7 +503,6 @@ function MatchPanel({
               <button
                 type="button"
                 className="btn btn-blue min-h-28 flex-col text-2xl md:min-h-36 md:text-3xl"
-                disabled={blocked}
                 onClick={() => start({ step: "hit", side: "blue", modifiers: [] })}
               >
                 Blue scored
@@ -424,7 +513,6 @@ function MatchPanel({
               <button
                 type="button"
                 className="btn min-h-16 text-lg"
-                disabled={blocked}
                 onClick={() =>
                   start(
                     doubleKind === "none"
@@ -440,18 +528,17 @@ function MatchPanel({
               <button
                 type="button"
                 className="btn min-h-16 text-lg"
-                disabled={blocked}
                 onClick={() => start({ step: "preview", draft: { kind: "no_exchange" } })}
               >
                 No exchange
               </button>
-              <button type="button" className="btn min-h-16 text-lg" disabled={blocked} onClick={() => start({ step: "ring-out" })}>
+              <button type="button" className="btn min-h-16 text-lg" onClick={() => start({ step: "ring-out" })}>
                 Ring-out
               </button>
               <button
                 type="button"
                 className="btn min-h-16 text-lg"
-                disabled={blocked || rules.penalties.types.length === 0}
+                disabled={rules.penalties.types.length === 0}
                 onClick={() => start({ step: "penalty-side" })}
               >
                 Penalty
@@ -462,7 +549,7 @@ function MatchPanel({
               <button
                 type="button"
                 className="btn min-h-16 text-lg"
-                disabled={blocked || !state.started}
+                disabled={!state.started}
                 onClick={() => {
                   record({ kind: "hold_start" });
                   setFlow(IDLE);
@@ -728,13 +815,13 @@ function MatchPanel({
         )}
 
         {flow.step === "forfeit" && (
-          <Step title={`${names[flow.side]} is not here?`} tone={flow.side} onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
+          <Step title={`Give the match as a forfeit: ${names[flow.side]} did not appear`} tone={flow.side} onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
             <p className="text-2xl font-bold">
               {names[otherSide(flow.side)]} ({sideName(otherSide(flow.side))}) will win by forfeit.
             </p>
             <p className="mt-2 text-lg text-soft">
-              Only do this when the referee or the organiser has said the fighter has had their time to appear. The match is
-              recorded as a forfeit with no score, and the next match loads.
+              Only do this when the referee has said so. The match is recorded as a forfeit with no score, and the next match
+              loads.
             </p>
             <button
               type="button"

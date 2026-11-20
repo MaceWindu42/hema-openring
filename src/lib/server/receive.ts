@@ -5,11 +5,12 @@
 // lets a device resend its queue after a dropped connection without anything
 // being counted twice.
 import { wireEntrySchema } from "@/lib/entries-schema";
+import { noCallText } from "@/lib/queue";
 import type { EntryVerdict } from "@/lib/ring-types";
 import type { RuleSet } from "@/lib/scoring/ruleset-schema";
-import { checkEntryAgainstRules, computeMatchState, type LogEntry } from "@/lib/scoring/score";
+import { checkEntryAgainstRules, computeMatchState, isCallEntry, type LogEntry } from "@/lib/scoring/score";
 import type { Db } from "./db";
-import { liveClash, rulesFromConfig, toLogEntry } from "./ring-state";
+import { busyInMatch, liveClash, rulesFromConfig, toLogEntry } from "./ring-state";
 
 // An entry cannot claim to be older than this when it arrives.
 const MAX_AGE_MS = 12 * 60 * 60 * 1000;
@@ -18,11 +19,19 @@ const MAX_AGE_MS = 12 * 60 * 60 * 1000;
 // ones waited on the device through a dropped connection.
 const FRESH_MS = 20_000;
 
+// A forfeit may be confirmed this much before the final call has run out by
+// the server's reckoning, to allow for the time entries take to arrive.
+const CALL_SLACK_MS = 2_000;
+
 interface MatchContext {
   id: string;
   rules: RuleSet;
   redFighterId: string;
   blueFighterId: string;
+  names: { red: string; blue: string };
+  // The ring the match is listed on, which is not the sender's ring if the
+  // organiser moved it after the sender last heard from the server.
+  ringNumber: number;
   entries: LogEntry[];
   nextSeq: number;
   started: boolean;
@@ -52,16 +61,18 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
       if (contexts.has(matchId)) return contexts.get(matchId) ?? null;
       const match = await tx.match.findUnique({
         where: { id: matchId },
-        include: { ring: true, ruleSet: true, exchanges: { orderBy: { seq: "asc" } } },
+        include: { ring: true, ruleSet: true, red: true, blue: true, exchanges: { orderBy: { seq: "asc" } } },
       });
       let context: MatchContext | null = null;
-      if (match && match.ring.number === input.ringNumber) {
+      if (match) {
         const lastSeq = match.exchanges.length ? match.exchanges[match.exchanges.length - 1].seq : 0;
         context = {
           id: match.id,
           rules: rulesFromConfig(match.ruleSet.config),
           redFighterId: match.redFighterId,
           blueFighterId: match.blueFighterId,
+          names: { red: match.red.name, blue: match.blue.name },
+          ringNumber: match.ring.number,
           entries: match.exchanges.map(toLogEntry),
           nextSeq: lastSeq + 1,
           started: match.startedAt !== null,
@@ -93,6 +104,34 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
         verdicts.push({ status: "rejected", reason: "That match is not on this ring." });
         continue;
       }
+
+      // The device says how long ago the entry was made. The time it
+      // happened is worked out on the server's clock from that, because a
+      // device's own clock cannot be trusted.
+      const age = Math.min(Math.max(input.sentAt - createdAt, 0), MAX_AGE_MS);
+      const occurredAt = new Date(now - age);
+      // Made while the device was connected, as far as can be told.
+      const fresh = age < FRESH_MS;
+
+      // The organiser moved this match to another ring after this device
+      // last heard from the server. A connected scorekeeper is simply told.
+      // But entries that waited through a dropped connection record a fight
+      // that has already happened here, so the match comes back to this ring
+      // and nothing that was scored is thrown away.
+      if (context.ringNumber !== input.ringNumber) {
+        if (fresh || context.started || context.finished) {
+          verdicts.push({ status: "rejected", reason: `That match is on ring ${context.ringNumber} now, not this ring.` });
+          continue;
+        }
+        const here = await tx.ring.findFirst({ where: { number: input.ringNumber } });
+        if (!here) {
+          verdicts.push({ status: "rejected", reason: "That match is not on this ring." });
+          continue;
+        }
+        const last = await tx.match.findFirst({ where: { ringId: here.id }, orderBy: { position: "desc" } });
+        await tx.match.update({ where: { id: context.id }, data: { ringId: here.id, position: (last?.position ?? 0) + 1 } });
+        context.ringNumber = input.ringNumber;
+      }
       if (context.finished) {
         verdicts.push({ status: "rejected", reason: "That match already has a confirmed result." });
         continue;
@@ -112,11 +151,51 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
         }
       }
 
-      // The device says how long ago the entry was made. The time it
-      // happened is worked out on the server's clock from that, because a
-      // device's own clock cannot be trusted.
-      const age = Math.min(Math.max(input.sentAt - createdAt, 0), MAX_AGE_MS);
-      const occurredAt = new Date(now - age);
+      // A final call is only for a fighter who has not appeared, before the
+      // match starts. It is never made for someone who is fighting on another
+      // ring: nobody loses a match for being where the schedule sent them.
+      if (entry.kind === "call_start") {
+        if (context.started) {
+          verdicts.push({ status: "rejected", reason: "This match has already started, so there is no call to make." });
+          continue;
+        }
+        const busy = fresh ? await busyInMatch(tx, context.id, entry.side) : null;
+        if (busy) {
+          verdicts.push({ status: "rejected", reason: noCallText(busy) });
+          continue;
+        }
+      }
+
+      // A forfeit for not appearing needs the same care, and, when the rule
+      // set gives the call a length, a final call that has run its time.
+      // Like the check below, this is only enforced for a connected
+      // scorekeeper: entries that waited record what has already happened.
+      if (entry.kind === "result" && entry.ending === "forfeit" && entry.side && fresh && !context.started) {
+        const busy = await busyInMatch(tx, context.id, entry.side);
+        if (busy) {
+          verdicts.push({
+            status: "rejected",
+            reason: `${busy.name} is fighting on ring ${busy.ringNumber}, so this match cannot be given as a forfeit.`,
+          });
+          continue;
+        }
+        const seconds = context.rules.noShow.callSeconds;
+        if (seconds !== null) {
+          const call = computeMatchState(context.rules, context.entries).call;
+          const name = context.names[entry.side];
+          if (!call || call.side !== entry.side) {
+            verdicts.push({
+              status: "rejected",
+              reason: `Make the final call for ${name} first: tap Not here beside the name. The match can be given as a forfeit when the call runs out.`,
+            });
+            continue;
+          }
+          if (call.at !== null && occurredAt.getTime() < call.at + seconds * 1000 - CALL_SLACK_MS) {
+            verdicts.push({ status: "rejected", reason: `The final call for ${name} has not run out yet.` });
+            continue;
+          }
+        }
+      }
 
       // A match may not start while one of its fighters is in a live match
       // on another ring: nobody can fight in two places at once, so one of
@@ -124,9 +203,9 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
       // connected scorekeeper. Entries that waited through a dropped
       // connection record a fight that has already happened, so they are
       // kept, and the clash shows on the organiser's desk instead.
-      if (!context.started && entry.kind !== "result") {
+      if (!context.started && entry.kind !== "result" && !isCallEntry(entry)) {
         let message = refused.get(context.id) ?? null;
-        if (message === null && age < FRESH_MS) {
+        if (message === null && fresh) {
           message = await liveClash(tx, context.id);
           if (message) refused.set(context.id, message);
         }
@@ -161,8 +240,9 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
       context.nextSeq += 1;
       context.entries.push({ ...toStore, at: occurredAt.getTime() });
 
-      // A forfeit before the first exchange never counts as a started match.
-      if (!context.started && entry.kind !== "result") {
+      // A forfeit before the first exchange never counts as a started match,
+      // and neither does a final call.
+      if (!context.started && entry.kind !== "result" && !isCallEntry(entry)) {
         await tx.match.update({ where: { id: context.id }, data: { startedAt: occurredAt } });
         context.started = true;
       }

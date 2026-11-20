@@ -1,6 +1,7 @@
 // What the organiser can do from the desk page: set the event up, manage
 // divisions, matches and rule sets, and see the ring devices. People and
 // the spreadsheet import are in people.ts.
+import { waitingForText } from "@/lib/queue";
 import { DEVICE_ONLINE_MS } from "@/lib/ring-types";
 import { DEFAULT_RULESET } from "@/lib/scoring/bundled";
 import { parseRuleSet, type RecordingLevel, type RuleSet } from "@/lib/scoring/ruleset-schema";
@@ -10,9 +11,20 @@ import { getTournament } from "./auth";
 import type { Db, DbOrTx } from "./db";
 import { HttpError } from "./http";
 import { hashPassword } from "./password";
-import { recordingLevelFor, rulesFromConfig, toLogEntry } from "./ring-state";
+import {
+  arrangeQueue,
+  loadLiveFighters,
+  queuedInclude,
+  queuedOrder,
+  recordingLevelFor,
+  rulesFromConfig,
+  toLogEntry,
+  type QueuedRow,
+} from "./ring-state";
 
 export const MAX_RINGS = 12;
+// How long a page of the overview screen may stay up, in seconds.
+export const PAGE_SECONDS = { min: 5, max: 120, standard: 12 };
 export const TOURNAMENT_ID = "main";
 
 // Event codes are compared without regard to case or spaces.
@@ -92,12 +104,19 @@ export async function setUpTournament(db: Db, input: SetupInput): Promise<{ staf
 
 export async function updateSettings(
   db: Db,
-  input: { name?: string; eventCode?: string; ringCount?: number },
+  input: { name?: string; eventCode?: string; ringCount?: number; overviewPageSeconds?: number },
 ): Promise<void> {
   await db.$transaction(async (tx) => {
     const tournament = await requireTournament(tx);
-    const data: { name?: string; eventCode?: string; codeEpoch?: number; ringCount?: number } = {};
+    const data: { name?: string; eventCode?: string; codeEpoch?: number; ringCount?: number; overviewPageSeconds?: number } = {};
     if (input.name !== undefined) data.name = input.name;
+    if (input.overviewPageSeconds !== undefined) {
+      const seconds = input.overviewPageSeconds;
+      if (!Number.isInteger(seconds) || seconds < PAGE_SECONDS.min || seconds > PAGE_SECONDS.max) {
+        throw new HttpError(400, `Each overview page can stay up for ${PAGE_SECONDS.min} to ${PAGE_SECONDS.max} seconds.`);
+      }
+      data.overviewPageSeconds = seconds;
+    }
     if (input.eventCode !== undefined) {
       const code = checkCode(input.eventCode);
       if (code !== tournament.eventCode) {
@@ -230,6 +249,69 @@ export async function removeMatch(db: Db, matchId: string): Promise<void> {
   await db.match.delete({ where: { id: matchId } });
 }
 
+// True while a final call is under way for one of a match's fighters.
+function callUnderWay(match: Pick<QueuedRow, "ruleSet" | "exchanges">): boolean {
+  if (match.exchanges.length === 0) return false;
+  return computeMatchState(rulesFromConfig(match.ruleSet.config), match.exchanges.map(toLogEntry)).call !== null;
+}
+
+// A match can change its place in the running order, or its ring, while it
+// is still waiting. Once it is on (started, or a final call is out for one
+// of its fighters) it stays where it is.
+function canBeMoved(match: Pick<QueuedRow, "status" | "startedAt" | "ruleSet" | "exchanges">): boolean {
+  return match.status === "queued" && match.startedAt === null && !callUnderWay(match);
+}
+
+function refuseMove(match: Pick<QueuedRow, "status" | "startedAt">): never {
+  if (match.status !== "queued") throw new HttpError(409, "That match is finished, so it stays where it is.");
+  if (match.startedAt !== null) throw new HttpError(409, "That match is on now, so it cannot be moved. It stays on its ring until its result is confirmed.");
+  throw new HttpError(409, "A final call is out for that match, so it cannot be moved. Cancel the call at the ring first.");
+}
+
+// Moves a waiting match to the end of another ring's list.
+export async function moveMatch(db: Db, matchId: string, ringNumber: number): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const tournament = await requireTournament(tx);
+    if (ringNumber < 1 || ringNumber > tournament.ringCount) throw new HttpError(400, "There is no ring with that number.");
+    const match = await tx.match.findUnique({ where: { id: matchId }, include: queuedInclude });
+    if (!match) throw new HttpError(404, "That match no longer exists.");
+    if (!canBeMoved(match)) refuseMove(match);
+    if (match.ring.number === ringNumber) throw new HttpError(400, `That match is already on ring ${ringNumber}.`);
+    const ring = await tx.ring.findUnique({ where: { tournamentId_number: { tournamentId: TOURNAMENT_ID, number: ringNumber } } });
+    if (!ring) throw new HttpError(400, "There is no ring with that number.");
+    const last = await tx.match.findFirst({ where: { ringId: ring.id }, orderBy: { position: "desc" } });
+    await tx.match.update({ where: { id: match.id }, data: { ringId: ring.id, position: (last?.position ?? 0) + 1 } });
+  });
+}
+
+// Moves a waiting match one place up or down its ring's list, past the
+// nearest other match that is still waiting.
+export async function shiftMatch(db: Db, matchId: string, direction: "up" | "down"): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const match = await tx.match.findUnique({ where: { id: matchId }, include: queuedInclude });
+    if (!match) throw new HttpError(404, "That match no longer exists.");
+    if (!canBeMoved(match)) refuseMove(match);
+    // Number the whole list 1, 2, 3 first, so that two matches can always
+    // swap places cleanly.
+    const all = await tx.match.findMany({ where: { ringId: match.ringId }, orderBy: queuedOrder, include: queuedInclude });
+    for (let index = 0; index < all.length; index++) {
+      if (all[index].position !== index + 1) {
+        await tx.match.update({ where: { id: all[index].id }, data: { position: index + 1 } });
+        all[index].position = index + 1;
+      }
+    }
+    const movable = all.filter(canBeMoved);
+    const index = movable.findIndex((row) => row.id === match.id);
+    const other = movable[direction === "up" ? index - 1 : index + 1];
+    if (!other) {
+      throw new HttpError(409, direction === "up" ? "That match is already the first one waiting on its ring." : "That match is already the last one waiting on its ring.");
+    }
+    const mine = movable[index];
+    await tx.match.update({ where: { id: mine.id }, data: { position: other.position } });
+    await tx.match.update({ where: { id: other.id }, data: { position: mine.position } });
+  });
+}
+
 // Reopens a match whose result was confirmed, so that it can carry on (the
 // clock put back, a call corrected). Only the organiser can do this. The
 // match record keeps the earlier result and gains a "reopen" entry after it.
@@ -327,13 +409,16 @@ export async function removeDevice(db: Db, deviceId: string): Promise<void> {
 export interface DeskData {
   serverNow: number;
   organiser: string;
-  tournament: { name: string; eventCode: string; ringCount: number };
+  tournament: { name: string; eventCode: string; ringCount: number; overviewPageSeconds: number };
   demoLoaded: boolean;
   devices: {
     id: string;
     label: string;
     role: string;
     ringNumber: number | null;
+    // Every ring the screen is set as. More than one only when one computer
+    // runs several rings in several windows.
+    ringNumbers: number[];
     connected: boolean;
     lastSeenAt: number;
   }[];
@@ -370,12 +455,25 @@ export interface DeskData {
   liveClashes: string[];
   rings: {
     number: number;
+    // How the ring stands at a glance.
+    //   screens           screens set as this ring's scorekeeper
+    //   connectedScreens  how many of those were heard from lately
+    //   onNow             the match under way, as "A against B", or null
+    //   next              the match that will start next, when none is on
+    //   waiting           matches that have not started
+    status: { screens: number; connectedScreens: number; onNow: string | null; next: string | null; waiting: number };
     matches: {
       id: string;
       division: string;
       red: string;
       blue: string;
-      status: "waiting" | "on now" | "finished";
+      // "on now" has started. "next" is the one the ring will start next.
+      status: "waiting" | "next" | "on now" | "finished";
+      // Set when the match is being passed over because a fighter is busy
+      // on another ring.
+      waitingFor: string | null;
+      // Set while a final call is out, as "Final call for Rowan Pike".
+      call: string | null;
       score: { red: number; blue: number } | null;
       winner: string | null;
       // How the match ended, in plain words, with the organiser's private note.
@@ -383,14 +481,18 @@ export interface DeskData {
       note: string | null;
       canRemove: boolean;
       canReopen: boolean;
+      // Whether it can go to another ring, and up or down its own list.
+      canMove: boolean;
+      canMoveUp: boolean;
+      canMoveDown: boolean;
     }[];
   }[];
 }
 
 export async function loadDeskData(db: Db, organiser: string, now = Date.now()): Promise<DeskData> {
   const tournament = await requireTournament(db);
-  const [devices, events, ruleSets, fighters, matches] = await Promise.all([
-    db.device.findMany({ where: { codeEpoch: tournament.codeEpoch }, orderBy: { createdAt: "asc" } }),
+  const [devices, events, ruleSets, fighters, matches, live] = await Promise.all([
+    db.device.findMany({ where: { codeEpoch: tournament.codeEpoch }, orderBy: { createdAt: "asc" }, include: { rings: true } }),
     db.event.findMany({
       where: { tournamentId: TOURNAMENT_ID },
       orderBy: { createdAt: "asc" },
@@ -407,9 +509,10 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     }),
     db.match.findMany({
       where: { ring: { number: { lte: tournament.ringCount } } },
-      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-      include: { ring: true, event: true, red: true, blue: true, ruleSet: true, exchanges: { orderBy: { seq: "asc" } } },
+      orderBy: queuedOrder,
+      include: queuedInclude,
     }),
+    loadLiveFighters(db),
   ]);
 
   const deviceRows = devices.map((device) => ({
@@ -417,13 +520,19 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     label: device.label,
     role: device.role,
     ringNumber: device.ringNumber,
+    ringNumbers: device.role === "ring" ? device.rings.map((claim) => claim.ringNumber).sort((a, b) => a - b) : [],
     connected: now - device.lastSeenAt.getTime() < DEVICE_ONLINE_MS,
     lastSeenAt: device.lastSeenAt.getTime(),
   }));
-  const claims = new Map<number, number>();
-  for (const device of deviceRows) {
-    if (device.role === "ring" && device.ringNumber !== null) {
-      claims.set(device.ringNumber, (claims.get(device.ringNumber) ?? 0) + 1);
+  // Screens per ring, and how many of them were heard from lately.
+  const claims = new Map<number, { screens: number; connected: number }>();
+  for (const device of devices) {
+    if (device.role !== "ring") continue;
+    for (const claim of device.rings) {
+      const count = claims.get(claim.ringNumber) ?? { screens: 0, connected: 0 };
+      count.screens += 1;
+      if (now - claim.lastSeenAt.getTime() < DEVICE_ONLINE_MS) count.connected += 1;
+      claims.set(claim.ringNumber, count);
     }
   }
 
@@ -444,28 +553,38 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
 
   const rings: DeskData["rings"] = [];
   for (let number = 1; number <= tournament.ringCount; number++) {
-    let foundCurrent = false;
-    const rows = matches
-      .filter((match) => match.ring.number === number)
-      .map((match) => {
+    const onRing = matches.filter((match) => match.ring.number === number);
+    const queue = arrangeQueue(
+      number,
+      onRing.filter((match) => match.status === "queued"),
+      live,
+    );
+    const movable = onRing.filter(canBeMoved).map((match) => match.id);
+    const against = (match: QueuedRow | null) => (match ? `${match.red.name} against ${match.blue.name}` : null);
+    const rows = onRing.map((match) => {
         const finished = match.status === "finished";
-        let status: "waiting" | "on now" | "finished" = finished ? "finished" : "waiting";
+        const started = !finished && match.startedAt !== null;
+        let status: "waiting" | "next" | "on now" | "finished" = finished ? "finished" : started ? "on now" : "waiting";
+        if (status === "waiting" && queue.current?.id === match.id) status = "next";
         let score: { red: number; blue: number } | null = null;
+        let call: string | null = null;
         if (finished) {
           score = { red: match.redScore ?? 0, blue: match.blueScore ?? 0 };
-        } else if (!foundCurrent) {
-          foundCurrent = true;
-          status = "on now";
-          if (match.exchanges.length > 0) {
-            score = computeMatchState(rulesFromConfig(match.ruleSet.config), match.exchanges.map(toLogEntry)).score;
-          }
+        } else if (match.exchanges.length > 0) {
+          const state = computeMatchState(rulesFromConfig(match.ruleSet.config), match.exchanges.map(toLogEntry));
+          if (state.started) score = state.score;
+          if (state.call) call = `Final call for ${state.call.side === "red" ? match.red.name : match.blue.name}`;
         }
+        const busy = queue.busy.get(match.id);
+        const place = movable.indexOf(match.id);
         return {
           id: match.id,
           division: match.event.name,
           red: match.red.name,
           blue: match.blue.name,
           status,
+          waitingFor: busy ? waitingForText(busy) : null,
+          call,
           score,
           winner: match.winner,
           ending:
@@ -479,18 +598,41 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
           note: match.endNote,
           canRemove: !finished && match.exchanges.length === 0,
           canReopen: finished,
+          canMove: place !== -1,
+          canMoveUp: place > 0,
+          canMoveDown: place !== -1 && place < movable.length - 1,
         };
       });
-    rings.push({ number, matches: rows });
+    const count = claims.get(number) ?? { screens: 0, connected: 0 };
+    const current = queue.current;
+    rings.push({
+      number,
+      status: {
+        screens: count.screens,
+        connectedScreens: count.connected,
+        onNow: current && current.startedAt !== null ? against(current) : null,
+        next: current && current.startedAt === null ? against(current) : null,
+        waiting: queue.rows.filter((match) => match.startedAt === null).length,
+      },
+      matches: rows,
+    });
   }
 
   return {
     serverNow: now,
     organiser,
-    tournament: { name: tournament.name, eventCode: tournament.eventCode, ringCount: tournament.ringCount },
+    tournament: {
+      name: tournament.name,
+      eventCode: tournament.eventCode,
+      ringCount: tournament.ringCount,
+      overviewPageSeconds: tournament.overviewPageSeconds,
+    },
     demoLoaded: events.some((event) => event.isDemo) || fighters.some((row) => row.isDemo),
     devices: deviceRows,
-    ringClashes: [...claims.entries()].filter(([, count]) => count > 1).map(([number]) => number),
+    ringClashes: [...claims.entries()]
+      .filter(([, count]) => count.screens > 1)
+      .map(([number]) => number)
+      .sort((a, b) => a - b),
     divisions: events.map((event) => ({
       id: event.id,
       name: event.name,

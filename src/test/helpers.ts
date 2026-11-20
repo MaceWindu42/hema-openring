@@ -14,8 +14,9 @@ export async function freshDb(): Promise<Db> {
   return getDb();
 }
 
-// A set-up event with the made-up tournament loaded: four matches on ring 1.
-export async function freshEvent(): Promise<Db> {
+// A set-up event with the whole made-up tournament loaded: twelve fighters
+// in two divisions and eleven matches over three rings.
+export async function freshThreeRings(): Promise<Db> {
   const db = await freshDb();
   await setUpTournament(db, {
     eventName: "Test event",
@@ -24,6 +25,18 @@ export async function freshEvent(): Promise<Db> {
     eventCode: "RING42",
   });
   await loadDemo(db);
+  return db;
+}
+
+// A smaller event for tests that are about one ring: only the first ring of
+// the made-up tournament. Eight fighters in one division, four matches on
+// ring 1, and one ring.
+export async function freshEvent(): Promise<Db> {
+  const db = await freshThreeRings();
+  await db.match.deleteMany({ where: { ring: { number: { gt: 1 } } } });
+  await db.event.delete({ where: { id: "demo-division-2" } });
+  await db.person.deleteMany({ where: { id: { in: ["demo-fighter-9", "demo-fighter-10", "demo-fighter-11", "demo-fighter-12"] } } });
+  await db.tournament.update({ where: { id: "main" }, data: { ringCount: 1 } });
   return db;
 }
 
@@ -38,6 +51,7 @@ export async function ringDevice(db: Db, ringNumber: number): Promise<{ id: stri
       ringNumber,
       claimedAt: new Date(),
       codeEpoch: tournament.codeEpoch,
+      rings: { create: { ringNumber } },
     },
   });
   const setCookie = deviceCookie(device.id);

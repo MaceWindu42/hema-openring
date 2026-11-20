@@ -13,15 +13,17 @@ datasource db {
 
 // One row only (id "main"): the tournament this server is running.
 model Tournament {
-  id        String   @id @default("main")
-  name      String
+  id                  String   @id @default("main")
+  name                String
   // Short code a ring device must enter before it may score.
-  eventCode String
+  eventCode           String
   // Goes up by one each time the code changes, which signs every device out.
-  codeEpoch Int      @default(1)
-  ringCount Int      @default(1)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  codeEpoch           Int      @default(1)
+  ringCount           Int      @default(1)
+  // How long each page of the overview screen stays up, in seconds.
+  overviewPageSeconds Int      @default(12)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   events Event[]
   people Person[]
@@ -245,6 +247,11 @@ model Penalty {
 }
 
 // A screen that entered the event code. It then claims a ring or the overview.
+//
+// "ringNumber" is the ring the screen goes back to when it starts up: the one
+// it claimed most recently. Every ring it is scoring is a DeviceRing row, so
+// one computer can run several rings in several browser windows (useful when
+// trying the app out, or when a ring station has failed).
 model Device {
   id         String    @id @default(cuid())
   label      String
@@ -256,4 +263,21 @@ model Device {
   codeEpoch  Int
   lastSeenAt DateTime  @default(now())
   createdAt  DateTime  @default(now())
+
+  rings DeviceRing[]
+}
+
+// One ring that a screen has claimed. "lastSeenAt" is when that ring's
+// scorekeeper page on the screen last reached the server, which is what tells
+// the scoreboards and the overview whether the ring is connected.
+model DeviceRing {
+  deviceId   String
+  ringNumber Int
+  claimedAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@id([deviceId, ringNumber])
+  @@index([ringNumber])
 }

@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { WINNER_VIEW_MS, type BoardMatch, type BoardState, type FighterInfo, type LastResult } from "@/lib/ring-types";
 import { formatClock } from "@/lib/scoring/describe";
+import { FullScreenButton } from "../FullScreenButton";
 
 const POLL_MS = 1000;
 // Show the "reconnecting" mark once the server has been silent this long.
@@ -129,7 +130,14 @@ export function Board({ ringNumber }: { ringNumber: number }) {
         {marks}
         <Banner board={board} />
         <div className="m-auto p-6 text-center">
-          <p className="text-[clamp(2rem,5vw,4.5rem)] font-bold">No matches waiting</p>
+          {board.waitingFor ? (
+            <>
+              <p className="text-[clamp(1.8rem,4.6vw,4.2rem)] font-bold">{board.waitingFor}</p>
+              <p className="mt-[2vh] text-[clamp(1rem,2.2vw,2.2rem)] text-soft">The next match here starts when they are free.</p>
+            </>
+          ) : (
+            <p className="text-[clamp(2rem,5vw,4.5rem)] font-bold">No matches waiting</p>
+          )}
           {board.lastResult && <ResultLine board={board} />}
         </div>
       </Frame>
@@ -137,6 +145,8 @@ export function Board({ ringNumber }: { ringNumber: number }) {
   }
 
   if (!board.current.started) {
+    const call = board.current.call;
+    const callLeft = call && call.endsAt !== null ? Math.max(0, call.endsAt - serverNow) : null;
     return (
       <Frame>
         {marks}
@@ -148,6 +158,15 @@ export function Board({ ringNumber }: { ringNumber: number }) {
             <NextFighter side="red" fighter={board.current.red} />
             <NextFighter side="blue" fighter={board.current.blue} />
           </div>
+          {call && (
+            <p className="rounded-[1.5vw] bg-accent px-[2vw] py-[1vh] text-center text-[clamp(1.3rem,min(4vw,7vh),4rem)] font-black text-black" role="status">
+              Final call: {call.name} to ring {board.ringNumber}
+              {callLeft !== null && <span className="digits"> {callLeft > 0 ? formatClock(callLeft + 999) : "Time is up"}</span>}
+            </p>
+          )}
+          {!call && board.waitingFor && (
+            <p className="text-center text-[clamp(1rem,2.2vw,2.2rem)] text-soft">An earlier match is on hold. {board.waitingFor}.</p>
+          )}
           {board.onDeck && (
             <p className="text-center text-[clamp(1.1rem,2.6vw,2.4rem)]">
               <span className="text-soft">On deck: </span>
@@ -174,35 +193,6 @@ function Frame({ children }: { children: React.ReactNode }) {
       <FullScreenButton />
       {children}
     </div>
-  );
-}
-
-// A small control that makes the scoreboard fill the screen it is on. It is
-// only shown while the page is not already full screen, and the Esc key
-// leaves full screen again. Nothing else on the scoreboard needs a click.
-function FullScreenButton() {
-  const [available, setAvailable] = useState(false);
-  const [full, setFull] = useState(false);
-
-  useEffect(() => {
-    const update = () => setFull(document.fullscreenElement !== null);
-    // Whether full screen is on offer is only known once the page is in a browser.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setAvailable(document.fullscreenEnabled === true);
-    update();
-    document.addEventListener("fullscreenchange", update);
-    return () => document.removeEventListener("fullscreenchange", update);
-  }, []);
-
-  if (!available || full) return null;
-  return (
-    <button
-      type="button"
-      className="btn btn-small fixed bottom-3 right-3 z-20 opacity-80"
-      onClick={() => void document.documentElement.requestFullscreen().catch(() => undefined)}
-    >
-      Full screen
-    </button>
   );
 }
 

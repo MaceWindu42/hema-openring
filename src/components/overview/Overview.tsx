@@ -1,0 +1,344 @@
+"use client";
+
+// The overview screen: every ring at once, for a TV placed away from the
+// rings. Nothing on it needs a click. It reads the public picture of the
+// event once a second and draws it, turns its own pages, and carries on by
+// itself if the server goes away and comes back.
+//
+// What to show is worked out in src/lib/overview.ts. This file only draws.
+// The type sizes come from each panel's own size (see ".ov-panel" in
+// globals.css), so the same panel reads well alone on the screen or as one
+// of nine.
+import { useEffect } from "react";
+import { APP_NAME } from "@/lib/app";
+import {
+  announcementAt,
+  announcementsAt,
+  buildPages,
+  callShowing,
+  clockLabel,
+  clockShown,
+  finalCallText,
+  pageIndexAt,
+  resultLine,
+  type Announcement,
+  type OverviewPage,
+  type UpNextRing,
+} from "@/lib/overview";
+import type { PublicCurrent, PublicFighter, PublicResult, PublicRing } from "@/lib/public-types";
+import type { CallInfo } from "@/lib/ring-types";
+import { formatClock } from "@/lib/scoring/describe";
+import { FullScreenButton } from "../FullScreenButton";
+import { useNow, usePublicState } from "../use-public-state";
+
+const POLL_MS = 1000;
+// Show the "reconnecting" mark once the server has been silent this long.
+const STALE_MS = 4000;
+// After this much silence no score on the screen can be trusted, so every
+// ring is shown as not connected until the server answers again.
+const LOST_MS = 12_000;
+
+export function Overview() {
+  const live = usePublicState(POLL_MS);
+  const now = useNow(250);
+
+  // Tell the server this screen is alive, so the desk can list it as
+  // connected when it was set as an overview screen at start-up.
+  useEffect(() => {
+    const ping = () => void fetch("/api/device/me", { cache: "no-store", credentials: "same-origin" }).catch(() => undefined);
+    ping();
+    const timer = setInterval(ping, 5000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const { state } = live;
+  if (!state) {
+    return (
+      <Frame>
+        <div className="m-auto p-[4vw] text-center">
+          <p className="text-[clamp(1.5rem,4vw,4rem)] font-bold">{APP_NAME}</p>
+          <p className="mt-[3vh] text-[clamp(1.5rem,5vw,5rem)] font-bold text-accent">
+            {live.notSetUp ? "The event has not been set up yet" : "Connecting to the server"}
+          </p>
+          <p className="mt-[3vh] text-[clamp(1rem,2.2vw,2.2rem)] text-soft">
+            {live.notSetUp
+              ? "The organiser sets the event up at the server. This screen will carry on by itself after that."
+              : "This screen keeps trying by itself."}
+          </p>
+        </div>
+      </Frame>
+    );
+  }
+
+  const serverNow = now + live.offsetMs;
+  const silence = live.heardAt === null ? 0 : now - live.heardAt;
+  const stale = silence > STALE_MS;
+  const lost = silence > LOST_MS;
+
+  const pages = buildPages(state, serverNow);
+  const index = pageIndexAt(pages.length, serverNow, state.pageSeconds);
+  const page = pages[index] ?? null;
+  const announcement = announcementAt(announcementsAt(state, serverNow), serverNow);
+
+  return (
+    <Frame>
+      <header className="flex items-center gap-[2vw] px-[1.5vw] pt-[1vh] text-[clamp(1rem,min(2.2vw,3.6vh),2.4rem)]">
+        <p className="min-w-0 flex-1 truncate font-bold">{state.tournamentName}</p>
+        {stale && (
+          <p className="shrink-0 rounded-full bg-warn px-[1.2vw] py-[0.3vh] font-bold text-black" role="status">
+            Reconnecting
+          </p>
+        )}
+        {pages.length > 1 && (
+          <p className="flex shrink-0 items-center gap-[0.6vw]" aria-label={`Page ${index + 1} of ${pages.length}`}>
+            {pages.map((item, position) => (
+              <span key={item.key} className={`block h-[1.4vh] w-[1.4vh] rounded-full ${position === index ? "bg-accent" : "bg-line"}`} />
+            ))}
+          </p>
+        )}
+      </header>
+
+      <main key={page?.key ?? "empty"} className="ov-page flex min-h-0 flex-1 flex-col p-[1vw]">
+        {!page && (
+          <div className="m-auto text-center">
+            <p className="text-[clamp(2rem,6vw,6rem)] font-bold">No matches are on or waiting</p>
+            <p className="mt-[2vh] text-[clamp(1rem,2.4vw,2.4rem)] text-soft">Rings appear here by themselves as soon as they have matches.</p>
+          </div>
+        )}
+        {page?.kind === "rings" && <RingGrid page={page} serverNow={serverNow} lost={lost} />}
+        {page?.kind === "upNext" && <UpNextPage rings={page.rings} />}
+      </main>
+
+      {announcement && <AnnouncementBar announcement={announcement} serverNow={serverNow} />}
+    </Frame>
+  );
+}
+
+function Frame({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex h-dvh flex-col overflow-hidden bg-ink">
+      <FullScreenButton fadeAfterMs={8000} />
+      {children}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The live grid
+// ---------------------------------------------------------------------------
+
+function RingGrid({ page, serverNow, lost }: { page: Extract<OverviewPage, { kind: "rings" }>; serverNow: number; lost: boolean }) {
+  return (
+    <div
+      className="grid min-h-0 flex-1 gap-[1vw]"
+      style={{
+        gridTemplateColumns: `repeat(${page.layout.columns}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(${page.layout.rows}, minmax(0, 1fr))`,
+      }}
+    >
+      {page.rings.map((ring) => (
+        <RingPanel key={ring.number} ring={ring} serverNow={serverNow} lost={lost} />
+      ))}
+    </div>
+  );
+}
+
+function RingPanel({ ring, serverNow, lost }: { ring: PublicRing; serverNow: number; lost: boolean }) {
+  const current = ring.current;
+  // A match is under way but nothing has been heard from the ring's screen:
+  // the score could be minutes old, so it is not shown.
+  const notConnected = current !== null && current.started && (lost || ring.connected !== true);
+
+  return (
+    <section className="ov-panel min-h-0 min-w-0 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel" aria-label={`Ring ${ring.number}`}>
+      <div className="ov-inner flex h-full flex-col">
+        <div className="flex items-baseline gap-[3cqw]">
+          <p className="ov-l shrink-0 font-black leading-none">Ring {ring.number}</p>
+          <p className="ov-s min-w-0 flex-1 truncate text-soft">{current ? current.division : ""}</p>
+        </div>
+        {notConnected && current ? (
+          <NotConnected match={current} />
+        ) : current && current.started ? (
+          <LiveScore match={current} serverNow={serverNow} />
+        ) : (
+          <BetweenMatches ring={ring} serverNow={serverNow} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function LiveScore({ match, serverNow }: { match: PublicCurrent; serverNow: number }) {
+  const shown = clockShown(match, serverNow);
+  const label = clockLabel(match, shown.timeUp);
+  const paused = match.onHold;
+  return (
+    <div className="ov-fighters min-h-0 flex-1">
+      <ScoreBlock side="red" fighter={match.red} score={match.score.red} />
+      <div className="flex flex-col items-center justify-center text-center">
+        <p className={`ov-clock digits font-black leading-none ${shown.timeUp ? "text-accent" : ""}`}>{formatClock(shown.ms)}</p>
+        <p
+          className={`ov-s mt-[0.3em] rounded-full px-[0.8em] py-[0.1em] font-bold ${
+            paused || match.finishText ? "bg-accent text-black" : match.clock.running ? "bg-good text-black" : "bg-raised text-white"
+          }`}
+        >
+          {label}
+        </p>
+      </div>
+      <ScoreBlock side="blue" fighter={match.blue} score={match.score.blue} />
+    </div>
+  );
+}
+
+function ScoreBlock({ side, fighter, score }: { side: "red" | "blue"; fighter: PublicFighter; score: number }) {
+  return (
+    <div className={`ov-block flex min-h-0 min-w-0 flex-col items-center justify-center overflow-hidden text-center ${side === "red" ? "bg-red" : "bg-blue"}`}>
+      <p className="ov-l line-clamp-2 max-w-full break-words font-bold leading-[1.05]">{fighter.name}</p>
+      <p className="ov-s max-w-full truncate">{fighter.club}</p>
+      <p className="ov-xl digits font-black leading-[0.95]">{score}</p>
+    </div>
+  );
+}
+
+function NotConnected({ match }: { match: PublicCurrent }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-[0.4em] text-center">
+      <p className="ov-l rounded-[0.4em] bg-warn px-[0.6em] py-[0.1em] font-black text-black">Not connected</p>
+      <p className="ov-m line-clamp-3 font-bold leading-tight">
+        {match.red.name} against {match.blue.name}
+      </p>
+      <p className="ov-s text-soft">The score shows again when this ring&apos;s screen is back.</p>
+    </div>
+  );
+}
+
+// A ring between matches: the result just finished, and who is next.
+function BetweenMatches({ ring, serverNow }: { ring: PublicRing; serverNow: number }) {
+  const next = ring.current;
+  const blocked = ring.waiting.find((match) => match.waitingFor) ?? null;
+  const call = next?.call && callShowing(next.call, serverNow) ? next.call : null;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col justify-center gap-[var(--ov-gap)] overflow-hidden">
+      {ring.lastResult && <LastResult result={ring.lastResult} />}
+      {next ? (
+        <>
+          <p className="ov-s font-bold uppercase tracking-widest text-accent">Up next</p>
+          <div className="ov-next-pair">
+            <NameBlock side="red" fighter={next.red} called={call?.side === "red"} />
+            <NameBlock side="blue" fighter={next.blue} called={call?.side === "blue"} />
+          </div>
+          {call && <CallLine call={call} ringNumber={ring.number} serverNow={serverNow} />}
+          {!call && blocked?.waitingFor && <p className="ov-s text-soft">Before that: {lowerFirst(blocked.waitingFor)}.</p>}
+        </>
+      ) : blocked?.waitingFor ? (
+        <p className="ov-m font-bold leading-tight">{blocked.waitingFor}</p>
+      ) : (
+        <p className="ov-m text-soft">No more matches waiting on this ring.</p>
+      )}
+    </div>
+  );
+}
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+function LastResult({ result }: { result: PublicResult }) {
+  return (
+    <div>
+      <p className="ov-s font-bold uppercase tracking-widest text-soft">Just finished</p>
+      <p className="ov-m line-clamp-2 font-bold leading-tight">{resultLine(result)}</p>
+    </div>
+  );
+}
+
+function NameBlock({ side, fighter, called }: { side: "red" | "blue"; fighter: PublicFighter; called: boolean }) {
+  return (
+    <div className={`ov-block flex min-w-0 flex-col justify-center overflow-hidden ${side === "red" ? "bg-red" : "bg-blue"} ${called ? "outline-accent ov-called" : ""}`}>
+      <p className="ov-m line-clamp-2 break-words font-bold leading-[1.05]">{fighter.name}</p>
+      <p className="ov-s truncate">{fighter.club}</p>
+    </div>
+  );
+}
+
+function CallLine({ call, ringNumber, serverNow }: { call: CallInfo; ringNumber: number; serverNow: number }) {
+  const left = call.endsAt === null ? null : Math.max(0, call.endsAt - serverNow);
+  return (
+    <p className="ov-m rounded-[0.4em] bg-accent px-[0.5em] py-[0.1em] font-black leading-tight text-black">
+      {finalCallText(call.name, ringNumber)}
+      {left !== null && <span className="digits"> {left > 0 ? formatClock(left + 999) : "Time is up"}</span>}
+    </p>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The "Up next" page
+// ---------------------------------------------------------------------------
+
+function UpNextPage({ rings }: { rings: UpNextRing[] }) {
+  const columns = rings.length <= 3 ? rings.length : rings.length === 4 ? 2 : 3;
+  const rows = Math.ceil(rings.length / columns);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-[1vh]">
+      <p className="text-[clamp(1.2rem,min(3.4vw,5.5vh),4rem)] font-black leading-none text-accent">Up next</p>
+      <div
+        className="grid min-h-0 flex-1 gap-[1vw]"
+        style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
+      >
+        {rings.map((ring) => (
+          <section key={ring.number} className="ov-panel min-h-0 min-w-0 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel" aria-label={`Up next on ring ${ring.number}`}>
+            <div className="ov-inner ov-list flex h-full flex-col">
+              <p className="ov-l font-black leading-none">Ring {ring.number}</p>
+              <ol className="flex min-h-0 flex-1 flex-col justify-around">
+                {ring.matches.map((match, position) => (
+                  <li key={match.id} className="flex min-w-0 items-baseline gap-[0.5em]">
+                    <span className="ov-m digits w-[1.2em] shrink-0 text-soft">{position + 1}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="ov-m block truncate font-bold leading-tight">
+                        <span className="ov-dot bg-red" />
+                        {match.red.name} <span className="font-normal text-soft">against</span> <span className="ov-dot bg-blue" />
+                        {match.blue.name}
+                      </span>
+                      <span className="ov-s block truncate text-soft">
+                        {match.division}
+                        {"waitingFor" in match && match.waitingFor ? `. ${match.waitingFor}` : ""}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              {ring.more > 0 && <p className="ov-s text-soft">and {ring.more} more</p>}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Announcements
+// ---------------------------------------------------------------------------
+
+function AnnouncementBar({ announcement, serverNow }: { announcement: Announcement; serverNow: number }) {
+  if (announcement.kind === "finalCall") {
+    const left = announcement.endsAt === null ? null : Math.max(0, announcement.endsAt - serverNow);
+    return (
+      <div key={announcement.key} className="ov-announce flex items-center justify-center gap-[3vw] bg-accent px-[2vw] py-[1.5vh] text-black" role="status">
+        <p className="min-w-0 text-center text-[clamp(1.4rem,min(5vw,9vh),7rem)] font-black leading-[1.05]">
+          {finalCallText(announcement.name, announcement.ringNumber)}
+        </p>
+        {left !== null && (
+          <p className="digits shrink-0 text-[clamp(1.4rem,min(5vw,9vh),7rem)] font-black leading-none">{left > 0 ? formatClock(left + 999) : "Time is up"}</p>
+        )}
+      </div>
+    );
+  }
+  const { result } = announcement;
+  const tone = result.reason === "forfeit" ? "bg-raised" : result.winner === "red" ? "bg-red" : result.winner === "blue" ? "bg-blue" : "bg-raised";
+  return (
+    <div key={announcement.key} className={`ov-announce flex items-center justify-center px-[2vw] py-[1.5vh] ${tone}`} role="status">
+      <p className="min-w-0 text-center text-[clamp(1.4rem,min(4.6vw,8vh),6.5rem)] font-black leading-[1.05]">
+        Ring {announcement.ringNumber}: {resultLine(result)}
+      </p>
+    </div>
+  );
+}

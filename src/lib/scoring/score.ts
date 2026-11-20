@@ -111,6 +111,20 @@ export interface HoldEntry extends EntryBase {
   kind: "hold_start" | "hold_end";
 }
 
+// The final call for a fighter who is not at the ring. "call_start" begins it
+// for "side", and "call_end" takes it back because the fighter arrived. A
+// call is only made before a match starts, and it does not start the match:
+// the clock, the score and "started" are untouched. Anything else entered
+// afterwards (the clock starting, for example) ends the call too.
+export interface CallStartEntry extends EntryBase {
+  kind: "call_start";
+  side: Side;
+}
+
+export interface CallEndEntry extends EntryBase {
+  kind: "call_end";
+}
+
 // How a match ended when it did not simply run its course.
 //   forfeit:          "side" did not appear, so the opponent wins.
 //   couldNotContinue: "side" could not carry on. The rule set says who wins.
@@ -133,12 +147,35 @@ export interface ResultEntry extends EntryBase {
 }
 
 export type ScoringEntry = HitEntry | DoubleEntry | NoExchangeEntry | RingOutEntry | PenaltyEntry;
-export type LogEntry = ScoringEntry | UndoEntry | ClockEntry | ClockSetEntry | HoldEntry | ResultEntry | ReopenEntry;
+export type LogEntry =
+  | ScoringEntry
+  | UndoEntry
+  | ClockEntry
+  | ClockSetEntry
+  | HoldEntry
+  | CallStartEntry
+  | CallEndEntry
+  | ResultEntry
+  | ReopenEntry;
 
 export const SCORING_KINDS = ["hit", "double", "no_exchange", "ring_out", "penalty"] as const;
 
 export function isScoringEntry(entry: LogEntry): entry is ScoringEntry {
   return (SCORING_KINDS as readonly string[]).includes(entry.kind);
+}
+
+// Final call entries are about a fighter who has not appeared. They never
+// start a match.
+export function isCallEntry(entry: { kind: string }): entry is CallStartEntry | CallEndEntry {
+  return entry.kind === "call_start" || entry.kind === "call_end";
+}
+
+// A final call that is under way. "at" is when it began, on the caller's
+// clock, or null if that is not known.
+export interface CallState {
+  id: string;
+  side: Side;
+  at: number | null;
 }
 
 export interface Points {
@@ -210,6 +247,9 @@ export interface MatchState {
   finish: Outcome | null;
   // True while a medical hold is on. Scoring waits until it ends.
   onHold: boolean;
+  // The final call under way for a fighter who is not at the ring, or null.
+  // Only ever set before the match has started.
+  call: CallState | null;
   // True once the scorekeeper has confirmed the result.
   confirmed: boolean;
   // The confirmed result. Only set when confirmed is true.
@@ -376,6 +416,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
   let readingMs = 0;
   let started = false;
   let onHold = false;
+  let call: CallState | null = null;
   let clockSet: MatchState["clockSet"] = null;
   // Entries the Undo button can take back, oldest first.
   const undoStack: string[] = [];
@@ -395,7 +436,19 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
   };
 
   for (const entry of live) {
+    // A final call does not start the match or touch the clock.
+    if (entry.kind === "call_start") {
+      if (started) problems.push("A final call was made after the match had started. It was ignored.");
+      else call = { id: entry.id, side: entry.side, at: entry.at ?? null };
+      continue;
+    }
+    if (entry.kind === "call_end") {
+      call = null;
+      continue;
+    }
     started = true;
+    // The match is under way, so the fighter who was called has arrived.
+    call = null;
     const skipped = entry.kind === "undo" || (entry.kind === "clock_set" && voided.has(entry.id));
     if (!skipped) readingMs = entry.clockMs;
 
@@ -600,6 +653,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
     phase,
     finish,
     onHold: onHold && !confirmed,
+    call: confirmed ? null : call,
     confirmed,
     result: resultEntry ? decideOutcome(rules, resultEntry, score, finish) : null,
     log,
@@ -639,6 +693,13 @@ export function decideOutcome(
     return { reason: "couldNotContinue", winner: leader ?? "draw", side };
   }
   return finish ?? { reason: "endedEarly", winner: leader ?? "draw" };
+}
+
+// When a final call runs out, on the same clock as the call's "at". Null when
+// the rule set gives no set time, or the start of the call is not known.
+export function callEndsAt(rules: RuleSet, call: CallState): number | null {
+  if (call.at === null || rules.noShow.callSeconds === null) return null;
+  return call.at + rules.noShow.callSeconds * 1000;
 }
 
 // What the clock reads at a given moment. "now" must be on the same clock as

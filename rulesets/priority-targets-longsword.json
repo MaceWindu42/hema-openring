@@ -3,7 +3,7 @@
   "formatVersion": 1,
   "kind": "match",
   "id": "priority-targets-longsword",
-  "version": 1,
+  "version": 2,
   "name": "Priority targets longsword",
   "description": "High and low priority targets, one afterblow compared by priority, a 120 second match that also ends on a 7 point lead. Modelled on the published Battle Born VI (2026) longsword rules. Check the organiser's current rules before relying on it.",
   "notes": "",
@@ -85,7 +85,7 @@
     "winner": "refereeChooses"
   },
   "noShow": {
-    "callSeconds": null
+    "callSeconds": 60
   },
   "minimumScore": 0
 }

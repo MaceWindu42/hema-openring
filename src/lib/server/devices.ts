@@ -66,10 +66,16 @@ export async function registerDevice(
   return { device, isNew: true };
 }
 
+// Sets what a screen is.
+//
+// Choosing a ring normally replaces whatever the screen was before: a ring
+// station is one ring. "keepOthers" adds the ring instead, so that one
+// computer can run several rings in several browser windows. That is how the
+// links on the organiser's desk open a ring "on this computer".
 export async function claimRole(
   db: Db,
   device: Device,
-  input: { role: "ring" | "overview" | "none"; ringNumber?: number },
+  input: { role: "ring" | "overview" | "none"; ringNumber?: number; keepOthers?: boolean },
 ): Promise<Device> {
   const tournament = await getTournament(db);
   if (!tournament) throw new HttpError(409, "The event has not been set up yet.");
@@ -78,15 +84,33 @@ export async function claimRole(
     if (!Number.isInteger(ringNumber) || ringNumber < 1 || ringNumber > tournament.ringCount) {
       throw new HttpError(400, "There is no ring with that number. Ask the organiser how many rings are set.");
     }
-    return db.device.update({
-      where: { id: device.id },
-      data: { role: "ring", ringNumber, claimedAt: new Date(), lastSeenAt: new Date() },
+    const now = new Date();
+    return db.$transaction(async (tx) => {
+      if (!input.keepOthers) await tx.deviceRing.deleteMany({ where: { deviceId: device.id, ringNumber: { not: ringNumber } } });
+      await tx.deviceRing.upsert({
+        where: { deviceId_ringNumber: { deviceId: device.id, ringNumber } },
+        create: { deviceId: device.id, ringNumber, claimedAt: now, lastSeenAt: now },
+        update: { claimedAt: now, lastSeenAt: now },
+      });
+      return tx.device.update({
+        where: { id: device.id },
+        data: { role: "ring", ringNumber, claimedAt: now, lastSeenAt: now },
+      });
     });
   }
-  return db.device.update({
-    where: { id: device.id },
-    data: { role: input.role, ringNumber: null, claimedAt: input.role === "overview" ? new Date() : null },
+  return db.$transaction(async (tx) => {
+    await tx.deviceRing.deleteMany({ where: { deviceId: device.id } });
+    return tx.device.update({
+      where: { id: device.id },
+      data: { role: input.role, ringNumber: null, claimedAt: input.role === "overview" ? new Date() : null },
+    });
   });
+}
+
+// Every ring a device is set as, lowest first.
+export async function ringsOf(db: Db, deviceId: string): Promise<number[]> {
+  const claims = await db.deviceRing.findMany({ where: { deviceId }, orderBy: { ringNumber: "asc" } });
+  return claims.map((claim) => claim.ringNumber);
 }
 
 // What a screen needs to know about itself when it starts up.
@@ -104,6 +128,7 @@ export async function deviceInfo(db: Db, request: Request): Promise<DeviceInfo> 
     };
   }
   const [device, organiser] = await Promise.all([deviceFromRequest(request), organiserFromRequest(request)]);
+  const ringNumbers = device && device.role === "ring" ? await ringsOf(db, device.id) : [];
   return {
     setUp: true,
     tournamentName: tournament.name,
@@ -116,6 +141,7 @@ export async function deviceInfo(db: Db, request: Request): Promise<DeviceInfo> 
           label: device.label,
           role: device.role as "none" | "ring" | "overview",
           ringNumber: device.ringNumber,
+          ringNumbers,
         }
       : null,
     serverNow: Date.now(),

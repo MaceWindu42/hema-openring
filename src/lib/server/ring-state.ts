@@ -1,11 +1,14 @@
 // Reads a ring's matches from the data file and works out what its screens
 // should show. Scores are always worked out here from the stored exchanges.
-import type { Exchange } from "@/generated/prisma/client";
+import type { Exchange, Prisma } from "@/generated/prisma/client";
+import { busyFighter, pickCurrent, waitingForText, type Busy } from "@/lib/queue";
 import {
   CLOCK_NOTICE_MS,
   DEVICE_ONLINE_MS,
   RING_SPLASH_MS,
+  type BoardMatch,
   type BoardState,
+  type CallInfo,
   type FighterInfo,
   type LastResult,
   type RingSnapshot,
@@ -13,12 +16,20 @@ import {
 } from "@/lib/ring-types";
 import { describeFinish, describeScored, formatClock } from "@/lib/scoring/describe";
 import { parseRuleSet, RECORDING_LEVELS, type RecordingLevel, type RuleSet } from "@/lib/scoring/ruleset-schema";
-import { computeMatchState, type FinishReason, type LogEntry, type Side, type Winner } from "@/lib/scoring/score";
+import {
+  callEndsAt,
+  computeMatchState,
+  type FinishReason,
+  type LogEntry,
+  type MatchState,
+  type Side,
+  type Winner,
+} from "@/lib/scoring/score";
 import { getTournament } from "./auth";
 import type { DbOrTx } from "./db";
 
 // How many waiting matches a scorekeeper is sent, so it can carry on offline.
-const UPCOMING = 6;
+const UPCOMING = 8;
 
 export function rulesFromConfig(config: string): RuleSet {
   const parsed = parseRuleSet(JSON.parse(config));
@@ -41,58 +52,195 @@ export function toLogEntry(row: Pick<Exchange, "data" | "occurredAt">): LogEntry
 
 const fighter = (row: { name: string; club: string }): FighterInfo => ({ name: row.name, club: row.club });
 
-// A plain message if either fighter of a match is in a live match on another
-// ring, or null if both are free. A match is live once it has started and
-// until its result is confirmed.
-export async function liveClash(db: DbOrTx, matchId: string): Promise<string | null> {
-  const match = await db.match.findUnique({ where: { id: matchId }, select: { redFighterId: true, blueFighterId: true, ringId: true } });
-  if (!match) return null;
-  const people = [match.redFighterId, match.blueFighterId];
-  const other = await db.match.findFirst({
-    where: {
-      id: { not: matchId },
-      ringId: { not: match.ringId },
-      status: "queued",
-      startedAt: { not: null },
-      OR: [{ redFighterId: { in: people } }, { blueFighterId: { in: people } }],
-    },
-    include: { ring: true, red: true, blue: true },
+// ---------------------------------------------------------------------------
+// Who is fighting right now
+// ---------------------------------------------------------------------------
+
+// Everyone in a live match: person id to the rings they are fighting on. A
+// match is live once it has started and until its result is confirmed.
+export async function loadLiveFighters(db: DbOrTx): Promise<Map<string, number[]>> {
+  const rows = await db.match.findMany({
+    where: { status: "queued", startedAt: { not: null } },
+    select: { redFighterId: true, blueFighterId: true, ring: { select: { number: true } } },
   });
-  if (!other) return null;
-  const busy = people.includes(other.redFighterId) ? other.red : other.blue;
-  return `${busy.name} is in a match on ring ${other.ring.number} that has not finished. Confirm that result first, or ask the organiser to check the match list.`;
+  const live = new Map<string, number[]>();
+  for (const row of rows) {
+    for (const personId of [row.redFighterId, row.blueFighterId]) {
+      const rings = live.get(personId) ?? [];
+      if (!rings.includes(row.ring.number)) rings.push(row.ring.number);
+      live.set(personId, rings);
+    }
+  }
+  return live;
 }
 
-export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Date.now()): Promise<RingSnapshot | null> {
+// The fighter of a match who is in a live match on another ring, if either
+// is. "only" limits the check to one of the two fighters.
+export async function busyInMatch(db: DbOrTx, matchId: string, only?: Side): Promise<Busy | null> {
+  const match = await db.match.findUnique({
+    where: { id: matchId },
+    select: { red: { select: { id: true, name: true } }, blue: { select: { id: true, name: true } }, ring: { select: { number: true } } },
+  });
+  if (!match) return null;
+  const live = await loadLiveFighters(db);
+  if (!only) return busyFighter(match, match.ring.number, live);
+  const elsewhere = (live.get(match[only].id) ?? []).filter((number) => number !== match.ring.number);
+  return elsewhere.length > 0 ? { side: only, name: match[only].name, ringNumber: Math.min(...elsewhere) } : null;
+}
+
+// A plain message if either fighter of a match is in a live match on another
+// ring, or null if both are free.
+export async function liveClash(db: DbOrTx, matchId: string): Promise<string | null> {
+  const busy = await busyInMatch(db, matchId);
+  if (!busy) return null;
+  return `${busy.name} is in a match on ring ${busy.ringNumber} that has not finished, so this match cannot start yet. It keeps its place and comes back as soon as both fighters are free.`;
+}
+
+// ---------------------------------------------------------------------------
+// A ring's list of undecided matches
+// ---------------------------------------------------------------------------
+
+export const queuedInclude = {
+  event: true,
+  red: true,
+  blue: true,
+  ruleSet: true,
+  ring: true,
+  exchanges: { orderBy: { seq: "asc" } },
+} satisfies Prisma.MatchInclude;
+
+export type QueuedRow = Prisma.MatchGetPayload<{ include: typeof queuedInclude }>;
+
+export const queuedOrder = [{ position: "asc" }, { createdAt: "asc" }] satisfies Prisma.MatchOrderByWithRelationInput[];
+
+export interface RingQueue {
+  ringNumber: number;
+  // The ring's undecided matches in their listed order.
+  rows: QueuedRow[];
+  // The fighter keeping a match from starting, by match id.
+  busy: Map<string, Busy>;
+  // The match the ring is on or should start next. See src/lib/queue.ts.
+  current: QueuedRow | null;
+  // Every other undecided match, in order.
+  waiting: QueuedRow[];
+  // Matches passed over for now because a fighter is busy elsewhere.
+  skippedIds: Set<string>;
+}
+
+export function arrangeQueue(ringNumber: number, rows: QueuedRow[], live: ReadonlyMap<string, readonly number[]>): RingQueue {
+  const busy = new Map<string, Busy>();
+  for (const row of rows) {
+    if (row.startedAt !== null) continue;
+    const found = busyFighter(row, ringNumber, live);
+    if (found) busy.set(row.id, found);
+  }
+  const pick = pickCurrent(rows.map((row) => ({ id: row.id, started: row.startedAt !== null, busy: busy.get(row.id) ?? null })));
+  return {
+    ringNumber,
+    rows,
+    busy,
+    current: rows.find((row) => row.id === pick.currentId) ?? null,
+    waiting: rows.filter((row) => row.id !== pick.currentId),
+    skippedIds: new Set(pick.skippedIds),
+  };
+}
+
+// What to say when the first match in a ring's list had to be passed over.
+export function waitingForLine(queue: RingQueue): string | null {
+  const first = queue.rows.find((row) => queue.skippedIds.has(row.id));
+  const busy = first ? queue.busy.get(first.id) : undefined;
+  return busy ? waitingForText(busy) : null;
+}
+
+// The final call under way in a match, with the times on the server's clock.
+export function callInfo(rules: RuleSet, state: MatchState, names: { red: string; blue: string }): CallInfo | null {
+  if (!state.call || state.started) return null;
+  return {
+    side: state.call.side,
+    name: names[state.call.side],
+    startedAt: state.call.at ?? 0,
+    endsAt: callEndsAt(rules, state.call),
+  };
+}
+
+// Whether a ring's scorekeeper has been heard from lately, and whether a
+// screen has only just claimed the ring.
+export interface RingLink {
+  // Null when no screen has claimed the ring.
+  connected: boolean | null;
+  splashUntil: number | null;
+}
+
+export async function loadRingLinks(db: DbOrTx, codeEpoch: number, now: number): Promise<Map<number, RingLink>> {
+  const claims = await db.deviceRing.findMany({ where: { device: { codeEpoch } } });
+  const links = new Map<number, RingLink>();
+  for (const claim of claims) {
+    const link = links.get(claim.ringNumber) ?? { connected: false, splashUntil: null };
+    if (now - claim.lastSeenAt.getTime() < DEVICE_ONLINE_MS) link.connected = true;
+    const until = claim.claimedAt.getTime() + RING_SPLASH_MS;
+    if (until > now && (link.splashUntil === null || until > link.splashUntil)) link.splashUntil = until;
+    links.set(claim.ringNumber, link);
+  }
+  return links;
+}
+
+function lastResultFrom(
+  finished: Prisma.MatchGetPayload<{ include: { red: true; blue: true; ruleSet: true } }> | null,
+): LastResult | null {
+  if (!finished || !finished.winner) return null;
+  const reason = (finished.endReason ?? "endedEarly") as FinishReason;
+  return {
+    matchId: finished.id,
+    reason,
+    finishedAt: (finished.finishedAt ?? new Date(0)).getTime(),
+    red: fighter(finished.red),
+    blue: fighter(finished.blue),
+    score: { red: finished.redScore ?? 0, blue: finished.blueScore ?? 0 },
+    winner: finished.winner as Winner,
+    text: describeFinish(
+      rulesFromConfig(finished.ruleSet.config),
+      { reason, winner: finished.winner as Winner, side: (finished.endSide ?? undefined) as Side | undefined },
+      { red: finished.red.name, blue: finished.blue.name },
+    ),
+  };
+}
+
+async function loadRing(db: DbOrTx, ringNumber: number) {
   const tournament = await getTournament(db);
   if (!tournament || ringNumber < 1 || ringNumber > tournament.ringCount) return null;
   const ring = await db.ring.findUnique({
     where: { tournamentId_number: { tournamentId: tournament.id, number: ringNumber } },
   });
   if (!ring) return null;
-
-  const [rows, waitingCount, finished] = await Promise.all([
-    db.match.findMany({
-      where: { ringId: ring.id, status: "queued" },
-      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-      take: UPCOMING,
-      include: { event: true, red: true, blue: true, ruleSet: true, exchanges: { orderBy: { seq: "asc" } } },
-    }),
-    db.match.count({ where: { ringId: ring.id, status: "queued" } }),
+  const [rows, finished, live] = await Promise.all([
+    db.match.findMany({ where: { ringId: ring.id, status: "queued" }, orderBy: queuedOrder, include: queuedInclude }),
     db.match.findFirst({
       where: { ringId: ring.id, status: "finished" },
-      orderBy: { finishedAt: "desc" },
+      // Newest first. Two results confirmed in the same instant go by their
+      // place in the list.
+      orderBy: [{ finishedAt: "desc" }, { position: "desc" }],
       include: { red: true, blue: true, ruleSet: true },
     }),
+    loadLiveFighters(db),
   ]);
+  return { tournament, queue: arrangeQueue(ringNumber, rows, live), lastResult: lastResultFrom(finished) };
+}
 
-  // Warn the scorekeeper before they start a match whose fighter is still
-  // in a live match on another ring.
-  const first = rows[0];
-  const blockedReason = first && first.startedAt === null ? await liveClash(db, first.id) : null;
+// ---------------------------------------------------------------------------
+// The scorekeeper's picture of a ring
+// ---------------------------------------------------------------------------
+
+export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Date.now()): Promise<RingSnapshot | null> {
+  const loaded = await loadRing(db, ringNumber);
+  if (!loaded) return null;
+  const { tournament, queue, lastResult } = loaded;
+
+  // Every match that has started, and the next few that have not, in order.
+  let unstarted = 0;
+  const sent = queue.rows.filter((row) => row.startedAt !== null || unstarted++ < UPCOMING);
 
   const ruleSets: Record<string, RuleSet> = {};
-  const matches: SnapshotMatch[] = rows.map((row) => {
+  const matches: SnapshotMatch[] = sent.map((row) => {
     if (!ruleSets[row.ruleSetId]) ruleSets[row.ruleSetId] = rulesFromConfig(row.ruleSet.config);
     return {
       id: row.id,
@@ -102,31 +250,9 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
       red: fighter(row.red),
       blue: fighter(row.blue),
       entries: row.exchanges.map(toLogEntry),
+      busy: queue.busy.get(row.id) ?? null,
     };
   });
-
-  let lastResult: LastResult | null = null;
-  if (finished && finished.winner) {
-    const names = { red: finished.red.name, blue: finished.blue.name };
-    lastResult = {
-      matchId: finished.id,
-      reason: (finished.endReason ?? "endedEarly") as FinishReason,
-      finishedAt: (finished.finishedAt ?? new Date(0)).getTime(),
-      red: fighter(finished.red),
-      blue: fighter(finished.blue),
-      score: { red: finished.redScore ?? 0, blue: finished.blueScore ?? 0 },
-      winner: finished.winner as Winner,
-      text: describeFinish(
-        rulesFromConfig(finished.ruleSet.config),
-        {
-          reason: (finished.endReason ?? "endedEarly") as FinishReason,
-          winner: finished.winner as Winner,
-          side: (finished.endSide ?? undefined) as Side | undefined,
-        },
-        names,
-      ),
-    };
-  }
 
   return {
     serverNow: now,
@@ -134,73 +260,68 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
     ringNumber,
     ruleSets,
     matches,
-    waitingCount,
+    waitingCount: queue.rows.length,
     lastResult,
-    blockedReason,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The scoreboard's picture of a ring
+// ---------------------------------------------------------------------------
+
+export function boardMatch(row: QueuedRow, now: number): BoardMatch {
+  const rules = rulesFromConfig(row.ruleSet.config);
+  const state = computeMatchState(rules, row.exchanges.map(toLogEntry));
+  const names = { red: row.red.name, blue: row.blue.name };
+  const timeLimitMs = rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000;
+  // Tell both corners when the clock was adjusted, in the same terms the
+  // scoreboard's clock uses (time left when there is a limit).
+  let clockNotice: { text: string; until: number } | null = null;
+  if (state.clockSet && state.clockSet.at !== null && state.clockSet.at + CLOCK_NOTICE_MS > now) {
+    const shown = timeLimitMs === null ? state.clockSet.toMs : Math.max(0, timeLimitMs - state.clockSet.toMs);
+    clockNotice = { text: `Clock set to ${formatClock(shown)}`, until: state.clockSet.at + CLOCK_NOTICE_MS };
+  }
+  return {
+    id: row.id,
+    division: row.event.name,
+    red: fighter(row.red),
+    blue: fighter(row.blue),
+    started: state.started,
+    score: state.score,
+    doubles: state.doubles,
+    penalties: {
+      red: { calls: state.penalties.red.calls, lastLabel: state.penalties.red.lastLabel },
+      blue: { calls: state.penalties.blue.calls, lastLabel: state.penalties.blue.lastLabel },
+    },
+    clock: state.clock,
+    timeLimitMs,
+    clockNotice,
+    lastExchange: state.last ? describeScored(rules, state.last) : null,
+    finishText: state.finish ? describeFinish(rules, state.finish, names) : null,
+    phase: state.phase,
+    onHold: state.onHold,
+    call: callInfo(rules, state, names),
   };
 }
 
 export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.now()): Promise<BoardState | null> {
-  const snapshot = await loadRingSnapshot(db, ringNumber, now);
-  if (!snapshot) return null;
-  const tournament = await getTournament(db);
-  const devices = await db.device.findMany({
-    where: { role: "ring", ringNumber, codeEpoch: tournament?.codeEpoch ?? -1 },
-  });
+  const loaded = await loadRing(db, ringNumber);
+  if (!loaded) return null;
+  const { tournament, queue, lastResult } = loaded;
+  const link = (await loadRingLinks(db, tournament.codeEpoch, now)).get(ringNumber) ?? { connected: null, splashUntil: null };
 
-  let splashUntil: number | null = null;
-  for (const device of devices) {
-    if (!device.claimedAt) continue;
-    const until = device.claimedAt.getTime() + RING_SPLASH_MS;
-    if (until > now && (splashUntil === null || until > splashUntil)) splashUntil = until;
-  }
-  const scorekeeperConnected = devices.length
-    ? devices.some((device) => now - device.lastSeenAt.getTime() < DEVICE_ONLINE_MS)
-    : null;
-
-  const [first, second] = snapshot.matches;
-  let current: BoardState["current"] = null;
-  if (first) {
-    const rules = snapshot.ruleSets[first.ruleSetId];
-    const state = computeMatchState(rules, first.entries);
-    const timeLimitMs = rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000;
-    // Tell both corners when the clock was adjusted, in the same terms the
-    // scoreboard's clock uses (time left when there is a limit).
-    let clockNotice: { text: string; until: number } | null = null;
-    if (state.clockSet && state.clockSet.at !== null && state.clockSet.at + CLOCK_NOTICE_MS > now) {
-      const shown = timeLimitMs === null ? state.clockSet.toMs : Math.max(0, timeLimitMs - state.clockSet.toMs);
-      clockNotice = { text: `Clock set to ${formatClock(shown)}`, until: state.clockSet.at + CLOCK_NOTICE_MS };
-    }
-    current = {
-      id: first.id,
-      division: first.division,
-      red: first.red,
-      blue: first.blue,
-      started: state.started,
-      score: state.score,
-      doubles: state.doubles,
-      penalties: {
-        red: { calls: state.penalties.red.calls, lastLabel: state.penalties.red.lastLabel },
-        blue: { calls: state.penalties.blue.calls, lastLabel: state.penalties.blue.lastLabel },
-      },
-      clock: state.clock,
-      timeLimitMs,
-      clockNotice,
-      lastExchange: state.last ? describeScored(rules, state.last) : null,
-      finishText: state.finish ? describeFinish(rules, state.finish, { red: first.red.name, blue: first.blue.name }) : null,
-      phase: state.phase,
-      onHold: state.onHold,
-    };
-  }
+  // On deck: the next match after the current one that could start.
+  const onDeck = queue.waiting.find((row) => !queue.busy.has(row.id)) ?? null;
 
   return {
     serverNow: now,
-    tournamentName: snapshot.tournamentName,
+    tournamentName: tournament.name,
     ringNumber,
-    splashUntil,
-    scorekeeperConnected,
-    current,
-    onDeck: second ? { division: second.division, red: second.red, blue: second.blue } : null,
-    lastResult: snapshot.lastResult,
+    splashUntil: link.splashUntil,
+    scorekeeperConnected: link.connected,
+    current: queue.current ? boardMatch(queue.current, now) : null,
+    onDeck: onDeck ? { division: onDeck.event.name, red: fighter(onDeck.red), blue: fighter(onDeck.blue) } : null,
+    lastResult,
+    waitingFor: waitingForLine(queue),
   };
 }

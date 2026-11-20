@@ -158,3 +158,113 @@ body {
     animation: none;
   }
 }
+
+/*
+  The overview screen (a TV across the hall).
+
+  Each ring panel sets its own type sizes from its own width and height, so
+  the same panel reads as large as it can whether it is alone on the screen
+  or one of nine. A panel that is taller than it is wide stacks red, clock
+  and blue. A wide one puts them side by side.
+*/
+.ov-panel {
+  container-type: size;
+  container-name: ovpanel;
+}
+.ov-inner {
+  --ov-xl: min(17cqh, 30cqw);
+  --ov-clock: min(8.5cqh, 16cqw);
+  --ov-l: min(5.4cqh, 9cqw);
+  --ov-m: min(3.8cqh, 6.4cqw);
+  --ov-s: min(2.7cqh, 4.6cqw);
+  --ov-gap: min(1.4cqh, 2.4cqw);
+  gap: var(--ov-gap);
+  padding: var(--ov-gap);
+}
+.ov-fighters {
+  display: grid;
+  gap: var(--ov-gap);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.ov-next-pair {
+  display: grid;
+  gap: var(--ov-gap);
+  grid-template-columns: minmax(0, 1fr);
+}
+@container ovpanel (min-aspect-ratio: 11/10) {
+  .ov-inner {
+    --ov-xl: min(38cqh, 17cqw);
+    --ov-clock: min(19cqh, 9.5cqw);
+    --ov-l: min(10.5cqh, 5.2cqw);
+    --ov-m: min(7.4cqh, 3.7cqw);
+    --ov-s: min(5.2cqh, 2.6cqw);
+    --ov-gap: min(2.6cqh, 1.4cqw);
+  }
+  .ov-fighters {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .ov-next-pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+/* A list of matches (the "Up next" page) wants more, smaller lines. */
+.ov-inner.ov-list {
+  --ov-l: min(9cqh, 9cqw);
+  --ov-m: min(5.6cqh, 4.6cqw);
+  --ov-s: min(4cqh, 3.3cqw);
+}
+.ov-xl {
+  font-size: var(--ov-xl);
+}
+.ov-clock {
+  font-size: var(--ov-clock);
+}
+.ov-l {
+  font-size: var(--ov-l);
+}
+.ov-m {
+  font-size: var(--ov-m);
+}
+.ov-s {
+  font-size: var(--ov-s);
+}
+.ov-block {
+  border-radius: calc(var(--ov-gap) * 1.2);
+  padding: calc(var(--ov-gap) * 0.8) var(--ov-gap);
+}
+.ov-called {
+  outline-style: solid;
+  outline-width: calc(var(--ov-gap) * 0.6);
+}
+.ov-dot {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: 0.3em;
+  border-radius: 9999px;
+  vertical-align: baseline;
+}
+
+/* A new page or announcement fades in. Nothing more. */
+@keyframes ov-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.ov-page {
+  animation: ov-in 0.5s ease-out both;
+}
+.ov-announce {
+  animation: ov-in 0.4s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ov-page,
+  .ov-announce {
+    animation: none;
+  }
+}

@@ -1,7 +1,8 @@
 // Shapes of the data that travels between the server and the ring screens.
 // No server-only imports: used by pages in the browser as well.
+import type { Busy } from "./queue";
 import type { RecordingLevel, RuleSet } from "./scoring/ruleset-schema";
-import type { FinishReason, LogEntry, Points, Winner } from "./scoring/score";
+import type { FinishReason, LogEntry, Points, Side, Winner } from "./scoring/score";
 
 export interface FighterInfo {
   name: string;
@@ -23,6 +24,20 @@ export interface SnapshotMatch {
   blue: FighterInfo;
   // What the server has stored for this match, in order. "at" is server time.
   entries: LogEntry[];
+  // Set while the match cannot start because one of its fighters is in a
+  // live match on another ring. A picture saved on a device by an older
+  // version does not have this.
+  busy?: Busy | null;
+}
+
+// The final call under way for a fighter who is not at the ring. The times
+// are on the server's clock. "endsAt" is null when the rule set gives the
+// call no set length.
+export interface CallInfo {
+  side: Side;
+  name: string;
+  startedAt: number;
+  endsAt: number | null;
 }
 
 export interface LastResult {
@@ -46,15 +61,14 @@ export interface RingSnapshot {
   tournamentName: string;
   ringNumber: number;
   ruleSets: Record<string, RuleSet>;
-  // Matches still to be decided, in order. The first is the one on now.
+  // Matches still to be decided, in their listed order: every match that has
+  // started, and the next few that have not. Which one the ring is on is
+  // worked out from this list by src/lib/queue.ts.
   matches: SnapshotMatch[];
   // How many matches are still to be decided in total (the list above is cut
   // short when the queue is long).
   waitingCount: number;
   lastResult: LastResult | null;
-  // Set when the match on now cannot start yet, with the reason in plain
-  // words: one of its fighters is still in a live match on another ring.
-  blockedReason: string | null;
 }
 
 export type EntryVerdict =
@@ -87,6 +101,8 @@ export interface BoardMatch {
   phase: "regular" | "overtime" | "suddenDeath";
   // True while a medical hold is on.
   onHold: boolean;
+  // The final call under way for one of the fighters, before the match.
+  call: CallInfo | null;
 }
 
 // Everything a scoreboard shows. Worked out on the server so the scoreboard
@@ -104,6 +120,10 @@ export interface BoardState {
   current: BoardMatch | null;
   onDeck: { division: string; red: FighterInfo; blue: FighterInfo } | null;
   lastResult: LastResult | null;
+  // Set when the ring's next listed match is being passed over because a
+  // fighter is busy on another ring, as in "Waiting for Rowan Pike, fighting
+  // on ring 2".
+  waitingFor: string | null;
 }
 
 export interface DeviceInfo {
@@ -114,7 +134,10 @@ export interface DeviceInfo {
   // the organiser is signed in on it).
   admitted: boolean;
   organiser: boolean;
-  device: { id: string; label: string; role: "none" | "ring" | "overview"; ringNumber: number | null } | null;
+  // "ringNumber" is the ring the screen goes back to at start-up.
+  // "ringNumbers" is every ring it is set as, which is more than one only
+  // when one computer runs several rings in several windows.
+  device: { id: string; label: string; role: "none" | "ring" | "overview"; ringNumber: number | null; ringNumbers: number[] } | null;
   serverNow: number;
 }
 

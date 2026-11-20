@@ -3,7 +3,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Scorekeeper } from "@/components/scorekeeper/Scorekeeper";
-import { getTournament } from "@/lib/server/auth";
+import { deviceHasRing, getTournament } from "@/lib/server/auth";
 import { deviceFromCookies } from "@/lib/server/auth-pages";
 import { getDb } from "@/lib/server/db";
 
@@ -17,11 +17,12 @@ export default async function ScorePage({ params }: { params: Promise<{ ring: st
   const { ring } = await params;
   if (!/^[1-9][0-9]?$/.test(ring)) notFound();
   const ringNumber = Number(ring);
-  const tournament = await getTournament(await getDb());
+  const db = await getDb();
+  const tournament = await getTournament(db);
   if (!tournament) redirect("/setup");
   if (ringNumber > tournament.ringCount) notFound();
   const device = await deviceFromCookies();
   if (!device) redirect(`/start?ring=${ringNumber}`);
-  if (device.role !== "ring" || device.ringNumber !== ringNumber) redirect("/start?change=1");
+  if (device.role !== "ring" || !(await deviceHasRing(db, device.id, ringNumber))) redirect("/start?change=1");
   return <Scorekeeper ringNumber={ringNumber} />;
 }

@@ -40,8 +40,13 @@ export default async function Home() {
               Ring {number}
             </Link>
           ))}
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Link href="/overview" className="btn min-h-16 text-lg">
-            Overview
+            Overview screen: every ring at once
+          </Link>
+          <Link href="/live" className="btn min-h-16 text-lg">
+            Live page for phones
           </Link>
         </div>
       </section>

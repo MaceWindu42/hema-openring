@@ -5,6 +5,7 @@
 // moving on to the next match.
 //
 // No server-only imports: this runs in the browser.
+import { pickCurrent, type Busy } from "./queue";
 import type { RingSnapshot, SnapshotMatch, WireEntry } from "./ring-types";
 import type { RuleSet } from "./scoring/ruleset-schema";
 import { computeMatchState, type LogEntry, type MatchState } from "./scoring/score";
@@ -20,11 +21,18 @@ export interface CurrentMatch {
 
 export interface RingView {
   current: CurrentMatch | null;
-  // The matches after the current one, in order.
+  // The other undecided matches, in their listed order. A match that was
+  // passed over keeps its place here.
   upcoming: SnapshotMatch[];
+  // Matches listed ahead of the current one that cannot start yet, because a
+  // fighter is in a live match on another ring. When nothing at all can
+  // start, every waiting match is here and "current" is null.
+  skipped: { match: SnapshotMatch; busy: Busy }[];
   // Matches this device has finished that the server has not heard about yet.
   finishedHere: number;
 }
+
+const EMPTY: RingView = { current: null, upcoming: [], skipped: [], finishedHere: 0 };
 
 // offsetMs is the server's clock minus this device's clock.
 export function mergeEntries(match: SnapshotMatch, pending: readonly WireEntry[], offsetMs: number): LogEntry[] {
@@ -43,26 +51,44 @@ export function mergeEntries(match: SnapshotMatch, pending: readonly WireEntry[]
   return [...fromServer, ...waiting];
 }
 
-export function buildRingView(snapshot: RingSnapshot | null, pending: readonly WireEntry[], offsetMs: number): RingView {
-  if (!snapshot) return { current: null, upcoming: [], finishedHere: 0 };
+// "offline" is true while this device cannot reach the server. See
+// pickCurrent in queue.ts for what that changes.
+export function buildRingView(
+  snapshot: RingSnapshot | null,
+  pending: readonly WireEntry[],
+  offsetMs: number,
+  options: { offline?: boolean } = {},
+): RingView {
+  if (!snapshot) return EMPTY;
   let finishedHere = 0;
-  for (let index = 0; index < snapshot.matches.length; index++) {
-    const match = snapshot.matches[index];
+  const open: CurrentMatch[] = [];
+  for (const match of snapshot.matches) {
     const rules = snapshot.ruleSets[match.ruleSetId];
     if (!rules) continue;
     const entries = mergeEntries(match, pending, offsetMs);
     const state = computeMatchState(rules, entries);
     // A match whose result was confirmed on this device is done, even if the
     // server does not know yet. Move on to the next one.
-    if (state.confirmed) {
-      finishedHere += 1;
-      continue;
-    }
-    return {
-      current: { match, rules, entries, state },
-      upcoming: snapshot.matches.slice(index + 1),
-      finishedHere,
-    };
+    if (state.confirmed) finishedHere += 1;
+    else open.push({ match, rules, entries, state });
   }
-  return { current: null, upcoming: [], finishedHere };
+
+  const pick = pickCurrent(
+    open.map((item) => ({
+      id: item.match.id,
+      // Started here counts too, even if the server has not heard yet.
+      started: item.state.started,
+      busy: item.state.started ? null : (item.match.busy ?? null),
+    })),
+    options,
+  );
+  const skippedIds = new Set(pick.skippedIds);
+  return {
+    current: open.find((item) => item.match.id === pick.currentId) ?? null,
+    upcoming: open.filter((item) => item.match.id !== pick.currentId).map((item) => item.match),
+    skipped: open
+      .filter((item) => skippedIds.has(item.match.id) && item.match.busy)
+      .map((item) => ({ match: item.match, busy: item.match.busy as Busy })),
+    finishedHere,
+  };
 }
