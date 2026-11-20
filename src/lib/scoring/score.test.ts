@@ -15,20 +15,20 @@ import { CAP_AND_DEDUCT, SUDDEN_DEATH } from "./test-rulesets";
 let counter = 0;
 const nextId = () => `e${++counter}`;
 const hit = (side: Side, scoreId: string, extra: Partial<LogEntry> = {}): LogEntry =>
-  ({ id: nextId(), kind: "hit", side, scoreId, clockMs: 10_000, ...extra }) as LogEntry;
+  ({ id: nextId(), kind: "hit", side, targetId: scoreId, clockMs: 10_000, ...extra }) as LogEntry;
 const afterblow = (side: Side, scoreId: string, afterTarget: string | null, clockMs = 10_000): LogEntry => ({
   id: nextId(),
   kind: "hit",
   side,
-  scoreId,
-  afterblow: { targetId: afterTarget },
+  targetId: scoreId,
+  afterblow: afterTarget ? { targetId: afterTarget } : {},
   clockMs,
 });
 const double = (redTargetId: string | null, blueTargetId: string | null): LogEntry => ({
   id: nextId(),
   kind: "double",
-  redTargetId,
-  blueTargetId,
+  red: redTargetId ? { targetId: redTargetId } : undefined,
+  blue: blueTargetId ? { targetId: blueTargetId } : undefined,
   clockMs: 10_000,
 });
 const noExchange = (): LogEntry => ({ id: nextId(), kind: "no_exchange", clockMs: 10_000 });
@@ -451,7 +451,9 @@ describe("preview and wording", () => {
 
   it("never uses a long dash in its wording", () => {
     const state = computeMatchState(RULES, [hit("red", "head"), afterblow("blue", "legs", "head"), double("head", "legs"), ringOut("red"), penalty("blue")]);
-    for (const item of state.log) expect(describeScored(RULES, item)).not.toMatch(/—|–/);
+    // Built from character codes so that this file holds no long dash itself.
+    const longDash = new RegExp(`[${String.fromCharCode(0x2014)}${String.fromCharCode(0x2013)}]`);
+    for (const item of state.log) expect(describeScored(RULES, item)).not.toMatch(longDash);
   });
 });
 

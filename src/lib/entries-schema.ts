@@ -16,20 +16,29 @@ const base = {
   createdAt: z.number().finite(),
 };
 
+// What was recorded about a hit: points only, a category, or a target.
+const recorded = {
+  points: z.number().int().min(0).max(99).optional(),
+  categoryId: ref.optional(),
+  targetId: ref.optional(),
+};
+const higher = z.enum(["red", "blue", "equal"]).optional();
+
 export const wireEntrySchema = z.discriminatedUnion("kind", [
   z.strictObject({
     ...base,
+    ...recorded,
     kind: z.literal("hit"),
     side,
-    scoreId: ref,
     modifiers: z.array(ref).max(8).optional(),
-    afterblow: z.strictObject({ targetId: ref.nullable() }).nullable().optional(),
+    afterblow: z.strictObject({ ...recorded, higher }).nullable().optional(),
   }),
   z.strictObject({
     ...base,
     kind: z.literal("double"),
-    redTargetId: ref.nullable().optional(),
-    blueTargetId: ref.nullable().optional(),
+    red: z.strictObject(recorded).optional(),
+    blue: z.strictObject(recorded).optional(),
+    higher,
   }),
   z.strictObject({ ...base, kind: z.literal("no_exchange") }),
   z.strictObject({ ...base, kind: z.literal("ring_out"), side }),
@@ -43,6 +52,12 @@ export const wireEntrySchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...base, kind: z.literal("undo"), undoesId: base.id }),
   z.strictObject({ ...base, kind: z.literal("clock_start") }),
   z.strictObject({ ...base, kind: z.literal("clock_stop") }),
+  z.strictObject({
+    ...base,
+    kind: z.literal("clock_set"),
+    fromMs: base.clockMs,
+    reason: z.string().max(200).optional(),
+  }),
   z.strictObject({ ...base, kind: z.literal("hold_start") }),
   z.strictObject({ ...base, kind: z.literal("hold_end") }),
   z.strictObject({

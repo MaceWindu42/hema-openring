@@ -2,6 +2,7 @@
 // should show. Scores are always worked out here from the stored exchanges.
 import type { Exchange } from "@/generated/prisma/client";
 import {
+  CLOCK_NOTICE_MS,
   DEVICE_ONLINE_MS,
   RING_SPLASH_MS,
   type BoardState,
@@ -10,8 +11,8 @@ import {
   type RingSnapshot,
   type SnapshotMatch,
 } from "@/lib/ring-types";
-import { describeFinish, describeScored } from "@/lib/scoring/describe";
-import { parseRuleSet, type RuleSet } from "@/lib/scoring/ruleset-schema";
+import { describeFinish, describeScored, formatClock } from "@/lib/scoring/describe";
+import { parseRuleSet, RECORDING_LEVELS, type RecordingLevel, type RuleSet } from "@/lib/scoring/ruleset-schema";
 import { computeMatchState, type FinishReason, type LogEntry, type Side, type Winner } from "@/lib/scoring/score";
 import { getTournament } from "./auth";
 import type { DbOrTx } from "./db";
@@ -23,6 +24,15 @@ export function rulesFromConfig(config: string): RuleSet {
   const parsed = parseRuleSet(JSON.parse(config));
   if (!parsed.ok) throw new Error(`A stored rule set is not valid: ${parsed.problems.join(" ")}`);
   return parsed.ruleSet;
+}
+
+// The level a division records at. Falls back to the rule set's own choice
+// if the saved value is not one of the three, or asks for targets the rule
+// set does not list.
+export function recordingLevelFor(saved: string, rules: RuleSet): RecordingLevel {
+  const level = (RECORDING_LEVELS as readonly string[]).includes(saved) ? (saved as RecordingLevel) : rules.recording.level;
+  if (level === "detail" && rules.targets.length === 0) return "priority";
+  return level;
 }
 
 export function toLogEntry(row: Pick<Exchange, "data" | "occurredAt">): LogEntry {
@@ -88,6 +98,7 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
       id: row.id,
       division: row.event.name,
       ruleSetId: row.ruleSetId,
+      recording: recordingLevelFor(row.event.recordingLevel, ruleSets[row.ruleSetId]),
       red: fighter(row.red),
       blue: fighter(row.blue),
       entries: row.exchanges.map(toLogEntry),
@@ -98,6 +109,9 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
   if (finished && finished.winner) {
     const names = { red: finished.red.name, blue: finished.blue.name };
     lastResult = {
+      matchId: finished.id,
+      reason: (finished.endReason ?? "endedEarly") as FinishReason,
+      finishedAt: (finished.finishedAt ?? new Date(0)).getTime(),
       red: fighter(finished.red),
       blue: fighter(finished.blue),
       score: { red: finished.redScore ?? 0, blue: finished.blueScore ?? 0 },
@@ -149,6 +163,14 @@ export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.
   if (first) {
     const rules = snapshot.ruleSets[first.ruleSetId];
     const state = computeMatchState(rules, first.entries);
+    const timeLimitMs = rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000;
+    // Tell both corners when the clock was adjusted, in the same terms the
+    // scoreboard's clock uses (time left when there is a limit).
+    let clockNotice: { text: string; until: number } | null = null;
+    if (state.clockSet && state.clockSet.at !== null && state.clockSet.at + CLOCK_NOTICE_MS > now) {
+      const shown = timeLimitMs === null ? state.clockSet.toMs : Math.max(0, timeLimitMs - state.clockSet.toMs);
+      clockNotice = { text: `Clock set to ${formatClock(shown)}`, until: state.clockSet.at + CLOCK_NOTICE_MS };
+    }
     current = {
       id: first.id,
       division: first.division,
@@ -162,7 +184,8 @@ export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.
         blue: { calls: state.penalties.blue.calls, lastLabel: state.penalties.blue.lastLabel },
       },
       clock: state.clock,
-      timeLimitMs: rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000,
+      timeLimitMs,
+      clockNotice,
       lastExchange: state.last ? describeScored(rules, state.last) : null,
       finishText: state.finish ? describeFinish(rules, state.finish, { red: first.red.name, blue: first.blue.name }) : null,
       phase: state.phase,

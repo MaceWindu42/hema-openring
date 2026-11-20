@@ -1,9 +1,17 @@
-<!-- BEGIN:nextjs-agent-rules -->
+# Notes for coding agents
 
-## This is NOT the Next.js you know
+## House rules
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+- Never use an em dash or an en dash anywhere: code, comments, screen text, docs or commit messages. Use a colon, a comma or a full stop.
+- Never write a real club's name into the code. Invented names only, and only in the try-it data.
+- Screen text is for staff who are not technical: plain words, sentence case, and say what happens next.
+- The project's name lives in `src/lib/app.ts` and nowhere else in the code.
+- Screens must work at 1280 by 800 and at 375px wide with no sideways scrolling. Touch targets are at least 48px.
+- Exchanges are append-only. An undo is a new entry. Scores are worked out by `src/lib/scoring/score.ts`, never stored as totals.
+- A rule set is settings, not code. A new scoring style should be a new rule set file and, at most, a new setting in `src/lib/scoring/ruleset-schema.ts`.
 
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+## Next.js
 
-<!-- END:nextjs-agent-rules -->
+This project uses a recent Next.js whose APIs and conventions may differ from what you remember. Before using a Next.js API you are not sure of, read the matching guide in `node_modules/next/dist/docs/`. Heed deprecation notices.
+
+Next.js would normally write its own block into this file. That is switched off (`agentRules: false` in `next.config.ts`) because this file is kept by hand.

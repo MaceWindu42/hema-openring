@@ -1,7 +1,12 @@
 // Turns scoring results into plain words for the scoreboard, the scorekeeper's
-// preview and the match record. No server-only imports: runs in the browser.
+// preview and the match record. A hit is worded from what was actually
+// recorded, never from detail that was not entered:
+//   points only   "Red: 3 points"
+//   category      "Red: high priority, 3 points"
+//   target        "Red: hit to the head, 3 points"
+// No server-only imports: runs in the browser.
 import type { RuleSet } from "./ruleset-schema";
-import { otherSide, type FinishReason, type Points, type ScoredEntry, type Side, type Winner } from "./score";
+import { otherSide, type FinishReason, type Points, type Recorded, type ScoredEntry, type Side, type Winner } from "./score";
 
 export function sideName(side: Side): string {
   return side === "red" ? "Red" : "Blue";
@@ -13,10 +18,13 @@ export function pointsText(count: number): string {
   return `${size} ${size === 1 ? "point" : "points"}`;
 }
 
-function phraseFor(rules: RuleSet, id: string | null | undefined): string {
-  if (!id) return "hit";
-  const found = rules.targets.find((t) => t.id === id) ?? rules.actions.find((a) => a.id === id);
-  return found ? found.phrase : "hit";
+// The words for what was recorded about a hit, or null when only points (or
+// nothing) were recorded.
+function phraseFor(rules: RuleSet, recorded: Recorded | null | undefined): string | null {
+  if (!recorded) return null;
+  if (recorded.targetId !== undefined) return rules.targets.find((item) => item.id === recorded.targetId)?.phrase ?? null;
+  if (recorded.categoryId !== undefined) return rules.categories.find((item) => item.id === recorded.categoryId)?.phrase ?? null;
+  return null;
 }
 
 // Who gained or lost what, as in "1 point to Red" or "No points".
@@ -35,23 +43,26 @@ export function describeScored(rules: RuleSet, item: ScoredEntry): string {
   switch (entry.kind) {
     case "hit": {
       const who = sideName(entry.side);
-      let what = phraseFor(rules, entry.scoreId);
+      let what = phraseFor(rules, entry);
       for (const modifierId of entry.modifiers ?? []) {
         const modifier = rules.modifiers.find((m) => m.id === modifierId);
-        if (modifier) what += `, ${modifier.phrase}`;
+        if (modifier) what = what ? `${what}, ${modifier.phrase}` : modifier.phrase;
       }
       if (!entry.afterblow || rules.afterblow.mode === "none") {
-        return `${who}: ${what}, ${pointsText(award[entry.side])}`;
+        return what ? `${who}: ${what}, ${pointsText(award[entry.side])}` : `${who}: ${pointsText(award[entry.side])}`;
       }
+      const answerer = sideName(otherSide(entry.side));
       if (rules.afterblow.mode === "deduct") {
-        return `${who}: ${what} with an afterblow, ${pointsText(award[entry.side])}`;
+        return `${who}: ${what ?? "hit"} with an afterblow, ${pointsText(award[entry.side])}`;
       }
-      return `${who}: ${what}. Afterblow by ${sideName(otherSide(entry.side))}: ${phraseFor(rules, entry.afterblow.targetId)}. ${awardText(award)}`;
+      const answer = phraseFor(rules, entry.afterblow);
+      const first = what ? `${who}: ${what}.` : `${who} hit.`;
+      return `${first} Afterblow by ${answerer}${answer ? `: ${answer}` : ""}. ${awardText(award)}`;
     }
     case "double": {
-      if (entry.redTargetId && entry.blueTargetId) {
-        return `Double: Red ${phraseFor(rules, entry.redTargetId)}, Blue ${phraseFor(rules, entry.blueTargetId)}. ${awardText(award)}`;
-      }
+      const red = phraseFor(rules, entry.red);
+      const blue = phraseFor(rules, entry.blue);
+      if (red && blue) return `Double: Red ${red}, Blue ${blue}. ${awardText(award)}`;
       return `Double hit. ${awardText(award)}`;
     }
     case "no_exchange":
@@ -106,8 +117,6 @@ export function describeFinish(
       return `${who} wins in sudden death`;
     case "disqualified":
       return `${who} wins. ${sideName(otherSide(winner))} was disqualified`;
-    case "doubleLimit":
-    case "endedEarly":
     default:
       return `${who} wins`;
   }

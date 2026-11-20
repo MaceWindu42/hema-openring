@@ -1,34 +1,56 @@
 "use client";
 
-// The scorekeeper's touchscreen for one ring.
+// The scorekeeper's screen for one ring.
 //
 // The person at the table enters what the referee calls: tap the fighter,
-// tap what was hit, check the points shown, confirm. Everything goes through
-// the offline queue (see use-ring.ts), so the page works the same with or
+// tap what was called, check the points shown, confirm. How much is entered
+// for each hit (points only, the category, or the target) is set per
+// division, and the rule set gives the buttons. Everything goes through the
+// offline queue (see use-ring.ts), so the page works the same with or
 // without a connection.
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { describeFinish, describeScored, formatClock, pointsText, sideName } from "@/lib/scoring/describe";
-import type { RuleSet } from "@/lib/scoring/ruleset-schema";
-import { clockReadingMs, otherSide, previewEntry, type ScoringEntry, type Side } from "@/lib/scoring/score";
+import type { RecordingLevel, RuleSet } from "@/lib/scoring/ruleset-schema";
+import {
+  clockReadingMs,
+  decideOutcome,
+  otherSide,
+  pointChoices,
+  previewEntry,
+  resolveRecorded,
+  type Recorded,
+  type ScoringEntry,
+  type Side,
+} from "@/lib/scoring/score";
 import type { CurrentMatch } from "@/lib/ring-view";
+import { ClockAdjust } from "./ClockAdjust";
 import { useRing, type LinkState, type NewEntry } from "./use-ring";
 
 // A scoring entry that has been chosen but not yet confirmed.
 type Draft = Extract<NewEntry, { kind: ScoringEntry["kind"] }>;
+type HitDraft = Extract<Draft, { kind: "hit" }>;
+type Higher = Side | "equal";
 
 type Flow =
   | { step: "idle" }
   | { step: "hit"; side: Side; modifiers: string[] }
-  | { step: "afterblow"; draft: Extract<Draft, { kind: "hit" }> }
+  | { step: "detail"; draft: HitDraft }
+  | { step: "afterblow"; draft: HitDraft }
   | { step: "double-red" }
-  | { step: "double-blue"; redTargetId: string }
+  | { step: "double-blue"; red: Recorded }
+  | { step: "double-higher" }
   | { step: "ring-out" }
   | { step: "penalty-side" }
   | { step: "penalty-type"; side: Side }
   | { step: "preview"; draft: Draft }
   | { step: "undo" }
-  | { step: "finish" };
+  | { step: "clock" }
+  | { step: "finish" }
+  | { step: "forfeit"; side: Side }
+  | { step: "stop-side" }
+  | { step: "stop-winner"; side: Side }
+  | { step: "stop-confirm"; side: Side; winner?: Side | "draw" };
 
 const IDLE: Flow = { step: "idle" };
 
@@ -99,6 +121,11 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
     );
   }
 
+  // The server's warning about the first match only applies while that
+  // match is still the one on this screen.
+  const blockedReason =
+    current && !current.state.started && view.finishedHere === 0 && ring.link !== "offline" ? ring.snapshot.blockedReason : null;
+
   return (
     <Shell
       ringNumber={ringNumber}
@@ -114,10 +141,10 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
           </p>
         )}
         {ring.rejected.length > 0 && (
-          <div className="notice notice-warn flex flex-wrap items-center justify-between gap-3">
+          <div className="notice notice-warn flex flex-wrap items-center justify-between gap-3" role="alert">
             <p>
               {ring.rejected.length === 1 ? "One entry was not saved" : `${ring.rejected.length} entries were not saved`}
-              : {ring.rejected[ring.rejected.length - 1].reason} Check the score against the paper sheet.
+              : {ring.rejected[ring.rejected.length - 1].reason}
             </p>
             <button type="button" className="btn btn-small" onClick={ring.dismissRejected}>
               OK
@@ -133,6 +160,7 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
             setFlow={setFlow}
             record={record}
             beginCall={beginCall}
+            blockedReason={blockedReason}
             upNext={view.upcoming[0] ?? null}
           />
         ) : (
@@ -181,13 +209,22 @@ function Shell({
   title?: string;
   children?: React.ReactNode;
 }) {
+  // Opens this ring's scoreboard in its own window, ready to drag onto a
+  // second screen such as a TV. The address is relative, so it always points
+  // at the server this page came from.
+  const openBoard = () => {
+    window.open(`/ring/${ringNumber}/board`, `scoreboard-ring-${ringNumber}`, "popup=yes,width=1280,height=720");
+  };
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-3 py-2">
         <p className="text-xl font-bold">Ring {ringNumber}</p>
         {title && <p className="min-w-0 flex-1 truncate text-base text-soft">{title}</p>}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <LinkPill link={link} pendingCount={pendingCount} />
+          <button type="button" className="btn btn-small" onClick={openBoard}>
+            Open the scoreboard in a new window
+          </button>
           <Link href="/start?change=1" className="btn btn-small">
             Change ring
           </Link>
@@ -228,6 +265,7 @@ function MatchPanel({
   setFlow,
   record,
   beginCall,
+  blockedReason,
   upNext,
 }: {
   current: CurrentMatch;
@@ -236,13 +274,17 @@ function MatchPanel({
   setFlow: (flow: Flow) => void;
   record: (entry: NewEntry) => boolean;
   beginCall: () => void;
+  blockedReason: string | null;
   upNext: { red: { name: string }; blue: { name: string } } | null;
 }) {
   const { match, rules, state, entries } = current;
+  const level: RecordingLevel = match.recording;
   const reading = clockReadingMs(state.clock, now, rules);
   const limitMs = rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000;
   const shown = limitMs === null ? reading : Math.max(0, limitMs - reading);
   const names = { red: match.red.name, blue: match.blue.name };
+  const blocked = blockedReason !== null;
+  const [note, setNote] = useState("");
 
   const start = (next: Flow) => {
     beginCall();
@@ -253,26 +295,49 @@ function MatchPanel({
     setFlow(IDLE);
   };
 
+  // What to ask for when an afterblow or a double needs comparing.
+  //   "none"    nothing more is needed
+  //   "higher"  whose hit the referee ranked higher
+  //   a level   what the other hit was, at that level
+  const answerKind = (mode: "none" | "priority" | "deduct" | "full"): "none" | "higher" | RecordingLevel => {
+    if (mode === "none" || mode === "deduct") return "none";
+    if (mode === "priority" && level === "points") return "higher";
+    return level;
+  };
+  const afterblowKind = answerKind(rules.afterblow.mode);
+  const doubleKind = answerKind(rules.doubles.mode === "priority" ? "priority" : "none");
+
+  const canStartClock = !state.clock.running && !state.onHold && !blocked && !(limitMs !== null && reading >= limitMs);
+
   return (
     <>
       {/* Scores and clock */}
       <section className="grid grid-cols-2 gap-3 md:grid-cols-[1fr_auto_1fr]">
-        <FighterCard side="red" name={match.red.name} club={match.red.club} score={state.score.red} penalties={state.penalties.red} />
+        <FighterCard
+          side="red"
+          name={match.red.name}
+          club={match.red.club}
+          score={state.score.red}
+          penalties={state.penalties.red}
+          onNotHere={!state.started && flow.step === "idle" ? () => setFlow({ step: "forfeit", side: "red" }) : undefined}
+        />
         <div className="order-last col-span-2 flex flex-row items-center justify-center gap-4 rounded-2xl border border-line bg-panel p-3 md:order-none md:col-span-1 md:w-64 md:flex-col md:gap-2">
           <div className="text-center">
             <p className="digits text-5xl font-bold leading-none md:text-6xl" aria-label="Match clock">
               {formatClock(shown)}
             </p>
             <p className="mt-1 text-sm text-soft">
-              {state.phase === "overtime"
-                ? "Overtime"
-                : state.phase === "suddenDeath"
-                  ? "Sudden death"
-                  : state.timeUp
-                    ? "Time is up"
-                    : limitMs === null
-                      ? "Time gone"
-                      : "Time left"}
+              {state.onHold
+                ? "Medical hold"
+                : state.phase === "overtime"
+                  ? "Overtime"
+                  : state.phase === "suddenDeath"
+                    ? "Sudden death"
+                    : state.timeUp
+                      ? "Time is up"
+                      : limitMs === null
+                        ? "Time gone"
+                        : "Time left"}
             </p>
           </div>
           {state.clock.running ? (
@@ -283,19 +348,48 @@ function MatchPanel({
             <button
               type="button"
               className="btn btn-primary min-h-16 w-40 text-xl md:w-full"
-              disabled={limitMs !== null && reading >= limitMs}
+              disabled={!canStartClock}
               onClick={() => record({ kind: "clock_start" })}
             >
               Start clock
             </button>
           )}
+          <button type="button" className="btn btn-small w-40 md:w-full" disabled={state.onHold} onClick={() => setFlow({ step: "clock" })}>
+            Adjust clock
+          </button>
         </div>
-        <FighterCard side="blue" name={match.blue.name} club={match.blue.club} score={state.score.blue} penalties={state.penalties.blue} />
+        <FighterCard
+          side="blue"
+          name={match.blue.name}
+          club={match.blue.club}
+          score={state.score.blue}
+          penalties={state.penalties.blue}
+          onNotHere={!state.started && flow.step === "idle" ? () => setFlow({ step: "forfeit", side: "blue" }) : undefined}
+        />
       </section>
 
       {/* What to enter next */}
       <section className="flex flex-1 flex-col gap-3">
-        {flow.step === "idle" && (
+        {blocked && flow.step === "idle" && (
+          <p className="notice notice-warn text-lg" role="alert">
+            This match cannot start yet. {blockedReason}
+          </p>
+        )}
+
+        {state.onHold && isHoldStep(flow) && (
+          <Step title="Medical hold" onCancel={() => { record({ kind: "hold_end" }); setFlow(IDLE); }} cancelLabel="Resume the match">
+            <p className="text-xl">The clock is stopped and scoring is paused. The scoreboard shows that the match is on hold.</p>
+            <p className="mt-2 text-lg text-soft">
+              When the fighter is ready, tap Resume the match, then start the clock. If a fighter cannot carry on, end the match
+              here.
+            </p>
+            <button type="button" className="btn mt-4 min-h-20 px-8 text-xl" onClick={() => setFlow({ step: "stop-side" })}>
+              A fighter cannot continue
+            </button>
+          </Step>
+        )}
+
+        {!state.onHold && flow.step === "idle" && (
           <>
             {state.finish && (
               <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent">
@@ -309,6 +403,7 @@ function MatchPanel({
               <button
                 type="button"
                 className="btn btn-red min-h-28 flex-col text-2xl md:min-h-36 md:text-3xl"
+                disabled={blocked}
                 onClick={() => start({ step: "hit", side: "red", modifiers: [] })}
               >
                 Red scored
@@ -317,43 +412,62 @@ function MatchPanel({
               <button
                 type="button"
                 className="btn btn-blue min-h-28 flex-col text-2xl md:min-h-36 md:text-3xl"
+                disabled={blocked}
                 onClick={() => start({ step: "hit", side: "blue", modifiers: [] })}
               >
                 Blue scored
                 <span className="text-base font-normal md:text-lg">{match.blue.name}</span>
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6">
               <button
                 type="button"
                 className="btn min-h-16 text-lg"
+                disabled={blocked}
                 onClick={() =>
-                  start(rules.doubles.mode === "priority" ? { step: "double-red" } : { step: "preview", draft: { kind: "double" } })
+                  start(
+                    doubleKind === "none"
+                      ? { step: "preview", draft: { kind: "double" } }
+                      : doubleKind === "higher"
+                        ? { step: "double-higher" }
+                        : { step: "double-red" },
+                  )
                 }
               >
                 Double
               </button>
-              <button type="button" className="btn min-h-16 text-lg" onClick={() => start({ step: "preview", draft: { kind: "no_exchange" } })}>
+              <button
+                type="button"
+                className="btn min-h-16 text-lg"
+                disabled={blocked}
+                onClick={() => start({ step: "preview", draft: { kind: "no_exchange" } })}
+              >
                 No exchange
               </button>
-              <button type="button" className="btn min-h-16 text-lg" onClick={() => start({ step: "ring-out" })}>
+              <button type="button" className="btn min-h-16 text-lg" disabled={blocked} onClick={() => start({ step: "ring-out" })}>
                 Ring-out
               </button>
               <button
                 type="button"
                 className="btn min-h-16 text-lg"
-                disabled={rules.penalties.types.length === 0}
+                disabled={blocked || rules.penalties.types.length === 0}
                 onClick={() => start({ step: "penalty-side" })}
               >
                 Penalty
               </button>
+              <button type="button" className="btn min-h-16 text-lg" disabled={!state.undoableId} onClick={() => setFlow({ step: "undo" })}>
+                Undo
+              </button>
               <button
                 type="button"
                 className="btn min-h-16 text-lg"
-                disabled={!state.undoableId}
-                onClick={() => setFlow({ step: "undo" })}
+                disabled={blocked || !state.started}
+                onClick={() => {
+                  record({ kind: "hold_start" });
+                  setFlow(IDLE);
+                }}
               >
-                Undo
+                Medical hold
               </button>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 text-base text-soft">
@@ -367,7 +481,7 @@ function MatchPanel({
                     Next: {upNext.red.name} against {upNext.blue.name}
                   </p>
                 )}
-                {!state.finish && (
+                {!state.finish && state.started && (
                   <button type="button" className="btn btn-small" onClick={() => setFlow({ step: "finish" })}>
                     Finish match early
                   </button>
@@ -379,7 +493,11 @@ function MatchPanel({
         )}
 
         {flow.step === "hit" && (
-          <Step title={`${sideName(flow.side)} scored: what was it?`} tone={flow.side} onCancel={() => setFlow(IDLE)}>
+          <Step
+            title={`${sideName(flow.side)} scored: ${level === "points" ? "how many points?" : level === "priority" ? "which call?" : "what was hit?"}`}
+            tone={flow.side}
+            onCancel={() => setFlow(IDLE)}
+          >
             {rules.modifiers.length > 0 && (
               <div className="mb-3 flex flex-wrap gap-3">
                 {rules.modifiers.map((modifier) => {
@@ -404,45 +522,83 @@ function MatchPanel({
                 })}
               </div>
             )}
-            <TargetGrid
+            <HitChooser
               rules={rules}
-              withActions
-              onPick={(scoreId) =>
+              level={level}
+              onPick={(recorded) =>
                 setFlow({
                   step: "preview",
-                  draft: { kind: "hit", side: flow.side, scoreId, ...(flow.modifiers.length ? { modifiers: flow.modifiers } : {}) },
+                  draft: { kind: "hit", side: flow.side, ...recorded, ...(flow.modifiers.length ? { modifiers: flow.modifiers } : {}) },
                 })
               }
             />
           </Step>
         )}
 
-        {flow.step === "afterblow" && (
+        {flow.step === "detail" && (
           <Step
-            title={`Afterblow by ${sideName(otherSide(flow.draft.side))}: where did it land?`}
-            tone={otherSide(flow.draft.side)}
+            title={`${sideName(flow.draft.side)}: add the detail`}
+            tone={flow.draft.side}
             onCancel={() => setFlow({ step: "preview", draft: flow.draft })}
+            cancelLabel="Leave it out"
           >
-            <TargetGrid
+            <HitChooser
               rules={rules}
-              onPick={(targetId) => setFlow({ step: "preview", draft: { ...flow.draft, afterblow: { targetId } } })}
+              level="detail"
+              only={flow.draft}
+              onPick={(recorded) => {
+                // The target replaces the quicker call: the rule set gives the
+                // same category and points from it.
+                const { points: _points, categoryId: _categoryId, ...rest } = flow.draft;
+                void _points;
+                void _categoryId;
+                setFlow({ step: "preview", draft: { ...rest, ...recorded } });
+              }}
             />
           </Step>
         )}
 
+        {flow.step === "afterblow" && (
+          <Step
+            title={
+              afterblowKind === "higher"
+                ? "Afterblow: whose hit was the higher priority?"
+                : `Afterblow by ${sideName(otherSide(flow.draft.side))}: what was it?`
+            }
+            tone={afterblowKind === "higher" ? undefined : otherSide(flow.draft.side)}
+            onCancel={() => setFlow({ step: "preview", draft: flow.draft })}
+          >
+            {afterblowKind === "higher" ? (
+              <HigherChooser names={names} onPick={(higher) => setFlow({ step: "preview", draft: { ...flow.draft, afterblow: { higher } } })} />
+            ) : (
+              <HitChooser
+                rules={rules}
+                level={afterblowKind === "none" ? level : afterblowKind}
+                answersOnly
+                onPick={(recorded) => setFlow({ step: "preview", draft: { ...flow.draft, afterblow: recorded } })}
+              />
+            )}
+          </Step>
+        )}
+
         {flow.step === "double-red" && (
-          <Step title="Double: where did Red hit?" tone="red" onCancel={() => setFlow(IDLE)}>
-            <TargetGrid rules={rules} onPick={(redTargetId) => setFlow({ step: "double-blue", redTargetId })} />
+          <Step title="Double: what was Red's hit?" tone="red" onCancel={() => setFlow(IDLE)}>
+            <HitChooser rules={rules} level={level} answersOnly onPick={(red) => setFlow({ step: "double-blue", red })} />
           </Step>
         )}
         {flow.step === "double-blue" && (
-          <Step title="Double: where did Blue hit?" tone="blue" onCancel={() => setFlow(IDLE)}>
-            <TargetGrid
+          <Step title="Double: what was Blue's hit?" tone="blue" onCancel={() => setFlow(IDLE)}>
+            <HitChooser
               rules={rules}
-              onPick={(blueTargetId) =>
-                setFlow({ step: "preview", draft: { kind: "double", redTargetId: flow.redTargetId, blueTargetId } })
-              }
+              level={level}
+              answersOnly
+              onPick={(blue) => setFlow({ step: "preview", draft: { kind: "double", red: flow.red, blue } })}
             />
+          </Step>
+        )}
+        {flow.step === "double-higher" && (
+          <Step title="Double: whose hit was the higher priority?" onCancel={() => setFlow(IDLE)}>
+            <HigherChooser names={names} onPick={(higher) => setFlow({ step: "preview", draft: { kind: "double", higher } })} />
           </Step>
         )}
 
@@ -490,13 +646,14 @@ function MatchPanel({
             draft={flow.draft}
             onConfirm={() => confirm(flow.draft)}
             onCancel={() => setFlow(IDLE)}
+            onAddDetail={(draft) => setFlow({ step: "detail", draft })}
             onAfterblow={(draft) => {
               if (draft.afterblow) {
                 const { afterblow: _removed, ...rest } = draft;
                 void _removed;
                 setFlow({ step: "preview", draft: rest });
-              } else if (rules.afterblow.mode === "deduct") {
-                setFlow({ step: "preview", draft: { ...draft, afterblow: { targetId: null } } });
+              } else if (afterblowKind === "none") {
+                setFlow({ step: "preview", draft: { ...draft, afterblow: {} } });
               } else {
                 setFlow({ step: "afterblow", draft });
               }
@@ -504,9 +661,29 @@ function MatchPanel({
           />
         )}
 
-        {flow.step === "undo" && state.last && (
+        {flow.step === "clock" && (
+          <ClockAdjust
+            key={state.clock.running ? "running" : "stopped"}
+            readingMs={reading}
+            limitMs={limitMs}
+            running={state.clock.running}
+            onCancel={() => setFlow(IDLE)}
+            onSet={(newReadingMs, reason) => {
+              record({ kind: "clock_set", fromMs: reading, clockMs: newReadingMs, ...(reason ? { reason } : {}) });
+              setFlow(IDLE);
+            }}
+          />
+        )}
+
+        {flow.step === "undo" && state.undoableId && (
           <Step title="Take back the last entry?" onCancel={() => setFlow(IDLE)} cancelLabel="Keep it">
-            <p className="text-2xl font-bold">{describeScored(rules, state.last)}</p>
+            <p className="text-2xl font-bold">
+              {state.clockSet && state.clockSet.id === state.undoableId
+                ? `Clock adjustment: back to ${formatClock(limitMs === null ? state.clockSet.fromMs : Math.max(0, limitMs - state.clockSet.fromMs))}`
+                : state.last
+                  ? describeScored(rules, state.last)
+                  : ""}
+            </p>
             <p className="mt-2 text-lg text-soft">
               The entry stays in the match record, marked as taken back. The score goes back to what it was before.
             </p>
@@ -525,18 +702,7 @@ function MatchPanel({
 
         {flow.step === "finish" && (
           <Step title="Confirm the result" onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
-            <p className="text-2xl font-bold">
-              {state.finish
-                ? describeFinish(rules, state.finish, names)
-                : describeFinish(
-                    rules,
-                    {
-                      reason: "endedEarly",
-                      winner: state.score.red > state.score.blue ? "red" : state.score.blue > state.score.red ? "blue" : "draw",
-                    },
-                    names,
-                  )}
-            </p>
+            <p className="text-2xl font-bold">{describeFinish(rules, decideOutcome(rules, {}, state.score, state.finish), names)}</p>
             <p className="digits mt-2 text-xl">
               Red {state.score.red}, Blue {state.score.blue}
             </p>
@@ -545,9 +711,7 @@ function MatchPanel({
                 The match has not reached its end under the rules. Only finish it now if the referee has ended it.
               </p>
             )}
-            <p className="mt-3 text-lg text-soft">
-              Once confirmed, the result is final on this screen and the next match loads.
-            </p>
+            <p className="mt-3 text-lg text-soft">Once confirmed, the result is final on this screen and the next match loads.</p>
             <button
               type="button"
               className="btn btn-primary mt-4 min-h-20 w-full text-2xl sm:w-auto sm:px-12"
@@ -561,9 +725,108 @@ function MatchPanel({
             </button>
           </Step>
         )}
+
+        {flow.step === "forfeit" && (
+          <Step title={`${names[flow.side]} is not here?`} tone={flow.side} onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
+            <p className="text-2xl font-bold">
+              {describeFinish(rules, { reason: "forfeit", winner: otherSide(flow.side), side: flow.side }, names)}
+            </p>
+            <p className="mt-2 text-lg text-soft">
+              Only do this when the referee or the organiser has said the fighter has had their time to appear. The match is
+              recorded as a forfeit with no score, and the next match loads.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary mt-4 min-h-20 w-full text-2xl sm:w-auto sm:px-12"
+              onClick={() => {
+                record({ kind: "result", ending: "forfeit", side: flow.side });
+                setFlow(IDLE);
+              }}
+            >
+              Confirm the forfeit
+            </button>
+          </Step>
+        )}
+
+        {flow.step === "stop-side" && (
+          <Step title="Which fighter cannot continue?" onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
+            <SidePicker
+              names={names}
+              onPick={(side) => {
+                setNote("");
+                setFlow(rules.injury.winner === "refereeChooses" ? { step: "stop-winner", side } : { step: "stop-confirm", side });
+              }}
+            />
+          </Step>
+        )}
+        {flow.step === "stop-winner" && (
+          <Step title="What result did the referee give?" onCancel={() => setFlow({ step: "stop-side" })} cancelLabel="Go back">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <button type="button" className="btn btn-red min-h-24 flex-col text-2xl" onClick={() => setFlow({ step: "stop-confirm", side: flow.side, winner: "red" })}>
+                Red wins
+                <span className="text-base font-normal">{names.red}</span>
+              </button>
+              <button type="button" className="btn btn-blue min-h-24 flex-col text-2xl" onClick={() => setFlow({ step: "stop-confirm", side: flow.side, winner: "blue" })}>
+                Blue wins
+                <span className="text-base font-normal">{names.blue}</span>
+              </button>
+              <button type="button" className="btn min-h-24 text-2xl" onClick={() => setFlow({ step: "stop-confirm", side: flow.side, winner: "draw" })}>
+                Draw
+              </button>
+            </div>
+          </Step>
+        )}
+        {flow.step === "stop-confirm" && (
+          <Step title="End the match: a fighter cannot continue" onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
+            <p className="text-2xl font-bold">
+              {describeFinish(
+                rules,
+                decideOutcome(rules, { ending: "couldNotContinue", side: flow.side, winner: flow.winner }, state.score, state.finish),
+                names,
+              )}
+            </p>
+            <p className="digits mt-2 text-xl">
+              Red {state.score.red}, Blue {state.score.blue}
+            </p>
+            <label className="label mt-4" htmlFor="endNote">
+              Private note for the organiser (optional)
+            </label>
+            <textarea
+              id="endNote"
+              className="field min-h-24"
+              value={note}
+              maxLength={500}
+              onChange={(event) => setNote(event.target.value)}
+            />
+            <p className="hint">Only the organiser can see this. It is never shown on a scoreboard.</p>
+            <button
+              type="button"
+              className="btn btn-primary mt-4 min-h-20 w-full text-2xl sm:w-auto sm:px-12"
+              onClick={() => {
+                record({
+                  kind: "result",
+                  ending: "couldNotContinue",
+                  side: flow.side,
+                  ...(flow.winner ? { winner: flow.winner } : {}),
+                  ...(note.trim() ? { note: note.trim() } : {}),
+                });
+                setNote("");
+                setFlow(IDLE);
+              }}
+            >
+              Confirm and end the match
+            </button>
+          </Step>
+        )}
       </section>
     </>
   );
+}
+
+// While a hold is on, only the steps that end the match may replace the
+// hold panel.
+function isHoldStep(flow: Flow): boolean {
+  return flow.step !== "stop-side" && flow.step !== "stop-winner" && flow.step !== "stop-confirm";
 }
 
 function FighterCard({
@@ -572,19 +835,28 @@ function FighterCard({
   club,
   score,
   penalties,
+  onNotHere,
 }: {
   side: Side;
   name: string;
   club: string;
   score: number;
   penalties: { calls: number; lastLabel: string | null };
+  onNotHere?: () => void;
 }) {
   return (
     <div className={`flex min-w-0 flex-col rounded-2xl p-3 md:p-4 ${side === "red" ? "bg-red" : "bg-blue"}`}>
       <p className="text-sm font-bold uppercase tracking-wide">{sideName(side)}</p>
       <p className="truncate text-xl font-bold md:text-2xl">{name}</p>
       <p className="truncate text-sm md:text-base">{club || " "}</p>
-      <p className="digits mt-1 text-6xl font-bold leading-none md:text-7xl">{score}</p>
+      <div className="mt-1 flex items-end justify-between gap-2">
+        <p className="digits text-6xl font-bold leading-none md:text-7xl">{score}</p>
+        {onNotHere && (
+          <button type="button" className="btn btn-small border-white bg-black/30" onClick={onNotHere}>
+            Not here
+          </button>
+        )}
+      </div>
       <p className="mt-2 min-h-5 text-sm">
         {penalties.calls > 0 ? `Penalties: ${penalties.calls} (last: ${penalties.lastLabel ?? ""})` : "No penalties"}
       </p>
@@ -634,30 +906,96 @@ function SidePicker({ names, onPick }: { names: { red: string; blue: string }; o
   );
 }
 
-// One large button per target in the rule set, grouped under the headings
-// the rule set gives. Nothing about the targets is written into this page.
-function TargetGrid({ rules, withActions, onPick }: { rules: RuleSet; withActions?: boolean; onPick: (id: string) => void }) {
-  const groups: { heading: string; items: { id: string; label: string; points: number }[] }[] = [];
-  for (const target of rules.targets) {
-    let group = groups.find((item) => item.heading === target.group);
-    if (!group) {
-      group = { heading: target.group, items: [] };
-      groups.push(group);
-    }
-    group.items.push(target);
-  }
-  if (withActions && rules.actions.length > 0) groups.push({ heading: "Other", items: rules.actions });
+function HigherChooser({ names, onPick }: { names: { red: string; blue: string }; onPick: (higher: Higher) => void }) {
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <button type="button" className="btn btn-red min-h-24 flex-col text-2xl" onClick={() => onPick("red")}>
+        Red&apos;s hit
+        <span className="text-base font-normal">{names.red}</span>
+      </button>
+      <button type="button" className="btn btn-blue min-h-24 flex-col text-2xl" onClick={() => onPick("blue")}>
+        Blue&apos;s hit
+        <span className="text-base font-normal">{names.blue}</span>
+      </button>
+      <button type="button" className="btn min-h-24 text-2xl" onClick={() => onPick("equal")}>
+        Equal
+      </button>
+    </div>
+  );
+}
 
+// The buttons for saying what a hit was, at one of the three levels. Every
+// button comes from the rule set: nothing about targets, categories or point
+// values is written into this page.
+//   only         limit a detail choice to targets that fit a quicker call
+//   answersOnly  leave out things that cannot be an afterblow or half a double
+function HitChooser({
+  rules,
+  level,
+  only,
+  answersOnly,
+  onPick,
+}: {
+  rules: RuleSet;
+  level: RecordingLevel;
+  only?: Recorded;
+  answersOnly?: boolean;
+  onPick: (recorded: Recorded) => void;
+}) {
+  const categories = rules.categories.filter((category) => !answersOnly || category.afterblow);
+  const big = "btn min-h-20 flex-col gap-0 text-2xl md:min-h-28 md:text-3xl";
+
+  if (level === "points") {
+    const values = answersOnly ? [...new Set(categories.map((category) => category.points))].sort((a, b) => b - a) : pointChoices(rules);
+    return (
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {values.map((value) => (
+          <button key={value} type="button" className={big} onClick={() => onPick({ points: value })}>
+            {pointsText(value)}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  if (level === "priority") {
+    return (
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {categories.map((category) => (
+          <button key={category.id} type="button" className={big} onClick={() => onPick({ categoryId: category.id })}>
+            {category.label}
+            <span className="text-base font-normal text-soft">{pointsText(category.points)}</span>
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  // Full detail: targets grouped under their category.
+  const fits = only ? resolveRecorded(rules, only) : null;
+  const groups = categories
+    .filter((category) => !fits || (fits.categoryId ? category.id === fits.categoryId : category.points === fits.points))
+    .map((category) => ({ category, targets: rules.targets.filter((target) => target.category === category.id) }))
+    .filter((group) => group.targets.length > 0);
+  if (groups.length === 0) {
+    return <p className="text-lg text-soft">This rule set lists no targets for that call.</p>;
+  }
   return (
     <div className="flex flex-col gap-3">
-      {groups.map((group) => (
-        <div key={group.heading || "targets"}>
-          {group.heading && <p className="mb-2 text-base font-semibold text-soft">{group.heading}</p>}
+      {groups.map(({ category, targets }) => (
+        <div key={category.id}>
+          <p className="mb-2 text-base font-semibold text-soft">
+            {category.label}: {pointsText(category.points)}
+          </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
-            {group.items.map((item) => (
-              <button key={item.id} type="button" className="btn min-h-16 flex-col gap-0 text-lg md:min-h-20 md:text-xl" onClick={() => onPick(item.id)}>
-                {item.label}
-                <span className="text-sm font-normal text-soft">{pointsText(item.points)}</span>
+            {targets.map((target) => (
+              <button
+                key={target.id}
+                type="button"
+                className="btn min-h-16 text-lg md:min-h-20 md:text-xl"
+                onClick={() => onPick({ targetId: target.id })}
+              >
+                {target.label}
               </button>
             ))}
           </div>
@@ -674,19 +1012,29 @@ function Preview({
   onConfirm,
   onCancel,
   onAfterblow,
+  onAddDetail,
 }: {
   rules: RuleSet;
   entries: CurrentMatch["entries"];
   draft: Draft;
   onConfirm: () => void;
   onCancel: () => void;
-  onAfterblow: (draft: Extract<Draft, { kind: "hit" }>) => void;
+  onAfterblow: (draft: HitDraft) => void;
+  onAddDetail: (draft: HitDraft) => void;
 }) {
   const candidate = { ...draft, id: "preview", clockMs: 0 } as ScoringEntry;
-  const preview = previewEntry(rules, entries, candidate);
-  const { after, scored } = preview;
-  const canAfterblow =
-    draft.kind === "hit" && rules.afterblow.mode !== "none" && rules.targets.some((target) => target.id === draft.scoreId);
+  const { after, scored } = previewEntry(rules, entries, candidate);
+  const hit = draft.kind === "hit" ? resolveRecorded(rules, draft) : null;
+  const canAfterblow = draft.kind === "hit" && rules.afterblow.mode !== "none" && Boolean(hit?.afterblow);
+  // A quicker call can have its detail added when wanted. It is never needed.
+  const canAddDetail =
+    draft.kind === "hit" &&
+    hit !== null &&
+    hit.level !== "detail" &&
+    rules.targets.some((target) => {
+      const category = rules.categories.find((item) => item.id === target.category);
+      return category && (hit.categoryId ? category.id === hit.categoryId : category.points === hit.points);
+    });
 
   return (
     <Step title="Check, then confirm" onCancel={onCancel}>
@@ -706,6 +1054,11 @@ function Preview({
             onClick={() => onAfterblow(draft)}
           >
             {draft.afterblow ? "Remove afterblow" : "Afterblow"}
+          </button>
+        )}
+        {canAddDetail && draft.kind === "hit" && (
+          <button type="button" className="btn min-h-24 flex-1 px-8 text-xl sm:flex-none md:min-h-32" onClick={() => onAddDetail(draft)}>
+            Add detail
           </button>
         )}
       </div>

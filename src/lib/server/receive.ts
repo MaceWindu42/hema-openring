@@ -105,7 +105,8 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
       if (entry.kind === "undo") {
         const state = computeMatchState(context.rules, context.entries);
         const target = state.log.find((item) => item.entry.id === entry.undoesId);
-        if (!target || target.voided) {
+        const takesBackClock = state.undoableId === entry.undoesId;
+        if (!takesBackClock && (!target || target.voided)) {
           verdicts.push({ status: "rejected", reason: "There was nothing to undo." });
           continue;
         }

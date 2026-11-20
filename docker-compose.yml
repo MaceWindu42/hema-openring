@@ -1,0 +1,17 @@
+# Start everything with:   docker compose up
+# Then open:               http://localhost:3400
+#
+# The data file and the cookie secret are created in the "data" folder next
+# to this file the first time the app starts. Copy that folder to back up.
+#
+# To use another port, set OPENRING_PORT before starting, for example:
+#   OPENRING_PORT=8080 docker compose up
+services:
+  openring:
+    build: .
+    image: hema-openring:local
+    ports:
+      - "${OPENRING_PORT:-3400}:3400"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

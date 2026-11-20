@@ -14,6 +14,8 @@ import {
   removeDivision,
   removeMatch,
   removeRuleSet,
+  reopenMatch,
+  setDivisionRecording,
   setDivisionRuleSet,
   updateSettings,
 } from "@/lib/server/desk";
@@ -39,6 +41,7 @@ const action = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("addDivision"), name: name("a division name", 80), ruleSetId: id }),
   z.object({ action: z.literal("setDivisionRuleSet"), eventId: id, ruleSetId: id }),
+  z.object({ action: z.literal("setDivisionRecording"), eventId: id, level: z.enum(["points", "priority", "detail"]) }),
   z.object({ action: z.literal("removeDivision"), eventId: id }),
   z.object({
     action: z.literal("addFighter"),
@@ -65,6 +68,7 @@ const action = z.discriminatedUnion("action", [
     blueFighterId: z.string("Choose the blue fighter.").min(1, "Choose the blue fighter.").max(64),
   }),
   z.object({ action: z.literal("removeMatch"), matchId: id }),
+  z.object({ action: z.literal("reopenMatch"), matchId: id }),
   z.object({
     action: z.literal("importRuleSet"),
     file: z.string("Choose a file to import.").min(1, "The file is empty.").max(200_000, "The file is too large."),
@@ -107,6 +111,9 @@ export const POST = route(async (request) => {
     case "setDivisionRuleSet":
       await setDivisionRuleSet(db, input.eventId, input.ruleSetId);
       break;
+    case "setDivisionRecording":
+      await setDivisionRecording(db, input.eventId, input.level);
+      break;
     case "removeDivision":
       await removeDivision(db, input.eventId);
       break;
@@ -127,6 +134,10 @@ export const POST = route(async (request) => {
       break;
     case "removeMatch":
       await removeMatch(db, input.matchId);
+      break;
+    case "reopenMatch":
+      await reopenMatch(db, input.matchId);
+      message = "The match is open again. It is back on its ring's scorekeeper screen.";
       break;
     case "importRuleSet": {
       const result = await importRuleSet(db, input.file);

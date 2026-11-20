@@ -3,7 +3,7 @@
 // invented. Everything it adds is marked as demo data and can be cleared
 // again without touching real fighters or matches.
 import type { Db } from "./db";
-import { TOURNAMENT_ID, defaultRuleSetRow, ensureRings } from "./desk";
+import { TOURNAMENT_ID, defaultLevel, defaultRuleSetRow, ensureRings } from "./desk";
 import { HttpError } from "./http";
 import { getTournament } from "./auth";
 
@@ -51,6 +51,7 @@ export async function loadDemo(db: Db): Promise<void> {
           tournamentId: TOURNAMENT_ID,
           name: clash ? `${DEMO_DIVISION_NAME} (made up)` : DEMO_DIVISION_NAME,
           ruleSetId: rules.id,
+          recordingLevel: defaultLevel(rules.config),
           isDemo: true,
         },
       });

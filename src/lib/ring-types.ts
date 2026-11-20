@@ -1,7 +1,7 @@
 // Shapes of the data that travels between the server and the ring screens.
 // No server-only imports: used by pages in the browser as well.
-import type { RuleSet } from "./scoring/ruleset-schema";
-import type { LogEntry, Points, Winner } from "./scoring/score";
+import type { RecordingLevel, RuleSet } from "./scoring/ruleset-schema";
+import type { FinishReason, LogEntry, Points, Winner } from "./scoring/score";
 
 export interface FighterInfo {
   name: string;
@@ -17,6 +17,8 @@ export interface SnapshotMatch {
   id: string;
   division: string;
   ruleSetId: string;
+  // How much of each hit the scorekeeper records in this match's division.
+  recording: RecordingLevel;
   red: FighterInfo;
   blue: FighterInfo;
   // What the server has stored for this match, in order. "at" is server time.
@@ -24,10 +26,16 @@ export interface SnapshotMatch {
 }
 
 export interface LastResult {
+  matchId: string;
   red: FighterInfo;
   blue: FighterInfo;
   score: Points;
   winner: Winner;
+  // How the match ended, so the scoreboard can tell an ordinary win from a
+  // forfeit or a match stopped by injury.
+  reason: FinishReason;
+  // When the result was confirmed, by the server's clock.
+  finishedAt: number;
   text: string;
 }
 
@@ -71,6 +79,9 @@ export interface BoardMatch {
   clock: { running: boolean; elapsedMs: number; anchorAt: number | null };
   timeLimitMs: number | null;
   lastExchange: string | null;
+  // A short line to show for a few seconds after the clock was adjusted,
+  // such as "Clock set to 1:12", with the server time it should go away.
+  clockNotice: { text: string; until: number } | null;
   // Set when the rules say the match is over but the result is not confirmed.
   finishText: string | null;
   phase: "regular" | "overtime" | "suddenDeath";
@@ -109,6 +120,11 @@ export interface DeviceInfo {
 
 // A device counts as connected if the server heard from it this recently.
 export const DEVICE_ONLINE_MS = 10_000;
+// How long the scoreboard shows the winner after a result is confirmed,
+// before it moves on to who is up next.
+export const WINNER_VIEW_MS = 10_000;
+// How long the scoreboard shows that the clock was adjusted.
+export const CLOCK_NOTICE_MS = 8_000;
 // How long the scoreboard shows the ring number after a device claims it.
 export const RING_SPLASH_MS = 8_000;
 // The most entries a scorekeeper sends in one request.

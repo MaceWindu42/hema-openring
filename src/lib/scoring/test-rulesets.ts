@@ -19,12 +19,16 @@ export const CAP_AND_DEDUCT: RuleSet = build({
   id: "test-cap-and-deduct",
   version: 1,
   name: "Test: cap of 7, afterblow minus 1",
-  targets: [
-    { id: "upper", label: "Upper opening", phrase: "hit to the upper opening", points: 3, priority: 2 },
-    { id: "other", label: "Anywhere else", phrase: "hit", points: 1, priority: 1 },
+  categories: [
+    { id: "upper", label: "Upper opening", phrase: "upper opening", points: 3, priority: 2 },
+    { id: "other", label: "Anywhere else", phrase: "other target", points: 1, priority: 1 },
   ],
-  actions: [],
+  targets: [
+    { id: "upper", label: "Upper opening", phrase: "hit to the upper opening", category: "upper" },
+    { id: "other", label: "Anywhere else", phrase: "hit", category: "other" },
+  ],
   modifiers: [{ id: "bound", label: "Bound action", phrase: "from the bind", points: 1 }],
+  recording: { level: "detail" },
   afterblow: { mode: "deduct", deductPoints: 1 },
   doubles: { mode: "none", limit: 3 },
   ringOut: { mode: "offenderLoses", points: 1 },
@@ -62,9 +66,13 @@ export const SUDDEN_DEATH: RuleSet = build({
   id: "test-sudden-death",
   version: 1,
   name: "Test: 90 seconds, cap of 9, sudden death",
+  categories: [
+    { id: "deep", label: "Deep target", phrase: "deep target", points: 3, priority: 2 },
+    { id: "shallow", label: "Shallow target", phrase: "shallow target", points: 1, priority: 1 },
+  ],
   targets: [
-    { id: "deep", label: "Deep target", phrase: "hit to a deep target", points: 3, priority: 2 },
-    { id: "shallow", label: "Shallow target", phrase: "hit to a shallow target", points: 1, priority: 1 },
+    { id: "deep", label: "Deep target", phrase: "hit to a deep target", category: "deep" },
+    { id: "shallow", label: "Shallow target", phrase: "hit to a shallow target", category: "shallow" },
   ],
   afterblow: { mode: "full" },
   doubles: { mode: "none" },

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
 import type { DeskData } from "@/lib/server/desk";
+import { People } from "./People";
 
 type Message = { tone: "good" | "warn"; text: string };
 type Act = (body: Record<string, unknown>, options?: { confirm?: string }) => Promise<boolean>;
@@ -95,10 +96,24 @@ export function Desk({ initial }: { initial: DeskData }) {
         </div>
       )}
 
+      {data.liveClashes.map((clash) => (
+        <p key={clash} className="notice notice-warn" role="alert">
+          {clash}
+        </p>
+      ))}
+
       <TryIt data={data} act={act} busy={busy} />
       <RingScreens data={data} act={act} busy={busy} origin={origin} local={local} />
       <Matches data={data} act={act} busy={busy} />
-      <Fighters data={data} act={act} busy={busy} />
+      <People
+        data={data}
+        act={act}
+        busy={busy}
+        onSaved={(fresh, text) => {
+          setData(fresh);
+          setMessage({ tone: "good", text });
+        }}
+      />
       <Divisions data={data} act={act} busy={busy} />
       <RuleSets data={data} act={act} busy={busy} />
       <Settings data={data} act={act} busy={busy} />
@@ -298,17 +313,7 @@ function Matches({ data, act, busy }: SectionProps) {
                   <p
                     className={`w-32 font-semibold ${match.status === "on now" ? "text-accent" : match.status === "finished" ? "text-soft" : ""}`}
                   >
-                    {match.status === "finished"
-                      ? match.winner === "red"
-                        ? "Red won"
-                        : match.winner === "blue"
-                          ? "Blue won"
-                          : match.winner === "draw"
-                            ? "Draw"
-                            : "Both lost"
-                      : match.status === "on now"
-                        ? "On now"
-                        : "Waiting"}
+                    {match.status === "finished" ? "Finished" : match.status === "on now" ? "On now" : "Waiting"}
                   </p>
                   {match.canRemove ? (
                     <button
@@ -319,8 +324,30 @@ function Matches({ data, act, busy }: SectionProps) {
                     >
                       Remove
                     </button>
+                  ) : match.canReopen ? (
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      disabled={busy}
+                      onClick={() =>
+                        act(
+                          { action: "reopenMatch", matchId: match.id },
+                          {
+                            confirm:
+                              "Reopen this match? Its result is set aside and it goes back on the ring's scorekeeper screen as the match on now, so it can be carried on and confirmed again. The earlier result stays in the match record.",
+                          },
+                        )
+                      }
+                    >
+                      Reopen
+                    </button>
                   ) : (
                     <span className="w-[5.5rem]" />
+                  )}
+                  {match.ending && (
+                    <p className="w-full text-sm text-soft">
+                      {match.ending}.{match.note ? ` Private note: ${match.note}` : ""}
+                    </p>
                   )}
                 </li>
               ))}
@@ -405,120 +432,6 @@ function FighterSelect({
   );
 }
 
-function Fighters({ data, act, busy }: SectionProps) {
-  const [name, setName] = useState("");
-  const [club, setClub] = useState("");
-  const [eventId, setEventId] = useState("");
-  const fileInput = useRef<HTMLInputElement>(null);
-
-  const add = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (await act({ action: "addFighter", name, club, eventId: eventId || null })) {
-      setName("");
-      setClub("");
-    }
-  };
-
-  const importFile = async (file: File | undefined) => {
-    if (!file) return;
-    await act({ action: "importFighters", csv: await file.text() });
-    if (fileInput.current) fileInput.current.value = "";
-  };
-
-  return (
-    <section className="card">
-      <h2 className="text-2xl font-bold">Fighters</h2>
-
-      <h3 className="mt-4 text-xl font-bold">Import from a spreadsheet</h3>
-      <p className="mt-1 text-base text-soft">
-        Save the spreadsheet as a CSV file with a first row naming the columns: <span className="font-semibold text-white">name</span>,{" "}
-        <span className="font-semibold text-white">club</span> and <span className="font-semibold text-white">division</span>. Only name is
-        needed. Fighters already on the list are not added twice, so the same file can be imported again after late entries.
-      </p>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <label className="btn btn-primary cursor-pointer">
-          Choose a CSV file
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".csv,text/csv,text/plain"
-            className="sr-only"
-            disabled={busy}
-            onChange={(event) => importFile(event.target.files?.[0])}
-          />
-        </label>
-        <a className="btn" href="/example-fighters.csv" download>
-          Download an example file
-        </a>
-      </div>
-
-      <h3 className="mt-6 text-xl font-bold">Add a fighter by hand</h3>
-      <form className="mt-3 grid gap-4 sm:grid-cols-3" onSubmit={add}>
-        <div>
-          <label className="label" htmlFor="fighterName">
-            Name
-          </label>
-          <input id="fighterName" className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
-        </div>
-        <div>
-          <label className="label" htmlFor="fighterClub">
-            Club
-          </label>
-          <input id="fighterClub" className="field" value={club} onChange={(event) => setClub(event.target.value)} maxLength={120} />
-        </div>
-        <div>
-          <label className="label" htmlFor="fighterDivision">
-            Division
-          </label>
-          <select id="fighterDivision" className="field" value={eventId} onChange={(event) => setEventId(event.target.value)}>
-            <option value="">None yet</option>
-            {data.divisions.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="sm:col-span-3">
-          <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
-            Add the fighter
-          </button>
-        </div>
-      </form>
-
-      <h3 className="mt-6 text-xl font-bold">
-        On the list: {data.fighters.length === 1 ? "1 fighter" : `${data.fighters.length} fighters`}
-      </h3>
-      {data.fighters.length > 0 && (
-        <ul className="mt-2 flex flex-col gap-2">
-          {data.fighters.map((fighter) => (
-            <li key={fighter.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line p-3">
-              <p className="min-w-44 flex-1 font-semibold">
-                {fighter.name}
-                {fighter.isDemo && <span className="ml-2 rounded-full border border-accent px-2 text-sm font-normal text-accent">made up</span>}
-              </p>
-              <p className="min-w-44 flex-1 text-soft">{fighter.club || "No club given"}</p>
-              <p className="min-w-32 flex-1 text-sm text-soft">{fighter.divisions.join(", ")}</p>
-              {fighter.inMatches ? (
-                <span className="w-[5.5rem] text-sm text-soft">In a match</span>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  disabled={busy}
-                  onClick={() => act({ action: "removeFighter", fighterId: fighter.id }, { confirm: `Remove ${fighter.name} from the list?` })}
-                >
-                  Remove
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 function Divisions({ data, act, busy }: SectionProps) {
   const [name, setName] = useState("");
   const [ruleSetId, setRuleSetId] = useState("");
@@ -529,7 +442,8 @@ function Divisions({ data, act, busy }: SectionProps) {
       <h2 className="text-2xl font-bold">Divisions</h2>
       <p className="mt-2 text-base text-soft">
         A division is one competition within the event, such as open longsword. Each has a rule set. Changing it affects matches
-        that have not started. Matches already started or finished keep the rules they were fought under.
+        that have not started. Matches already started or finished keep the rules they were fought under. Each division also says
+        how much the scorekeeper enters for a hit, to suit how the referees call. The points are the same either way.
       </p>
       <ul className="mt-3 flex flex-col gap-2">
         {data.divisions.map((division) => (
@@ -557,6 +471,20 @@ function Divisions({ data, act, busy }: SectionProps) {
                   {rules.name} (version {rules.version})
                 </option>
               ))}
+            </select>
+            <label className="sr-only" htmlFor={`level-${division.id}`}>
+              What the scorekeeper records in {division.name}
+            </label>
+            <select
+              id={`level-${division.id}`}
+              className="field w-full sm:w-64"
+              value={division.recordingLevel}
+              disabled={busy}
+              onChange={(event) => act({ action: "setDivisionRecording", eventId: division.id, level: event.target.value })}
+            >
+              <option value="points">Scorekeeper records: points only</option>
+              <option value="priority">Scorekeeper records: the call (such as high or low)</option>
+              {division.hasTargets && <option value="detail">Scorekeeper records: the target hit</option>}
             </select>
             {division.matches === 0 ? (
               <button

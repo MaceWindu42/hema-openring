@@ -1,0 +1,13 @@
+node_modules
+.next
+.git
+data
+prisma/.scratch
+src/generated
+coverage
+*.tsbuildinfo
+next-env.d.ts
+.env*
+Dockerfile
+docker-compose.yml
+README.md

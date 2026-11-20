@@ -4,7 +4,9 @@
 // scorekeeper entered, and returns the state of the match. It reads no clock,
 // no database and no network, so the same list always gives the same answer.
 // The server uses it to work out scores, and the scorekeeper page uses the
-// very same code to show a preview and to keep scoring while offline.
+// very same code to show a preview and to keep scoring while offline. A
+// future "try an exchange" panel can call it in the browser too: this module
+// has no server-only imports.
 import type { RuleSet } from "./ruleset-schema";
 
 export type Side = "red" | "blue";
@@ -25,23 +27,38 @@ interface EntryBase {
   at?: number;
 }
 
-// One fighter hit the other (or scored an action such as a disarm).
-export interface HitEntry extends EntryBase {
-  kind: "hit";
-  side: Side;
-  // The id of a target or an action in the rule set.
-  scoreId: string;
-  modifiers?: string[];
-  // Present when the opponent landed an afterblow. targetId may be null for
-  // rule sets that do not need to know where the afterblow landed.
-  afterblow?: { targetId: string | null } | null;
+// What was recorded about one hit. Referees do not all call a hit the same
+// way, so a hit can be recorded at one of three levels, and only what was
+// actually entered is stored:
+//   points      just the points the referee gave
+//   categoryId  the scoring category, such as high or low
+//   targetId    the target that was hit, from which the category follows
+// Exactly one of the three is set. The rule set maps target to category to
+// points, so the same real hit scores the same at every level.
+export interface Recorded {
+  points?: number;
+  categoryId?: string;
+  targetId?: string;
 }
 
-// Both fighters hit at once.
+// One fighter hit the other.
+export interface HitEntry extends EntryBase, Recorded {
+  kind: "hit";
+  side: Side;
+  modifiers?: string[];
+  // Present when the opponent landed an afterblow. It may say what the
+  // afterblow was (like a hit), or, when the hits are compared by priority
+  // and the detail was not recorded, simply whose hit was the higher.
+  afterblow?: (Recorded & { higher?: Side | "equal" }) | null;
+}
+
+// Both fighters hit at once. Like an afterblow, it may say what each hit
+// was, or simply whose was the higher priority.
 export interface DoubleEntry extends EntryBase {
   kind: "double";
-  redTargetId?: string | null;
-  blueTargetId?: string | null;
+  red?: Recorded;
+  blue?: Recorded;
+  higher?: Side | "equal";
 }
 
 export interface NoExchangeEntry extends EntryBase {
@@ -72,6 +89,22 @@ export interface ClockEntry extends EntryBase {
   kind: "clock_start" | "clock_stop";
 }
 
+// The referee asked for the clock to be put to a certain time. "clockMs" is
+// the new reading and "fromMs" the reading before. Only done with the clock
+// stopped. It can be taken back with an undo until the clock is started.
+export interface ClockSetEntry extends EntryBase {
+  kind: "clock_set";
+  fromMs: number;
+  reason?: string;
+}
+
+// The organiser reopened a match whose result had been confirmed. The
+// earlier result no longer counts and the match carries on from where it
+// was. Scorekeeper devices cannot send this.
+export interface ReopenEntry extends EntryBase {
+  kind: "reopen";
+}
+
 // A medical hold: the match is paused while a fighter is looked at. Starting
 // a hold also stops the clock.
 export interface HoldEntry extends EntryBase {
@@ -100,7 +133,7 @@ export interface ResultEntry extends EntryBase {
 }
 
 export type ScoringEntry = HitEntry | DoubleEntry | NoExchangeEntry | RingOutEntry | PenaltyEntry;
-export type LogEntry = ScoringEntry | UndoEntry | ClockEntry | HoldEntry | ResultEntry;
+export type LogEntry = ScoringEntry | UndoEntry | ClockEntry | ClockSetEntry | HoldEntry | ResultEntry | ReopenEntry;
 
 export const SCORING_KINDS = ["hit", "double", "no_exchange", "ring_out", "penalty"] as const;
 
@@ -165,8 +198,12 @@ export interface MatchState {
   doubles: number;
   penalties: { red: PenaltyTally; blue: PenaltyTally };
   clock: ClockState;
-  // True once the clock has reached the time limit.
+  // True while the clock reads the time limit or more. Putting the clock
+  // back makes it false again, so the match can carry on.
   timeUp: boolean;
+  // The most recent clock adjustment that still counts, for telling both
+  // corners about it. "at" is on the caller's clock.
+  clockSet: { id: string; fromMs: number; toMs: number; at: number | null } | null;
   phase: "regular" | "overtime" | "suddenDeath";
   // Set when the rules say the match is over. The scorekeeper still has to
   // confirm it.
@@ -199,45 +236,121 @@ function leaderOf(score: Points): Side | null {
   return null;
 }
 
-// Points for two hits compared by target priority.
+// What a recorded hit is worth under a rule set.
+//   points    what a clean hit scores
+//   priority  for comparing two hits, or null when only points were recorded
+//   afterblow whether an afterblow can follow it
+//   level     how much was recorded
+export interface Resolved {
+  points: number;
+  priority: number | null;
+  afterblow: boolean;
+  level: "points" | "priority" | "detail";
+  categoryId: string | null;
+}
+
+// Turns what was recorded into points, by way of the rule set: a target
+// gives its category, and a category gives its points. Returns null when
+// nothing usable was recorded.
+export function resolveRecorded(rules: RuleSet, recorded: Recorded | null | undefined): Resolved | null {
+  if (!recorded) return null;
+  if (recorded.targetId !== undefined) {
+    const target = rules.targets.find((item) => item.id === recorded.targetId);
+    const category = target ? rules.categories.find((item) => item.id === target.category) : undefined;
+    if (!category) return null;
+    return { points: category.points, priority: category.priority, afterblow: category.afterblow, level: "detail", categoryId: category.id };
+  }
+  if (recorded.categoryId !== undefined) {
+    const category = rules.categories.find((item) => item.id === recorded.categoryId);
+    if (!category) return null;
+    return { points: category.points, priority: category.priority, afterblow: category.afterblow, level: "priority", categoryId: category.id };
+  }
+  if (recorded.points !== undefined) {
+    return { points: Math.max(0, recorded.points), priority: null, afterblow: true, level: "points", categoryId: null };
+  }
+  return null;
+}
+
+// The point values a scorekeeper recording points only can choose from: what
+// a clean hit can score in each category.
+export function pointChoices(rules: RuleSet): number[] {
+  const values = new Set(rules.categories.map((category) => category.points).filter((value) => value > 0));
+  return [...values].sort((a, b) => b - a);
+}
+
+// Every value a single fighter can be given for one exchange, used to check
+// an entry that recorded points only.
+export function awardablePoints(rules: RuleSet): number[] {
+  const values = new Set<number>();
+  const extras = rules.modifiers.map((modifier) => modifier.points);
+  const bonusSets: number[] = [0, ...extras, extras.reduce((sum, value) => sum + value, 0)];
+  for (const category of rules.categories) {
+    for (const bonus of bonusSets) {
+      values.add(category.points + bonus);
+      if (rules.afterblow.mode === "deduct") values.add(category.points + bonus - rules.afterblow.deductPoints);
+    }
+  }
+  if (rules.afterblow.mode === "priority") {
+    values.add(rules.afterblow.higherPriorityPoints);
+    values.add(rules.afterblow.equalPriorityPoints);
+  }
+  if (rules.doubles.mode === "priority") {
+    values.add(rules.doubles.higherPriorityPoints);
+    values.add(rules.doubles.equalPriorityPoints);
+  }
+  return [...values].filter((value) => value > 0).sort((a, b) => b - a);
+}
+
+// Points for two hits compared by priority. When the detail of the hits was
+// not recorded, "higher" says whose hit the referee ranked higher.
 function byPriority(
-  first: { side: Side; priority: number },
-  second: { side: Side; priority: number },
+  first: { side: Side; priority: number | null },
+  second: { side: Side; priority: number | null },
+  higher: Side | "equal" | undefined,
   higherPoints: number,
   equalPoints: number,
-): Points {
-  const award: Points = { red: 0, blue: 0 };
-  if (first.priority === second.priority) {
-    award.red = equalPoints;
-    award.blue = equalPoints;
+): Points | null {
+  let winner: Side | "equal";
+  if (first.priority !== null && second.priority !== null) {
+    winner = first.priority === second.priority ? "equal" : first.priority > second.priority ? first.side : second.side;
+  } else if (higher !== undefined) {
+    winner = higher;
   } else {
-    const higher = first.priority > second.priority ? first.side : second.side;
-    award[higher] = higherPoints;
+    return null;
   }
-  return award;
+  if (winner === "equal") return { red: equalPoints, blue: equalPoints };
+  return { red: winner === "red" ? higherPoints : 0, blue: winner === "blue" ? higherPoints : 0 };
 }
 
 export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]): MatchState {
   const problems: string[] = [];
-  const targets = new Map(rules.targets.map((t) => [t.id, t]));
-  const actions = new Map(rules.actions.map((a) => [a.id, a]));
   const modifiers = new Map(rules.modifiers.map((m) => [m.id, m]));
   const penaltyTypes = new Map(rules.penalties.types.map((p) => [p.id, p]));
   const timeLimitMs = rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000;
   const overtimeFromMs = rules.end.overtime ? rules.end.overtime.afterSeconds * 1000 : null;
 
-  // Nothing after a confirmed result counts.
-  const resultIndex = entries.findIndex((e) => e.kind === "result");
-  const live = resultIndex === -1 ? entries : entries.slice(0, resultIndex);
-  if (resultIndex !== -1 && resultIndex < entries.length - 1) {
-    problems.push("Entries made after the result was confirmed were ignored.");
+  // Nothing after a confirmed result counts, unless the organiser reopens
+  // the match. Then the result is set aside and the match carries on.
+  const live: LogEntry[] = [];
+  let resultEntry: ResultEntry | null = null;
+  let ignoredAfterResult = false;
+  for (const entry of entries) {
+    if (resultEntry) {
+      if (entry.kind === "reopen") resultEntry = null;
+      else ignoredAfterResult = true;
+    } else if (entry.kind === "result") {
+      resultEntry = entry;
+    } else if (entry.kind !== "reopen") {
+      live.push(entry);
+    }
   }
+  if (ignoredAfterResult) problems.push("Entries made after the result was confirmed were ignored.");
 
   // First pass: find which entries were taken back by an undo.
   const voided = new Set<string>();
   const seenScoring = new Set<string>();
   for (const entry of live) {
-    if (isScoringEntry(entry)) {
+    if (isScoringEntry(entry) || entry.kind === "clock_set") {
       seenScoring.add(entry.id);
     } else if (entry.kind === "undo") {
       if (!seenScoring.has(entry.undoesId)) {
@@ -257,9 +370,16 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
   const log: ScoredEntry[] = [];
   const disqualified = new Set<Side>();
   let doubles = 0;
-  let maxClockMs = 0;
+  // What the clock read at the latest entry. Everything about time comes
+  // from the recorded starts, stops and adjustments, never from the time of
+  // day, so replaying the record always gives the same answer.
+  let readingMs = 0;
   let started = false;
   let onHold = false;
+  let clockSet: MatchState["clockSet"] = null;
+  // Entries the Undo button can take back, oldest first.
+  const undoStack: string[] = [];
+  const clockSetIds = new Set<string>();
   let overtimeWinner: Side | null = null;
   // Whether the scores were level at the moment time first ran out.
   let levelAtTimeUp: boolean | null = null;
@@ -276,12 +396,30 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
 
   for (const entry of live) {
     started = true;
-    if (entry.clockMs > maxClockMs) maxClockMs = entry.clockMs;
+    const skipped = entry.kind === "undo" || (entry.kind === "clock_set" && voided.has(entry.id));
+    if (!skipped) readingMs = entry.clockMs;
 
     if (entry.kind === "clock_start") {
       clock.running = true;
       clock.elapsedMs = entry.clockMs;
       clock.anchorAt = entry.at ?? null;
+      // Once the clock is running again an adjustment can no longer be
+      // taken back: later readings were measured from it.
+      for (let index = undoStack.length - 1; index >= 0; index--) {
+        if (clockSetIds.has(undoStack[index])) undoStack.splice(index, 1);
+      }
+    } else if (entry.kind === "clock_set") {
+      if (!voided.has(entry.id)) {
+        clock.elapsedMs = entry.clockMs;
+        if (clock.running) clock.anchorAt = entry.at ?? null;
+        clockSet = { id: entry.id, fromMs: entry.fromMs, toMs: entry.clockMs, at: entry.at ?? null };
+        clockSetIds.add(entry.id);
+        undoStack.push(entry.id);
+      }
+    } else if (entry.kind === "undo") {
+      const index = undoStack.indexOf(entry.undoesId);
+      if (index !== -1) undoStack.splice(index, 1);
+      if (clockSet && clockSet.id === entry.undoesId) clockSet = null;
     } else if (entry.kind === "clock_stop") {
       clock.running = false;
       clock.elapsedMs = entry.clockMs;
@@ -307,62 +445,58 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
         const wanted: Points = { red: 0, blue: 0 };
 
         if (entry.kind === "hit") {
-          const target = targets.get(entry.scoreId);
-          const action = actions.get(entry.scoreId);
-          if (!target && !action) {
-            problems.push(`A hit used "${entry.scoreId}", which this rule set does not have. It scored nothing.`);
+          const hit = resolveRecorded(rules, entry);
+          if (!hit) {
+            problems.push("A hit used a target or category this rule set does not have. It scored nothing.");
           } else {
-            let value = (target ?? action)!.points;
+            let value = hit.points;
             for (const modifierId of entry.modifiers ?? []) {
               const modifier = modifiers.get(modifierId);
               if (modifier) value += modifier.points;
               else problems.push(`A hit used the extra "${modifierId}", which this rule set does not have.`);
             }
             value = Math.max(0, value);
-            const afterblow = target ? entry.afterblow : null;
+            const afterblow = hit.afterblow ? entry.afterblow : null;
             const mode = afterblow ? rules.afterblow.mode : "none";
             if (mode === "none") {
               wanted[entry.side] = value;
             } else if (mode === "deduct") {
               wanted[entry.side] = Math.max(0, value - rules.afterblow.deductPoints);
-            } else {
-              const afterTarget = afterblow?.targetId ? targets.get(afterblow.targetId) : undefined;
-              if (!afterTarget || !target) {
-                problems.push("An afterblow did not say where it landed. The exchange scored nothing.");
-              } else if (mode === "full") {
-                wanted[entry.side] = value;
-                wanted[otherSide(entry.side)] = afterTarget.points;
+            } else if (mode === "full") {
+              const answer = resolveRecorded(rules, afterblow);
+              if (!answer) {
+                problems.push("An afterblow did not say what it was worth. The exchange scored nothing.");
               } else {
-                Object.assign(
-                  wanted,
-                  byPriority(
-                    { side: entry.side, priority: target.priority },
-                    { side: otherSide(entry.side), priority: afterTarget.priority },
-                    rules.afterblow.higherPriorityPoints,
-                    rules.afterblow.equalPriorityPoints,
-                  ),
-                );
+                wanted[entry.side] = value;
+                wanted[otherSide(entry.side)] = answer.points;
               }
+            } else {
+              const answer = resolveRecorded(rules, afterblow);
+              const compared = byPriority(
+                { side: entry.side, priority: hit.priority },
+                { side: otherSide(entry.side), priority: answer ? answer.priority : null },
+                afterblow?.higher,
+                rules.afterblow.higherPriorityPoints,
+                rules.afterblow.equalPriorityPoints,
+              );
+              if (!compared) problems.push("An afterblow did not say which hit was the higher priority. The exchange scored nothing.");
+              else Object.assign(wanted, compared);
             }
           }
         } else if (entry.kind === "double") {
           doubles += 1;
           if (rules.doubles.mode === "priority") {
-            const red = entry.redTargetId ? targets.get(entry.redTargetId) : undefined;
-            const blue = entry.blueTargetId ? targets.get(entry.blueTargetId) : undefined;
-            if (!red || !blue) {
-              problems.push("A double did not say where both hits landed. It scored nothing.");
-            } else {
-              Object.assign(
-                wanted,
-                byPriority(
-                  { side: "red", priority: red.priority },
-                  { side: "blue", priority: blue.priority },
-                  rules.doubles.higherPriorityPoints,
-                  rules.doubles.equalPriorityPoints,
-                ),
-              );
-            }
+            const red = resolveRecorded(rules, entry.red);
+            const blue = resolveRecorded(rules, entry.blue);
+            const compared = byPriority(
+              { side: "red", priority: red ? red.priority : null },
+              { side: "blue", priority: blue ? blue.priority : null },
+              entry.higher,
+              rules.doubles.higherPriorityPoints,
+              rules.doubles.equalPriorityPoints,
+            );
+            if (!compared) problems.push("A double did not say which hit was the higher priority. It scored nothing.");
+            else Object.assign(wanted, compared);
           }
         } else if (entry.kind === "ring_out") {
           if (rules.ringOut.mode === "opponentScores") wanted[otherSide(entry.side)] = rules.ringOut.points;
@@ -402,14 +536,18 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
       }
       item.scoreAfter = { ...score };
       log.push(item);
+      if (!item.voided) undoStack.push(entry.id);
     }
 
-    if (levelAtTimeUp === null && timeLimitMs !== null && maxClockMs >= timeLimitMs) {
-      levelAtTimeUp = score.red === score.blue;
+    if (timeLimitMs !== null && readingMs >= timeLimitMs) {
+      if (levelAtTimeUp === null) levelAtTimeUp = score.red === score.blue;
+    } else {
+      // The clock is short of the limit (perhaps it was put back).
+      levelAtTimeUp = null;
     }
   }
 
-  const timeUp = timeLimitMs !== null && maxClockMs >= timeLimitMs;
+  const timeUp = timeLimitMs !== null && readingMs >= timeLimitMs;
   const leader = leaderOf(score);
   const lead = Math.abs(score.red - score.blue);
 
@@ -445,13 +583,12 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
   let phase: MatchState["phase"] = "regular";
   if (!finish) {
     if (timeUp && rules.tie === "suddenDeath") phase = "suddenDeath";
-    else if (overtimeFromMs !== null && maxClockMs >= overtimeFromMs) phase = "overtime";
+    else if (overtimeFromMs !== null && readingMs >= overtimeFromMs) phase = "overtime";
   }
 
-  const confirmed = resultIndex !== -1;
+  const confirmed = resultEntry !== null;
   const counted = log.filter((item) => !item.voided);
   const last = counted.length ? counted[counted.length - 1] : null;
-  const resultEntry = confirmed ? (entries[resultIndex] as ResultEntry) : null;
 
   return {
     score,
@@ -459,6 +596,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
     penalties: tallies,
     clock,
     timeUp,
+    clockSet,
     phase,
     finish,
     onHold: onHold && !confirmed,
@@ -466,7 +604,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
     result: resultEntry ? decideOutcome(rules, resultEntry, score, finish) : null,
     log,
     last,
-    undoableId: !confirmed && last ? last.entry.id : null,
+    undoableId: !confirmed && undoStack.length ? undoStack[undoStack.length - 1] : null,
     started,
     problems,
   };
@@ -528,35 +666,76 @@ export function previewEntry(
   return { before, after, scored };
 }
 
+// Checks one recorded hit: exactly one level, and only things the rule set
+// has. Returns a problem in plain words, or null.
+function checkRecorded(rules: RuleSet, recorded: Recorded, what: string): string | null {
+  const given = [recorded.points, recorded.categoryId, recorded.targetId].filter((value) => value !== undefined).length;
+  if (given !== 1) return `${what} must be recorded as points, a category or a target: one of the three.`;
+  if (recorded.targetId !== undefined && !rules.targets.some((item) => item.id === recorded.targetId)) {
+    return "That target is not in this match's rule set.";
+  }
+  if (recorded.categoryId !== undefined && !rules.categories.some((item) => item.id === recorded.categoryId)) {
+    return "That category is not in this match's rule set.";
+  }
+  if (recorded.points !== undefined && !awardablePoints(rules).includes(recorded.points)) {
+    return `This match's rule set cannot award ${recorded.points} for one exchange.`;
+  }
+  return null;
+}
+
+const hasDetail = (recorded: Recorded | null | undefined) =>
+  Boolean(recorded && (recorded.points !== undefined || recorded.categoryId !== undefined || recorded.targetId !== undefined));
+
 // Checks that an entry only uses things the rule set has. Returns a problem
 // in plain words, or null when the entry is fine.
 export function checkEntryAgainstRules(rules: RuleSet, entry: LogEntry): string | null {
-  const targetIds = new Set(rules.targets.map((t) => t.id));
   if (entry.kind === "hit") {
-    const isTarget = targetIds.has(entry.scoreId);
-    if (!isTarget && !rules.actions.some((a) => a.id === entry.scoreId)) {
-      return "That target is not in this match's rule set.";
-    }
+    const problem = checkRecorded(rules, entry, "A hit");
+    if (problem) return problem;
     for (const modifierId of entry.modifiers ?? []) {
       if (!rules.modifiers.some((m) => m.id === modifierId)) return "That extra is not in this match's rule set.";
     }
     if (entry.afterblow) {
-      if (!isTarget) return "An afterblow cannot follow that action.";
-      const needsTarget = rules.afterblow.mode === "priority" || rules.afterblow.mode === "full";
-      if (needsTarget && !(entry.afterblow.targetId && targetIds.has(entry.afterblow.targetId))) {
-        return "The afterblow needs a target from this match's rule set.";
+      const hit = resolveRecorded(rules, entry);
+      if (hit && !hit.afterblow) return "An afterblow cannot follow that action.";
+      if (hasDetail(entry.afterblow)) {
+        const afterProblem = checkRecorded(rules, entry.afterblow, "An afterblow");
+        if (afterProblem) return afterProblem;
+      }
+      const answer = resolveRecorded(rules, entry.afterblow);
+      if (rules.afterblow.mode === "full" && !answer) return "Under this rule set an afterblow scores, so it needs to say what it was.";
+      if (rules.afterblow.mode === "priority") {
+        const comparable = hit?.priority != null && answer?.priority != null;
+        if (!comparable && entry.afterblow.higher === undefined) {
+          return "The afterblow needs to say what it was, or which hit was the higher priority.";
+        }
       }
     }
   } else if (entry.kind === "double") {
+    for (const [recorded, what] of [
+      [entry.red, "Red's hit in a double"],
+      [entry.blue, "Blue's hit in a double"],
+    ] as const) {
+      if (hasDetail(recorded)) {
+        const problem = checkRecorded(rules, recorded as Recorded, what);
+        if (problem) return problem;
+      }
+    }
     if (rules.doubles.mode === "priority") {
-      const ok =
-        entry.redTargetId && entry.blueTargetId && targetIds.has(entry.redTargetId) && targetIds.has(entry.blueTargetId);
-      if (!ok) return "A double needs a target for each fighter under this rule set.";
+      const red = resolveRecorded(rules, entry.red);
+      const blue = resolveRecorded(rules, entry.blue);
+      const comparable = red?.priority != null && blue?.priority != null;
+      if (!comparable && entry.higher === undefined) {
+        return "A double needs to say what each hit was, or which was the higher priority.";
+      }
     }
   } else if (entry.kind === "penalty") {
     if (!rules.penalties.types.some((p) => p.id === entry.typeId)) {
       return "That penalty is not in this match's rule set.";
     }
+  } else if (entry.kind === "clock_set") {
+    const limit = rules.end.timeLimitSeconds;
+    if (limit !== null && entry.clockMs > limit * 1000) return "The clock cannot be set past the time limit.";
   } else if (entry.kind === "result") {
     const ending = entry.ending ?? "rules";
     if (ending !== "rules" && !entry.side) {

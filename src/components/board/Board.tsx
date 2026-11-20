@@ -5,7 +5,7 @@
 // draws it. If the server stops answering it says so, so nobody mistakes an
 // old score for the current one.
 import { useEffect, useState } from "react";
-import type { BoardMatch, BoardState, FighterInfo } from "@/lib/ring-types";
+import { WINNER_VIEW_MS, type BoardMatch, type BoardState, type FighterInfo, type LastResult } from "@/lib/ring-types";
 import { formatClock } from "@/lib/scoring/describe";
 
 const POLL_MS = 1000;
@@ -106,6 +106,23 @@ export function Board({ ringNumber }: { ringNumber: number }) {
     </div>
   );
 
+  // For a few seconds after a result is confirmed, show who won. It clears
+  // by itself when the time is up, when the next match starts, or when the
+  // organiser reopens the match (the result is then no longer the last one).
+  const justFinished =
+    board.lastResult !== null &&
+    serverNow - board.lastResult.finishedAt < WINNER_VIEW_MS &&
+    (board.current === null || !board.current.started);
+  if (justFinished && board.lastResult) {
+    return (
+      <Frame>
+        {marks}
+        <Banner board={board} />
+        <WinnerView last={board.lastResult} />
+      </Frame>
+    );
+  }
+
   if (!board.current) {
     return (
       <Frame>
@@ -152,7 +169,41 @@ export function Board({ ringNumber }: { ringNumber: number }) {
 }
 
 function Frame({ children }: { children: React.ReactNode }) {
-  return <div className="flex h-dvh flex-col overflow-hidden bg-ink">{children}</div>;
+  return (
+    <div className="flex h-dvh flex-col overflow-hidden bg-ink">
+      <FullScreenButton />
+      {children}
+    </div>
+  );
+}
+
+// A small control that makes the scoreboard fill the screen it is on. It is
+// only shown while the page is not already full screen, and the Esc key
+// leaves full screen again. Nothing else on the scoreboard needs a click.
+function FullScreenButton() {
+  const [available, setAvailable] = useState(false);
+  const [full, setFull] = useState(false);
+
+  useEffect(() => {
+    const update = () => setFull(document.fullscreenElement !== null);
+    // Whether full screen is on offer is only known once the page is in a browser.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAvailable(document.fullscreenEnabled === true);
+    update();
+    document.addEventListener("fullscreenchange", update);
+    return () => document.removeEventListener("fullscreenchange", update);
+  }, []);
+
+  if (!available || full) return null;
+  return (
+    <button
+      type="button"
+      className="btn btn-small fixed bottom-3 right-3 z-20 opacity-80"
+      onClick={() => void document.documentElement.requestFullscreen().catch(() => undefined)}
+    >
+      Full screen
+    </button>
+  );
 }
 
 function Banner({ board }: { board: BoardState }) {
@@ -175,6 +226,45 @@ function ResultLine({ board }: { board: BoardState }) {
   );
 }
 
+// Who won, large and in their colour. A forfeit or a match stopped because
+// a fighter could not continue is stated plainly instead, with no fanfare.
+function WinnerView({ last }: { last: LastResult }) {
+  const score = `${last.score.red} to ${last.score.blue}`;
+  const plain = last.reason === "forfeit" || last.reason === "couldNotContinue" || last.winner === "doubleLoss";
+  if (plain) {
+    return (
+      <div className="winner-in m-auto flex max-w-[90vw] flex-col items-center gap-[3vh] p-[3vw] text-center">
+        <p className="text-[clamp(1.5rem,4.5vw,4.5rem)] font-bold leading-tight">{last.text}</p>
+        {last.reason !== "forfeit" && <p className="digits text-[clamp(1.2rem,3vw,3rem)] text-soft">Score: {score}</p>}
+      </div>
+    );
+  }
+  if (last.winner === "draw") {
+    return (
+      <div className="winner-in m-auto flex flex-col items-center gap-[2vh] p-[3vw] text-center">
+        <p className="text-[clamp(3rem,14vw,13rem)] font-black leading-none">Draw</p>
+        <p className="digits text-[clamp(1.5rem,5vw,5rem)] font-bold">{score}</p>
+        <p className="text-[clamp(1rem,2.4vw,2.4rem)] text-soft">
+          {last.red.name} and {last.blue.name}
+        </p>
+      </div>
+    );
+  }
+  const winner = last.winner === "red" ? last.red : last.blue;
+  const own = last.winner === "red" ? last.score.red : last.score.blue;
+  const other = last.winner === "red" ? last.score.blue : last.score.red;
+  return (
+    <div className={`winner-in m-[2vw] flex flex-1 flex-col items-center justify-center gap-[2vh] rounded-[3vw] p-[3vw] text-center ${last.winner === "red" ? "bg-red" : "bg-blue"}`}>
+      <p className="text-[clamp(1.2rem,3vw,3rem)] font-bold uppercase tracking-widest">Winner</p>
+      <p className="max-w-full break-words text-[clamp(2.5rem,min(11vw,22vh),11rem)] font-black leading-none">{winner.name}</p>
+      <p className="max-w-full break-words text-[clamp(1.2rem,3vw,3rem)]">{winner.club}</p>
+      <p className="digits text-[clamp(2rem,7vw,7rem)] font-black">
+        {own} to {other}
+      </p>
+    </div>
+  );
+}
+
 function NextFighter({ side, fighter }: { side: "red" | "blue"; fighter: FighterInfo }) {
   return (
     <div className={`flex min-w-0 flex-col items-center rounded-[2vw] p-[2vw] text-center ${side === "red" ? "bg-red" : "bg-blue"}`}>
@@ -191,6 +281,7 @@ function Scores({ match, serverNow }: { match: BoardMatch; serverNow: number }) 
   if (match.timeLimitMs !== null) reading = Math.min(reading, match.timeLimitMs);
   const shown = match.timeLimitMs === null ? reading : match.timeLimitMs - reading;
   const timeUp = match.timeLimitMs !== null && reading >= match.timeLimitMs;
+  const clockNotice = match.clockNotice && serverNow < match.clockNotice.until ? match.clockNotice.text : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[1.5vh] p-[1.5vw]">
@@ -207,25 +298,29 @@ function Scores({ match, serverNow }: { match: BoardMatch; serverNow: number }) 
             {formatClock(shown)}
           </p>
           <p className="text-[clamp(0.9rem,min(1.6vw,2.6vh),1.6rem)] text-soft">
-            {match.phase === "overtime"
-              ? "Overtime"
-              : match.phase === "suddenDeath"
-                ? "Sudden death"
-                : timeUp
-                  ? "Time is up"
-                  : match.clock.running
-                    ? "Clock running"
-                    : "Clock stopped"}
+            {match.onHold
+              ? "Medical hold"
+              : match.phase === "overtime"
+                ? "Overtime"
+                : match.phase === "suddenDeath"
+                  ? "Sudden death"
+                  : timeUp
+                    ? "Time is up"
+                    : match.clock.running
+                      ? "Clock running"
+                      : "Clock stopped"}
           </p>
         </div>
         <p />
       </div>
       <p
         className={`min-h-[1.4em] rounded-[1.5vw] px-[2vw] py-[1vh] text-center text-[clamp(1.1rem,min(3.2vw,5vh),3.2rem)] font-bold ${
-          match.finishText ? "bg-accent text-black" : "bg-panel"
+          match.finishText || match.onHold || clockNotice ? "bg-accent text-black" : "bg-panel"
         }`}
       >
-        {match.finishText ?? match.lastExchange ?? "Fight"}
+        {match.onHold
+          ? "Medical hold: the match is paused"
+          : (clockNotice ?? match.finishText ?? match.lastExchange ?? "Fight")}
       </p>
     </div>
   );

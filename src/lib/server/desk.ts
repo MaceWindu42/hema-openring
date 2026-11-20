@@ -3,13 +3,14 @@
 // the spreadsheet import are in people.ts.
 import { DEVICE_ONLINE_MS } from "@/lib/ring-types";
 import { DEFAULT_RULESET } from "@/lib/scoring/bundled";
-import { parseRuleSet, type RuleSet } from "@/lib/scoring/ruleset-schema";
-import { computeMatchState } from "@/lib/scoring/score";
+import { parseRuleSet, type RecordingLevel, type RuleSet } from "@/lib/scoring/ruleset-schema";
+import { describeFinish } from "@/lib/scoring/describe";
+import { computeMatchState, type FinishReason, type Side, type Winner } from "@/lib/scoring/score";
 import { getTournament } from "./auth";
 import type { Db, DbOrTx } from "./db";
 import { HttpError } from "./http";
 import { hashPassword } from "./password";
-import { rulesFromConfig, toLogEntry } from "./ring-state";
+import { recordingLevelFor, rulesFromConfig, toLogEntry } from "./ring-state";
 
 export const MAX_RINGS = 12;
 export const TOURNAMENT_ID = "main";
@@ -39,6 +40,11 @@ export async function defaultRuleSetRow(db: DbOrTx) {
   });
   if (!row) throw new Error("The bundled rule set is missing from the data file.");
   return row;
+}
+
+// The recording level a rule set asks for, used when a division is created.
+export function defaultLevel(config: string): RecordingLevel {
+  return rulesFromConfig(config).recording.level;
 }
 
 export async function ensureRings(db: DbOrTx, count: number): Promise<void> {
@@ -72,7 +78,9 @@ export async function setUpTournament(db: Db, input: SetupInput): Promise<{ staf
     });
     await ensureRings(tx, 1);
     const rules = await defaultRuleSetRow(tx);
-    await tx.event.create({ data: { tournamentId: TOURNAMENT_ID, name: "Open", ruleSetId: rules.id } });
+    await tx.event.create({
+      data: { tournamentId: TOURNAMENT_ID, name: "Open", ruleSetId: rules.id, recordingLevel: defaultLevel(rules.config) },
+    });
     const staff = await tx.staff.create({ data: { name: input.organiserName, passwordHash } });
     return { staffId: staff.id };
   });
@@ -130,7 +138,9 @@ export async function addDivision(db: Db, input: { name: string; ruleSetId: stri
   if (all.some((event) => event.name.toLowerCase() === input.name.toLowerCase())) {
     throw new HttpError(409, "There is already a division with that name.");
   }
-  await db.event.create({ data: { tournamentId: TOURNAMENT_ID, name: input.name, ruleSetId: rules.id } });
+  await db.event.create({
+    data: { tournamentId: TOURNAMENT_ID, name: input.name, ruleSetId: rules.id, recordingLevel: defaultLevel(rules.config) },
+  });
 }
 
 // Changes a division's rule set. Matches that have not started follow the
@@ -149,6 +159,18 @@ export async function setDivisionRuleSet(db: Db, eventId: string, ruleSetId: str
       data: { ruleSetId },
     });
   });
+}
+
+// Sets how much of each hit the scorekeeper records in a division. It takes
+// effect on the ring's screen within a few seconds and does not change what
+// any hit scores.
+export async function setDivisionRecording(db: Db, eventId: string, level: RecordingLevel): Promise<void> {
+  const event = await db.event.findUnique({ where: { id: eventId }, include: { ruleSet: true } });
+  if (!event) throw new HttpError(404, "That division no longer exists.");
+  if (level === "detail" && rulesFromConfig(event.ruleSet.config).targets.length === 0) {
+    throw new HttpError(400, "This division's rule set lists no targets, so full detail cannot be recorded.");
+  }
+  await db.event.update({ where: { id: eventId }, data: { recordingLevel: level } });
 }
 
 export async function removeDivision(db: Db, eventId: string): Promise<void> {
@@ -206,6 +228,35 @@ export async function removeMatch(db: Db, matchId: string): Promise<void> {
     throw new HttpError(409, "This match has already started, so it stays in the record.");
   }
   await db.match.delete({ where: { id: matchId } });
+}
+
+// Reopens a match whose result was confirmed, so that it can carry on (the
+// clock put back, a call corrected). Only the organiser can do this. The
+// match record keeps the earlier result and gains a "reopen" entry after it.
+export async function reopenMatch(db: Db, matchId: string): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const match = await tx.match.findUnique({ where: { id: matchId }, include: { exchanges: { orderBy: { seq: "asc" } } } });
+    if (!match) throw new HttpError(404, "That match no longer exists.");
+    if (match.status !== "finished") throw new HttpError(409, "That match has no confirmed result to reopen.");
+    const last = match.exchanges[match.exchanges.length - 1];
+    const id = `reopen-${match.id}-${(last?.seq ?? 0) + 1}`;
+    const entry = { id, kind: "reopen", clockMs: last?.clockMs ?? 0 };
+    await tx.exchange.create({
+      data: {
+        id,
+        matchId: match.id,
+        seq: (last?.seq ?? 0) + 1,
+        kind: "reopen",
+        data: JSON.stringify(entry),
+        clockMs: entry.clockMs,
+        occurredAt: new Date(),
+      },
+    });
+    await tx.match.update({
+      where: { id: match.id },
+      data: { status: "queued", finishedAt: null, winner: null, endReason: null, endSide: null, endNote: null, redScore: null, blueScore: null },
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -288,7 +339,18 @@ export interface DeskData {
   }[];
   // Rings that more than one device claims.
   ringClashes: number[];
-  divisions: { id: string; name: string; ruleSetId: string; ruleSetName: string; fighters: number; matches: number; isDemo: boolean }[];
+  divisions: {
+    id: string;
+    name: string;
+    ruleSetId: string;
+    ruleSetName: string;
+    recordingLevel: RecordingLevel;
+    // False when the rule set lists no targets, so full detail is not on offer.
+    hasTargets: boolean;
+    fighters: number;
+    matches: number;
+    isDemo: boolean;
+  }[];
   ruleSets: { id: string; key: string; version: number; name: string; description: string; builtIn: boolean; inUse: boolean }[];
   fighters: {
     id: string;
@@ -316,7 +378,11 @@ export interface DeskData {
       status: "waiting" | "on now" | "finished";
       score: { red: number; blue: number } | null;
       winner: string | null;
+      // How the match ended, in plain words, with the organiser's private note.
+      ending: string | null;
+      note: string | null;
       canRemove: boolean;
+      canReopen: boolean;
     }[];
   }[];
 }
@@ -402,7 +468,17 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
           status,
           score,
           winner: match.winner,
+          ending:
+            finished && match.winner
+              ? describeFinish(rulesFromConfig(match.ruleSet.config), {
+                  reason: (match.endReason ?? "endedEarly") as FinishReason,
+                  winner: match.winner as Winner,
+                  side: (match.endSide ?? undefined) as Side | undefined,
+                })
+              : null,
+          note: match.endNote,
           canRemove: !finished && match.exchanges.length === 0,
+          canReopen: finished,
         };
       });
     rings.push({ number, matches: rows });
@@ -420,6 +496,8 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       name: event.name,
       ruleSetId: event.ruleSetId,
       ruleSetName: `${event.ruleSet.name} (version ${event.ruleSet.version})`,
+      recordingLevel: recordingLevelFor(event.recordingLevel, rulesFromConfig(event.ruleSet.config)),
+      hasTargets: rulesFromConfig(event.ruleSet.config).targets.length > 0,
       fighters: event._count.entries,
       matches: event._count.matches,
       isDemo: event.isDemo,

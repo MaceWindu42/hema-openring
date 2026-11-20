@@ -51,14 +51,15 @@ export function buildRingView(snapshot: RingSnapshot | null, pending: readonly W
     const rules = snapshot.ruleSets[match.ruleSetId];
     if (!rules) continue;
     const entries = mergeEntries(match, pending, offsetMs);
+    const state = computeMatchState(rules, entries);
     // A match whose result was confirmed on this device is done, even if the
     // server does not know yet. Move on to the next one.
-    if (entries.some((entry) => entry.kind === "result")) {
+    if (state.confirmed) {
       finishedHere += 1;
       continue;
     }
     return {
-      current: { match, rules, entries, state: computeMatchState(rules, entries) },
+      current: { match, rules, entries, state },
       upcoming: snapshot.matches.slice(index + 1),
       finishedHere,
     };

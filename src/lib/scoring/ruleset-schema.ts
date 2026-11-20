@@ -33,7 +33,7 @@ export interface SettingInfo {
   label: string;
   description: string;
   // "group" is a set of settings that can be switched off as a whole.
-  kind: "choice" | "number" | "text" | "list" | "group";
+  kind: "choice" | "number" | "text" | "yesNo" | "list" | "group";
   options?: SettingOption[];
   min?: number;
   max?: number;
@@ -80,6 +80,11 @@ function idText(key: string, label: string, description: string, maxLength = 40)
     .regex(/^[a-z0-9_-]+$/, "Use lower case letters, numbers, dashes and underscores only");
 }
 
+function yesNo(key: string, label: string, description: string) {
+  catalogue.push({ key, label, description, kind: "yesNo" });
+  return z.boolean();
+}
+
 function list(key: string, label: string, description: string) {
   catalogue.push({ key, label, description, kind: "list" });
 }
@@ -88,28 +93,36 @@ function list(key: string, label: string, description: string) {
 // The settings themselves
 // ---------------------------------------------------------------------------
 
-list("targets", "Targets", "The places a hit can land and what each is worth. The scorekeeper gets one button per target.");
+list(
+  "categories",
+  "Scoring categories",
+  'The kinds of hit the rules tell apart, and what each scores. Every target belongs to one. A referee who calls only "high" or "low" is calling the category.',
+);
+const category = z.strictObject({
+  id: idText("categories[].id", "Category id", "A short name the file uses for this category. It never changes once matches have used it."),
+  label: text("categories[].label", "Button text", "What the scorekeeper's button says.", 60, true),
+  phrase: text("categories[].phrase", "Scoreboard wording", 'How the scoreboard words it, as in "high priority".', 60, true),
+  points: whole("categories[].points", "Points", "What a clean hit in this category scores.", 0, 99),
+  priority: whole(
+    "categories[].priority",
+    "Priority",
+    "Used when both fighters are hit: the category with the higher number wins the comparison.",
+    0,
+    9,
+  ).default(1),
+  afterblow: yesNo(
+    "categories[].afterblow",
+    "Can be answered by an afterblow",
+    "Say no for things that leave nothing to strike back with, such as a clean disarm.",
+  ).default(true),
+});
+
+list("targets", "Targets", "The detail of a hit: where it landed and how. Each target belongs to a category, which gives its points.");
 const target = z.strictObject({
   id: idText("targets[].id", "Target id", "A short name the file uses for this target. It never changes once matches have used it."),
   label: text("targets[].label", "Button text", "What the scorekeeper's button says.", 60, true),
   phrase: text("targets[].phrase", "Scoreboard wording", 'How the scoreboard words it, as in "hit to the head".', 60, true),
-  points: whole("targets[].points", "Points", "What a clean hit to this target scores.", 0, 99),
-  priority: whole(
-    "targets[].priority",
-    "Priority",
-    "Used when both fighters are hit: the target with the higher number wins the comparison.",
-    0,
-    9,
-  ).default(1),
-  group: text("targets[].group", "Group heading", "Buttons with the same heading are shown together.", 60, false).default(""),
-});
-
-list("actions", "Scoring actions", "Things that score without a hit to a target, such as a disarm.");
-const action = z.strictObject({
-  id: idText("actions[].id", "Action id", "A short name the file uses for this action."),
-  label: text("actions[].label", "Button text", "What the scorekeeper's button says.", 60, true),
-  phrase: text("actions[].phrase", "Scoreboard wording", 'How the scoreboard words it, as in "clean disarm".', 60, true),
-  points: whole("actions[].points", "Points", "What this action scores.", 0, 99),
+  category: idText("targets[].category", "Category", "The id of the category this target belongs to."),
 });
 
 list("modifiers", "Extras on a hit", "Points added to or taken off a hit, such as a bonus for a controlled finish.");
@@ -281,6 +294,19 @@ const clock = z.strictObject({
   ]),
 });
 
+const recording = z.strictObject({
+  level: choice(
+    "recording.level",
+    "How much the scorekeeper records",
+    "How much of each hit is entered. The points awarded are the same at every level. A division can choose its own level.",
+    [
+      { value: "points", label: "Points only", description: "Tap the fighter, then the points the referee gave." },
+      { value: "priority", label: "Category", description: "Tap the fighter, then the scoring category, such as high or low." },
+      { value: "detail", label: "Full detail", description: "Tap the fighter, then the target that was hit." },
+    ],
+  ),
+});
+
 const injury = z.strictObject({
   winner: choice(
     "injury.winner",
@@ -322,9 +348,10 @@ export const ruleSetSchema = z
     name: text("name", "Name", "What organisers and scorekeepers see.", 80, true),
     description: text("description", "Description", "A sentence or two about where the rules come from.", 600, false).default(""),
     notes: text("notes", "Weapon and equipment notes", "Shown on the scorekeeper page.", 600, false).default(""),
-    targets: z.array(target).min(1).max(24),
-    actions: z.array(action).max(12).default([]),
+    categories: z.array(category).min(1).max(12),
+    targets: z.array(target).max(40).default([]),
     modifiers: z.array(modifier).max(8).default([]),
+    recording: recording.default({ level: "priority" }),
     afterblow,
     doubles,
     ringOut,
@@ -349,12 +376,13 @@ export const ruleSetSchema = z
   .superRefine((rules, ctx) => {
     const problem = (message: string) => ctx.addIssue({ code: "custom", message });
 
-    const seen = new Set<string>();
-    for (const item of [...rules.targets, ...rules.actions]) {
-      if (seen.has(item.id)) problem(`Two targets or actions share the id "${item.id}". Each needs its own.`);
-      seen.add(item.id);
+    const categoryIds = new Set(rules.categories.map((item) => item.id));
+    for (const item of rules.targets) {
+      if (!categoryIds.has(item.category)) {
+        problem(`The target "${item.label}" belongs to the category "${item.category}", which this rule set does not have.`);
+      }
     }
-    for (const group of [rules.modifiers, rules.penalties.types]) {
+    for (const group of [rules.categories, rules.targets, rules.modifiers, rules.penalties.types]) {
       const ids = new Set<string>();
       for (const item of group) {
         if (ids.has(item.id)) problem(`The id "${item.id}" is used twice.`);
@@ -372,12 +400,9 @@ export const ruleSetSchema = z
 
     // The most a single exchange can score.
     const bonus = rules.modifiers.reduce((sum, m) => sum + Math.max(0, m.points), 0);
-    const biggestHit = Math.max(
-      ...rules.targets.map((t) => t.points + bonus),
-      ...rules.actions.map((a) => a.points + bonus),
-    );
+    const biggestHit = Math.max(...rules.categories.map((item) => item.points + bonus));
     if (biggestHit === 0) {
-      problem("No target or action is worth any points, so nobody could score.");
+      problem("No category is worth any points, so nobody could score.");
     }
     if (pointsCap !== null && pointsCap < biggestHit) {
       problem(
@@ -385,14 +410,17 @@ export const ruleSetSchema = z
       );
     }
 
-    const priorities = new Set(rules.targets.map((t) => t.priority));
+    const priorities = new Set(rules.categories.filter((item) => item.afterblow).map((item) => item.priority));
     if (priorities.size === 1) {
       if (rules.afterblow.mode === "priority" && rules.afterblow.higherPriorityPoints > 0) {
-        problem("Afterblows are compared by priority, but every target has the same priority. Give the targets different priorities or choose another afterblow rule.");
+        problem("Afterblows are compared by priority, but every category has the same priority. Give the categories different priorities or choose another afterblow rule.");
       }
       if (rules.doubles.mode === "priority" && rules.doubles.higherPriorityPoints > 0) {
-        problem("Doubles are compared by priority, but every target has the same priority. Give the targets different priorities or choose another doubles rule.");
+        problem("Doubles are compared by priority, but every category has the same priority. Give the categories different priorities or choose another doubles rule.");
       }
+    }
+    if (rules.recording.level === "detail" && rules.targets.length === 0) {
+      problem("The scorekeeper is set to record full detail, but the rule set lists no targets. Add targets or choose another level.");
     }
     if (rules.tie === "suddenDeath" && timeLimitSeconds === null) {
       problem("Sudden death needs a time limit: it is what happens when time runs out with the scores level.");
@@ -401,7 +429,9 @@ export const ruleSetSchema = z
 
 export type RuleSet = z.infer<typeof ruleSetSchema>;
 export type RuleSetTarget = RuleSet["targets"][number];
-export type RuleSetAction = RuleSet["actions"][number];
+export type RuleSetCategory = RuleSet["categories"][number];
+export type RecordingLevel = RuleSet["recording"]["level"];
+export const RECORDING_LEVELS = ["points", "priority", "detail"] as const;
 export type RuleSetPenaltyType = RuleSet["penalties"]["types"][number];
 
 // Every setting a rule set has, with its label, description and allowed

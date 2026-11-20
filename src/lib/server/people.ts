@@ -14,7 +14,7 @@ import {
 } from "@/lib/contestants";
 import { getTournament } from "./auth";
 import type { Db, DbOrTx } from "./db";
-import { TOURNAMENT_ID, defaultRuleSetRow } from "./desk";
+import { TOURNAMENT_ID, defaultLevel, defaultRuleSetRow } from "./desk";
 import { HttpError } from "./http";
 
 async function loadExisting(db: DbOrTx): Promise<{ people: ExistingPerson[]; events: ExistingEvent[] }> {
@@ -87,7 +87,9 @@ export async function applyImport(db: Db, text: string, createEvents: string[]):
       if (plan.eventsToCreate.length > 0) {
         const rules = await defaultRuleSetRow(tx);
         for (const name of plan.eventsToCreate) {
-          const created = await tx.event.create({ data: { tournamentId: TOURNAMENT_ID, name, ruleSetId: rules.id } });
+          const created = await tx.event.create({
+            data: { tournamentId: TOURNAMENT_ID, name, ruleSetId: rules.id, recordingLevel: defaultLevel(rules.config) },
+          });
           eventIdByName.set(name, created.id);
         }
       }

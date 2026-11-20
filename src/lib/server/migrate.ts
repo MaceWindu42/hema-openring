@@ -46,34 +46,42 @@ export function runMigrations(dbPath: string, migrationsPath: string): Migration
     if (existed && done.size > 0) {
       const backups = path.join(path.dirname(dbPath), "backups");
       fs.mkdirSync(backups, { recursive: true });
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-      backupFile = path.join(backups, `before-upgrade-${stamp}.db`);
-      db.exec(`VACUUM INTO '${backupFile.replace(/'/g, "''")}'`);
+      // Named after the layout the file has now, so a failed upgrade that is
+      // tried again does not pile up copies.
+      const layout = [...done].sort().pop() ?? "start";
+      backupFile = path.join(backups, `before-upgrade-from-${layout}.db`);
+      if (!fs.existsSync(backupFile)) db.exec(`VACUUM INTO '${backupFile.replace(/'/g, "''")}'`);
     }
 
-    for (const name of pending) {
-      const sql = fs.readFileSync(path.join(migrationsPath, name, "migration.sql"), "utf8");
-      const checksum = crypto.createHash("sha256").update(sql).digest("hex");
-      // Table rebuilds need foreign key checks off while they run. They are
-      // checked by hand before the change is kept.
-      db.pragma("foreign_keys = OFF");
-      db.exec("BEGIN");
-      try {
+    // All the waiting upgrades are applied together or not at all, so a
+    // failure part way leaves the data file exactly as it was. Table
+    // rebuilds need foreign key checks off while they run, so the links
+    // between tables are checked by hand before anything is kept.
+    db.pragma("foreign_keys = OFF");
+    db.exec("BEGIN");
+    try {
+      for (const name of pending) {
+        const sql = fs.readFileSync(path.join(migrationsPath, name, "migration.sql"), "utf8");
+        const checksum = crypto.createHash("sha256").update(sql).digest("hex");
         db.exec(sql);
-        const broken = db.pragma("foreign_key_check") as unknown[];
-        if (broken.length > 0) {
-          throw new Error(`Upgrade ${name} would leave ${broken.length} broken links between tables.`);
-        }
         db.prepare(`INSERT INTO "_app_migrations" ("name", "checksum", "appliedAt") VALUES (?, ?, ?)`).run(
           name,
           checksum,
           new Date().toISOString(),
         );
-        db.exec("COMMIT");
-      } catch (error) {
-        if (db.inTransaction) db.exec("ROLLBACK");
-        throw error;
       }
+      const broken = db.pragma("foreign_key_check") as unknown[];
+      if (broken.length > 0) {
+        throw new Error(`The upgrade would leave ${broken.length} broken links between tables.`);
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      if (db.inTransaction) db.exec("ROLLBACK");
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `The data file could not be upgraded and has been left exactly as it was (${reason}).` +
+          (backupFile ? ` A copy from before the attempt is at ${backupFile}.` : ""),
+      );
     }
     return { applied: pending, backupFile };
   } finally {

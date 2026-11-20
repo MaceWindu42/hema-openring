@@ -4,7 +4,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { ReceiveResponse } from "@/lib/ring-types";
 import { closeDb, type Db } from "@/lib/server/db";
-import { addMatch, loadDeskData, updateSettings } from "@/lib/server/desk";
+import { addMatch, loadDeskData, reopenMatch, updateSettings } from "@/lib/server/desk";
 import { receiveEntries } from "@/lib/server/receive";
 import { liveClash, loadBoardState, loadRingSnapshot } from "@/lib/server/ring-state";
 import { freshEvent, ringDevice } from "@/test/helpers";
@@ -73,7 +73,7 @@ describe("a fighter cannot continue", () => {
   it("stores how the match ended, who it applies to and the referee's decision", async () => {
     await send(1, [
       entry("demo-match-1", "clock_start"),
-      entry("demo-match-1", "hit", { side: "red", scoreId: "head", clockMs: 9_000 }),
+      entry("demo-match-1", "hit", { side: "red", targetId: "head", clockMs: 9_000 }),
       entry("demo-match-1", "hold_start", { clockMs: 15_000 }),
       entry("demo-match-1", "result", { ending: "couldNotContinue", side: "red", winner: "blue", clockMs: 15_000 }),
     ]);
@@ -97,7 +97,98 @@ describe("a fighter cannot continue", () => {
     expect(JSON.stringify(board)).not.toContain("wrist");
     expect(board?.lastResult?.text).toBe("Match ended: Aldous Venn (Red) could not continue. The match is a draw");
     expect(JSON.stringify(await loadRingSnapshot(db, 1))).not.toContain("wrist");
-    expect(JSON.stringify(await loadDeskData(db, "desk"))).not.toContain("wrist");
+    // The organiser, and only the organiser, can read it.
+    expect(JSON.stringify(await loadDeskData(db, "desk"))).toContain("wrist");
+  });
+});
+
+describe("adjusting the clock", () => {
+  it("is stored as its own entry and shown on the scoreboard for a few seconds", async () => {
+    await send(1, [
+      entry("demo-match-1", "clock_start"),
+      entry("demo-match-1", "clock_stop", { clockMs: 60_000 }),
+      entry("demo-match-1", "clock_set", { fromMs: 60_000, clockMs: 48_000, reason: "Referee asked for 12 seconds back" }),
+    ]);
+    const stored = await db.exchange.findMany({ where: { matchId: "demo-match-1" }, orderBy: { seq: "asc" } });
+    expect(stored.map((row) => row.kind)).toEqual(["clock_start", "clock_stop", "clock_set"]);
+    expect(JSON.parse(stored[2].data)).toMatchObject({ fromMs: 60_000, clockMs: 48_000, reason: "Referee asked for 12 seconds back" });
+    expect(stored[2].deviceId).not.toBeNull();
+
+    const at = stored[2].occurredAt.getTime();
+    const board = await loadBoardState(db, 1, at + 1_000);
+    expect(board?.current?.clock).toMatchObject({ running: false, elapsedMs: 48_000 });
+    // The scoreboard counts down, so 48 seconds gone of 120 reads 1:12.
+    expect(board?.current?.clockNotice?.text).toBe("Clock set to 1:12");
+    expect((await loadBoardState(db, 1, at + 60_000))?.current?.clockNotice).toBeNull();
+  });
+
+  it("can be undone by the scorekeeper, and the undo is refused once it is done", async () => {
+    const adjustment = entry("demo-match-1", "clock_set", { fromMs: 60_000, clockMs: 48_000 });
+    await send(1, [entry("demo-match-1", "clock_start"), entry("demo-match-1", "clock_stop", { clockMs: 60_000 }), adjustment]);
+    const undo = () => entry("demo-match-1", "undo", { undoesId: adjustment.id, clockMs: 48_000 });
+    expect((await send(1, [undo()])).results).toEqual([{ status: "accepted" }]);
+    expect((await loadBoardState(db, 1))?.current?.clock.elapsedMs).toBe(60_000);
+    expect((await send(1, [undo()])).results[0]).toMatchObject({ status: "rejected" });
+  });
+
+  it("carries a match on after time ran out, until the result is confirmed", async () => {
+    await send(1, [entry("demo-match-1", "clock_start"), entry("demo-match-1", "clock_stop", { clockMs: 120_000 })]);
+    expect((await loadBoardState(db, 1))?.current?.finishText).toMatch(/Time is up/);
+    expect((await db.match.findUniqueOrThrow({ where: { id: "demo-match-1" } })).status).toBe("queued");
+
+    await send(1, [entry("demo-match-1", "clock_set", { fromMs: 120_000, clockMs: 110_000 })]);
+    const board = await loadBoardState(db, 1);
+    expect(board?.current?.finishText).toBeNull();
+    expect(board?.current?.clock.elapsedMs).toBe(110_000);
+  });
+});
+
+describe("reopening a confirmed result", () => {
+  beforeEach(async () => {
+    await send(1, [
+      entry("demo-match-1", "clock_start"),
+      entry("demo-match-1", "hit", { side: "red", categoryId: "low", clockMs: 30_000 }),
+      entry("demo-match-1", "clock_stop", { clockMs: 120_000 }),
+      entry("demo-match-1", "result", { clockMs: 120_000 }),
+    ]);
+  });
+
+  it("cannot be done from a scorekeeper device", async () => {
+    const result = await send(1, [entry("demo-match-1", "reopen")]);
+    expect(result.results[0]).toMatchObject({ status: "rejected" });
+    expect((await db.match.findUniqueOrThrow({ where: { id: "demo-match-1" } })).status).toBe("finished");
+  });
+
+  it("shows the winner on the scoreboard, then clears when the organiser reopens the match", async () => {
+    let board = await loadBoardState(db, 1);
+    expect(board?.lastResult).toMatchObject({ matchId: "demo-match-1", winner: "red", reason: "time", score: { red: 1, blue: 0 } });
+    expect(board?.current?.id).toBe("demo-match-2");
+
+    await reopenMatch(db, "demo-match-1");
+    board = await loadBoardState(db, 1);
+    expect(board?.lastResult).toBeNull();
+    expect(board?.current).toMatchObject({ id: "demo-match-1", score: { red: 1, blue: 0 }, started: true });
+    const match = await db.match.findUniqueOrThrow({ where: { id: "demo-match-1" } });
+    expect(match).toMatchObject({ status: "queued", winner: null, endReason: null, finishedAt: null });
+  });
+
+  it("keeps the earlier result in the record and lets the match be scored and confirmed again", async () => {
+    await reopenMatch(db, "demo-match-1");
+    const kinds = (await db.exchange.findMany({ where: { matchId: "demo-match-1" }, orderBy: { seq: "asc" } })).map((row) => row.kind);
+    expect(kinds).toEqual(["clock_start", "hit", "clock_stop", "result", "reopen"]);
+
+    const again = await send(1, [
+      entry("demo-match-1", "clock_set", { fromMs: 120_000, clockMs: 110_000 }),
+      entry("demo-match-1", "hit", { side: "blue", categoryId: "high", clockMs: 110_000 }),
+      entry("demo-match-1", "result", { clockMs: 110_000 }),
+    ]);
+    expect(again.results.every((verdict) => verdict.status === "accepted")).toBe(true);
+    const match = await db.match.findUniqueOrThrow({ where: { id: "demo-match-1" } });
+    expect(match).toMatchObject({ status: "finished", winner: "blue", redScore: 1, blueScore: 3, endReason: "endedEarly" });
+  });
+
+  it("refuses to reopen a match that has no confirmed result", async () => {
+    await expect(reopenMatch(db, "demo-match-2")).rejects.toThrow(/no confirmed result/);
   });
 });
 
@@ -129,7 +220,7 @@ describe("one person, one live match", () => {
   it("refuses to start a match while one of its fighters is in a live match on another ring", async () => {
     await send(1, [entry("demo-match-1", "clock_start")]);
     const matchId = await ringTwoMatch();
-    const result = await send(2, [entry(matchId, "clock_start"), entry(matchId, "hit", { side: "red", scoreId: "head" })]);
+    const result = await send(2, [entry(matchId, "clock_start"), entry(matchId, "hit", { side: "red", categoryId: "high" })]);
     expect(result.results.map((verdict) => verdict.status)).toEqual(["rejected", "rejected"]);
     expect(result.results[0]).toMatchObject({ reason: expect.stringContaining("Aldous Venn is in a match on ring 1 that has not finished") });
     expect(await db.exchange.count({ where: { matchId } })).toBe(0);

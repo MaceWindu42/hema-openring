@@ -18,7 +18,7 @@ let counter = 0;
 const SENT_AT = 5_000_000;
 const id = () => `test-entry-${String(++counter).padStart(4, "0")}`;
 const hit = (matchId: string, side: "red" | "blue", scoreId: string, extra: object = {}): WireEntry =>
-  ({ id: id(), matchId, kind: "hit", side, scoreId, clockMs: 12_000, createdAt: SENT_AT, ...extra }) as WireEntry;
+  ({ id: id(), matchId, kind: "hit", side, targetId: scoreId, clockMs: 12_000, createdAt: SENT_AT, ...extra }) as WireEntry;
 const plain = (matchId: string, kind: "no_exchange" | "clock_start" | "clock_stop" | "result", clockMs = 0): WireEntry =>
   ({ id: id(), matchId, kind, clockMs, createdAt: SENT_AT }) as WireEntry;
 
@@ -290,7 +290,7 @@ describe("what the scoreboard is told", () => {
   it("puts the last exchange in plain words and counts penalties and doubles", async () => {
     await send([
       hit("demo-match-1", "red", "head"),
-      { id: id(), matchId: "demo-match-1", kind: "double", redTargetId: "legs", blueTargetId: "hands", clockMs: 0, createdAt: SENT_AT },
+      { id: id(), matchId: "demo-match-1", kind: "double", red: { targetId: "legs" }, blue: { targetId: "hands" }, clockMs: 0, createdAt: SENT_AT },
       { id: id(), matchId: "demo-match-1", kind: "penalty", side: "red", typeId: "penalty", clockMs: 0, createdAt: SENT_AT },
       hit("demo-match-1", "blue", "torso-cut"),
     ]);

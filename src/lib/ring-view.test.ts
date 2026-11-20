@@ -1,0 +1,121 @@
+// What the scorekeeper page shows from the server's last picture plus the
+// entries still waiting on the device. This is what keeps a ring working
+// with no connection.
+import { describe, expect, it } from "vitest";
+import type { RingSnapshot, WireEntry } from "./ring-types";
+import { buildRingView, mergeEntries } from "./ring-view";
+import { DEFAULT_RULESET } from "./scoring/bundled";
+import type { LogEntry } from "./scoring/score";
+
+const fighter = (name: string) => ({ name, club: "" });
+
+function snapshot(entriesByMatch: Record<string, LogEntry[]> = {}): RingSnapshot {
+  const match = (id: string, red: string, blue: string) => ({
+    id,
+    division: "Open",
+    ruleSetId: "rules",
+    recording: "priority" as const,
+    red: fighter(red),
+    blue: fighter(blue),
+    entries: entriesByMatch[id] ?? [],
+  });
+  return {
+    serverNow: 1_000_000,
+    tournamentName: "Test",
+    ringNumber: 1,
+    ruleSets: { rules: DEFAULT_RULESET },
+    matches: [match("m1", "A", "B"), match("m2", "C", "D"), match("m3", "E", "F")],
+    waitingCount: 3,
+    lastResult: null,
+    blockedReason: null,
+  };
+}
+
+let counter = 0;
+const waiting = (matchId: string, entry: Record<string, unknown>): WireEntry =>
+  ({ id: `w${++counter}`, matchId, clockMs: 0, createdAt: 5_000, ...entry }) as WireEntry;
+
+describe("the scorekeeper's view of the ring", () => {
+  it("shows nothing before the first picture arrives", () => {
+    expect(buildRingView(null, [], 0)).toEqual({ current: null, upcoming: [], finishedHere: 0 });
+  });
+
+  it("shows the first match and the ones after it", () => {
+    const view = buildRingView(snapshot(), [], 0);
+    expect(view.current?.match.id).toBe("m1");
+    expect(view.upcoming.map((match) => match.id)).toEqual(["m2", "m3"]);
+  });
+
+  it("scores entries that are still waiting to be sent", () => {
+    const view = buildRingView(snapshot(), [waiting("m1", { kind: "hit", side: "red", categoryId: "high" })], 0);
+    expect(view.current?.state.score).toEqual({ red: 3, blue: 0 });
+  });
+
+  it("does not count an entry twice when the server already has it", () => {
+    const pending = waiting("m1", { kind: "hit", side: "red", categoryId: "high" });
+    const { matchId: _matchId, createdAt: _createdAt, ...stored } = pending;
+    void _matchId;
+    void _createdAt;
+    const view = buildRingView(snapshot({ m1: [stored as LogEntry] }), [pending], 0);
+    expect(view.current?.entries).toHaveLength(1);
+    expect(view.current?.state.score).toEqual({ red: 3, blue: 0 });
+  });
+
+  it("puts waiting entries after the ones the server has, in the order they were made", () => {
+    const stored: LogEntry = { id: "s1", kind: "hit", side: "blue", categoryId: "low", clockMs: 0 };
+    const first = waiting("m1", { kind: "hit", side: "red", categoryId: "high" });
+    const second = waiting("m1", { kind: "undo", undoesId: first.id });
+    const view = buildRingView(snapshot({ m1: [stored] }), [first, second], 0);
+    expect(view.current?.entries.map((entry) => entry.id)).toEqual(["s1", first.id, second.id]);
+    expect(view.current?.state.score).toEqual({ red: 0, blue: 1 });
+  });
+
+  it("moves on to the next match when a result is confirmed while offline", () => {
+    const pending = [
+      waiting("m1", { kind: "hit", side: "red", categoryId: "high" }),
+      waiting("m1", { kind: "result" }),
+      waiting("m2", { kind: "clock_start" }),
+      waiting("m2", { kind: "hit", side: "blue", categoryId: "low" }),
+    ];
+    const view = buildRingView(snapshot(), pending, 0);
+    expect(view.finishedHere).toBe(1);
+    expect(view.current?.match.id).toBe("m2");
+    expect(view.current?.state.score).toEqual({ red: 0, blue: 1 });
+    expect(view.upcoming.map((match) => match.id)).toEqual(["m3"]);
+  });
+
+  it("has no match once every one it knows about is finished", () => {
+    const pending = ["m1", "m2", "m3"].map((matchId) => waiting(matchId, { kind: "result" }));
+    const view = buildRingView(snapshot(), pending, 0);
+    expect(view.current).toBeNull();
+    expect(view.finishedHere).toBe(3);
+  });
+
+  it("shows a match again after the organiser reopens it", () => {
+    const record: LogEntry[] = [
+      { id: "s1", kind: "hit", side: "red", categoryId: "high", clockMs: 0 },
+      { id: "s2", kind: "result", clockMs: 0 },
+      { id: "s3", kind: "reopen", clockMs: 0 },
+    ];
+    const view = buildRingView(snapshot({ m1: record }), [], 0);
+    expect(view.current?.match.id).toBe("m1");
+    expect(view.current?.state.confirmed).toBe(false);
+    expect(view.current?.state.score).toEqual({ red: 3, blue: 0 });
+  });
+});
+
+describe("keeping the clock in step across two clocks", () => {
+  it("turns the server's times into this device's times, and uses the device's own for waiting entries", () => {
+    const stored: LogEntry = { id: "s1", kind: "clock_stop", clockMs: 10_000, at: 2_000_000 };
+    const pending = waiting("m1", { kind: "clock_start", clockMs: 10_000 });
+    // The server's clock is 400 seconds ahead of this device's.
+    const merged = mergeEntries(snapshot({ m1: [stored] }).matches[0], [pending], 400_000);
+    expect(merged[0].at).toBe(1_600_000);
+    expect(merged[1].at).toBe(5_000);
+  });
+
+  it("runs a clock that was started offline from the moment it was started", () => {
+    const view = buildRingView(snapshot(), [waiting("m1", { kind: "clock_start", clockMs: 0 })], 0);
+    expect(view.current?.state.clock).toEqual({ running: true, elapsedMs: 0, anchorAt: 5_000 });
+  });
+});

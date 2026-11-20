@@ -9,7 +9,7 @@ import { checkEntryAgainstRules, computeMatchState, decideOutcome, type LogEntry
 
 let counter = 0;
 const id = () => `x${++counter}`;
-const hit = (side: Side, scoreId: string): LogEntry => ({ id: id(), kind: "hit", side, scoreId, clockMs: 20_000 });
+const hit = (side: Side, scoreId: string): LogEntry => ({ id: id(), kind: "hit", side, targetId: scoreId, clockMs: 20_000 });
 const result = (extra: Partial<ResultEntry> = {}): LogEntry => ({ id: id(), kind: "result", clockMs: 30_000, ...extra });
 const start = (clockMs: number, at?: number): LogEntry => ({ id: id(), kind: "clock_start", clockMs, at });
 const hold = (kind: "hold_start" | "hold_end", clockMs: number): LogEntry => ({ id: id(), kind, clockMs });

@@ -23,9 +23,9 @@ model Tournament {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  events   Event[]
-  people   Person[]
-  rings    Ring[]
+  events Event[]
+  people Person[]
+  rings  Ring[]
 }
 
 // People who may use the organiser desk.
@@ -68,13 +68,18 @@ model RuleSet {
 // added later with their own tables beside Match, sharing Event, Entry,
 // Fighter, Ring and RuleSet.
 model Event {
-  id           String   @id @default(cuid())
-  tournamentId String
-  kind         String   @default("match")
-  name         String
-  ruleSetId    String
-  isDemo       Boolean  @default(false)
-  createdAt    DateTime @default(now())
+  id             String   @id @default(cuid())
+  tournamentId   String
+  kind           String   @default("match")
+  name           String
+  ruleSetId      String
+  // How much of each hit the scorekeeper records in this division: "points",
+  // "priority" (the scoring category) or "detail" (the target). It starts as
+  // the rule set's own choice and can be changed per division. It does not
+  // change what a hit scores.
+  recordingLevel String   @default("priority")
+  isDemo         Boolean  @default(false)
+  createdAt      DateTime @default(now())
 
   tournament Tournament @relation(fields: [tournamentId], references: [id])
   ruleSet    RuleSet    @relation(fields: [ruleSetId], references: [id])

@@ -57,10 +57,10 @@ describe("rule set files", () => {
 
   it("names the setting when a value is out of range", () => {
     const rules = copy();
-    rules.targets[2].points = 500;
+    rules.categories[1].points = 500;
     const parsed = parseRuleSet(rules);
     expect(parsed.ok).toBe(false);
-    if (!parsed.ok) expect(parsed.problems[0]).toMatch(/^Points \(targets > #3 > points\)/);
+    if (!parsed.ok) expect(parsed.problems[0]).toMatch(/^Points \(categories > #2 > points\)/);
   });
 
   it("refuses two targets with the same id", () => {
@@ -101,7 +101,7 @@ describe("rule set files", () => {
 
   it("refuses priority afterblows when every target has the same priority", () => {
     const rules = copy();
-    for (const target of rules.targets) target.priority = 1;
+    for (const category of rules.categories) category.priority = 1;
     const parsed = parseRuleSet(rules);
     expect(parsed.ok).toBe(false);
     if (!parsed.ok) expect(parsed.problems.join(" ")).toMatch(/same priority/);
