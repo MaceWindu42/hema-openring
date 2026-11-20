@@ -1,7 +1,7 @@
 // Which match a ring works on: the listed order, except that a match is
 // passed over while one of its fighters is in a live match on another ring.
 import { describe, expect, it } from "vitest";
-import { busyFighter, noCallText, pickCurrent, waitingForText, type Busy, type QueueEntry } from "./queue";
+import { busyFighter, noCallText, pickCurrent, pickOnDeck, waitingForText, type Busy, type QueueEntry } from "./queue";
 
 const busy = (name = "Rowan Pike", ringNumber = 2): Busy => ({ side: "red", name, ringNumber });
 const waiting = (id: string, blocked: Busy | null = null): QueueEntry => ({ id, started: false, busy: blocked });
@@ -75,5 +75,51 @@ describe("who is busy", () => {
   it("says it in plain words", () => {
     expect(waitingForText({ name: "J. Rivera", ringNumber: 2 })).toBe("Waiting for J. Rivera, fighting on ring 2");
     expect(noCallText({ name: "J. Rivera", ringNumber: 2 })).toMatch(/^J\. Rivera is fighting on ring 2, so no call was made\./);
+  });
+});
+
+describe("who is on deck", () => {
+  const ids = (list: QueueEntry[]) => list.map((match) => match.id);
+
+  it("is the next two matches in the list after the one the ring is on", () => {
+    const queue = [underWay("a"), waiting("b"), waiting("c"), waiting("d")];
+    expect(ids(pickOnDeck(queue, "a"))).toEqual(["b", "c"]);
+    expect(ids(pickOnDeck(queue, "a", 1))).toEqual(["b"]);
+  });
+
+  it("counts from the match that is up next when the ring is between matches", () => {
+    const queue = [waiting("a"), waiting("b"), waiting("c")];
+    expect(ids(pickOnDeck(queue, pickCurrent(queue).currentId))).toEqual(["b", "c"]);
+  });
+
+  it("never names a pair that is being passed over because a fighter is busy on another ring", () => {
+    const queue = [underWay("a"), waiting("b", busy()), waiting("c"), waiting("d", busy("Ines Carvalho", 3)), waiting("e")];
+    expect(ids(pickOnDeck(queue, "a"))).toEqual(["c", "e"]);
+  });
+
+  it("names a match listed ahead of the current one once its fighters are free again", () => {
+    // "a" was passed over earlier, so the ring is on "b". With everyone
+    // free, "a" is the next match the ring will start.
+    const queue = [waiting("a"), underWay("b"), waiting("c")];
+    expect(pickCurrent(queue).currentId).toBe("b");
+    expect(ids(pickOnDeck(queue, "b"))).toEqual(["a", "c"]);
+  });
+
+  it("is nobody when the list is empty, or holds only the current match", () => {
+    expect(pickOnDeck([], null)).toEqual([]);
+    expect(pickOnDeck([underWay("a")], "a")).toEqual([]);
+    expect(pickOnDeck([waiting("a")], "a")).toEqual([]);
+  });
+
+  it("is nobody when every other match is waiting for a busy fighter", () => {
+    expect(pickOnDeck([underWay("a"), waiting("b", busy()), waiting("c", busy())], "a")).toEqual([]);
+  });
+
+  it("gives one match when only one can follow", () => {
+    expect(ids(pickOnDeck([underWay("a"), waiting("b", busy()), waiting("c")], "a"))).toEqual(["c"]);
+  });
+
+  it("leaves out a second match that has somehow started", () => {
+    expect(ids(pickOnDeck([underWay("a"), underWay("b"), waiting("c")], "a"))).toEqual(["c"]);
   });
 });

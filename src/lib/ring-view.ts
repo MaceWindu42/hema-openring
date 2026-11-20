@@ -5,7 +5,7 @@
 // moving on to the next match.
 //
 // No server-only imports: this runs in the browser.
-import { pickCurrent, type Busy } from "./queue";
+import { pickCurrent, pickOnDeck, type Busy } from "./queue";
 import type { RingSnapshot, SnapshotMatch, WireEntry } from "./ring-types";
 import type { RuleSet } from "./scoring/ruleset-schema";
 import { computeMatchState, type LogEntry, type MatchState } from "./scoring/score";
@@ -28,11 +28,16 @@ export interface RingView {
   // fighter is in a live match on another ring. When nothing at all can
   // start, every waiting match is here and "current" is null.
   skipped: { match: SnapshotMatch; busy: Busy }[];
+  // The next two matches that could start after the current one, so the
+  // table can call fighters up: "on deck", then "after that". A match that
+  // is being passed over because a fighter is busy is in neither.
+  onDeck: SnapshotMatch | null;
+  afterThat: SnapshotMatch | null;
   // Matches this device has finished that the server has not heard about yet.
   finishedHere: number;
 }
 
-const EMPTY: RingView = { current: null, upcoming: [], skipped: [], finishedHere: 0 };
+const EMPTY: RingView = { current: null, upcoming: [], skipped: [], onDeck: null, afterThat: null, finishedHere: 0 };
 
 // offsetMs is the server's clock minus this device's clock.
 export function mergeEntries(match: SnapshotMatch, pending: readonly WireEntry[], offsetMs: number): LogEntry[] {
@@ -73,17 +78,18 @@ export function buildRingView(
     else open.push({ match, rules, entries, state });
   }
 
-  const pick = pickCurrent(
-    open.map((item) => ({
-      id: item.match.id,
-      // Started here counts too, even if the server has not heard yet.
-      started: item.state.started,
-      busy: item.state.started ? null : (item.match.busy ?? null),
-    })),
-    options,
-  );
+  const queue = open.map((item) => ({
+    id: item.match.id,
+    // Started here counts too, even if the server has not heard yet.
+    started: item.state.started,
+    busy: item.state.started ? null : (item.match.busy ?? null),
+  }));
+  const pick = pickCurrent(queue, options);
   const skippedIds = new Set(pick.skippedIds);
+  const next = pickOnDeck(queue, pick.currentId).map((entry) => open.find((item) => item.match.id === entry.id)?.match ?? null);
   return {
+    onDeck: next[0] ?? null,
+    afterThat: next[1] ?? null,
     current: open.find((item) => item.match.id === pick.currentId) ?? null,
     upcoming: open.filter((item) => item.match.id !== pick.currentId).map((item) => item.match),
     skipped: open

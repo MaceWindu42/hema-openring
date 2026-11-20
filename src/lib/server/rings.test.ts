@@ -596,3 +596,71 @@ describe("which screen may score which ring", () => {
     expect((await loadBoardState(db, 1))?.scorekeeperConnected).toBeNull();
   });
 });
+
+describe("on deck, on the ring's scoreboard", () => {
+  const names = (pair: { red: { name: string }; blue: { name: string } } | null | undefined) => (pair ? `${pair.red.name} against ${pair.blue.name}` : null);
+
+  it("names the next pair while a match is on, and how many are still listed", async () => {
+    await start(1, "demo-match-1");
+    const board = await loadBoardState(db, 1, NOW);
+    expect(board?.current).toMatchObject({ id: "demo-match-1", started: true });
+    expect(names(board?.onDeck)).toBe("Tobias Achterberg against Ines Carvalho");
+    expect(board?.onDeck).toMatchObject({ division: "Try-it longsword", stage: null });
+    expect(board?.queued).toBe(3);
+  });
+
+  it("is one step further ahead between matches, as before", async () => {
+    const board = await loadBoardState(db, 1, NOW);
+    expect(board?.current).toMatchObject({ id: "demo-match-1", started: false });
+    expect(names(board?.onDeck)).toBe("Tobias Achterberg against Ines Carvalho");
+  });
+
+  it("does not name a pair that is being passed over because a fighter is busy on another ring", async () => {
+    // Ines Carvalho is fighting on ring 2, so ring 1's next match (which
+    // needs her) is passed over and the one after is on deck.
+    await start(2, "demo-match-7");
+    await start(1, "demo-match-1");
+    const board = await loadBoardState(db, 1, NOW);
+    expect(names(board?.onDeck)).toBe("Rowan Pike against Kaveh Darzi");
+    expect(board?.queued).toBe(3);
+    // Once she is free the pair is on deck again, in its own place.
+    await finish(2, "demo-match-7");
+    expect(names((await loadBoardState(db, 1, NOW))?.onDeck)).toBe("Tobias Achterberg against Ines Carvalho");
+  });
+
+  it("has nobody on deck when every other match is waiting for a busy fighter, and says matches are still listed", async () => {
+    await db.match.deleteMany({ where: { id: { in: ["demo-match-3", "demo-match-4"] } } });
+    await start(2, "demo-match-7");
+    await start(1, "demo-match-1");
+    const board = await loadBoardState(db, 1, NOW);
+    expect(board?.onDeck).toBeNull();
+    expect(board?.queued).toBe(1);
+  });
+
+  it("has nobody on deck and nothing listed when the queue is empty", async () => {
+    await db.match.deleteMany({ where: { id: { in: ["demo-match-2", "demo-match-3", "demo-match-4"] } } });
+    await start(1, "demo-match-1");
+    let board = await loadBoardState(db, 1, NOW);
+    expect(board?.onDeck).toBeNull();
+    expect(board?.queued).toBe(0);
+    await finish(1, "demo-match-1");
+    board = await loadBoardState(db, 1, NOW);
+    expect(board).toMatchObject({ current: null, onDeck: null, queued: 0 });
+  });
+
+  it("sends the scoreboard nothing private about the pair on deck", async () => {
+    await start(1, "demo-match-1");
+    const board = await loadBoardState(db, 1, NOW);
+    expect(Object.keys(board?.onDeck ?? {}).sort()).toEqual(["blue", "division", "red", "stage"]);
+    expect(Object.keys(board?.onDeck?.red ?? {}).sort()).toEqual(["club", "name"]);
+  });
+
+  it("gives the scorekeeper the same pair on deck, and the one after that", async () => {
+    await start(2, "demo-match-7");
+    await start(1, "demo-match-1");
+    const view = buildRingView(await loadRingSnapshot(db, 1, NOW), [], 0);
+    expect(names(view.onDeck)).toBe("Rowan Pike against Kaveh Darzi");
+    expect(names(view.afterThat)).toBe("Linnea Storm against Oscar Whitlow");
+    expect(names((await loadBoardState(db, 1, NOW))?.onDeck)).toBe(names(view.onDeck));
+  });
+});

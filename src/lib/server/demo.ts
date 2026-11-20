@@ -8,10 +8,20 @@
 // once can be seen: start ring 1's first match, and ring 2 passes over its
 // own first match (it needs Marit Solberg, who is fighting on ring 1) and
 // offers the next one instead.
+//
+// Each of the two divisions has a format, so a whole division can be tried
+// from the draw to the final. The eleven matches listed below were added by
+// hand, for scoring straight away: they count towards no pool and no bracket.
+import type { RuleSet } from "@/lib/scoring/ruleset-schema";
+import { computeMatchState, otherSide, type LogEntry, type Side } from "@/lib/scoring/score";
+import { poolName } from "@/lib/tournament/pools";
+import { makeRandom } from "@/lib/tournament/random";
 import type { Db } from "./db";
 import { TOURNAMENT_ID, defaultLevel, defaultRuleSetRow, ensureRings } from "./desk";
+import { loadDivision, matchStatus, rulesOfDivision } from "./division-data";
 import { HttpError } from "./http";
 import { getTournament } from "./auth";
+import { receiveEntries } from "./receive";
 
 export const DEMO_RINGS = 3;
 
@@ -20,9 +30,12 @@ const WOMENS = "demo-division-2";
 export const DEMO_DIVISION_NAME = "Try-it longsword";
 export const DEMO_SECOND_DIVISION_NAME = "Try-it women's longsword";
 
+// Eight people: two pools of four, then the best four in a bracket with a
+// bronze match. Seven people: a bracket from the start, so the top seed has
+// a bye, with no bronze match, so there are two thirds.
 const DEMO_DIVISIONS = [
-  { id: OPEN, name: DEMO_DIVISION_NAME },
-  { id: WOMENS, name: DEMO_SECOND_DIVISION_NAME },
+  { id: OPEN, name: DEMO_DIVISION_NAME, format: "poolsThenElimination", bronzeMatch: true, advanceMode: "overall", advanceCount: 4 },
+  { id: WOMENS, name: DEMO_SECOND_DIVISION_NAME, format: "eliminationOnly", bronzeMatch: false, advanceMode: "overall", advanceCount: 8 },
 ];
 
 const DEMO_FIGHTERS: { id: string; name: string; club: string; divisions: string[] }[] = [
@@ -81,6 +94,10 @@ export async function loadDemo(db: Db): Promise<void> {
           name: clash ? `${division.name} (made up)` : division.name,
           ruleSetId: rules.id,
           recordingLevel: defaultLevel(rules.config),
+          format: division.format,
+          bronzeMatch: division.bronzeMatch,
+          advanceMode: division.advanceMode,
+          advanceCount: division.advanceCount,
           isDemo: true,
         },
       });
@@ -139,4 +156,74 @@ export async function clearDemo(db: Db): Promise<void> {
     await tx.person.deleteMany({ where: { isDemo: true } });
     await tx.event.deleteMany({ where: { isDemo: true } });
   });
+}
+
+// ---------------------------------------------------------------------------
+// Made-up results, for the made-up tournament only
+// ---------------------------------------------------------------------------
+
+// A whole match's worth of invented entries: the clock starts, hits are
+// exchanged until the rules end the match (or time runs out), and the result
+// is confirmed. The same match always gets the same invented result.
+export function madeUpEntries(matchId: string, rules: RuleSet): (LogEntry & { matchId: string })[] {
+  let seed = 0;
+  for (const char of matchId) seed = (Math.imul(seed, 31) + char.charCodeAt(0)) >>> 0;
+  const random = makeRandom(seed);
+  const entries: LogEntry[] = [];
+  let clockMs = 0;
+  const add = (kind: string, extra: object = {}) => {
+    entries.push({ id: `madeup-${matchId}-${String(entries.length + 1).padStart(2, "0")}`, kind, clockMs, ...extra } as LogEntry);
+  };
+  const limitMs = rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000;
+  const scoring = rules.categories.filter((category) => category.points > 0);
+  const stronger: Side = random() < 0.5 ? "red" : "blue";
+
+  add("clock_start");
+  for (let exchange = 0; exchange < 16; exchange++) {
+    clockMs += 4000 + Math.floor(random() * 4000);
+    if (limitMs !== null && clockMs >= limitMs) break;
+    const side = random() < 0.7 ? stronger : otherSide(stronger);
+    const category = scoring[Math.floor(random() * scoring.length)];
+    const answer = scoring[Math.floor(random() * scoring.length)];
+    const roll = random();
+    if (roll < 0.08) add("double", { higher: "equal" });
+    else if (roll < 0.25 && category.afterblow && rules.afterblow.mode !== "none") add("hit", { side, categoryId: category.id, afterblow: { categoryId: answer.id } });
+    else add("hit", { side, categoryId: category.id });
+    if (computeMatchState(rules, entries).finish) break;
+  }
+  if (!computeMatchState(rules, entries).finish && limitMs !== null) clockMs = limitMs;
+  add("clock_stop");
+  add("result");
+  return entries.map((entry) => ({ ...entry, matchId }));
+}
+
+// Gives every match of one pool that has not started a made-up result, so
+// that someone trying the app out can reach the bracket without scoring
+// every pool match by hand. It only ever works on the made-up tournament.
+export async function fillPoolWithMadeUpResults(db: Db, eventId: string, poolNumber: number, now = Date.now()): Promise<string> {
+  const { row, computed } = await loadDivision(db, eventId);
+  if (!row.isDemo) throw new HttpError(403, "Made-up results are only for the made-up tournament.");
+  const pool = row.pools.find((item) => item.number === poolNumber);
+  if (!pool) throw new HttpError(404, "There is no pool with that letter.");
+  if (!computed.poolMatchesMade) throw new HttpError(409, "Put the pool matches on the rings first.");
+  const matches = row.matches.filter((match) => match.poolId === pool.id && match.stage === "pool");
+  const waiting = matches.filter((match) => matchStatus(match) === "waiting");
+  const underWay = matches.filter((match) => matchStatus(match) === "on").length;
+  let filled = 0;
+  for (const match of waiting) {
+    const rules = await rulesOfDivision(db, match);
+    // Sent as entries that were made a minute ago, the way a ring that had
+    // been offline sends them, so that a made-up result is never refused
+    // because one of the fighters is in a real match on another ring.
+    const entries = madeUpEntries(match.id, rules).map((entry) => ({ ...entry, createdAt: now - 60_000 }));
+    const verdicts = await receiveEntries(db, { ringNumber: match.ring.number, deviceId: null, sentAt: now, entries, now });
+    const refused = verdicts.find((verdict) => verdict.status === "rejected");
+    if (refused && refused.status === "rejected") throw new HttpError(500, `A made-up result could not be saved: ${refused.reason}`);
+    filled += 1;
+  }
+  const name = poolName(pool.number);
+  if (filled === 0 && underWay === 0) return `${name} has no matches left to fill in.`;
+  const done = filled === 1 ? "1 match was given a made-up result" : `${filled} matches were given made-up results`;
+  const left = underWay === 0 ? "" : ` ${underWay === 1 ? "1 match is" : `${underWay} matches are`} on now at a ring: finish ${underWay === 1 ? "it" : "them"} there.`;
+  return `${name}: ${done}.${left}`;
 }

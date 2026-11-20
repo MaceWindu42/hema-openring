@@ -63,6 +63,8 @@ export async function addPerson(db: Db, input: { name: string; club: string; eve
 export async function removePerson(db: Db, personId: string): Promise<void> {
   const used = await db.match.count({ where: { OR: [{ redFighterId: personId }, { blueFighterId: personId }] } });
   if (used > 0) throw new HttpError(409, "This person is in a match, so they cannot be removed.");
+  const placed = await db.entry.count({ where: { personId, OR: [{ poolId: { not: null } }, { bracketSlot: { not: null } }] } });
+  if (placed > 0) throw new HttpError(409, "This person has been drawn into a pool or a bracket, so they cannot be removed.");
   await db.person.deleteMany({ where: { id: personId } });
 }
 

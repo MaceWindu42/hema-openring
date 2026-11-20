@@ -1,0 +1,171 @@
+// One division on the organiser's desk: everything its page shows (GET) and
+// every change that can be made to it (POST). Both need the organiser
+// sign-in.
+import { z } from "zod";
+import { requireOrganiser } from "@/lib/server/auth";
+import { getDb } from "@/lib/server/db";
+import { fillPoolWithMadeUpResults } from "@/lib/server/demo";
+import { MAX_RINGS, reopenMatch } from "@/lib/server/desk";
+import {
+  ADVANCE_COUNT,
+  SEED_NUMBER,
+  acceptDraw,
+  addTieBreakMatches,
+  confirmAdvancement,
+  discardPools,
+  drawLots,
+  loadDivisionView,
+  makePoolMatches,
+  markDivisionFinal,
+  movePoolMember,
+  previewDraw,
+  redrawSeeding,
+  setBracketRing,
+  setDivisionFormat,
+  setEntrySeed,
+  setPoolRing,
+  undoAdvancement,
+  type DrawPreview,
+} from "@/lib/server/divisions";
+import { HttpError, assertSameOrigin, ok, readJson, route } from "@/lib/server/http";
+import { forgetPublicBody } from "@/lib/server/public-state";
+
+const id = z.string().min(1).max(64);
+const ringNumber = z.number("Choose a ring.").int().min(1).max(MAX_RINGS);
+const poolNumber = z.number().int().min(1).max(200);
+const drawNumber = z
+  .number("Enter a draw number.")
+  .int("A draw number is a whole number.")
+  .min(0, "A draw number cannot be below zero.")
+  .max(2_000_000_000, "That draw number is too big.");
+const people = z.array(id).max(2000);
+
+const action = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("setFormat"),
+    format: z.string().max(40).optional(),
+    bronzeMatch: z.boolean().optional(),
+    advanceMode: z.enum(["overall", "perPool"]).optional(),
+    advanceCount: z
+      .number("Enter how many advance.")
+      .int("Enter a whole number.")
+      .min(ADVANCE_COUNT.min, `At least ${ADVANCE_COUNT.min} must advance.`)
+      .max(ADVANCE_COUNT.max, `At most ${ADVANCE_COUNT.max} can advance.`)
+      .optional(),
+  }),
+  z.object({
+    action: z.literal("setSeed"),
+    personId: id,
+    seed: z
+      .number("Enter a seed number, or leave it blank.")
+      .int("A seed number is a whole number.")
+      .min(SEED_NUMBER.min, "Seed numbers start at 1.")
+      .max(SEED_NUMBER.max, `Seed numbers go up to ${SEED_NUMBER.max}.`)
+      .nullable(),
+  }),
+  z.object({
+    action: z.literal("previewDraw"),
+    poolCount: z.number("Enter the number of pools.").int("Enter a whole number of pools.").min(1, "Choose at least one pool.").max(200).optional(),
+    poolSize: z.number("Enter the pool size.").int("Enter a whole number.").min(2, "A pool needs at least two people.").max(200).optional(),
+    drawNumber: drawNumber.optional(),
+  }),
+  z.object({ action: z.literal("acceptDraw"), poolCount: z.number().int().min(1).max(200), drawNumber, expect: z.array(people).max(200).optional() }),
+  z.object({ action: z.literal("discardPools") }),
+  z.object({ action: z.literal("movePerson"), personId: id, poolNumber }),
+  z.object({ action: z.literal("setPoolRing"), poolNumber, ringNumber }),
+  z.object({ action: z.literal("makePoolMatches") }),
+  z.object({ action: z.literal("fillPool"), poolNumber }),
+  z.object({ action: z.literal("drawLots") }),
+  z.object({ action: z.literal("addTieBreaks") }),
+  z.object({ action: z.literal("redrawSeeding"), drawNumber: drawNumber.optional() }),
+  z.object({ action: z.literal("confirmAdvance"), ringNumber, expect: people }),
+  z.object({ action: z.literal("undoAdvance") }),
+  z.object({ action: z.literal("setBracketRing"), ringNumber }),
+  z.object({ action: z.literal("markFinal"), final: z.boolean() }),
+  z.object({ action: z.literal("reopenMatch"), matchId: id }),
+]);
+
+type Context = { params: Promise<{ id: string }> };
+
+export const GET = route(async (request, context: Context) => {
+  const organiser = await requireOrganiser(request);
+  const { id: eventId } = await context.params;
+  return ok(await loadDivisionView(await getDb(), eventId, organiser.name));
+});
+
+export const POST = route(async (request, context: Context) => {
+  assertSameOrigin(request);
+  const organiser = await requireOrganiser(request);
+  const { id: eventId } = await context.params;
+  const input = await readJson(request, action);
+  const db = await getDb();
+
+  let message: string | null = null;
+  let preview: DrawPreview | null = null;
+  switch (input.action) {
+    case "setFormat":
+      await setDivisionFormat(db, eventId, input);
+      break;
+    case "setSeed":
+      await setEntrySeed(db, eventId, input.personId, input.seed);
+      break;
+    case "previewDraw":
+      if (input.poolCount === undefined && input.poolSize === undefined) throw new HttpError(400, "Enter the number of pools, or the size of pool you want.");
+      preview = await previewDraw(db, eventId, input);
+      break;
+    case "acceptDraw":
+      await acceptDraw(db, eventId, input);
+      message = "The pools are saved. Until the first pool match starts you can still move a person or draw again.";
+      break;
+    case "discardPools":
+      await discardPools(db, eventId);
+      message = "The pools were discarded.";
+      break;
+    case "movePerson":
+      await movePoolMember(db, eventId, input.personId, input.poolNumber);
+      break;
+    case "setPoolRing":
+      await setPoolRing(db, eventId, input.poolNumber, input.ringNumber);
+      break;
+    case "makePoolMatches": {
+      const made = await makePoolMatches(db, eventId);
+      message = `${made === 1 ? "1 pool match is" : `${made} pool matches are`} now on the rings, at the end of each ring's list, in round order.`;
+      break;
+    }
+    case "fillPool":
+      message = await fillPoolWithMadeUpResults(db, eventId, input.poolNumber);
+      break;
+    case "drawLots":
+      message = await drawLots(db, eventId);
+      break;
+    case "addTieBreaks":
+      message = await addTieBreakMatches(db, eventId);
+      break;
+    case "redrawSeeding":
+      await redrawSeeding(db, eventId, input.drawNumber);
+      break;
+    case "confirmAdvance":
+      await confirmAdvancement(db, eventId, input);
+      message = `The bracket is made. Its first matches are on ring ${input.ringNumber}. Each winner moves on by themselves when the result is confirmed.`;
+      break;
+    case "undoAdvance":
+      await undoAdvancement(db, eventId);
+      message = "The bracket was taken back. Nobody has advanced.";
+      break;
+    case "setBracketRing":
+      await setBracketRing(db, eventId, input.ringNumber);
+      message = `New bracket matches will go to ring ${input.ringNumber}. Matches already listed stay where they are.`;
+      break;
+    case "markFinal":
+      await markDivisionFinal(db, eventId, input.final);
+      message = input.final ? "This division is marked final." : "This division is no longer marked final. Its placings are provisional again.";
+      break;
+    case "reopenMatch":
+      message = await reopenMatch(db, input.matchId);
+      break;
+  }
+  // The overview and the live page should see the change the next time
+  // they ask.
+  forgetPublicBody();
+  return ok({ message, preview, view: await loadDivisionView(db, eventId, organiser.name) });
+});

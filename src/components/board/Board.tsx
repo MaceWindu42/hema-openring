@@ -5,6 +5,8 @@
 // draws it. If the server stops answering it says so, so nobody mistakes an
 // old score for the current one.
 import { useEffect, useState } from "react";
+import { NO_MORE_MATCHES, pairText, scoreboardOnDeck } from "@/lib/on-deck";
+import { divisionAndStage } from "@/lib/tournament/stage";
 import { WINNER_VIEW_MS, type BoardMatch, type BoardState, type FighterInfo, type LastResult } from "@/lib/ring-types";
 import { formatClock } from "@/lib/scoring/describe";
 import { FullScreenButton } from "../FullScreenButton";
@@ -136,7 +138,7 @@ export function Board({ ringNumber }: { ringNumber: number }) {
               <p className="mt-[2vh] text-[clamp(1rem,2.2vw,2.2rem)] text-soft">The next match here starts when they are free.</p>
             </>
           ) : (
-            <p className="text-[clamp(2rem,5vw,4.5rem)] font-bold">No matches waiting</p>
+            <p className="text-[clamp(2rem,5vw,4.5rem)] font-bold">{NO_MORE_MATCHES}</p>
           )}
           {board.lastResult && <ResultLine board={board} />}
         </div>
@@ -170,7 +172,7 @@ export function Board({ ringNumber }: { ringNumber: number }) {
           {board.onDeck && (
             <p className="text-center text-[clamp(1.1rem,2.6vw,2.4rem)]">
               <span className="text-soft">On deck: </span>
-              {board.onDeck.red.name} against {board.onDeck.blue.name}
+              {pairText(board.onDeck, board.current.division)}
             </p>
           )}
         </div>
@@ -182,7 +184,7 @@ export function Board({ ringNumber }: { ringNumber: number }) {
     <Frame>
       {marks}
       <Banner board={board} />
-      <Scores match={board.current} serverNow={serverNow} />
+      <Scores match={board.current} serverNow={serverNow} onDeck={scoreboardOnDeck(board, board.current.division)} />
     </Frame>
   );
 }
@@ -200,7 +202,7 @@ function Banner({ board }: { board: BoardState }) {
   return (
     <div className="flex items-baseline justify-between gap-4 px-[2vw] pt-[1.2vh] text-[clamp(1rem,1.8vw,1.8rem)] text-soft">
       <p className="font-bold text-white">Ring {board.ringNumber}</p>
-      <p className="truncate pr-[14vw]">{board.current ? board.current.division : board.tournamentName}</p>
+      <p className="truncate pr-[14vw]">{board.current ? divisionAndStage(board.current.division, board.current.stage) : board.tournamentName}</p>
     </div>
   );
 }
@@ -265,7 +267,10 @@ function NextFighter({ side, fighter }: { side: "red" | "blue"; fighter: Fighter
   );
 }
 
-function Scores({ match, serverNow }: { match: BoardMatch; serverNow: number }) {
+// "onDeck" is the strip along the bottom naming the pair to come. It is
+// one line of small type, so the names, the score and the clock stay the
+// largest things on the screen.
+function Scores({ match, serverNow, onDeck }: { match: BoardMatch; serverNow: number; onDeck: string }) {
   let reading = match.clock.elapsedMs;
   if (match.clock.running && match.clock.anchorAt !== null) reading += Math.max(0, serverNow - match.clock.anchorAt);
   if (match.timeLimitMs !== null) reading = Math.min(reading, match.timeLimitMs);
@@ -311,6 +316,9 @@ function Scores({ match, serverNow }: { match: BoardMatch; serverNow: number }) 
         {match.onHold
           ? "Medical hold: the match is paused"
           : (clockNotice ?? match.finishText ?? match.lastExchange ?? "Fight")}
+      </p>
+      <p className="truncate px-[2vw] text-center text-[clamp(0.9rem,min(2vw,3.2vh),2rem)] text-soft" data-on-deck>
+        {onDeck}
       </p>
     </div>
   );

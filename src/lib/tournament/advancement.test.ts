@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planAdvancement, type PoolTable } from "./advancement";
+import { planAdvancement, seedDirect, type PoolTable } from "./advancement";
 import type { Separation } from "./ranking";
 import type { StandingRow } from "./standings";
 
@@ -150,5 +150,31 @@ describe("a number from each pool", () => {
     const plan = planAdvancement({ pools: [poolA, poolB], overall, mode: "perPool", count: 3 });
     expect(plan.advancers.map((item) => item.seed)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(new Set(plan.advancers.map((item) => item.id)).size).toBe(6);
+  });
+});
+
+describe("seeding a bracket with no pools", () => {
+  const entrants = [
+    { id: "a", seed: null },
+    { id: "b", seed: 2 },
+    { id: "c", seed: null },
+    { id: "d", seed: 1 },
+    { id: "e", seed: null },
+    { id: "f", seed: null },
+  ];
+
+  it("puts people with a seed number first, strongest first, and everyone else after", () => {
+    const order = seedDirect(entrants, 4242);
+    expect(order.slice(0, 2)).toEqual(["d", "b"]);
+    expect(order.slice(2).sort()).toEqual(["a", "c", "e", "f"]);
+  });
+
+  it("gives the same order for the same draw number, whatever order the people are handed over in", () => {
+    expect(seedDirect([...entrants].reverse(), 4242)).toEqual(seedDirect(entrants, 4242));
+  });
+
+  it("gives a different order for a different draw number", () => {
+    const orders = new Set(Array.from({ length: 12 }, (_, index) => seedDirect(entrants, 100 + index).join("")));
+    expect(orders.size).toBeGreaterThan(3);
   });
 });

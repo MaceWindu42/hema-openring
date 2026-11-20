@@ -10,7 +10,9 @@
 // without a connection.
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { callUpLines } from "@/lib/on-deck";
 import { noCallText, waitingForText, type Busy } from "@/lib/queue";
+import { divisionAndStage } from "@/lib/tournament/stage";
 import { describeFinish, describeScored, formatClock, pointsText, sideName } from "@/lib/scoring/describe";
 import type { RecordingLevel, RuleSet } from "@/lib/scoring/ruleset-schema";
 import {
@@ -129,7 +131,7 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
       ringNumber={ringNumber}
       link={ring.link}
       pendingCount={ring.pendingCount}
-      title={current ? `${current.match.division} · ${current.rules.name}` : ring.snapshot.tournamentName}
+      title={current ? `${divisionAndStage(current.match.division, current.match.stage)} · ${current.rules.name}` : ring.snapshot.tournamentName}
     >
       <div className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col gap-3 p-3">
         {ring.link === "refused" && <Refused message={ring.refusedMessage} />}
@@ -161,7 +163,7 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
             setFlow={setFlow}
             record={record}
             beginCall={beginCall}
-            upNext={view.upcoming.find((match) => !match.busy) ?? null}
+            callUp={callUpLines(view, current.match.division)}
           />
         ) : view.skipped.length > 0 ? (
           <div className="m-auto max-w-2xl py-10 text-center">
@@ -173,7 +175,7 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
           </div>
         ) : (
           <div className="m-auto max-w-xl py-10 text-center">
-            <h1 className="text-3xl font-bold">No matches are waiting on this ring</h1>
+            <h1 className="text-3xl font-bold">No more matches on this ring</h1>
             <p className="mt-3 text-lg text-soft">
               The next match will appear here by itself when the organiser adds one at the desk.
             </p>
@@ -291,7 +293,7 @@ function MatchPanel({
   setFlow,
   record,
   beginCall,
-  upNext,
+  callUp,
 }: {
   current: CurrentMatch;
   ringNumber: number;
@@ -300,7 +302,8 @@ function MatchPanel({
   setFlow: (flow: Flow) => void;
   record: (entry: NewEntry) => boolean;
   beginCall: () => void;
-  upNext: { red: { name: string }; blue: { name: string } } | null;
+  // Who is on deck and who is after that, as lines of text.
+  callUp: string[];
 }) {
   const { match, rules, state, entries } = current;
   // A picture saved on this device by an older version may lack this.
@@ -318,6 +321,9 @@ function MatchPanel({
 
   // The final call under way for a fighter who is not here.
   const call = !state.started ? state.call : null;
+
+  // A bracket match cannot be confirmed level: nobody could move on.
+  const levelBracketMatch = match.needsWinner === true && decideOutcome(rules, {}, state.score, state.finish).winner === "draw";
   const callEnds = call ? callEndsAt(rules, call) : null;
   const callLeftMs = callEnds === null ? null : Math.max(0, callEnds - now);
   const callRunOut = call !== null && (callLeftMs === null || callLeftMs <= 0);
@@ -564,11 +570,11 @@ function MatchPanel({
                 {state.doubles > 0 ? ` Doubles so far: ${state.doubles}.` : ""}
               </p>
               <div className="flex flex-wrap items-center gap-3">
-                {upNext && (
-                  <p>
-                    Next: {upNext.red.name} against {upNext.blue.name}
-                  </p>
-                )}
+                <div data-call-up>
+                  {callUp.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
                 {!state.finish && state.started && (
                   <button type="button" className="btn btn-small" onClick={() => setFlow({ step: "finish" })}>
                     Finish match early
@@ -799,10 +805,17 @@ function MatchPanel({
                 The match has not reached its end under the rules. Only finish it now if the referee has ended it.
               </p>
             )}
+            {levelBracketMatch && (
+              <p className="notice notice-warn mt-3" role="alert">
+                This is a bracket match, so it needs a winner: somebody has to go through to the next round. Go back and carry on
+                until one fighter is ahead. If time has run out, ask the referee, then use Adjust the clock to put time back.
+              </p>
+            )}
             <p className="mt-3 text-lg text-soft">Once confirmed, the result is final on this screen and the next match loads.</p>
             <button
               type="button"
               className="btn btn-primary mt-4 min-h-20 w-full text-2xl sm:w-auto sm:px-12"
+              disabled={levelBracketMatch}
               onClick={() => {
                 if (state.clock.running) record({ kind: "clock_stop" });
                 record({ kind: "result" });

@@ -1,6 +1,6 @@
 // Small builders for the public picture of an event, for tests of the
 // overview screen and the live page. Every name is invented.
-import type { PublicCurrent, PublicFighter, PublicResult, PublicRing, PublicState, PublicWaiting } from "@/lib/public-types";
+import type { PublicCurrent, PublicDivision, PublicFighter, PublicResult, PublicRing, PublicState, PublicWaiting } from "@/lib/public-types";
 
 export const person = (id: string, name: string, club = "Ironwood Fencing Guild"): PublicFighter => ({ id, name, club });
 
@@ -15,6 +15,7 @@ export function current(id: string, red: PublicFighter, blue: PublicFighter, ext
   return {
     id,
     division: "Open longsword",
+    stage: null,
     red,
     blue,
     started: true,
@@ -30,7 +31,7 @@ export function current(id: string, red: PublicFighter, blue: PublicFighter, ext
 }
 
 export function waiting(id: string, red: PublicFighter, blue: PublicFighter, waitingFor: string | null = null): PublicWaiting {
-  return { id, division: "Open longsword", red, blue, waitingFor };
+  return { id, division: "Open longsword", stage: null, red, blue, waitingFor };
 }
 
 export function result(id: string, ringNumber: number, red: PublicFighter, blue: PublicFighter, extra: Partial<PublicResult> = {}): PublicResult {
@@ -38,6 +39,7 @@ export function result(id: string, ringNumber: number, red: PublicFighter, blue:
     id,
     ringNumber,
     division: "Open longsword",
+    stage: null,
     red,
     blue,
     score: { red: 7, blue: 3 },
@@ -60,6 +62,6 @@ export function busyRing(number: number): PublicRing {
   });
 }
 
-export function publicState(rings: PublicRing[], finished: PublicResult[] = [], pageSeconds = 12): PublicState {
-  return { serverNow: 2_000_000, tournamentName: "Test event", pageSeconds, rings, finished };
+export function publicState(rings: PublicRing[], finished: PublicResult[] = [], pageSeconds = 12, divisions: PublicDivision[] = []): PublicState {
+  return { serverNow: 2_000_000, tournamentName: "Test event", pageSeconds, rings, finished, divisions };
 }

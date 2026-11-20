@@ -17,6 +17,13 @@ export type WireEntry = LogEntry & { matchId: string; createdAt: number };
 export interface SnapshotMatch {
   id: string;
   division: string;
+  // Where the match belongs in its division: "Pool B", "Quarter-final".
+  // Null for a match added by hand. A picture saved on a device by an older
+  // version does not have this.
+  stage?: string | null;
+  // True for a bracket match, which cannot end level: somebody has to go
+  // through to the next round.
+  needsWinner?: boolean;
   ruleSetId: string;
   // How much of each hit the scorekeeper records in this match's division.
   recording: RecordingLevel;
@@ -84,6 +91,8 @@ export interface ReceiveResponse {
 export interface BoardMatch {
   id: string;
   division: string;
+  // "Pool B", "Quarter-final", or null for a match added by hand.
+  stage: string | null;
   red: FighterInfo;
   blue: FighterInfo;
   started: boolean;
@@ -118,7 +127,14 @@ export interface BoardState {
   // Null when no device has claimed the ring.
   scorekeeperConnected: boolean | null;
   current: BoardMatch | null;
-  onDeck: { division: string; red: FighterInfo; blue: FighterInfo } | null;
+  // The next match on this ring that could start now, after the current
+  // one. A match passed over because a fighter is busy on another ring is
+  // never on deck. Null when there is none.
+  onDeck: { division: string; stage: string | null; red: FighterInfo; blue: FighterInfo } | null;
+  // How many matches on this ring have not started, not counting the
+  // current one. Nothing on deck with some still listed means they are all
+  // waiting for a fighter who is on another ring.
+  queued: number;
   lastResult: LastResult | null;
   // Set when the ring's next listed match is being passed over because a
   // fighter is busy on another ring, as in "Waiting for Rowan Pike, fighting

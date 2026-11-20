@@ -7,7 +7,9 @@ import { DEFAULT_RULESET } from "@/lib/scoring/bundled";
 import { parseRuleSet, type RecordingLevel, type RuleSet } from "@/lib/scoring/ruleset-schema";
 import { describeFinish } from "@/lib/scoring/describe";
 import { computeMatchState, type FinishReason, type Side, type Winner } from "@/lib/scoring/score";
+import { DEFAULT_FORMAT, formatLabel, isFormat } from "@/lib/tournament/formats";
 import { getTournament } from "./auth";
+import { followingMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
 import { HttpError } from "./http";
 import { hashPassword } from "./password";
@@ -18,6 +20,7 @@ import {
   queuedOrder,
   recordingLevelFor,
   rulesFromConfig,
+  stageOf,
   toLogEntry,
   type QueuedRow,
 } from "./ring-state";
@@ -149,7 +152,12 @@ export async function updateSettings(
 // Divisions (the Event model)
 // ---------------------------------------------------------------------------
 
-export async function addDivision(db: Db, input: { name: string; ruleSetId: string }): Promise<void> {
+export async function addDivision(
+  db: Db,
+  input: { name: string; ruleSetId: string; format?: string; bronzeMatch?: boolean; advanceMode?: string; advanceCount?: number },
+): Promise<void> {
+  const format = input.format ?? DEFAULT_FORMAT;
+  if (!isFormat(format)) throw new HttpError(400, "Choose one of the formats listed.");
   await requireTournament(db);
   const rules = await db.ruleSet.findUnique({ where: { id: input.ruleSetId } });
   if (!rules) throw new HttpError(400, "Choose a rule set for the division.");
@@ -158,7 +166,16 @@ export async function addDivision(db: Db, input: { name: string; ruleSetId: stri
     throw new HttpError(409, "There is already a division with that name.");
   }
   await db.event.create({
-    data: { tournamentId: TOURNAMENT_ID, name: input.name, ruleSetId: rules.id, recordingLevel: defaultLevel(rules.config) },
+    data: {
+      tournamentId: TOURNAMENT_ID,
+      name: input.name,
+      ruleSetId: rules.id,
+      recordingLevel: defaultLevel(rules.config),
+      format,
+      bronzeMatch: input.bronzeMatch ?? true,
+      advanceMode: input.advanceMode === "perPool" ? "perPool" : "overall",
+      advanceCount: input.advanceCount ?? 8,
+    },
   });
 }
 
@@ -246,6 +263,12 @@ export async function removeMatch(db: Db, matchId: string): Promise<void> {
   if (match.status !== "queued" || match._count.exchanges > 0) {
     throw new HttpError(409, "This match has already started, so it stays in the record.");
   }
+  if (match.stage === "pool" || match.stage === "tiebreak") {
+    throw new HttpError(409, "This match belongs to a pool, where everyone fights everyone else, so it cannot be removed by itself. Change the pools on the division's page.");
+  }
+  if (match.stage === "bracket" || match.stage === "bronze") {
+    throw new HttpError(409, "This match belongs to a bracket, so it cannot be removed by itself. The bracket can be taken back on the division's page.");
+  }
   await db.match.delete({ where: { id: matchId } });
 }
 
@@ -315,11 +338,50 @@ export async function shiftMatch(db: Db, matchId: string, direction: "up" | "dow
 // Reopens a match whose result was confirmed, so that it can carry on (the
 // clock put back, a call corrected). Only the organiser can do this. The
 // match record keeps the earlier result and gains a "reopen" entry after it.
-export async function reopenMatch(db: Db, matchId: string): Promise<void> {
-  await db.$transaction(async (tx) => {
-    const match = await tx.match.findUnique({ where: { id: matchId }, include: { exchanges: { orderBy: { seq: "asc" } } } });
+//
+// A pool or bracket result has things resting on it, so:
+//   - nothing in a division that has been marked final can be reopened;
+//   - a pool match cannot be reopened once the bracket has been made from
+//     the pool tables (take the bracket back first);
+//   - a bracket match can only be reopened while the match its winner went
+//     on to has not started. That following match is taken away, which
+//     takes the wrongly advanced fighter back out of the next round. It is
+//     made again when this match's result is confirmed again.
+// Returns a line for the desk saying what was done.
+export async function reopenMatch(db: Db, matchId: string): Promise<string> {
+  return db.$transaction(async (tx) => {
+    const match = await tx.match.findUnique({ where: { id: matchId }, include: { event: true, exchanges: { orderBy: { seq: "asc" } } } });
     if (!match) throw new HttpError(404, "That match no longer exists.");
     if (match.status !== "finished") throw new HttpError(409, "That match has no confirmed result to reopen.");
+    let also = "";
+    if (match.stage !== null) {
+      if (match.event.finalAt) {
+        throw new HttpError(409, `${match.event.name} has been marked final, so its results stand. Take "final" back on the division's page first.`);
+      }
+      if ((match.stage === "pool" || match.stage === "tiebreak") && match.event.advancedAt) {
+        throw new HttpError(
+          409,
+          "The bracket has been made from the pool tables, so a pool match cannot be reopened. Take the bracket back on the division's page first, which is possible until a bracket match starts.",
+        );
+      }
+      if (match.stage === "pool" || match.stage === "tiebreak") {
+        // The tables may change, so any lots drawn for a tie no longer stand.
+        const cleared = await tx.entry.updateMany({ where: { eventId: match.eventId, lots: { not: null } }, data: { lots: null } });
+        if (cleared.count > 0) also = " Lots that had been drawn for a tie in this division were set aside, because the tables may change.";
+      }
+      const next = await followingMatches(tx, match);
+      const begun = next.find((item) => item.status !== "waiting");
+      if (begun) {
+        throw new HttpError(
+          409,
+          `The match that follows this one (${begun.row.red.name} against ${begun.row.blue.name}) has already ${begun.status === "finished" ? "finished" : begun.row.startedAt ? "started" : "had a final call"}, so this result stands.`,
+        );
+      }
+      if (next.length > 0) {
+        await tx.match.deleteMany({ where: { id: { in: next.map((item) => item.row.id) } } });
+        also = ` ${next.map((item) => `${item.row.red.name} against ${item.row.blue.name}`).join(" and ")} ${next.length === 1 ? "was" : "were"} taken off the list until this match is decided again.`;
+      }
+    }
     const last = match.exchanges[match.exchanges.length - 1];
     const id = `reopen-${match.id}-${(last?.seq ?? 0) + 1}`;
     const entry = { id, kind: "reopen", clockMs: last?.clockMs ?? 0 };
@@ -338,6 +400,7 @@ export async function reopenMatch(db: Db, matchId: string): Promise<void> {
       where: { id: match.id },
       data: { status: "queued", finishedAt: null, winner: null, endReason: null, endSide: null, endNote: null, redScore: null, blueScore: null },
     });
+    return `The match is open again. It is back on its ring's scorekeeper screen.${also}`;
   });
 }
 
@@ -430,6 +493,9 @@ export interface DeskData {
     ruleSetId: string;
     ruleSetName: string;
     recordingLevel: RecordingLevel;
+    // "Pools, then elimination", and how far the division has got.
+    format: string;
+    progress: string;
     // False when the rule set lists no targets, so full detail is not on offer.
     hasTargets: boolean;
     fighters: number;
@@ -465,6 +531,8 @@ export interface DeskData {
     matches: {
       id: string;
       division: string;
+      // "Pool B", "Quarter-final", or null for a match added by hand.
+      stage: string | null;
       red: string;
       blue: string;
       // "on now" has started. "next" is the one the ring will start next.
@@ -496,7 +564,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     db.event.findMany({
       where: { tournamentId: TOURNAMENT_ID },
       orderBy: { createdAt: "asc" },
-      include: { ruleSet: true, _count: { select: { entries: { where: { status: "entered" } }, matches: true } } },
+      include: { ruleSet: true, _count: { select: { entries: { where: { status: "entered" } }, matches: true, pools: true } } },
     }),
     db.ruleSet.findMany({
       orderBy: [{ builtIn: "desc" }, { name: "asc" }, { version: "asc" }],
@@ -580,6 +648,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
         return {
           id: match.id,
           division: match.event.name,
+          stage: stageOf(match),
           red: match.red.name,
           blue: match.blue.name,
           status,
@@ -596,7 +665,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
                 })
               : null,
           note: match.endNote,
-          canRemove: !finished && match.exchanges.length === 0,
+          canRemove: !finished && match.exchanges.length === 0 && match.stage === null,
           canReopen: finished,
           canMove: place !== -1,
           canMoveUp: place > 0,
@@ -639,6 +708,8 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       ruleSetId: event.ruleSetId,
       ruleSetName: `${event.ruleSet.name} (version ${event.ruleSet.version})`,
       recordingLevel: recordingLevelFor(event.recordingLevel, rulesFromConfig(event.ruleSet.config)),
+      format: formatLabel(event.format),
+      progress: event.finalAt ? "Final" : event.advancedAt ? "Bracket made" : event._count.pools > 0 ? "Pools drawn" : "Not started",
       hasTargets: rulesFromConfig(event.ruleSet.config).targets.length > 0,
       fighters: event._count.entries,
       matches: event._count.matches,

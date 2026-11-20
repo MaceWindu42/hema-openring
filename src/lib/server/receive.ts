@@ -9,6 +9,7 @@ import { noCallText } from "@/lib/queue";
 import type { EntryVerdict } from "@/lib/ring-types";
 import type { RuleSet } from "@/lib/scoring/ruleset-schema";
 import { checkEntryAgainstRules, computeMatchState, isCallEntry, type LogEntry } from "@/lib/scoring/score";
+import { makeBracketMatches } from "./bracket-matches";
 import type { Db } from "./db";
 import { busyInMatch, liveClash, rulesFromConfig, toLogEntry } from "./ring-state";
 
@@ -25,6 +26,9 @@ const CALL_SLACK_MS = 2_000;
 
 interface MatchContext {
   id: string;
+  eventId: string;
+  // "bracket" or "bronze" for a match whose result moves fighters on.
+  stage: string | null;
   rules: RuleSet;
   redFighterId: string;
   blueFighterId: string;
@@ -68,6 +72,8 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
         const lastSeq = match.exchanges.length ? match.exchanges[match.exchanges.length - 1].seq : 0;
         context = {
           id: match.id,
+          eventId: match.eventId,
+          stage: match.stage,
           rules: rulesFromConfig(match.ruleSet.config),
           redFighterId: match.redFighterId,
           blueFighterId: match.blueFighterId,
@@ -282,6 +288,9 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
           },
         });
         context.finished = true;
+        // A bracket result sends the winner on: the next match is made as
+        // soon as both of its fighters are known.
+        if (context.stage === "bracket" || context.stage === "bronze") await makeBracketMatches(tx, context.eventId);
       }
 
       verdicts.push({ status: "accepted" });

@@ -1,0 +1,1089 @@
+// Running a division from the desk: its format, the pool draw, the pool
+// matches, who advances, the bracket, the placings and the results file.
+//
+// The sums (the draw, the running order, the tables, the seeding, the
+// bracket) are plain functions in src/lib/tournament. This file checks that
+// a step is allowed, saves what it changes, and puts together what the
+// division page shows.
+import crypto from "node:crypto";
+import { describeFinish } from "@/lib/scoring/describe";
+import type { RuleSet } from "@/lib/scoring/ruleset-schema";
+import type { FinishReason, Side, Winner } from "@/lib/scoring/score";
+import type { PublicBracket, PublicBracketMatch, PublicBracketSide, PublicDivision, PublicFighter, PublicPlacing, PublicPool, PublicTableRow } from "@/lib/public-types";
+import { seedDirect, type OpenTie } from "@/lib/tournament/advancement";
+import { BRONZE_KEY, bracketSize, cellKey, layoutBracket, roundHeading, type BracketCell, type BracketView } from "@/lib/tournament/bracket";
+import { ADVANCE_MODES, FORMATS, advanceModeOf, describeAdvance, formatLabel, formatOf, hasBracket, hasPools, isFormat, type AdvanceMode, type FormatId } from "@/lib/tournament/formats";
+import { clubmateNotes, describeSizes, drawPools, drawProblem, poolCountForSize, poolName, type DrawEntrant } from "@/lib/tournament/pools";
+import { criterionInfo, describeRanking, type LastResort } from "@/lib/tournament/ranking";
+import { buildResultsCsv, resultsFileName, type ResultsFile } from "@/lib/tournament/results-csv";
+import { roundRobin } from "@/lib/tournament/round-robin";
+import { formatValue, type StandingRow } from "@/lib/tournament/standings";
+import { bracketNoteSentence, cutSentence, fromText, listNames, placedBy, tieSentence } from "@/lib/tournament/words";
+import { getTournament } from "./auth";
+import { makeBracketMatches } from "./bracket-matches";
+import type { Db, DbOrTx } from "./db";
+import { computeRow, divisionInclude, labelOf, loadDivision, matchStatus, talliesFor, type DivisionMatchRow, type DivisionRow, type LoadedDivision } from "./division-data";
+import { HttpError } from "./http";
+
+export const ADVANCE_COUNT = { min: 1, max: 128 };
+export const SEED_NUMBER = { min: 1, max: 999 };
+
+const LOCKED =
+  "The pools are locked because a pool match has started. People cannot be moved and the pools cannot be drawn again, because results already depend on who is in which pool.";
+
+// A six figure number, easy to read out and type back in.
+export function newDrawNumber(): number {
+  return crypto.randomInt(100_000, 1_000_000);
+}
+
+// A number that is always the same for the same division, used for the
+// random part of a bracket's seeding until the organiser draws again.
+function steadyNumber(text: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index++) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return 100_000 + ((hash >>> 0) % 900_000);
+}
+
+async function requireTournament(db: DbOrTx) {
+  const tournament = await getTournament(db);
+  if (!tournament) throw new HttpError(409, "The event has not been set up yet.");
+  return tournament;
+}
+
+async function requireRing(db: DbOrTx, ringNumber: number) {
+  const tournament = await requireTournament(db);
+  if (!Number.isInteger(ringNumber) || ringNumber < 1 || ringNumber > tournament.ringCount) {
+    throw new HttpError(400, `There is no ring ${ringNumber}. This event has ${tournament.ringCount === 1 ? "1 ring" : `${tournament.ringCount} rings`}.`);
+  }
+  const ring = await db.ring.findUnique({ where: { tournamentId_number: { tournamentId: tournament.id, number: ringNumber } } });
+  if (!ring) throw new HttpError(400, `There is no ring ${ringNumber}.`);
+  return ring;
+}
+
+const entered = (row: DivisionRow) => row.entries.filter((entry) => entry.status === "entered");
+
+// ---------------------------------------------------------------------------
+// Format and seeds
+// ---------------------------------------------------------------------------
+
+export async function setDivisionFormat(
+  db: Db,
+  eventId: string,
+  input: { format?: string; bronzeMatch?: boolean; advanceMode?: string; advanceCount?: number },
+): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const { row, computed } = await loadDivision(tx, eventId);
+    if (row.finalAt) throw new HttpError(409, "This division has been marked final. Take that back first if something needs to change.");
+    const data: { format?: string; bronzeMatch?: boolean; advanceMode?: string; advanceCount?: number } = {};
+
+    if (input.format !== undefined && input.format !== row.format) {
+      if (!isFormat(input.format)) throw new HttpError(400, "Choose one of the formats listed.");
+      if (computed.poolsDrawn) throw new HttpError(409, "The pools have been drawn, so the format cannot change. Discard the pools first.");
+      if (computed.advanced) throw new HttpError(409, "The bracket has been made, so the format cannot change. Take the bracket back first.");
+      data.format = input.format;
+    }
+    if (input.advanceMode !== undefined || input.advanceCount !== undefined) {
+      const mode = input.advanceMode ?? row.advanceMode;
+      const count = input.advanceCount ?? row.advanceCount;
+      if (mode !== row.advanceMode || count !== row.advanceCount) {
+        if (!ADVANCE_MODES.some((item) => item.id === mode)) throw new HttpError(400, "Choose how many advance: a number overall, or a number from each pool.");
+        if (!Number.isInteger(count) || count < ADVANCE_COUNT.min || count > ADVANCE_COUNT.max) {
+          throw new HttpError(400, `The number that advance must be from ${ADVANCE_COUNT.min} to ${ADVANCE_COUNT.max}.`);
+        }
+        if (computed.advanced) throw new HttpError(409, "The bracket has been made, so who advances cannot change. Take the bracket back first.");
+        data.advanceMode = mode;
+        data.advanceCount = count;
+      }
+    }
+    if (input.bronzeMatch !== undefined && input.bronzeMatch !== row.bronzeMatch) {
+      const decided = row.matches.some((match) => match.stage === "bronze" || (match.stage === "bracket" && match.round === 2));
+      if (decided) throw new HttpError(409, "The final has already been listed, so the bronze match can no longer be added or taken away.");
+      data.bronzeMatch = input.bronzeMatch;
+    }
+    if (Object.keys(data).length === 0) return;
+    await tx.event.update({ where: { id: eventId }, data });
+    if (data.bronzeMatch !== undefined && computed.advanced) await makeBracketMatches(tx, eventId);
+  });
+}
+
+// Gives a person a seed number in this division, or takes it away (null).
+export async function setEntrySeed(db: Db, eventId: string, personId: string, seed: number | null): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const { row, computed } = await loadDivision(tx, eventId);
+    if (computed.poolsDrawn) throw new HttpError(409, "The pools have been drawn, so seed numbers can no longer change. Discard the pools first.");
+    if (computed.advanced) throw new HttpError(409, "The bracket has been made, so seed numbers can no longer change.");
+    const entry = row.entries.find((item) => item.personId === personId && item.status === "entered");
+    if (!entry) throw new HttpError(404, "That person is not entered in this division.");
+    if (seed !== null) {
+      if (!Number.isInteger(seed) || seed < SEED_NUMBER.min || seed > SEED_NUMBER.max) {
+        throw new HttpError(400, `A seed number is a whole number from ${SEED_NUMBER.min} to ${SEED_NUMBER.max}. 1 is the strongest.`);
+      }
+      const taken = row.entries.find((item) => item.seed === seed && item.personId !== personId && item.status === "entered");
+      if (taken) throw new HttpError(409, `Seed ${seed} is already given to ${taken.person.name}. Give each seed number to one person.`);
+    }
+    await tx.entry.update({ where: { id: entry.id }, data: { seed } });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Drawing pools
+// ---------------------------------------------------------------------------
+
+export interface DrawPreview {
+  drawNumber: number;
+  poolCount: number;
+  // "4 pools: 2 of 5 and 2 of 4".
+  sizes: string;
+  pools: { number: number; name: string; members: { id: string; name: string; club: string; seed: number | null }[] }[];
+  // Where clubmates had to share a pool.
+  notes: string[];
+}
+
+function drawFrom(row: DivisionRow, poolCount: number, drawNumber: number): DrawPreview {
+  const people = entered(row);
+  const problem = drawProblem(people.length, poolCount);
+  if (problem) throw new HttpError(400, problem);
+  const entrants: DrawEntrant[] = people.map((entry) => ({ id: entry.personId, club: entry.person.club, seed: entry.seed }));
+  const byId = new Map(people.map((entry) => [entry.personId, entry]));
+  const pools = drawPools(entrants, poolCount, drawNumber).map((ids, index) => ({
+    number: index + 1,
+    name: poolName(index + 1),
+    members: ids.map((id) => {
+      const entry = byId.get(id);
+      return { id, name: entry?.person.name ?? "", club: entry?.person.club ?? "", seed: entry?.seed ?? null };
+    }),
+  }));
+  return {
+    drawNumber,
+    poolCount,
+    sizes: describeSizes(pools.map((pool) => pool.members.length)),
+    pools,
+    notes: clubmateNotes(pools.map((pool) => pool.members)),
+  };
+}
+
+function checkCanDraw(loaded: LoadedDivision): void {
+  const { row, computed } = loaded;
+  if (!hasPools(formatOf(row.format))) throw new HttpError(409, "This division is elimination only, so it has no pools. Change its format first if you want pools.");
+  if (computed.advanced) throw new HttpError(409, "The bracket has been made from these pools, so they cannot be drawn again.");
+  if (computed.poolsLocked) throw new HttpError(409, LOCKED);
+}
+
+// Works out a draw and saves nothing. With no draw number it makes a new
+// one, which is how "draw again" gives a different draw. With a draw number
+// it shows that draw again.
+export async function previewDraw(
+  db: Db,
+  eventId: string,
+  input: { poolCount?: number; poolSize?: number; drawNumber?: number },
+): Promise<DrawPreview> {
+  const loaded = await loadDivision(db, eventId);
+  checkCanDraw(loaded);
+  const people = entered(loaded.row).length;
+  const poolCount = input.poolCount ?? (input.poolSize !== undefined ? poolCountForSize(people, input.poolSize) : 0);
+  return drawFrom(loaded.row, poolCount, input.drawNumber ?? newDrawNumber());
+}
+
+// Saves a draw. It is worked out again here from the same draw number, so
+// what is saved is exactly what the organiser was shown.
+export async function acceptDraw(db: Db, eventId: string, input: { poolCount: number; drawNumber: number; expect?: string[][] }): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const loaded = await loadDivision(tx, eventId);
+    checkCanDraw(loaded);
+    const { row, computed } = loaded;
+    const draw = drawFrom(row, input.poolCount, input.drawNumber);
+    if (input.expect && JSON.stringify(input.expect) !== JSON.stringify(draw.pools.map((pool) => pool.members.map((member) => member.id)))) {
+      throw new HttpError(409, "The list of people in this division changed after the draw was shown. Look at the draw again before accepting it.");
+    }
+    const tournament = await requireTournament(tx);
+    const oldRings = new Map(row.pools.map((pool) => [pool.number, pool.ringNumber]));
+    const hadMatches = computed.poolMatchesMade;
+
+    await tx.match.deleteMany({ where: { eventId, stage: { in: ["pool", "tiebreak"] } } });
+    await tx.entry.updateMany({ where: { eventId }, data: { poolId: null, poolPosition: null, lots: null } });
+    await tx.pool.deleteMany({ where: { eventId } });
+    for (const pool of draw.pools) {
+      // A pool keeps the ring it had. A new pool takes the rings in turn.
+      const ringNumber = Math.min(oldRings.get(pool.number) ?? ((pool.number - 1) % tournament.ringCount) + 1, tournament.ringCount);
+      const created = await tx.pool.create({ data: { eventId, number: pool.number, ringNumber } });
+      for (const [index, member] of pool.members.entries()) {
+        await tx.entry.update({ where: { eventId_personId: { eventId, personId: member.id } }, data: { poolId: created.id, poolPosition: index + 1 } });
+      }
+    }
+    await tx.event.update({ where: { id: eventId }, data: { drawSeed: input.drawNumber } });
+    if (hadMatches) await putPoolMatchesOnRings(tx, eventId);
+  }, { timeout: 60_000 });
+}
+
+// Throws the pools away, with their matches, so the division can be drawn
+// afresh or change format. Only before any pool match has started.
+export async function discardPools(db: Db, eventId: string): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const loaded = await loadDivision(tx, eventId);
+    if (!loaded.computed.poolsDrawn) return;
+    if (loaded.computed.advanced) throw new HttpError(409, "The bracket has been made from these pools, so they cannot be discarded.");
+    if (loaded.computed.poolsLocked) throw new HttpError(409, LOCKED);
+    await tx.match.deleteMany({ where: { eventId, stage: { in: ["pool", "tiebreak"] } } });
+    await tx.entry.updateMany({ where: { eventId }, data: { poolId: null, poolPosition: null, lots: null } });
+    await tx.pool.deleteMany({ where: { eventId } });
+  });
+}
+
+// Moves one person to another pool. Only before any pool match has started.
+// If the pool matches are already on the rings they are made again, at the
+// end of each ring's list.
+export async function movePoolMember(db: Db, eventId: string, personId: string, toPoolNumber: number): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const loaded = await loadDivision(tx, eventId);
+    const { row, computed } = loaded;
+    if (computed.advanced) throw new HttpError(409, "The bracket has been made from these pools, so nobody can be moved.");
+    if (computed.poolsLocked) throw new HttpError(409, LOCKED);
+    const entry = row.entries.find((item) => item.personId === personId && item.poolId !== null);
+    if (!entry || !entry.pool) throw new HttpError(404, "That person is not in a pool in this division.");
+    const target = row.pools.find((pool) => pool.number === toPoolNumber);
+    if (!target) throw new HttpError(400, "There is no pool with that letter.");
+    if (target.id === entry.poolId) throw new HttpError(400, `${entry.person.name} is already in ${poolName(target.number)}.`);
+    const from = computed.pools.find((pool) => pool.number === entry.pool?.number);
+    if (from && from.members.length <= 2) {
+      throw new HttpError(409, `${poolName(from.number)} would be left with one person. A pool needs at least two.`);
+    }
+    const into = computed.pools.find((pool) => pool.number === target.number);
+    await tx.entry.update({ where: { id: entry.id }, data: { poolId: target.id, poolPosition: (into?.members.length ?? 0) + 1 } });
+    // Close the gap they left.
+    const left = (from?.members ?? []).filter((id) => id !== personId);
+    for (const [index, id] of left.entries()) {
+      await tx.entry.update({ where: { eventId_personId: { eventId, personId: id } }, data: { poolPosition: index + 1 } });
+    }
+    if (computed.poolMatchesMade) {
+      await tx.match.deleteMany({ where: { eventId, stage: { in: ["pool", "tiebreak"] } } });
+      await putPoolMatchesOnRings(tx, eventId);
+    }
+  });
+}
+
+// Chooses the ring a pool's matches are fought on. Matches of the pool that
+// are still waiting go to the end of that ring's list, in their order.
+export async function setPoolRing(db: Db, eventId: string, poolNumber: number, ringNumber: number): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const { row } = await loadDivision(tx, eventId);
+    const pool = row.pools.find((item) => item.number === poolNumber);
+    if (!pool) throw new HttpError(404, "There is no pool with that letter.");
+    const ring = await requireRing(tx, ringNumber);
+    if (pool.ringNumber === ringNumber) return;
+    await tx.pool.update({ where: { id: pool.id }, data: { ringNumber } });
+    const waiting = row.matches
+      .filter((match) => match.poolId === pool.id && matchStatus(match) === "waiting" && match.ringId !== ring.id)
+      .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
+    const last = await tx.match.findFirst({ where: { ringId: ring.id }, orderBy: { position: "desc" } });
+    let position = last?.position ?? 0;
+    for (const match of waiting) {
+      position += 1;
+      await tx.match.update({ where: { id: match.id }, data: { ringId: ring.id, position } });
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Pool matches
+// ---------------------------------------------------------------------------
+
+// Makes every pool's matches and adds them to the end of each pool's ring,
+// in round order. Pools that share a ring take turns round by round.
+async function putPoolMatchesOnRings(tx: DbOrTx, eventId: string): Promise<number> {
+  const { row, computed } = await loadDivision(tx, eventId);
+  const tournament = await requireTournament(tx);
+  interface Wanted {
+    poolId: string;
+    poolNumber: number;
+    ringNumber: number;
+    round: number;
+    slot: number;
+    red: string;
+    blue: string;
+  }
+  const wanted: Wanted[] = [];
+  for (const pool of computed.pools) {
+    const saved = row.pools.find((item) => item.number === pool.number);
+    if (!saved) continue;
+    if (saved.ringNumber > tournament.ringCount) {
+      throw new HttpError(409, `${poolName(pool.number)} is set to ring ${saved.ringNumber}, but this event has ${tournament.ringCount === 1 ? "1 ring" : `${tournament.ringCount} rings`}. Choose another ring for it.`);
+    }
+    roundRobin(pool.members).forEach((pairing, index) => {
+      wanted.push({ poolId: saved.id, poolNumber: pool.number, ringNumber: saved.ringNumber, round: pairing.round, slot: index + 1, red: pairing.red, blue: pairing.blue });
+    });
+  }
+  wanted.sort((a, b) => a.ringNumber - b.ringNumber || a.round - b.round || a.poolNumber - b.poolNumber || a.slot - b.slot);
+  const next = new Map<number, { ringId: string; position: number }>();
+  for (const match of wanted) {
+    let place = next.get(match.ringNumber);
+    if (!place) {
+      const ring = await requireRing(tx, match.ringNumber);
+      const last = await tx.match.findFirst({ where: { ringId: ring.id }, orderBy: { position: "desc" } });
+      place = { ringId: ring.id, position: last?.position ?? 0 };
+      next.set(match.ringNumber, place);
+    }
+    place.position += 1;
+    await tx.match.create({
+      data: {
+        eventId,
+        ringId: place.ringId,
+        ruleSetId: row.ruleSetId,
+        redFighterId: match.red,
+        blueFighterId: match.blue,
+        position: place.position,
+        stage: "pool",
+        poolId: match.poolId,
+        round: match.round,
+        slot: match.slot,
+        isDemo: row.isDemo,
+      },
+    });
+  }
+  return wanted.length;
+}
+
+export async function makePoolMatches(db: Db, eventId: string): Promise<number> {
+  return db.$transaction(async (tx) => {
+    const { computed } = await loadDivision(tx, eventId);
+    if (!computed.poolsDrawn) throw new HttpError(409, "Draw the pools first.");
+    if (computed.poolMatchesMade) throw new HttpError(409, "The pool matches are already on the rings.");
+    return putPoolMatchesOnRings(tx, eventId);
+  }, { timeout: 60_000 });
+}
+
+// ---------------------------------------------------------------------------
+// Ties: drawing lots and tie-break matches
+// ---------------------------------------------------------------------------
+
+// The ties the last resort can settle right now.
+function settleableTies(loaded: LoadedDivision): OpenTie[] {
+  const { computed } = loaded;
+  if (computed.plan) return computed.plan.openTies;
+  return computed.levelGroups.map((ids) => ({ where: "seeding" as const, poolNumber: null, ids }));
+}
+
+function checkTiesCanBeSettled(loaded: LoadedDivision): OpenTie[] {
+  const { row, computed } = loaded;
+  if (row.finalAt) throw new HttpError(409, "This division has been marked final.");
+  if (computed.advanced) throw new HttpError(409, "The bracket has already been made.");
+  const poolMatchesLeft = computed.pools.reduce((sum, pool) => sum + (pool.matchesMade - pool.matchesDone), 0);
+  if (!computed.poolMatchesMade || poolMatchesLeft > 0) {
+    throw new HttpError(409, "Ties are settled once every pool match has a confirmed result, because a later result can break a tie by itself.");
+  }
+  const ties = settleableTies(loaded);
+  if (ties.length === 0) throw new HttpError(409, "No ties are waiting to be settled.");
+  return ties;
+}
+
+// Draws lots for every tie that is waiting. Each person in a tie who has
+// not drawn yet is given a number at random. The lower number is placed
+// higher, and the pool table says the place came from drawing lots.
+export async function drawLots(db: Db, eventId: string): Promise<string> {
+  return db.$transaction(async (tx) => {
+    const loaded = await loadDivision(tx, eventId);
+    const ties = checkTiesCanBeSettled(loaded);
+    const taken = new Set(loaded.row.entries.map((entry) => entry.lots).filter((value): value is number => value !== null));
+    const people = new Set(ties.flatMap((tie) => tie.ids));
+    for (const personId of people) {
+      const entry = loaded.row.entries.find((item) => item.personId === personId);
+      if (!entry || entry.lots !== null) continue;
+      let lot = crypto.randomInt(1, 2_000_000_000);
+      while (taken.has(lot)) lot = crypto.randomInt(1, 2_000_000_000);
+      taken.add(lot);
+      await tx.entry.update({ where: { id: entry.id }, data: { lots: lot } });
+    }
+    const nameOf = nameLookup(loaded.row);
+    return `Lots were drawn for ${ties.map((tie) => listNames(tie.ids.map(nameOf))).join("; ")}. The pool tables show who was placed by lot.`;
+  });
+}
+
+// Adds a tie-break match for every pair of people in a tie that is waiting.
+export async function addTieBreakMatches(db: Db, eventId: string): Promise<string> {
+  return db.$transaction(async (tx) => {
+    const loaded = await loadDivision(tx, eventId);
+    const ties = checkTiesCanBeSettled(loaded);
+    const { row, computed } = loaded;
+    const poolOf = new Map<string, number>();
+    for (const pool of computed.pools) for (const id of pool.members) poolOf.set(id, pool.number);
+    const open = row.matches.filter((match) => match.stage === "tiebreak" && match.status !== "finished");
+    const waitingFor = (a: string, b: string) =>
+      open.some((match) => (match.redFighterId === a && match.blueFighterId === b) || (match.redFighterId === b && match.blueFighterId === a));
+
+    let made = 0;
+    const next = new Map<number, { ringId: string; position: number }>();
+    for (const tie of ties) {
+      for (let first = 0; first < tie.ids.length; first++) {
+        for (let second = first + 1; second < tie.ids.length; second++) {
+          const red = tie.ids[first];
+          const blue = tie.ids[second];
+          if (waitingFor(red, blue)) continue;
+          // A tie inside one pool is fought on that pool's ring. A tie
+          // between people from different pools goes to the first one's.
+          const samePool = poolOf.get(red) === poolOf.get(blue);
+          const pool = row.pools.find((item) => item.number === poolOf.get(red));
+          const ringNumber = pool?.ringNumber ?? 1;
+          let place = next.get(ringNumber);
+          if (!place) {
+            const ring = await requireRing(tx, ringNumber);
+            const last = await tx.match.findFirst({ where: { ringId: ring.id }, orderBy: { position: "desc" } });
+            place = { ringId: ring.id, position: last?.position ?? 0 };
+            next.set(ringNumber, place);
+          }
+          place.position += 1;
+          await tx.match.create({
+            data: {
+              eventId,
+              ringId: place.ringId,
+              ruleSetId: row.ruleSetId,
+              redFighterId: red,
+              blueFighterId: blue,
+              position: place.position,
+              stage: "tiebreak",
+              poolId: samePool ? (pool?.id ?? null) : null,
+              isDemo: row.isDemo,
+            },
+          });
+          made += 1;
+        }
+      }
+    }
+    if (made === 0) throw new HttpError(409, "The tie-break matches for these ties are already on a ring, waiting to be fought.");
+    return `${made === 1 ? "1 tie-break match was" : `${made} tie-break matches were`} added. The tie is settled when ${made === 1 ? "its result is" : "their results are"} confirmed.`;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Who advances, and the bracket
+// ---------------------------------------------------------------------------
+
+function nameLookup(row: DivisionRow): (id: string) => string {
+  const names = new Map(row.entries.map((entry) => [entry.personId, entry.person.name]));
+  return (id) => names.get(id) ?? "Someone";
+}
+
+export interface AdvanceView {
+  // "fromPools": the pool tables decide. "direct": there are no pools.
+  kind: "fromPools" | "direct";
+  // True when the organiser can confirm.
+  ready: boolean;
+  // Why not, in plain words.
+  waitingFor: string[];
+  advancers: { seed: number; id: string; name: string; club: string; from: string | null }[];
+  staying: { id: string; name: string }[];
+  // How each tie at the cut was broken.
+  cutNotes: string[];
+  // Ties that still have to be settled, in plain words.
+  openTies: string[];
+  // What the bracket will look like: its size, byes and any moved seeds.
+  bracketSummary: string;
+  firstRound: string[];
+  layoutNotes: string[];
+  // The draw number behind the random part of the seeding, when there are
+  // no pools. Null when the pool tables decide everything.
+  drawNumber: number | null;
+  // The advancers' ids in seed order. Sent back with the confirmation, so
+  // the bracket is only made from what the organiser was shown.
+  expect: string[];
+}
+
+function advanceView(loaded: LoadedDivision): AdvanceView | null {
+  const { row, rules, computed } = loaded;
+  const format = formatOf(row.format);
+  if (!hasBracket(format) || computed.advanced) return null;
+  const nameOf = nameLookup(row);
+  const person = new Map(row.entries.map((entry) => [entry.personId, entry.person]));
+  const waitingFor: string[] = [];
+  let seeds: { id: string; poolNumber: number | null; from: string | null }[] = [];
+  let staying: string[] = [];
+  let cutNotes: string[] = [];
+  let openTies: string[] = [];
+  let drawNumber: number | null = null;
+
+  if (format === "eliminationOnly") {
+    const people = entered(row);
+    drawNumber = row.drawSeed ?? steadyNumber(row.id);
+    seeds = seedDirect(
+      people.map((entry) => ({ id: entry.personId, seed: entry.seed })),
+      drawNumber,
+    ).map((id) => ({ id, poolNumber: null, from: null }));
+    if (people.length < 2) waitingFor.push("A bracket needs at least two people. Enter more people in this division first.");
+  } else {
+    if (!computed.poolsDrawn) return null;
+    const plan = computed.plan;
+    if (!plan) return null;
+    const left = computed.pools.reduce((sum, pool) => sum + (pool.matchesWanted - pool.matchesDone), 0);
+    if (!computed.poolMatchesMade) waitingFor.push("The pool matches have not been put on the rings yet.");
+    else if (left > 0) waitingFor.push(`${left === 1 ? "1 pool match still has" : `${left} pool matches still have`} no confirmed result.`);
+    if (computed.tieBreaksOpen > 0) {
+      waitingFor.push(`${computed.tieBreaksOpen === 1 ? "1 tie-break match has" : `${computed.tieBreaksOpen} tie-break matches have`} not been fought yet.`);
+    }
+    seeds = plan.advancers.map((item) => ({
+      id: item.id,
+      poolNumber: item.poolNumber,
+      from: item.poolNumber !== null && item.poolPlace !== null ? `${poolName(item.poolNumber)}, place ${item.poolPlace}` : null,
+    }));
+    staying = plan.staying;
+    if (left === 0 && computed.poolMatchesMade) {
+      cutNotes = plan.cutNotes.map((note) => {
+        const rows = note.poolNumber === null ? (computed.overall ?? []) : (computed.pools.find((pool) => pool.number === note.poolNumber)?.rows ?? []);
+        return cutSentence(note, rows, rules.ranking, nameOf);
+      });
+      openTies = plan.openTies.map((tie) => tieSentence(tie, nameOf));
+      if (openTies.length > 0 && computed.tieBreaksOpen === 0) {
+        waitingFor.push(openTies.length === 1 ? "A tie has to be settled first." : `${openTies.length} ties have to be settled first.`);
+      }
+    }
+    if (seeds.length < 2) waitingFor.push("Fewer than two people would advance, which is not enough for a bracket. Raise the number that advance.");
+  }
+
+  const layout = seeds.length >= 2 ? layoutBracket(seeds.map((item, index) => ({ id: item.id, seed: index + 1, poolNumber: item.poolNumber }))) : null;
+  const seedOf = new Map(seeds.map((item, index) => [item.id, index + 1]));
+  const firstRound: string[] = [];
+  let byes = 0;
+  if (layout) {
+    for (let index = 0; index < layout.size; index += 2) {
+      const a = layout.slots[index];
+      const b = layout.slots[index + 1];
+      const label = (id: string) => `${nameOf(id)} (seed ${seedOf.get(id)})`;
+      if (a && b) firstRound.push(`${label(a)} against ${label(b)}`);
+      else if (a || b) {
+        byes += 1;
+        firstRound.push(`${label((a ?? b) as string)} has a bye`);
+      }
+    }
+  }
+  const size = layout?.size ?? bracketSize(seeds.length);
+  const bronze = row.bronzeMatch && seeds.length >= 4 ? " There is a bronze match." : seeds.length >= 4 ? " There is no bronze match: both beaten semi-finalists are third." : "";
+  return {
+    kind: format === "eliminationOnly" ? "direct" : "fromPools",
+    ready: waitingFor.length === 0,
+    waitingFor,
+    advancers: seeds.map((item, index) => ({
+      seed: index + 1,
+      id: item.id,
+      name: nameOf(item.id),
+      club: person.get(item.id)?.club ?? "",
+      from: item.from,
+    })),
+    staying: staying.map((id) => ({ id, name: nameOf(id) })),
+    cutNotes,
+    openTies,
+    bracketSummary:
+      seeds.length < 2
+        ? ""
+        : `${seeds.length} people in a bracket of ${size}.${byes > 0 ? ` The top ${byes === 1 ? "seed has" : `${byes} seeds have`} a bye in the first round.` : ""}${bronze}`,
+    firstRound,
+    layoutNotes: (layout?.notes ?? []).map((note) => bracketNoteSentence(note, nameOf)),
+    drawNumber,
+    expect: seeds.map((item) => item.id),
+  };
+}
+
+// Draws the random part of an elimination-only division's seeding again.
+export async function redrawSeeding(db: Db, eventId: string, drawNumber?: number): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const { row, computed } = await loadDivision(tx, eventId);
+    if (formatOf(row.format) !== "eliminationOnly") throw new HttpError(409, "This division's seeding comes from its pool tables.");
+    if (computed.advanced) throw new HttpError(409, "The bracket has already been made.");
+    await tx.event.update({ where: { id: eventId }, data: { drawSeed: drawNumber ?? newDrawNumber() } });
+  });
+}
+
+// Makes the bracket, once the organiser has confirmed who advances.
+// "expect" is the advancers the organiser was shown, in seed order.
+export async function confirmAdvancement(db: Db, eventId: string, input: { ringNumber: number; expect: string[] }): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const loaded = await loadDivision(tx, eventId);
+    const { row, computed } = loaded;
+    if (!hasBracket(formatOf(row.format))) throw new HttpError(409, "This division has pools only, so it has no bracket.");
+    if (computed.advanced) throw new HttpError(409, "The bracket has already been made.");
+    const view = advanceView(loaded);
+    if (!view) throw new HttpError(409, "Draw the pools first.");
+    if (!view.ready) throw new HttpError(409, `The bracket cannot be made yet. ${view.waitingFor.join(" ")}`);
+    if (JSON.stringify(input.expect) !== JSON.stringify(view.expect)) {
+      throw new HttpError(409, "The standings have changed since this page was read. Check who advances, then confirm again.");
+    }
+    await requireRing(tx, input.ringNumber);
+    const poolOf = new Map<string, number>();
+    for (const pool of computed.pools) for (const id of pool.members) poolOf.set(id, pool.number);
+    const layout = layoutBracket(view.expect.map((id, index) => ({ id, seed: index + 1, poolNumber: poolOf.get(id) ?? null })));
+    const seedOf = new Map(view.expect.map((id, index) => [id, index + 1]));
+    for (const [slot, id] of layout.slots.entries()) {
+      if (id === null) continue;
+      await tx.entry.update({ where: { eventId_personId: { eventId, personId: id } }, data: { bracketSeed: seedOf.get(id), bracketSlot: slot } });
+    }
+    await tx.event.update({
+      where: { id: eventId },
+      data: {
+        advancedAt: new Date(),
+        bracketRing: input.ringNumber,
+        drawSeed: view.drawNumber ?? row.drawSeed,
+        advanceNotes: JSON.stringify([...view.cutNotes, ...view.layoutNotes]),
+      },
+    });
+    await makeBracketMatches(tx, eventId);
+  }, { timeout: 60_000 });
+}
+
+// Takes the bracket away again, so that a pool result can be corrected or
+// the number that advance changed. Only before any bracket match starts.
+export async function undoAdvancement(db: Db, eventId: string): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const { row, computed } = await loadDivision(tx, eventId);
+    if (!computed.advanced) return;
+    if (row.finalAt) throw new HttpError(409, "This division has been marked final. Take that back first.");
+    const begun = row.matches.find((match) => (match.stage === "bracket" || match.stage === "bronze") && matchStatus(match) !== "waiting");
+    if (begun) {
+      throw new HttpError(409, `A bracket match has already started (${begun.red.name} against ${begun.blue.name}), so the bracket stands.`);
+    }
+    await tx.match.deleteMany({ where: { eventId, stage: { in: ["bracket", "bronze"] } } });
+    await tx.entry.updateMany({ where: { eventId }, data: { bracketSeed: null, bracketSlot: null } });
+    await tx.event.update({ where: { id: eventId }, data: { advancedAt: null, advanceNotes: null } });
+  });
+}
+
+// Changes the ring new bracket matches are put on. Matches already listed
+// stay where they are, and can be moved from the desk's list of matches.
+export async function setBracketRing(db: Db, eventId: string, ringNumber: number): Promise<void> {
+  await db.$transaction(async (tx) => {
+    await requireRing(tx, ringNumber);
+    await tx.event.update({ where: { id: eventId }, data: { bracketRing: ringNumber } });
+  });
+}
+
+// Marks the division final, or takes that back.
+export async function markDivisionFinal(db: Db, eventId: string, final: boolean): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const { row, computed } = await loadDivision(tx, eventId);
+    if (!final) {
+      await tx.event.update({ where: { id: eventId }, data: { finalAt: null } });
+      return;
+    }
+    if (row.finalAt) return;
+    if (!computed.placings) throw new HttpError(409, "The placings are not known until the division's last match has a confirmed result.");
+    await tx.event.update({ where: { id: eventId }, data: { finalAt: new Date() } });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// What every screen is shown about a division
+// ---------------------------------------------------------------------------
+
+function tableColumns(rules: RuleSet): { index: number; label: string; hint: string }[] {
+  const columns: { index: number; label: string; hint: string }[] = [];
+  rules.ranking.criteria.forEach((id, index) => {
+    const info = criterionInfo(id);
+    if (info.column === null) return;
+    // Wins already has its own column, unless it is shown as an average.
+    if (id === "wins" && !rules.ranking.average) return;
+    columns.push({ index, label: info.column, hint: rules.ranking.average ? `${info.description} Shown per match fought.` : info.description });
+  });
+  return columns;
+}
+
+function tableRows(rows: readonly StandingRow[], columns: { index: number }[], fighterOf: (id: string) => PublicFighter): PublicTableRow[] {
+  return rows.map((row) => ({
+    fighter: fighterOf(row.id),
+    rank: row.rank,
+    tied: row.tied,
+    fought: row.stats.fought,
+    wins: row.stats.wins,
+    losses: row.stats.losses,
+    draws: row.stats.draws,
+    values: columns.map((column) => formatValue(row.values[column.index] ?? null)),
+    placedBy: placedBy(row.separatedBy),
+  }));
+}
+
+function bracketFor(view: BracketView, row: DivisionRow, fighterOf: (id: string) => PublicFighter): PublicBracket {
+  const seedOf = new Map(row.entries.map((entry) => [entry.personId, entry.bracketSeed]));
+  const byKey = new Map<string, DivisionMatchRow>();
+  for (const match of row.matches) {
+    if (match.stage === "bracket") byKey.set(cellKey(match.round ?? 0, match.slot ?? 0), match);
+    else if (match.stage === "bronze") byKey.set(BRONZE_KEY, match);
+  }
+  const side = (id: string | null, from: string | null): PublicBracketSide => ({
+    fighter: id === null ? null : fighterOf(id),
+    seed: id === null ? null : (seedOf.get(id) ?? null),
+    from: id === null ? from : null,
+  });
+  const build = (cell: BracketCell, key: string, fromA: string | null, fromB: string | null): PublicBracketMatch => {
+    const match = byKey.get(key) ?? null;
+    let status: PublicBracketMatch["status"] = cell.bye ? "bye" : cell.a === null || cell.b === null ? "waiting" : "ready";
+    let score: PublicBracketMatch["score"] = null;
+    let winner: PublicBracketMatch["winner"] = null;
+    if (match && !cell.bye) {
+      const state = matchStatus(match);
+      if (state === "finished") {
+        status = "finished";
+        // The upper person of the bracket place is shown as red.
+        const upperIsRed = match.redFighterId === cell.a;
+        score = upperIsRed ? { red: match.redScore ?? 0, blue: match.blueScore ?? 0 } : { red: match.blueScore ?? 0, blue: match.redScore ?? 0 };
+        if (cell.result?.winner) winner = cell.result.winner === cell.a ? "red" : "blue";
+      } else if (state === "on" && match.startedAt !== null) {
+        status = "on";
+      }
+    }
+    return {
+      round: cell.roundOf,
+      slot: cell.index,
+      red: side(cell.a, cell.bye ? "Bye" : fromA),
+      blue: side(cell.b, cell.bye ? "Bye" : fromB),
+      status,
+      matchId: match?.id ?? null,
+      ringNumber: match && status !== "finished" ? match.ring.number : null,
+      score,
+      winner,
+    };
+  };
+  return {
+    size: view.size,
+    rounds: view.rounds.map((cells) => ({
+      round: cells[0].roundOf,
+      name: roundHeading(cells[0].roundOf),
+      matches: cells.map((cell) =>
+        build(cell, cellKey(cell.roundOf, cell.index), fromText(cell.roundOf * 2, cell.index * 2), fromText(cell.roundOf * 2, cell.index * 2 + 1)),
+      ),
+    })),
+    bronze: view.bronze ? build(view.bronze, BRONZE_KEY, fromText(4, 0, "Loser"), fromText(4, 1, "Loser")) : null,
+  };
+}
+
+// The part of a division anyone in the hall may see. Built field by field:
+// names and clubs only, and nothing from a match's private note.
+export function publicDivision(loaded: LoadedDivision): PublicDivision {
+  const { row, rules, computed } = loaded;
+  const people = new Map(row.entries.map((entry) => [entry.personId, entry.person]));
+  const fighterOf = (id: string): PublicFighter => {
+    const person = people.get(id);
+    return { id, name: person?.name ?? "", club: person?.club ?? "" };
+  };
+  const columns = tableColumns(rules);
+  const pools: PublicPool[] = computed.pools.map((pool) => ({
+    number: pool.number,
+    name: poolName(pool.number),
+    ringNumber: row.pools.find((item) => item.number === pool.number)?.ringNumber ?? 1,
+    done: pool.matchesDone,
+    total: Math.max(pool.matchesMade, pool.matchesWanted),
+    rows: tableRows(pool.rows, columns, fighterOf),
+  }));
+  const placings: PublicPlacing[] | null = computed.placings ? computed.placings.map((item) => ({ place: item.place, shared: item.shared, fighter: fighterOf(item.id) })) : null;
+  return {
+    id: row.id,
+    name: row.name,
+    format: formatLabel(row.format),
+    columns: columns.map((column) => ({ label: column.label, hint: column.hint })),
+    pools,
+    bracket: computed.bracket ? bracketFor(computed.bracket, row, fighterOf) : null,
+    placings,
+    final: row.finalAt !== null,
+    finalAt: row.finalAt?.getTime() ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The division page on the desk
+// ---------------------------------------------------------------------------
+
+export interface DivisionView {
+  serverNow: number;
+  organiser: string;
+  tournamentName: string;
+  ringCount: number;
+  id: string;
+  name: string;
+  isDemo: boolean;
+  ruleSetName: string;
+  // How pools are ranked, as a sentence.
+  rankingText: string;
+  lastResort: LastResort;
+  format: FormatId;
+  formats: { id: string; label: string; description: string }[];
+  bronzeMatch: boolean;
+  advanceMode: AdvanceMode;
+  advanceCount: number;
+  // "The best 4 overall go on to the bracket".
+  advanceText: string;
+  // What can still be changed. A null "why" means it can.
+  locks: { format: string | null; advance: string | null; bronze: string | null; seeds: string | null; pools: string | null };
+  // People entered in the division, in name order.
+  entrants: { id: string; name: string; club: string; seed: number | null }[];
+  // The draw number of the pool draw that was accepted.
+  drawNumber: number | null;
+  poolsDrawn: boolean;
+  poolMatchesMade: boolean;
+  poolsComplete: boolean;
+  // Each pool: who is in it (in drawn order) and its table.
+  pools: (PublicPool & { members: { id: string; name: string; club: string; seed: number | null }[] })[];
+  columns: { label: string; hint: string }[];
+  // Everyone in a pool, ranked together.
+  overall: PublicTableRow[] | null;
+  // Things the organiser should know: uneven pools, a bracket match with no
+  // winner, and so on.
+  notes: string[];
+  advance: AdvanceView | null;
+  // Ties the last resort can settle now. Empty when there are none.
+  ties: string[];
+  tieBreaksOpen: number;
+  advanced: boolean;
+  bracketRing: number | null;
+  // What the organiser was told when the bracket was made.
+  bracketNotes: string[];
+  bracket: PublicBracket | null;
+  canUndoBracket: boolean;
+  placings: PublicPlacing[] | null;
+  final: boolean;
+  // Every pool and bracket match of the division, in the order they were made.
+  matches: {
+    id: string;
+    stage: string;
+    ringNumber: number;
+    red: string;
+    blue: string;
+    status: "waiting" | "on now" | "finished";
+    score: { red: number; blue: number } | null;
+    ending: string | null;
+    canReopen: boolean;
+  }[];
+}
+
+export async function loadDivisionView(db: Db, eventId: string, organiser: string, now = Date.now()): Promise<DivisionView> {
+  const tournament = await requireTournament(db);
+  const loaded = await loadDivision(db, eventId);
+  const { row, rules, computed } = loaded;
+  const shown = publicDivision(loaded);
+  const format = formatOf(row.format);
+  const nameOf = nameLookup(row);
+  const entryOf = new Map(row.entries.map((entry) => [entry.personId, entry]));
+  const member = (id: string) => {
+    const entry = entryOf.get(id);
+    return { id, name: entry?.person.name ?? "", club: entry?.person.club ?? "", seed: entry?.seed ?? null };
+  };
+  const columns = tableColumns(rules);
+  const people = new Map(row.entries.map((entry) => [entry.personId, entry.person]));
+  const fighterOf = (id: string): PublicFighter => ({ id, name: people.get(id)?.name ?? "", club: people.get(id)?.club ?? "" });
+
+  const notes: string[] = [];
+  const sizes = new Set(computed.pools.map((pool) => pool.members.length));
+  if (sizes.size > 1 && !rules.ranking.average && (format === "poolsOnly" || row.advanceMode === "overall")) {
+    notes.push(
+      "The pools are not all the same size, and this rule set ranks by totals. People in a bigger pool have more matches to count. A rule set with \"Average by matches fought\" switched on compares them fairly.",
+    );
+  }
+  for (const stuck of computed.stalled) {
+    const match = row.matches.find((item) => item.stage === stuck.stage && (stuck.stage === "bronze" || (item.round === stuck.round && item.slot === stuck.slot)));
+    if (match) {
+      notes.push(
+        `${labelOf(match)}: ${match.red.name} against ${match.blue.name} was confirmed with no winner. Nobody moves on from it. Reopen it below and carry on until one fighter is ahead.`,
+      );
+    }
+  }
+
+  const bracketBegun = row.matches.some((match) => (match.stage === "bracket" || match.stage === "bronze") && matchStatus(match) !== "waiting");
+  const finalListed = row.matches.some((match) => match.stage === "bronze" || (match.stage === "bracket" && match.round === 2));
+  let ties: string[] = [];
+  const poolMatchesLeft = computed.pools.reduce((sum, pool) => sum + (pool.matchesMade - pool.matchesDone), 0);
+  if (!computed.advanced && !row.finalAt && computed.poolMatchesMade && poolMatchesLeft === 0) {
+    ties = settleableTies(loaded).map((tie) =>
+      computed.plan ? tieSentence(tie, nameOf) : `${listNames(tie.ids.map(nameOf))} are level on everything and share a place.`,
+    );
+  }
+
+  return {
+    serverNow: now,
+    organiser,
+    tournamentName: tournament.name,
+    ringCount: tournament.ringCount,
+    id: row.id,
+    name: row.name,
+    isDemo: row.isDemo,
+    ruleSetName: `${row.ruleSet.name} (version ${row.ruleSet.version})`,
+    rankingText: describeRanking(rules.ranking),
+    lastResort: rules.ranking.lastResort,
+    format,
+    formats: FORMATS.map((item) => ({ ...item })),
+    bronzeMatch: row.bronzeMatch,
+    advanceMode: advanceModeOf(row.advanceMode),
+    advanceCount: row.advanceCount,
+    advanceText: describeAdvance(advanceModeOf(row.advanceMode), row.advanceCount),
+    locks: {
+      format: row.finalAt
+        ? "This division has been marked final."
+        : computed.advanced
+          ? "The bracket has been made."
+          : computed.poolsDrawn
+            ? "The pools have been drawn. Discard them to change the format."
+            : null,
+      advance: row.finalAt ? "This division has been marked final." : computed.advanced ? "The bracket has been made. Take it back to change who advances." : null,
+      bronze: row.finalAt ? "This division has been marked final." : finalListed ? "The final has already been listed." : null,
+      seeds: computed.advanced ? "The bracket has been made." : computed.poolsDrawn ? "The pools have been drawn." : null,
+      pools: computed.advanced ? "The bracket has been made from these pools." : computed.poolsLocked ? LOCKED : null,
+    },
+    entrants: entered(row)
+      .map((entry) => ({ id: entry.personId, name: entry.person.name, club: entry.person.club, seed: entry.seed }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    drawNumber: row.drawSeed,
+    poolsDrawn: computed.poolsDrawn,
+    poolMatchesMade: computed.poolMatchesMade,
+    poolsComplete: computed.poolsComplete,
+    pools: shown.pools.map((pool, index) => ({ ...pool, members: computed.pools[index].members.map(member) })),
+    columns: shown.columns,
+    overall: computed.overall ? tableRows(computed.overall, columns, fighterOf) : null,
+    notes,
+    advance: advanceView(loaded),
+    ties,
+    tieBreaksOpen: computed.tieBreaksOpen,
+    advanced: computed.advanced,
+    bracketRing: row.bracketRing,
+    bracketNotes: parseNotes(row.advanceNotes),
+    bracket: shown.bracket,
+    canUndoBracket: computed.advanced && !bracketBegun && !row.finalAt,
+    placings: shown.placings,
+    final: row.finalAt !== null,
+    matches: row.matches.map((match) => {
+      const state = matchStatus(match);
+      const finished = state === "finished";
+      return {
+        id: match.id,
+        stage: labelOf(match) ?? "",
+        ringNumber: match.ring.number,
+        red: match.red.name,
+        blue: match.blue.name,
+        status: finished ? ("finished" as const) : match.startedAt !== null ? ("on now" as const) : ("waiting" as const),
+        score: finished ? { red: match.redScore ?? 0, blue: match.blueScore ?? 0 } : null,
+        ending:
+          finished && match.winner
+            ? describeFinish(
+                rules,
+                { reason: (match.endReason ?? "endedEarly") as FinishReason, winner: match.winner as Winner, side: (match.endSide ?? undefined) as Side | undefined },
+                { red: match.red.name, blue: match.blue.name },
+              )
+            : null,
+        canReopen: finished && row.finalAt === null,
+      };
+    }),
+  };
+}
+
+function parseNotes(text: string | null): string[] {
+  if (!text) return [];
+  try {
+    const value: unknown = JSON.parse(text);
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Every division at once, for the public picture
+// ---------------------------------------------------------------------------
+
+export async function loadPublicDivisions(db: Db): Promise<PublicDivision[]> {
+  const tournament = await getTournament(db);
+  if (!tournament) return [];
+  const rows = await db.event.findMany({
+    where: { tournamentId: tournament.id, OR: [{ pools: { some: {} } }, { entries: { some: { bracketSlot: { not: null } } } }] },
+    orderBy: { createdAt: "asc" },
+    include: divisionInclude,
+  });
+  const out: PublicDivision[] = [];
+  for (const row of rows) out.push(publicDivision(await computeRow(db, row)));
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Results as a file
+// ---------------------------------------------------------------------------
+
+// The division's results as a .csv file: placings, pool tables and every
+// pool and bracket match. For the organiser only. A match's private note is
+// never written to it.
+export async function divisionResultsCsv(db: Db, eventId: string): Promise<{ fileName: string; text: string }> {
+  const tournament = await requireTournament(db);
+  const loaded = await loadDivision(db, eventId);
+  const { row, rules, computed } = loaded;
+  const shown = publicDivision(loaded);
+  const columns = tableColumns(rules);
+  const entryOf = new Map(row.entries.map((entry) => [entry.personId, entry]));
+  const tallies = await talliesFor(db, row.matches);
+  const ruleSets = new Map((await db.ruleSet.findMany({ where: { id: { in: [...new Set(row.matches.map((match) => match.ruleSetId))] } } })).map((item) => [item.id, item]));
+  const consent = (value: boolean | null) => (value === null ? "" : value ? "yes" : "no");
+  const stamp = (date: Date | null) => (date ? date.toISOString() : "");
+
+  const file: ResultsFile = {
+    tournament: tournament.name,
+    division: row.name,
+    format: formatLabel(row.format),
+    ruleSet: `${row.ruleSet.name} (version ${row.ruleSet.version})`,
+    ranking: describeRanking(rules.ranking),
+    final: row.finalAt !== null,
+    placings: shown.placings ? shown.placings.map((item) => ({ place: item.place, shared: item.shared, name: item.fighter.name, club: item.fighter.club })) : null,
+    columns: columns.map((column) => column.label),
+    pools: computed.pools.map((pool) => ({
+      name: poolName(pool.number),
+      rows: pool.rows.map((item) => ({
+        rank: item.rank,
+        tied: item.tied,
+        name: entryOf.get(item.id)?.person.name ?? "",
+        club: entryOf.get(item.id)?.person.club ?? "",
+        fought: item.stats.fought,
+        wins: item.stats.wins,
+        losses: item.stats.losses,
+        draws: item.stats.draws,
+        pointsFor: item.stats.pointsFor,
+        pointsAgainst: item.stats.pointsAgainst,
+        doubles: item.stats.doubles,
+        clean: item.stats.clean,
+        dirty: item.stats.dirty,
+        values: columns.map((column) => formatValue(item.values[column.index] ?? null)),
+        placedBy: placedBy(item.separatedBy),
+      })),
+    })),
+    notes: parseNotes(row.advanceNotes),
+    matches: row.matches.map((match) => {
+      const state = matchStatus(match);
+      const finished = state === "finished";
+      const used = ruleSets.get(match.ruleSetId);
+      const winner = match.winner as Winner | null;
+      return {
+        stage: labelOf(match) ?? "",
+        round: match.stage === "pool" ? match.round : null,
+        ringNumber: match.ring.number,
+        red: match.red.name,
+        redClub: match.red.club,
+        blue: match.blue.name,
+        blueClub: match.blue.club,
+        status: finished ? "finished" : match.startedAt !== null ? "on now" : "waiting",
+        redScore: finished ? (match.redScore ?? 0) : null,
+        blueScore: finished ? (match.blueScore ?? 0) : null,
+        result: finished ? (winner ?? "") : "",
+        winner: !finished || !winner ? "" : winner === "red" ? match.red.name : winner === "blue" ? match.blue.name : winner === "draw" ? "Draw" : "Both lost",
+        reason: finished ? (match.endReason ?? "") : "",
+        ending:
+          finished && winner
+            ? describeFinish(
+                rules,
+                { reason: (match.endReason ?? "endedEarly") as FinishReason, winner, side: (match.endSide ?? undefined) as Side | undefined },
+                { red: match.red.name, blue: match.blue.name },
+              )
+            : "",
+        doubles: finished ? (tallies.get(match.id)?.doubles ?? 0) : null,
+        startedAt: stamp(match.startedAt),
+        finishedAt: stamp(match.finishedAt),
+        ruleSet: used ? `${used.name} (version ${used.version})` : "",
+        matchId: match.id,
+        redId: match.redFighterId,
+        blueId: match.blueFighterId,
+        redRatingsId: match.red.hemaRatingsId ?? "",
+        blueRatingsId: match.blue.hemaRatingsId ?? "",
+        redRatingsConsent: consent(match.red.ratingsConsent),
+        blueRatingsConsent: consent(match.blue.ratingsConsent),
+      };
+    }),
+  };
+  return { fileName: resultsFileName(row.name), text: buildResultsCsv(file) };
+}

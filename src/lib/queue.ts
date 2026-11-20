@@ -58,6 +58,16 @@ export function pickCurrent(queue: readonly QueueEntry[], options: { offline?: b
   return { currentId: null, skippedIds };
 }
 
+// The matches a ring will come to after the one it is on: "on deck", then
+// "after that". They are the next matches in its list that could start now.
+// A match that has already started is not waiting, and a match passed over
+// because a fighter is busy on another ring is not on deck: it keeps its
+// place in the list and comes back when both fighters are free. An empty
+// answer means the ring has nothing it could call up.
+export function pickOnDeck<T extends QueueEntry>(queue: readonly T[], currentId: string | null, count = 2): T[] {
+  return queue.filter((match) => match.id !== currentId && !match.started && !match.busy).slice(0, count);
+}
+
 // The fighter of a match who is in a live match on another ring, if either
 // is. "live" maps a person to the rings they are fighting on right now.
 export function busyFighter(

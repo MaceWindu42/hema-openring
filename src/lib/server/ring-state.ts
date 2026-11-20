@@ -1,7 +1,7 @@
 // Reads a ring's matches from the data file and works out what its screens
 // should show. Scores are always worked out here from the stored exchanges.
 import type { Exchange, Prisma } from "@/generated/prisma/client";
-import { busyFighter, pickCurrent, waitingForText, type Busy } from "@/lib/queue";
+import { busyFighter, pickCurrent, pickOnDeck, waitingForText, type Busy } from "@/lib/queue";
 import {
   CLOCK_NOTICE_MS,
   DEVICE_ONLINE_MS,
@@ -25,6 +25,7 @@ import {
   type Side,
   type Winner,
 } from "@/lib/scoring/score";
+import { stageLabel } from "@/lib/tournament/stage";
 import { getTournament } from "./auth";
 import type { DbOrTx } from "./db";
 
@@ -106,8 +107,23 @@ export const queuedInclude = {
   blue: true,
   ruleSet: true,
   ring: true,
+  pool: true,
   exchanges: { orderBy: { seq: "asc" } },
 } satisfies Prisma.MatchInclude;
+
+// "Pool B", "Quarter-final", or null for a match added by hand.
+export function stageOf(row: { stage: string | null; round: number | null; pool: { number: number } | null }): string | null {
+  return stageLabel({ stage: row.stage, round: row.round, poolNumber: row.pool?.number ?? null });
+}
+
+// The next matches the ring could start after the one it is on. See
+// pickOnDeck in src/lib/queue.ts.
+export function onDeckRows(queue: RingQueue, count = 2): QueuedRow[] {
+  const entries = queue.rows.map((row) => ({ id: row.id, started: row.startedAt !== null, busy: queue.busy.get(row.id) ?? null }));
+  return pickOnDeck(entries, queue.current?.id ?? null, count)
+    .map((entry) => queue.rows.find((row) => row.id === entry.id))
+    .filter((row): row is QueuedRow => row !== undefined);
+}
 
 export type QueuedRow = Prisma.MatchGetPayload<{ include: typeof queuedInclude }>;
 
@@ -245,6 +261,8 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
     return {
       id: row.id,
       division: row.event.name,
+      stage: stageOf(row),
+      needsWinner: row.stage === "bracket" || row.stage === "bronze",
       ruleSetId: row.ruleSetId,
       recording: recordingLevelFor(row.event.recordingLevel, ruleSets[row.ruleSetId]),
       red: fighter(row.red),
@@ -284,6 +302,7 @@ export function boardMatch(row: QueuedRow, now: number): BoardMatch {
   return {
     id: row.id,
     division: row.event.name,
+    stage: stageOf(row),
     red: fighter(row.red),
     blue: fighter(row.blue),
     started: state.started,
@@ -311,7 +330,7 @@ export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.
   const link = (await loadRingLinks(db, tournament.codeEpoch, now)).get(ringNumber) ?? { connected: null, splashUntil: null };
 
   // On deck: the next match after the current one that could start.
-  const onDeck = queue.waiting.find((row) => !queue.busy.has(row.id)) ?? null;
+  const onDeck = onDeckRows(queue, 1)[0] ?? null;
 
   return {
     serverNow: now,
@@ -320,7 +339,8 @@ export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.
     splashUntil: link.splashUntil,
     scorekeeperConnected: link.connected,
     current: queue.current ? boardMatch(queue.current, now) : null,
-    onDeck: onDeck ? { division: onDeck.event.name, red: fighter(onDeck.red), blue: fighter(onDeck.blue) } : null,
+    onDeck: onDeck ? { division: onDeck.event.name, stage: stageOf(onDeck), red: fighter(onDeck.red), blue: fighter(onDeck.blue) } : null,
+    queued: queue.rows.filter((row) => row.id !== queue.current?.id && row.startedAt === null).length,
     lastResult,
     waitingFor: waitingForLine(queue),
   };

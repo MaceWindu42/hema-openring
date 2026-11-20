@@ -36,7 +36,7 @@ const waiting = (matchId: string, entry: Record<string, unknown>): WireEntry =>
 
 describe("the scorekeeper's view of the ring", () => {
   it("shows nothing before the first picture arrives", () => {
-    expect(buildRingView(null, [], 0)).toEqual({ current: null, upcoming: [], skipped: [], finishedHere: 0 });
+    expect(buildRingView(null, [], 0)).toEqual({ current: null, upcoming: [], skipped: [], onDeck: null, afterThat: null, finishedHere: 0 });
   });
 
   it("shows the first match and the ones after it", () => {
@@ -212,5 +212,57 @@ describe("a final call on the scorekeeper's screen", () => {
     const view = buildRingView(snapshot(), pending, 0);
     expect(view.finishedHere).toBe(1);
     expect(view.current?.match.id).toBe("m2");
+  });
+});
+
+describe("who the scorekeeper calls up next", () => {
+  const busy = { side: "red" as const, name: "Rowan Pike", ringNumber: 2 };
+
+  it("is the next match on deck, and the one after that", () => {
+    const view = buildRingView(snapshot(), [], 0);
+    expect(view.current?.match.id).toBe("m1");
+    expect(view.onDeck?.id).toBe("m2");
+    expect(view.afterThat?.id).toBe("m3");
+  });
+
+  it("moves on as soon as a result is confirmed on this device, before the server has heard", () => {
+    const pending = [waiting("m1", { kind: "clock_start" }), waiting("m1", { kind: "result" })];
+    const view = buildRingView(snapshot(), pending, 0);
+    expect(view.current?.match.id).toBe("m2");
+    expect(view.onDeck?.id).toBe("m3");
+    expect(view.afterThat).toBeNull();
+  });
+
+  it("does not put a pair on deck while one of them is busy on another ring", () => {
+    const picture = snapshot();
+    picture.matches[1].busy = busy;
+    const view = buildRingView(picture, [], 0);
+    expect(view.current?.match.id).toBe("m1");
+    expect(view.onDeck?.id).toBe("m3");
+    expect(view.afterThat).toBeNull();
+    // The pair that is waiting is still in the list, with the reason.
+    expect(view.upcoming.find((match) => match.id === "m2")?.busy).toEqual(busy);
+  });
+
+  it("has nobody on deck when the current match is the last", () => {
+    const picture = snapshot();
+    picture.matches = picture.matches.slice(0, 1);
+    const view = buildRingView(picture, [], 0);
+    expect(view.current?.match.id).toBe("m1");
+    expect(view.onDeck).toBeNull();
+    expect(view.afterThat).toBeNull();
+    expect(view.upcoming).toEqual([]);
+  });
+
+  it("has nobody on deck when the ring has no matches at all", () => {
+    const picture = snapshot();
+    picture.matches = [];
+    expect(buildRingView(picture, [], 0)).toMatchObject({ current: null, onDeck: null, afterThat: null });
+  });
+
+  it("carries the pool or bracket round with each match", () => {
+    const picture = snapshot();
+    picture.matches[1].stage = "Pool B";
+    expect(buildRingView(picture, [], 0).onDeck?.stage).toBe("Pool B");
   });
 });

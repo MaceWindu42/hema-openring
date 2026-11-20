@@ -6,9 +6,11 @@ import { GET } from "@/app/api/live/route";
 import { announcementsAt, buildPages } from "@/lib/overview";
 import { fighterMatches, searchFighters } from "@/lib/live-view";
 import type { PublicState } from "@/lib/public-types";
+import { runToTheEnd } from "@/test/division-helpers";
 import { freshDb, freshThreeRings, ringDevice } from "@/test/helpers";
 import { closeDb, type Db } from "./db";
 import { loadDeskData, updateSettings } from "./desk";
+import { markDivisionFinal } from "./divisions";
 import { PUBLIC_CACHE_MS, forgetPublicBody, loadPublicState, publicBody } from "./public-state";
 import { receiveEntries } from "./receive";
 
@@ -179,7 +181,17 @@ describe("private fields", () => {
   });
 
   it("are not reachable under any name the public picture uses", async () => {
+    // A whole division, so that pool tables, a bracket and placings are in
+    // the picture too: the ring 2 match that is under way is finished, then
+    // the open division is run from the draw to the final and marked final.
+    await send(2, [entry("demo-match-5", "result", { clockMs: 9_000 })]);
+    await runToTheEnd(db, "demo-division", { bracketRing: 3 });
+    await markDivisionFinal(db, "demo-division", true);
     const state = (await loadPublicState(db, NOW)) as PublicState;
+    expect(state.divisions[0].pools).toHaveLength(2);
+    expect(state.divisions[0].bracket?.bronze?.status).toBe("finished");
+    expect(state.divisions[0].placings).toHaveLength(8);
+    expect(JSON.stringify(state)).not.toContain("PRIVATE");
     // Every key anywhere in the picture.
     const keys = new Set<string>();
     const walk = (value: unknown) => {
@@ -192,7 +204,7 @@ describe("private fields", () => {
       }
     };
     walk(state);
-    for (const banned of ["endNote", "note", "reason_text", "entries", "exchanges", "penalties", "hemaRatingsId", "ratingsConsent", "noPhotos", "eventCode", "passwordHash", "deviceId"]) {
+    for (const banned of ["endNote", "note", "reason_text", "entries", "exchanges", "penalties", "hemaRatingsId", "ratingsConsent", "noPhotos", "eventCode", "passwordHash", "deviceId", "lots", "drawSeed", "advanceNotes", "tier"]) {
       expect(keys.has(banned), `the public picture has a "${banned}" field`).toBe(false);
     }
     // The whole list, so that a new field has to be added here on purpose.
@@ -231,6 +243,43 @@ describe("private fields", () => {
         "waiting",
         "waitingFor",
         "winner",
+        // Which pool or bracket round a match belongs to.
+        "stage",
+        // Divisions: pool tables, brackets and placings.
+        "divisions",
+        "format",
+        "columns",
+        "label",
+        "hint",
+        "pools",
+        "done",
+        "total",
+        "rows",
+        "fighter",
+        "rank",
+        "tied",
+        "fought",
+        "wins",
+        "losses",
+        "draws",
+        "values",
+        "placedBy",
+        "bracket",
+        "size",
+        "rounds",
+        "round",
+        "matches",
+        "slot",
+        "seed",
+        "from",
+        "status",
+        "matchId",
+        "bronze",
+        "placings",
+        "place",
+        "shared",
+        "final",
+        "finalAt",
       ].sort(),
     );
   });

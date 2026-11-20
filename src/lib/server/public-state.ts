@@ -8,6 +8,9 @@
 // accident. Never add here: a match's private note (endNote), the reason
 // written against a penalty or a clock change, the list of entries, or
 // anything about a person beyond their name and club.
+//
+// Pool tables, brackets and placings come from publicDivision in
+// divisions.ts, which is built the same way.
 import crypto from "node:crypto";
 import { waitingForText } from "@/lib/queue";
 import {
@@ -24,6 +27,7 @@ import type { RuleSet } from "@/lib/scoring/ruleset-schema";
 import { computeMatchState, type FinishReason, type Side, type Winner } from "@/lib/scoring/score";
 import { getTournament } from "./auth";
 import type { Db } from "./db";
+import { loadPublicDivisions } from "./divisions";
 import { dbFile } from "./paths";
 import {
   arrangeQueue,
@@ -33,6 +37,7 @@ import {
   queuedInclude,
   queuedOrder,
   rulesFromConfig,
+  stageOf,
   toLogEntry,
   type QueuedRow,
 } from "./ring-state";
@@ -47,7 +52,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
   const tournament = await getTournament(db);
   if (!tournament) return null;
 
-  const [queued, finished, live, links] = await Promise.all([
+  const [queued, finished, live, links, divisions] = await Promise.all([
     db.match.findMany({
       where: { status: "queued", ring: { number: { lte: tournament.ringCount } } },
       orderBy: queuedOrder,
@@ -59,10 +64,11 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       // place in the list.
       orderBy: [{ finishedAt: "desc" }, { position: "desc" }],
       take: FINISHED_LIMIT,
-      include: { event: true, red: true, blue: true, ruleSet: true, ring: true },
+      include: { event: true, red: true, blue: true, ruleSet: true, ring: true, pool: true },
     }),
     loadLiveFighters(db),
     loadRingLinks(db, tournament.codeEpoch, now),
+    loadPublicDivisions(db),
   ]);
 
   // Reading a stored rule set is the slow part, so each is read once.
@@ -84,6 +90,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       id: row.id,
       ringNumber: row.ring.number,
       division: row.event.name,
+      stage: stageOf(row),
       red: publicFighter(row.red),
       blue: publicFighter(row.blue),
       score: { red: row.redScore ?? 0, blue: row.blueScore ?? 0 },
@@ -105,6 +112,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     return {
       id: row.id,
       division: row.event.name,
+      stage: stageOf(row),
       red: publicFighter(row.red),
       blue: publicFighter(row.blue),
       started: state.started,
@@ -130,6 +138,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       return {
         id: row.id,
         division: row.event.name,
+        stage: stageOf(row),
         red: publicFighter(row.red),
         blue: publicFighter(row.blue),
         waitingFor: busy ? waitingForText(busy) : null,
@@ -150,6 +159,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     pageSeconds: tournament.overviewPageSeconds,
     rings,
     finished: results,
+    divisions,
   };
 }
 

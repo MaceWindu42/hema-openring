@@ -21,6 +21,9 @@ export interface PublicFighter {
 interface PublicMatchBase {
   id: string;
   division: string;
+  // Where the match belongs in its division: "Pool B", "Quarter-final".
+  // Null for a match added by hand.
+  stage: string | null;
   red: PublicFighter;
   blue: PublicFighter;
 }
@@ -82,7 +85,114 @@ export interface PublicState {
   rings: PublicRing[];
   // Confirmed results across every ring, newest first.
   finished: PublicResult[];
+  // Every division that has pools or a bracket, with its tables, bracket
+  // and placings.
+  divisions: PublicDivision[];
 }
 
 // The most finished matches sent at once.
 export const FINISHED_LIMIT = 400;
+
+// ---------------------------------------------------------------------------
+// Pools, brackets and placings
+// ---------------------------------------------------------------------------
+
+// One row of a pool table.
+export interface PublicTableRow {
+  fighter: PublicFighter;
+  // 1 for first place. People who are level share a place.
+  rank: number;
+  // True while nothing separates this person from a neighbour in the table.
+  tied: boolean;
+  fought: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  // The numbers the rule set ranks by, in the order of the division's
+  // "columns", already written out ("3", "-1", "0.75").
+  values: string[];
+  // Set when the last resort placed this person: "Placed by drawing lots".
+  placedBy: string | null;
+}
+
+export interface PublicPool {
+  number: number;
+  // "Pool A".
+  name: string;
+  ringNumber: number;
+  // How many of the pool's matches have a confirmed result, and how many
+  // it has in all.
+  done: number;
+  total: number;
+  rows: PublicTableRow[];
+}
+
+// One side of a bracket match.
+export interface PublicBracketSide {
+  // Null until it is known who this is.
+  fighter: PublicFighter | null;
+  // Their seed in the bracket, 1 for the top seed.
+  seed: number | null;
+  // Where they will come from, while that is not known yet: "Winner of
+  // quarter-final 2".
+  from: string | null;
+}
+
+export interface PublicBracketMatch {
+  // How many people can still be in this round: 2 is the final, 4 a
+  // semi-final, 8 a quarter-final.
+  round: number;
+  // Its place in the round, counting from 0 at the top.
+  slot: number;
+  red: PublicBracketSide;
+  blue: PublicBracketSide;
+  // "bye": one person, no match. "waiting": a fighter is not known yet.
+  // "ready": both known, not started. "on": started. "finished": confirmed.
+  status: "bye" | "waiting" | "ready" | "on" | "finished";
+  matchId: string | null;
+  ringNumber: number | null;
+  // Set once the result is confirmed.
+  score: Points | null;
+  // Null for a match with no winner yet, and for one confirmed with none.
+  winner: "red" | "blue" | null;
+}
+
+export interface PublicBracketRound {
+  round: number;
+  // "Quarter-finals".
+  name: string;
+  matches: PublicBracketMatch[];
+}
+
+export interface PublicBracket {
+  // How many places the first round has: 2, 4, 8, 16, ...
+  size: number;
+  rounds: PublicBracketRound[];
+  // The match for third place, when the division has one.
+  bronze: PublicBracketMatch | null;
+}
+
+export interface PublicPlacing {
+  // 1 for the winner. People who share a place have the same number.
+  place: number;
+  shared: boolean;
+  fighter: PublicFighter;
+}
+
+// A division that has pools or a bracket.
+export interface PublicDivision {
+  id: string;
+  name: string;
+  // "Pools, then elimination".
+  format: string;
+  // Headings for the numbers in each pool table row's "values".
+  columns: { label: string; hint: string }[];
+  pools: PublicPool[];
+  bracket: PublicBracket | null;
+  // Null until the division's last match is confirmed.
+  placings: PublicPlacing[] | null;
+  // False while the placings are provisional. "finalAt" is when the
+  // organiser marked the division final, on the server's clock.
+  final: boolean;
+  finalAt: number | null;
+}

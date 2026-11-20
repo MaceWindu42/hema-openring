@@ -14,6 +14,7 @@
 //
 // Pure: no database or framework imports.
 import type { AdvanceMode } from "./formats";
+import { compareText, makeRandom, shuffled } from "./random";
 import type { Separation } from "./ranking";
 import type { StandingRow } from "./standings";
 
@@ -139,4 +140,17 @@ export function planAdvancement(input: { pools: readonly PoolTable[]; overall: r
     openTies,
     cutNotes,
   };
+}
+
+// Seeding a bracket that has no pools before it: people with a seed number
+// first, strongest first, then everyone else in an order that is random but
+// fixed by the draw number. Returns the person ids, top seed first.
+export function seedDirect(entrants: readonly { id: string; seed: number | null }[], drawSeed: number): string[] {
+  const everyone = [...entrants].sort((a, b) => compareText(a.id, b.id));
+  const seeded = everyone.filter((entrant) => entrant.seed !== null).sort((a, b) => (a.seed as number) - (b.seed as number) || compareText(a.id, b.id));
+  const rest = shuffled(
+    everyone.filter((entrant) => entrant.seed === null),
+    makeRandom(drawSeed),
+  );
+  return [...seeded, ...rest].map((entrant) => entrant.id);
 }

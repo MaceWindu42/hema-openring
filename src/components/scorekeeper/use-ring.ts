@@ -71,7 +71,7 @@ export function useRing(ringNumber: number) {
 
   const queueRef = useRef<OfflineQueue | null>(null);
   const kickRef = useRef<() => void>(() => {});
-  const viewRef = useRef<RingView>({ current: null, upcoming: [], skipped: [], finishedHere: 0 });
+  const viewRef = useRef<RingView>({ current: null, upcoming: [], skipped: [], onDeck: null, afterThat: null, finishedHere: 0 });
   // True while the server cannot be reached (or will not answer this screen).
   // The view then stops waiting to hear that a busy fighter is free.
   const offline = link === "offline" || link === "refused";

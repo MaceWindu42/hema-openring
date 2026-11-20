@@ -49,7 +49,15 @@ const action = z.discriminatedUnion("action", [
       .max(PAGE_SECONDS.max, `Each overview page can stay up for at most ${PAGE_SECONDS.max} seconds.`)
       .optional(),
   }),
-  z.object({ action: z.literal("addDivision"), name: name("a division name", 80), ruleSetId: id }),
+  z.object({
+    action: z.literal("addDivision"),
+    name: name("a division name", 80),
+    ruleSetId: id,
+    format: z.string().max(40).optional(),
+    bronzeMatch: z.boolean().optional(),
+    advanceMode: z.enum(["overall", "perPool"]).optional(),
+    advanceCount: z.number("Enter how many advance.").int("Enter a whole number.").min(1, "At least 1 must advance.").max(128, "At most 128 can advance.").optional(),
+  }),
   z.object({ action: z.literal("setDivisionRuleSet"), eventId: id, ruleSetId: id }),
   z.object({ action: z.literal("setDivisionRecording"), eventId: id, level: z.enum(["points", "priority", "detail"]) }),
   z.object({ action: z.literal("removeDivision"), eventId: id }),
@@ -155,8 +163,7 @@ export const POST = route(async (request) => {
       await shiftMatch(db, input.matchId, input.direction);
       break;
     case "reopenMatch":
-      await reopenMatch(db, input.matchId);
-      message = "The match is open again. It is back on its ring's scorekeeper screen.";
+      message = await reopenMatch(db, input.matchId);
       break;
     case "importRuleSet": {
       const result = await importRuleSet(db, input.file);
@@ -173,7 +180,7 @@ export const POST = route(async (request) => {
       break;
     case "loadDemo":
       await loadDemo(db);
-      message = "The made-up tournament is loaded. Rings 1, 2 and 3 have matches waiting.";
+      message = "The made-up tournament is loaded. Rings 1, 2 and 3 have matches waiting, and each division has a page where its pools and bracket are run.";
       break;
     case "clearDemo":
       await clearDemo(db);
