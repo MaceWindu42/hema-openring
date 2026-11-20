@@ -3,7 +3,7 @@
 // and sign-in tokens.
 import fs from "node:fs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_RULESET } from "@/lib/scoring/bundled";
+import { BUNDLED_RULESETS, DEFAULT_RULESET } from "@/lib/scoring/bundled";
 import { freshDb, freshEvent, freshThreeRings } from "@/test/helpers";
 import { deviceFromToken, organiserCookie, organiserFromToken } from "./auth";
 import { closeDb, getDb, type Db } from "./db";
@@ -28,16 +28,17 @@ describe("first start", () => {
 
   it("creates the data file and the bundled rule set with no manual steps", async () => {
     expect(fs.existsSync(dbFile())).toBe(true);
-    const rules = await db.ruleSet.findMany();
-    expect(rules).toHaveLength(1);
+    const rules = await db.ruleSet.findMany({ orderBy: { key: "desc" } });
+    expect(rules).toHaveLength(BUNDLED_RULESETS.length);
     expect(rules[0]).toMatchObject({ key: DEFAULT_RULESET.id, version: DEFAULT_RULESET.version, builtIn: true });
+    expect(rules[1]).toMatchObject({ key: "fixed-afterblow-longsword", version: 1, builtIn: true });
     expect(await db.tournament.count()).toBe(0);
   });
 
   it("opens the same data file again without changing it", async () => {
     await closeDb();
     const again = await getDb();
-    expect(await again.ruleSet.count()).toBe(1);
+    expect(await again.ruleSet.count()).toBe(BUNDLED_RULESETS.length);
   });
 
   it("makes a signing secret on first use and keeps using it", () => {
@@ -243,16 +244,16 @@ describe("rule set files", () => {
   const NEXT = SHIPPED + 1;
 
   it("exports a rule set that imports again as already there", async () => {
-    const row = await db.ruleSet.findFirstOrThrow();
+    const row = await db.ruleSet.findFirstOrThrow({ where: { key: DEFAULT_RULESET.id } });
     const file = await exportRuleSet(db, row.id);
     expect(file.fileName).toBe(`priority-targets-longsword-v${SHIPPED}.ruleset.json`);
     expect(await importRuleSet(db, file.text)).toMatchObject({ alreadyThere: true });
-    expect(await db.ruleSet.count()).toBe(1);
+    expect(await db.ruleSet.count()).toBe(BUNDLED_RULESETS.length);
   });
 
   it("adds a new version beside the old one", async () => {
     expect(await importRuleSet(db, changed(NEXT, 5))).toMatchObject({ version: NEXT, alreadyThere: false });
-    expect(await db.ruleSet.count()).toBe(2);
+    expect(await db.ruleSet.count()).toBe(BUNDLED_RULESETS.length + 1);
   });
 
   it("refuses different settings under a version number that is already used", async () => {

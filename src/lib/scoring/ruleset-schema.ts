@@ -12,9 +12,12 @@
 //
 // This module has no server-only imports. It runs in the browser too.
 import { z } from "zod";
+import { LAST_RESORTS, RANKING_CRITERIA, type RankingRules } from "../tournament/ranking";
 
 export const RULESET_FORMAT = "hema-scoring-ruleset";
-export const RULESET_FORMAT_VERSION = 1;
+// Version 2 added "ranking": how pools are ranked. A version 1 file has no
+// ranking of its own and is given the usual one (DEFAULT_RANKING below).
+export const RULESET_FORMAT_VERSION = 2;
 
 // ---------------------------------------------------------------------------
 // The settings catalogue
@@ -331,10 +334,57 @@ const noShow = z.strictObject({
   ),
 });
 
+// How pools are ranked when a rule set does not say: wins, then points
+// difference, then points scored, then the match between the people who are
+// level, and lots if nothing separates them.
+export const DEFAULT_RANKING: RankingRules = {
+  criteria: ["wins", "pointsDifference", "pointsScored", "headToHead"],
+  matchPoints: { win: 3, draw: 1, loss: 0 },
+  average: false,
+  lastResort: "lots",
+};
+
+list(
+  "ranking.criteria",
+  "How pools are ranked",
+  "What is compared to rank a pool, in order. The first thing that differs between two fighters decides which is placed higher. The next is only used for fighters the earlier ones leave level.",
+);
+const ranking = z.strictObject({
+  criteria: z
+    .array(
+      choice(
+        "ranking.criteria[]",
+        "Ranked by",
+        "One thing to compare. Results count like this: a forfeit is a win and a loss with no points, and a match stopped by injury counts as its recorded winner decides.",
+        RANKING_CRITERIA.map((item) => ({ value: item.value, label: item.label, description: item.description })),
+      ),
+    )
+    .min(1)
+    .max(RANKING_CRITERIA.length),
+  matchPoints: z
+    .strictObject({
+      win: whole("ranking.matchPoints.win", "Match points for a win", "Used when pools are ranked by match points.", 0, 99),
+      draw: whole("ranking.matchPoints.draw", "Match points for a draw", "Used when pools are ranked by match points.", 0, 99),
+      loss: whole("ranking.matchPoints.loss", "Match points for a loss", "Used when pools are ranked by match points.", 0, 99),
+    })
+    .default(DEFAULT_RANKING.matchPoints),
+  average: yesNo(
+    "ranking.average",
+    "Average by matches fought",
+    "Divide every total by the number of matches the fighter has a result for, forfeits included. Use it when pools are not all the same size, so people in a bigger pool do not rank higher just for fighting more.",
+  ).default(false),
+  lastResort: choice(
+    "ranking.lastResort",
+    "If fighters are still level",
+    "The last resort, used only when everything above leaves fighters level and their order matters. Whichever is used is written on the pool table.",
+    LAST_RESORTS,
+  ).default("lots"),
+});
+
 export const ruleSetSchema = z
   .strictObject({
     format: z.literal(RULESET_FORMAT),
-    formatVersion: z.literal(RULESET_FORMAT_VERSION),
+    formatVersion: z.union([z.literal(1), z.literal(RULESET_FORMAT_VERSION)]),
     // What kind of event the rule set is for. Only "match" (two fighters)
     // exists today. The field leaves room for judged solo events later.
     kind: z.literal("match").default("match"),
@@ -364,6 +414,7 @@ export const ruleSetSchema = z
     clock,
     injury: injury.default({ winner: "refereeChooses" }),
     noShow: noShow.default({ callSeconds: null }),
+    ranking: ranking.default(DEFAULT_RANKING),
     minimumScore: wholeOrOff(
       "minimumScore",
       "Lowest score",
@@ -421,6 +472,20 @@ export const ruleSetSchema = z
     }
     if (rules.recording.level === "detail" && rules.targets.length === 0) {
       problem("The scorekeeper is set to record full detail, but the rule set lists no targets. Add targets or choose another level.");
+    }
+    const compared = new Set<string>();
+    for (const criterion of rules.ranking.criteria) {
+      if (compared.has(criterion)) {
+        const label = RANKING_CRITERIA.find((item) => item.value === criterion)?.label ?? criterion;
+        problem(`Pools are ranked by "${label}" twice. List each thing once.`);
+      }
+      compared.add(criterion);
+    }
+    if (compared.has("matchPoints")) {
+      const { win, draw, loss } = rules.ranking.matchPoints;
+      if (win <= loss || draw > win || draw < loss) {
+        problem(`Match points must reward winning: a win (${win}) must be worth more than a loss (${loss}), with a draw (${draw}) in between.`);
+      }
     }
     if (rules.tie === "suddenDeath" && timeLimitSeconds === null) {
       problem("Sudden death needs a time limit: it is what happens when time runs out with the scores level.");

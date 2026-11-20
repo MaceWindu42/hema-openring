@@ -1,11 +1,11 @@
 {
   "format": "hema-scoring-ruleset",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "kind": "match",
   "id": "priority-targets-longsword",
-  "version": 2,
+  "version": 3,
   "name": "Priority targets longsword",
-  "description": "High and low priority targets, one afterblow compared by priority, a 120 second match that also ends on a 7 point lead. Modelled on the published Battle Born VI (2026) longsword rules. Check the organiser's current rules before relying on it.",
+  "description": "High and low priority targets, one afterblow compared by priority, a 120 second match that also ends on a 7 point lead. Pools are ranked by wins minus losses, then clean exchanges minus dirty ones. Modelled on the published Battle Born VI (2026) longsword rules. Check the organiser's current rules before relying on it.",
   "notes": "",
   "categories": [
     { "id": "high", "label": "High", "phrase": "high priority", "points": 3, "priority": 2, "afterblow": true },
@@ -87,5 +87,15 @@
   "noShow": {
     "callSeconds": 60
   },
-  "minimumScore": 0
+  "minimumScore": 0,
+  "ranking": {
+    "criteria": ["winsMinusLosses", "cleanMinusDirty"],
+    "matchPoints": {
+      "win": 3,
+      "draw": 1,
+      "loss": 0
+    },
+    "average": false,
+    "lastResort": "lots"
+  }
 }

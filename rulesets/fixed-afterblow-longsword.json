@@ -1,0 +1,162 @@
+{
+  "format": "hema-scoring-ruleset",
+  "formatVersion": 2,
+  "kind": "match",
+  "id": "fixed-afterblow-longsword",
+  "version": 1,
+  "name": "Fixed afterblow longsword",
+  "description": "First to 7 points or 90 seconds, with sudden death if the scores are level. An afterblow takes 1 point off the first hit, and a double scores nothing. Pools are ranked by an indicator: wins, then points difference, then fewest doubles. In the style of events that fence with a fixed cost for the afterblow. It is not a copy of any one event's rules: check an organiser's own before relying on it.",
+  "notes": "",
+  "categories": [
+    {
+      "id": "upper",
+      "label": "Upper opening",
+      "phrase": "upper opening",
+      "points": 3,
+      "priority": 2,
+      "afterblow": true
+    },
+    {
+      "id": "other",
+      "label": "Anywhere else",
+      "phrase": "other target",
+      "points": 1,
+      "priority": 1,
+      "afterblow": true
+    },
+    {
+      "id": "disarm",
+      "label": "Disarm",
+      "phrase": "disarm",
+      "points": 3,
+      "priority": 2,
+      "afterblow": false
+    }
+  ],
+  "targets": [
+    {
+      "id": "head",
+      "label": "Head",
+      "phrase": "hit to the head",
+      "category": "upper"
+    },
+    {
+      "id": "torso-thrust",
+      "label": "Torso (thrust)",
+      "phrase": "thrust to the torso",
+      "category": "upper"
+    },
+    {
+      "id": "torso-cut",
+      "label": "Torso (cut)",
+      "phrase": "cut to the torso",
+      "category": "other"
+    },
+    {
+      "id": "arms",
+      "label": "Arms",
+      "phrase": "hit to the arm",
+      "category": "other"
+    },
+    {
+      "id": "legs",
+      "label": "Legs",
+      "phrase": "hit to the leg",
+      "category": "other"
+    },
+    {
+      "id": "disarm",
+      "label": "Disarm",
+      "phrase": "disarm",
+      "category": "disarm"
+    }
+  ],
+  "modifiers": [],
+  "recording": {
+    "level": "priority"
+  },
+  "afterblow": {
+    "mode": "deduct",
+    "higherPriorityPoints": 1,
+    "equalPriorityPoints": 0,
+    "deductPoints": 1
+  },
+  "doubles": {
+    "mode": "none",
+    "higherPriorityPoints": 1,
+    "equalPriorityPoints": 0,
+    "limit": null
+  },
+  "ringOut": {
+    "mode": "offenderLoses",
+    "points": 1
+  },
+  "penalties": {
+    "pointsGoTo": "opponent",
+    "types": [
+      {
+        "id": "white",
+        "label": "White card",
+        "steps": [
+          {
+            "label": "White card",
+            "points": 1,
+            "effect": "none"
+          }
+        ]
+      },
+      {
+        "id": "safety",
+        "label": "Safety card",
+        "steps": [
+          {
+            "label": "Yellow card",
+            "points": 0,
+            "effect": "none"
+          },
+          {
+            "label": "Red card",
+            "points": 3,
+            "effect": "none"
+          },
+          {
+            "label": "Black card",
+            "points": 0,
+            "effect": "loseMatch"
+          }
+        ]
+      }
+    ]
+  },
+  "end": {
+    "timeLimitSeconds": 90,
+    "pointsCap": 7,
+    "leadToWin": null,
+    "overtime": null
+  },
+  "tie": "suddenDeath",
+  "clock": {
+    "mode": "running"
+  },
+  "injury": {
+    "winner": "refereeChooses"
+  },
+  "noShow": {
+    "callSeconds": 60
+  },
+  "minimumScore": 0,
+  "ranking": {
+    "criteria": [
+      "wins",
+      "pointsDifference",
+      "fewestDoubles"
+    ],
+    "matchPoints": {
+      "win": 3,
+      "draw": 1,
+      "loss": 0
+    },
+    "average": false,
+    "lastResort": "tieBreakMatch"
+  }
+}

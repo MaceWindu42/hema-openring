@@ -80,6 +80,31 @@ model Event {
   // the rule set's own choice and can be changed per division. It does not
   // change what a hit scores.
   recordingLevel String   @default("priority")
+  // The shape of the division: "poolsOnly", "poolsThenElimination" or
+  // "eliminationOnly" (see src/lib/tournament/formats.ts). Plain text, so
+  // that double elimination and Swiss can be added later as further values.
+  format         String   @default("poolsThenElimination")
+  // Whether the two beaten semi-finalists fight for third place.
+  bronzeMatch    Boolean  @default(true)
+  // Who goes from the pools to the bracket: "overall" (the best
+  // advanceCount across every pool) or "perPool" (the best advanceCount
+  // from each pool).
+  advanceMode    String   @default("overall")
+  advanceCount   Int      @default(8)
+  // The draw number of the pool draw that was accepted (or, with no pools,
+  // of the random part of the bracket seeding). The same people and the
+  // same number always give the same draw.
+  drawSeed       Int?
+  // The ring new bracket matches are put on.
+  bracketRing    Int?
+  // When the organiser confirmed who advances and the bracket was made.
+  advancedAt     DateTime?
+  // What the organiser was shown when confirming: how ties at the cut
+  // were broken and any seeds that were moved. A JSON list of sentences.
+  advanceNotes   String?
+  // When the organiser marked the division final. Until then its placings
+  // are provisional.
+  finalAt        DateTime?
   isDemo         Boolean  @default(false)
   createdAt      DateTime @default(now())
 
@@ -87,6 +112,7 @@ model Event {
   ruleSet    RuleSet    @relation(fields: [ruleSetId], references: [id])
   entries    Entry[]
   matches    Match[]
+  pools      Pool[]
 
   @@unique([tournamentId, name])
 }
@@ -126,13 +152,45 @@ model Entry {
   // "entered" or "withdrawn". A withdrawal keeps the row, so the record
   // shows the person was once entered.
   status    String   @default("entered")
+  // A seed number for this division, when the organiser gave one: 1 is the
+  // strongest. Used by the pool draw, and to seed a bracket with no pools.
+  seed         Int?
+  // The pool the person was drawn into, and their place in its drawn order.
+  poolId       String?
+  poolPosition Int?
+  // The lot the person drew, when a tie had to be settled by drawing lots.
+  // A lower number is placed higher. Only set by the organiser's own action.
+  lots         Int?
+  // Set when the organiser confirms who advances: the person's seed in the
+  // bracket (1 is the top seed) and their place in its first round,
+  // counting from 0 at the top.
+  bracketSeed  Int?
+  bracketSlot  Int?
   createdAt DateTime @default(now())
 
   event  Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  pool   Pool?  @relation(fields: [poolId], references: [id], onDelete: SetNull)
 
   @@unique([eventId, personId])
   @@index([personId])
+  @@index([poolId])
+}
+
+// One pool of a division. "number" is 1 for Pool A. Who is in it is on the
+// entries. "ringNumber" is the ring its matches are put on.
+model Pool {
+  id         String   @id @default(cuid())
+  eventId    String
+  number     Int
+  ringNumber Int      @default(1)
+  createdAt  DateTime @default(now())
+
+  event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  entries Entry[]
+  matches Match[]
+
+  @@unique([eventId, number])
 }
 
 model Ring {
@@ -180,10 +238,24 @@ model Match {
   endNote       String?
   redScore      Int?
   blueScore     Int?
+  // Where the match belongs in its division. Null for a match added by
+  // hand, which counts towards no pool table and no bracket.
+  //   "pool"      a pool match. "poolId" is its pool, "round" its round of
+  //               the round robin and "slot" its place in the pool's order.
+  //   "tiebreak"  a tie-break match between people level in a pool table.
+  //   "bracket"   a bracket match. "round" is how many people can still be
+  //               in that round (2 is the final, 4 a semi-final) and "slot"
+  //               its place in the round, counting from 0 at the top.
+  //   "bronze"    the match for third place.
+  stage         String?
+  poolId        String?
+  round         Int?
+  slot          Int?
   isDemo        Boolean   @default(false)
   createdAt     DateTime  @default(now())
 
   event     Event      @relation(fields: [eventId], references: [id])
+  pool      Pool?      @relation(fields: [poolId], references: [id], onDelete: SetNull)
   ring      Ring       @relation(fields: [ringId], references: [id])
   ruleSet   RuleSet    @relation(fields: [ruleSetId], references: [id])
   red       Person     @relation("red", fields: [redFighterId], references: [id])
@@ -192,6 +264,7 @@ model Match {
   penalties Penalty[]
 
   @@index([ringId, status, position])
+  @@index([eventId, stage])
   @@index([redFighterId, status])
   @@index([blueFighterId, status])
 }

@@ -70,7 +70,7 @@ describe("the first-version data file", () => {
 describe("upgrading it", () => {
   it("applies the new layout once, and keeps a copy of the file from before", () => {
     const report = runMigrations(dbFile(), migrationsDir());
-    expect(report.applied).toEqual(["20261120070908_several_rings"]);
+    expect(report.applied).toEqual(["20261120070908_several_rings", "20261120164458_formats_pools_and_brackets"]);
     expect(report.backupFile).toBe(path.join(path.dirname(dbFile()), "backups", `before-upgrade-from-${FIRST_SLICE_LAYOUT}.db`));
     expect(fs.existsSync(report.backupFile as string)).toBe(true);
     // The copy is the file as it was: still in the old layout.
@@ -91,7 +91,10 @@ describe("upgrading it", () => {
     const count = (handle: Database.Database, table: string) => (handle.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get() as { n: number }).n;
     const tables = ["Match", "Exchange", "Penalty", "Person", "Entry", "Event", "Ring", "Device", "Staff", "Tournament"];
     const was = Object.fromEntries(tables.map((table) => [table, count(before, table)]));
-    const matchesBefore = before.prepare(`SELECT * FROM "Match" ORDER BY "id"`).all();
+    // Every column the first version had. Later versions add columns.
+    const matchColumns = (before.prepare(`PRAGMA table_info("Match")`).all() as { name: string }[]).map((column) => `"${column.name}"`).join(", ");
+    expect(matchColumns).toContain(`"endNote"`);
+    const matchesBefore = before.prepare(`SELECT ${matchColumns} FROM "Match" ORDER BY "id"`).all();
     const exchangesBefore = before.prepare(`SELECT * FROM "Exchange" ORDER BY "id"`).all();
     const tournamentBefore = before.prepare(`SELECT "name", "eventCode", "codeEpoch", "ringCount" FROM "Tournament"`).get();
     before.close();
@@ -102,7 +105,9 @@ describe("upgrading it", () => {
     const after = new Database(dbFile(), { readonly: true });
     try {
       expect(Object.fromEntries(tables.map((table) => [table, count(after, table)]))).toEqual(was);
-      expect(after.prepare(`SELECT * FROM "Match" ORDER BY "id"`).all()).toEqual(matchesBefore);
+      expect(after.prepare(`SELECT ${matchColumns} FROM "Match" ORDER BY "id"`).all()).toEqual(matchesBefore);
+      // The old matches belong to no pool and no bracket.
+      expect(after.prepare(`SELECT COUNT(*) AS n FROM "Match" WHERE "stage" IS NOT NULL OR "poolId" IS NOT NULL`).get()).toEqual({ n: 0 });
       expect(after.prepare(`SELECT * FROM "Exchange" ORDER BY "id"`).all()).toEqual(exchangesBefore);
       expect(after.prepare(`SELECT "name", "eventCode", "codeEpoch", "ringCount" FROM "Tournament"`).get()).toEqual(tournamentBefore);
       expect(after.pragma("foreign_key_check")).toEqual([]);
@@ -163,13 +168,15 @@ describe("upgrading it", () => {
 
   it("keeps every match under the rules it was fought with, beside the newer bundled version", async () => {
     db = await getDb();
-    const rules = await db.ruleSet.findMany({ orderBy: { version: "asc" } });
-    expect(rules.map((row) => [row.key, row.version, row.builtIn])).toEqual([
+    const rules = await db.ruleSet.findMany({ orderBy: [{ key: "asc" }, { version: "asc" }] });
+    expect(rules.map((row) => [row.key, row.version, row.builtIn]).sort()).toEqual([
+      ["fixed-afterblow-longsword", 1, true],
       ["priority-targets-longsword", 1, true],
-      ["priority-targets-longsword", 2, true],
+      ["priority-targets-longsword", 3, true],
     ]);
+    const versionOne = rules.find((row) => row.key === "priority-targets-longsword" && row.version === 1);
     const matches = await db.match.findMany();
-    expect(matches.every((match) => match.ruleSetId === rules[0].id)).toBe(true);
+    expect(matches.every((match) => match.ruleSetId === versionOne?.id)).toBe(true);
   });
 
   it("keeps each screen on the ring it had claimed", async () => {
