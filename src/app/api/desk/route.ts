@@ -7,20 +7,19 @@ import { clearDemo, loadDemo } from "@/lib/server/demo";
 import {
   MAX_RINGS,
   addDivision,
-  addFighter,
   addMatch,
-  importFighters,
   importRuleSet,
   loadDeskData,
   removeDevice,
   removeDivision,
-  removeFighter,
   removeMatch,
   removeRuleSet,
   setDivisionRuleSet,
   updateSettings,
 } from "@/lib/server/desk";
 import { HttpError, assertSameOrigin, ok, route } from "@/lib/server/http";
+import { addPerson, applyImport, describeImport, previewImport, removePerson } from "@/lib/server/people";
+import type { ImportPlan } from "@/lib/contestants";
 
 const id = z.string().min(1).max(64);
 const name = (what: string, max: number) =>
@@ -43,14 +42,20 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("removeDivision"), eventId: id }),
   z.object({
     action: z.literal("addFighter"),
-    name: name("the fighter's name", 120),
+    name: name("the person's name", 120),
     club: z.string().trim().max(120, "The club name is too long.").default(""),
     eventId: id.nullable().optional(),
   }),
   z.object({ action: z.literal("removeFighter"), fighterId: id }),
   z.object({
-    action: z.literal("importFighters"),
-    csv: z.string("Choose a file to import.").min(1, "The file is empty.").max(1_000_000, "The file is too large."),
+    // "check" works out what the import would do and saves nothing.
+    // "save" does it.
+    action: z.enum(["checkImport", "saveImport"]),
+    text: z
+      .string("Choose a file, or paste the rows, first.")
+      .min(1, "There is nothing to read. Choose a file, or paste the rows, first.")
+      .max(1_000_000, "That is too much to import in one go. Split it into smaller files."),
+    createEvents: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
   }),
   z.object({
     action: z.literal("addMatch"),
@@ -91,6 +96,7 @@ export const POST = route(async (request) => {
 
   // A short message for the desk to show, when there is something to say.
   let message: string | null = null;
+  let plan: ImportPlan | null = null;
   switch (input.action) {
     case "updateSettings":
       await updateSettings(db, input);
@@ -105,19 +111,17 @@ export const POST = route(async (request) => {
       await removeDivision(db, input.eventId);
       break;
     case "addFighter":
-      await addFighter(db, input);
+      await addPerson(db, input);
       break;
     case "removeFighter":
-      await removeFighter(db, input.fighterId);
+      await removePerson(db, input.fighterId);
       break;
-    case "importFighters": {
-      const report = await importFighters(db, input.csv);
-      const parts = [`${report.added} added`, `${report.alreadyThere} already on the list`];
-      if (report.divisionsAdded.length) parts.push(`new divisions: ${report.divisionsAdded.join(", ")}`);
-      message = `Import finished: ${parts.join(", ")}.`;
-      if (report.problems.length) message += ` ${report.problems.slice(0, 8).join(" ")}`;
+    case "checkImport":
+      plan = await previewImport(db, input.text, input.createEvents);
       break;
-    }
+    case "saveImport":
+      message = describeImport(await applyImport(db, input.text, input.createEvents));
+      break;
     case "addMatch":
       await addMatch(db, input);
       break;
@@ -146,5 +150,5 @@ export const POST = route(async (request) => {
       message = "The made-up tournament has been cleared.";
       break;
   }
-  return ok({ message, data: await loadDeskData(db, organiser.name) });
+  return ok({ message, plan, data: await loadDeskData(db, organiser.name) });
 });

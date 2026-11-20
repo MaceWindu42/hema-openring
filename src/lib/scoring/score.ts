@@ -72,13 +72,35 @@ export interface ClockEntry extends EntryBase {
   kind: "clock_start" | "clock_stop";
 }
 
+// A medical hold: the match is paused while a fighter is looked at. Starting
+// a hold also stops the clock.
+export interface HoldEntry extends EntryBase {
+  kind: "hold_start" | "hold_end";
+}
+
+// How a match ended when it did not simply run its course.
+//   forfeit:          "side" did not appear, so the opponent wins.
+//   couldNotContinue: "side" could not carry on. The rule set says who wins.
+//   disqualified:     "side" was disqualified, so the opponent wins.
+// Left out (or "rules"), the result is whatever the rule set gives from the
+// score and the clock.
+export type Ending = "rules" | "forfeit" | "couldNotContinue" | "disqualified";
+
 // The scorekeeper confirmed the result. Nothing after this counts.
 export interface ResultEntry extends EntryBase {
   kind: "result";
+  ending?: Ending;
+  // The fighter the ending applies to. Needed for every ending but "rules".
+  side?: Side;
+  // The referee's decision, for rule sets where the referee chooses the
+  // winner when a fighter cannot continue.
+  winner?: Side | "draw";
+  // A private note for the organiser. Never shown on a scoreboard.
+  note?: string;
 }
 
 export type ScoringEntry = HitEntry | DoubleEntry | NoExchangeEntry | RingOutEntry | PenaltyEntry;
-export type LogEntry = ScoringEntry | UndoEntry | ClockEntry | ResultEntry;
+export type LogEntry = ScoringEntry | UndoEntry | ClockEntry | HoldEntry | ResultEntry;
 
 export const SCORING_KINDS = ["hit", "double", "no_exchange", "ring_out", "penalty"] as const;
 
@@ -126,7 +148,17 @@ export type FinishReason =
   | "suddenDeath"
   | "doubleLimit"
   | "disqualified"
-  | "endedEarly";
+  | "endedEarly"
+  | "forfeit"
+  | "couldNotContinue";
+
+// How a match ended and who won. "side" is the fighter a forfeit, an injury
+// stop or a disqualification applies to.
+export interface Outcome {
+  reason: FinishReason;
+  winner: Winner;
+  side?: Side;
+}
 
 export interface MatchState {
   score: Points;
@@ -138,11 +170,13 @@ export interface MatchState {
   phase: "regular" | "overtime" | "suddenDeath";
   // Set when the rules say the match is over. The scorekeeper still has to
   // confirm it.
-  finish: { reason: FinishReason; winner: Winner } | null;
+  finish: Outcome | null;
+  // True while a medical hold is on. Scoring waits until it ends.
+  onHold: boolean;
   // True once the scorekeeper has confirmed the result.
   confirmed: boolean;
   // The confirmed result. Only set when confirmed is true.
-  result: { reason: FinishReason; winner: Winner } | null;
+  result: Outcome | null;
   // Every scoring entry in order, including ones that were undone.
   log: ScoredEntry[];
   // The most recent entry that still counts.
@@ -225,6 +259,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
   let doubles = 0;
   let maxClockMs = 0;
   let started = false;
+  let onHold = false;
   let overtimeWinner: Side | null = null;
   // Whether the scores were level at the moment time first ran out.
   let levelAtTimeUp: boolean | null = null;
@@ -251,6 +286,15 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
       clock.running = false;
       clock.elapsedMs = entry.clockMs;
       clock.anchorAt = null;
+    } else if (entry.kind === "hold_start") {
+      onHold = true;
+      if (clock.running) {
+        clock.running = false;
+        clock.elapsedMs = entry.clockMs;
+        clock.anchorAt = null;
+      }
+    } else if (entry.kind === "hold_end") {
+      onHold = false;
     } else if (isScoringEntry(entry)) {
       const item: ScoredEntry = {
         entry,
@@ -375,7 +419,8 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
   if (disqualified.size === 2) {
     finish = { reason: "disqualified", winner: "doubleLoss" };
   } else if (disqualified.size === 1) {
-    finish = { reason: "disqualified", winner: disqualified.has("red") ? "blue" : "red" };
+    const side: Side = disqualified.has("red") ? "red" : "blue";
+    finish = { reason: "disqualified", winner: otherSide(side), side };
   } else if (rules.doubles.limit !== null && doubles >= rules.doubles.limit) {
     finish = { reason: "doubleLimit", winner: "doubleLoss" };
   } else if (
@@ -406,6 +451,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
   const confirmed = resultIndex !== -1;
   const counted = log.filter((item) => !item.voided);
   const last = counted.length ? counted[counted.length - 1] : null;
+  const resultEntry = confirmed ? (entries[resultIndex] as ResultEntry) : null;
 
   return {
     score,
@@ -415,14 +461,46 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
     timeUp,
     phase,
     finish,
+    onHold: onHold && !confirmed,
     confirmed,
-    result: confirmed ? (finish ?? { reason: "endedEarly", winner: leader ?? "draw" }) : null,
+    result: resultEntry ? decideOutcome(rules, resultEntry, score, finish) : null,
     log,
     last,
     undoableId: !confirmed && last ? last.entry.id : null,
     started,
     problems,
   };
+}
+
+// Who won, and how, once the scorekeeper confirms a result.
+//
+//   forfeit          the fighter named did not appear: the opponent wins.
+//   disqualified     the fighter named was disqualified: the opponent wins.
+//   couldNotContinue the rule set decides: the fighter who can continue, the
+//                    score as it stood, or whatever the referee chose.
+//   anything else    what the rules gave from the score and the clock. If the
+//                    match was finished before the rules ended it, whoever
+//                    was ahead wins, and level scores are a draw.
+export function decideOutcome(
+  rules: RuleSet,
+  confirmation: Pick<ResultEntry, "ending" | "side" | "winner">,
+  score: Points,
+  finish: Outcome | null,
+): Outcome {
+  const leader = leaderOf(score);
+  const { ending, side } = confirmation;
+  if (side && ending === "forfeit") return { reason: "forfeit", winner: otherSide(side), side };
+  if (side && ending === "disqualified") return { reason: "disqualified", winner: otherSide(side), side };
+  if (side && ending === "couldNotContinue") {
+    const mode = rules.injury.winner;
+    if (mode === "fighterWhoCanContinue") return { reason: "couldNotContinue", winner: otherSide(side), side };
+    if (mode === "refereeChooses" && confirmation.winner) {
+      return { reason: "couldNotContinue", winner: confirmation.winner, side };
+    }
+    // The score as it stood. Also used if the referee's choice is missing.
+    return { reason: "couldNotContinue", winner: leader ?? "draw", side };
+  }
+  return finish ?? { reason: "endedEarly", winner: leader ?? "draw" };
 }
 
 // What the clock reads at a given moment. "now" must be on the same clock as
@@ -478,6 +556,14 @@ export function checkEntryAgainstRules(rules: RuleSet, entry: LogEntry): string 
   } else if (entry.kind === "penalty") {
     if (!rules.penalties.types.some((p) => p.id === entry.typeId)) {
       return "That penalty is not in this match's rule set.";
+    }
+  } else if (entry.kind === "result") {
+    const ending = entry.ending ?? "rules";
+    if (ending !== "rules" && !entry.side) {
+      return "The result needs to say which fighter it applies to.";
+    }
+    if (ending === "couldNotContinue" && rules.injury.winner === "refereeChooses" && !entry.winner) {
+      return "Under this rule set the referee decides the result when a fighter cannot continue. Enter the referee's decision.";
     }
   }
   return null;

@@ -46,7 +46,7 @@ export function describeScored(rules: RuleSet, item: ScoredEntry): string {
       if (rules.afterblow.mode === "deduct") {
         return `${who}: ${what} with an afterblow, ${pointsText(award[entry.side])}`;
       }
-      return `${who}: ${what}, afterblow ${phraseFor(rules, entry.afterblow.targetId)}. ${awardText(award)}`;
+      return `${who}: ${what}. Afterblow by ${sideName(otherSide(entry.side))}: ${phraseFor(rules, entry.afterblow.targetId)}. ${awardText(award)}`;
     }
     case "double": {
       if (entry.redTargetId && entry.blueTargetId) {
@@ -74,17 +74,26 @@ export function describeScored(rules: RuleSet, item: ScoredEntry): string {
 // Why the match is over, as in "Red wins by a 7 point lead".
 export function describeFinish(
   rules: RuleSet,
-  finish: { reason: FinishReason; winner: Winner },
+  finish: { reason: FinishReason; winner: Winner; side?: Side },
   names?: { red: string; blue: string },
 ): string {
-  const { reason, winner } = finish;
+  const { reason, winner, side } = finish;
+  const label = (fighter: Side) => (names ? `${names[fighter]} (${sideName(fighter)})` : sideName(fighter));
+  if (reason === "couldNotContinue") {
+    const stopped = side ? `${label(side)} could not continue` : "a fighter could not continue";
+    const outcome =
+      winner === "draw" ? "The match is a draw" : winner === "doubleLoss" ? "Both fighters lose" : `${label(winner)} wins`;
+    return `Match ended: ${stopped}. ${outcome}`;
+  }
   if (winner === "draw") return reason === "time" ? "Time is up. The match is a draw" : "The match is a draw";
   if (winner === "doubleLoss") {
     if (reason === "doubleLimit") return "Doubles limit reached. Both fighters lose";
     return "Both fighters lose the match";
   }
-  const who = names ? `${names[winner]} (${sideName(winner)})` : sideName(winner);
+  const who = label(winner);
   switch (reason) {
+    case "forfeit":
+      return `${who} won by forfeit`;
     case "lead":
       return `${who} wins by a ${rules.end.leadToWin} point lead`;
     case "cap":
@@ -99,6 +108,7 @@ export function describeFinish(
       return `${who} wins. ${sideName(otherSide(winner))} was disqualified`;
     case "doubleLimit":
     case "endedEarly":
+    default:
       return `${who} wins`;
   }
 }

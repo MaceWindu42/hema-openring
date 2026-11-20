@@ -24,7 +24,7 @@ model Tournament {
   updatedAt DateTime @updatedAt
 
   events   Event[]
-  fighters Fighter[]
+  people   Person[]
   rings    Ring[]
 }
 
@@ -84,13 +84,23 @@ model Event {
   @@unique([tournamentId, name])
 }
 
-model Fighter {
-  id           String   @id @default(cuid())
-  tournamentId String
-  name         String
-  club         String   @default("")
-  isDemo       Boolean  @default(false)
-  createdAt    DateTime @default(now())
+// One row per human being, however many divisions they enter. Keeping each
+// person once is what will let a later scheduler see that the same person
+// must never be wanted on two rings at the same time.
+model Person {
+  id             String   @id @default(cuid())
+  tournamentId   String
+  name           String
+  club           String   @default("")
+  // Their id on HEMA Ratings, when known.
+  hemaRatingsId  String?
+  // Whether they agreed to their results being sent to HEMA Ratings.
+  // Null means nobody has said either way.
+  ratingsConsent Boolean?
+  // True when they asked not to be photographed.
+  noPhotos       Boolean  @default(false)
+  isDemo         Boolean  @default(false)
+  createdAt      DateTime @default(now())
 
   tournament  Tournament @relation(fields: [tournamentId], references: [id])
   entries     Entry[]
@@ -99,16 +109,23 @@ model Fighter {
   penalties   Penalty[]
 }
 
-// A fighter entered in a division.
+// A person entered in a division: one row per person per division.
 model Entry {
-  id        String @id @default(cuid())
+  id        String   @id @default(cuid())
   eventId   String
-  fighterId String
+  personId  String
+  // The tier or skill band within the division, when the event uses them.
+  tier      String?
+  // "entered" or "withdrawn". A withdrawal keeps the row, so the record
+  // shows the person was once entered.
+  status    String   @default("entered")
+  createdAt DateTime @default(now())
 
-  event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  fighter Fighter @relation(fields: [fighterId], references: [id], onDelete: Cascade)
+  event  Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
 
-  @@unique([eventId, fighterId])
+  @@unique([eventId, personId])
+  @@index([personId])
 }
 
 model Ring {
@@ -122,6 +139,10 @@ model Ring {
   @@unique([tournamentId, number])
 }
 
+// The two fighters point straight at Person, so "is this person in a live
+// match on any ring right now?" is one indexed lookup. A match is live when
+// it has started (startedAt is set) and its status is still "queued".
+//
 // A match waits in its ring's queue in "position" order. The score is never
 // stored while the match runs: it is worked out from the exchanges. The result
 // columns are filled in once, when the scorekeeper confirms the result.
@@ -139,7 +160,17 @@ model Match {
   finishedAt    DateTime?
   // "red", "blue", "draw" or "doubleLoss".
   winner        String?
+  // How the match ended, from a fixed list. Decided by the score and clock:
+  // "lead", "cap", "time", "overtime", "suddenDeath", "doubleLimit" or
+  // "endedEarly". Otherwise: "forfeit" (a fighter did not appear),
+  // "couldNotContinue" (injury, for example) or "disqualified".
   endReason     String?
+  // "red" or "blue": the fighter a forfeit, an injury stop or a
+  // disqualification applies to. Null for every other ending.
+  endSide       String?
+  // A private note about the ending, for the organiser only. It is never
+  // sent to a scoreboard.
+  endNote       String?
   redScore      Int?
   blueScore     Int?
   isDemo        Boolean   @default(false)
@@ -148,12 +179,14 @@ model Match {
   event     Event      @relation(fields: [eventId], references: [id])
   ring      Ring       @relation(fields: [ringId], references: [id])
   ruleSet   RuleSet    @relation(fields: [ruleSetId], references: [id])
-  red       Fighter    @relation("red", fields: [redFighterId], references: [id])
-  blue      Fighter    @relation("blue", fields: [blueFighterId], references: [id])
+  red       Person     @relation("red", fields: [redFighterId], references: [id])
+  blue      Person     @relation("blue", fields: [blueFighterId], references: [id])
   exchanges Exchange[]
   penalties Penalty[]
 
   @@index([ringId, status, position])
+  @@index([redFighterId, status])
+  @@index([blueFighterId, status])
 }
 
 // The append-only record of everything the scorekeeper enters for a match, in
@@ -186,14 +219,14 @@ model Exchange {
   @@unique([matchId, seq])
 }
 
-// One row per penalty call, so a fighter's penalties can be looked up across
+// One row per penalty call, so a person's penalties can be looked up across
 // matches. Written once alongside its exchange row and never changed. Whether
 // it was later undone is read from the exchange list.
 model Penalty {
   id         String   @id @default(cuid())
   exchangeId String   @unique
   matchId    String
-  fighterId  String
+  personId   String
   typeId     String
   step       Int
   label      String
@@ -203,7 +236,7 @@ model Penalty {
 
   exchange Exchange @relation(fields: [exchangeId], references: [id], onDelete: Cascade)
   match    Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
-  fighter  Fighter  @relation(fields: [fighterId], references: [id])
+  person   Person   @relation(fields: [personId], references: [id])
 }
 
 // A screen that entered the event code. It then claims a ring or the overview.

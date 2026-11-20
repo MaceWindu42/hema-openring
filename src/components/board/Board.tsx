@@ -1,0 +1,258 @@
+"use client";
+
+// The scoreboard for one ring, for a TV facing the fighters and the crowd.
+// It only reads: it asks the server for the ring's state once a second and
+// draws it. If the server stops answering it says so, so nobody mistakes an
+// old score for the current one.
+import { useEffect, useState } from "react";
+import type { BoardMatch, BoardState, FighterInfo } from "@/lib/ring-types";
+import { formatClock } from "@/lib/scoring/describe";
+
+const POLL_MS = 1000;
+// Show the "reconnecting" mark once the server has been silent this long.
+const STALE_MS = 3500;
+
+interface Live {
+  board: BoardState;
+  // The server's clock minus this screen's clock.
+  offsetMs: number;
+  receivedAt: number;
+}
+
+export function Board({ ringNumber }: { ringNumber: number }) {
+  const [live, setLive] = useState<Live | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const poll = async () => {
+      const sentAt = Date.now();
+      const controller = new AbortController();
+      const giveUp = setTimeout(() => controller.abort(), 4000);
+      try {
+        const response = await fetch(`/api/rings/${ringNumber}/board`, { cache: "no-store", signal: controller.signal });
+        if (response.status === 404) {
+          if (!stopped) setMissing(true);
+        } else if (response.ok) {
+          const board = (await response.json()) as BoardState;
+          const receivedAt = Date.now();
+          if (!stopped) {
+            setMissing(false);
+            setLive({ board, offsetMs: board.serverNow - (sentAt + receivedAt) / 2, receivedAt });
+          }
+        }
+      } catch {
+        // No answer. The mark appears once the silence has lasted long enough.
+      } finally {
+        clearTimeout(giveUp);
+      }
+      if (!stopped) timer = setTimeout(poll, POLL_MS);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [ringNumber]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (!live) {
+    return (
+      <Frame>
+        <div className="m-auto text-center">
+          <p className="text-[clamp(2rem,6vw,5rem)] font-bold">Ring {ringNumber}</p>
+          <p className="mt-4 text-[clamp(1rem,2.5vw,2rem)] text-soft">
+            {missing ? "This ring is not set up. Ask the organiser how many rings there are." : "Connecting to the server"}
+          </p>
+        </div>
+      </Frame>
+    );
+  }
+
+  const { board, offsetMs } = live;
+  const serverNow = now + offsetMs;
+  const stale = now - live.receivedAt > STALE_MS;
+
+  if (board.splashUntil !== null && serverNow < board.splashUntil) {
+    return (
+      <Frame>
+        <div className="m-auto text-center">
+          <p className="text-[clamp(4rem,24vw,22rem)] font-black leading-none">Ring {board.ringNumber}</p>
+          <p className="mt-4 text-[clamp(1rem,3vw,2.5rem)] text-soft">This screen is the scoreboard for ring {board.ringNumber}</p>
+        </div>
+      </Frame>
+    );
+  }
+
+  const marks = (
+    <div className="pointer-events-none fixed right-3 top-3 z-10 flex flex-col items-end gap-2">
+      {stale && (
+        <p className="rounded-full bg-warn px-4 py-1 text-[clamp(0.9rem,1.4vw,1.4rem)] font-bold text-black" role="status">
+          Reconnecting
+        </p>
+      )}
+      {!stale && board.scorekeeperConnected === false && (
+        <p className="rounded-full bg-warn px-4 py-1 text-[clamp(0.9rem,1.4vw,1.4rem)] font-bold text-black" role="status">
+          Scorekeeper not connected: score may be behind
+        </p>
+      )}
+    </div>
+  );
+
+  if (!board.current) {
+    return (
+      <Frame>
+        {marks}
+        <Banner board={board} />
+        <div className="m-auto p-6 text-center">
+          <p className="text-[clamp(2rem,5vw,4.5rem)] font-bold">No matches waiting</p>
+          {board.lastResult && <ResultLine board={board} />}
+        </div>
+      </Frame>
+    );
+  }
+
+  if (!board.current.started) {
+    return (
+      <Frame>
+        {marks}
+        <Banner board={board} />
+        <div className="flex flex-1 flex-col justify-center gap-[2vh] p-[2vw]">
+          {board.lastResult && <ResultLine board={board} />}
+          <p className="text-center text-[clamp(1.5rem,4vw,3.5rem)] font-bold text-accent">Up next</p>
+          <div className="grid grid-cols-2 gap-[2vw]">
+            <NextFighter side="red" fighter={board.current.red} />
+            <NextFighter side="blue" fighter={board.current.blue} />
+          </div>
+          {board.onDeck && (
+            <p className="text-center text-[clamp(1.1rem,2.6vw,2.4rem)]">
+              <span className="text-soft">On deck: </span>
+              {board.onDeck.red.name} against {board.onDeck.blue.name}
+            </p>
+          )}
+        </div>
+      </Frame>
+    );
+  }
+
+  return (
+    <Frame>
+      {marks}
+      <Banner board={board} />
+      <Scores match={board.current} serverNow={serverNow} />
+    </Frame>
+  );
+}
+
+function Frame({ children }: { children: React.ReactNode }) {
+  return <div className="flex h-dvh flex-col overflow-hidden bg-ink">{children}</div>;
+}
+
+function Banner({ board }: { board: BoardState }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 px-[2vw] pt-[1.2vh] text-[clamp(1rem,1.8vw,1.8rem)] text-soft">
+      <p className="font-bold text-white">Ring {board.ringNumber}</p>
+      <p className="truncate pr-[14vw]">{board.current ? board.current.division : board.tournamentName}</p>
+    </div>
+  );
+}
+
+function ResultLine({ board }: { board: BoardState }) {
+  const last = board.lastResult;
+  if (!last) return null;
+  return (
+    <p className="text-center text-[clamp(1.1rem,2.4vw,2.2rem)]">
+      <span className="text-soft">Last match: </span>
+      {last.text}, {last.score.red} to {last.score.blue}
+    </p>
+  );
+}
+
+function NextFighter({ side, fighter }: { side: "red" | "blue"; fighter: FighterInfo }) {
+  return (
+    <div className={`flex min-w-0 flex-col items-center rounded-[2vw] p-[2vw] text-center ${side === "red" ? "bg-red" : "bg-blue"}`}>
+      <p className="text-[clamp(0.9rem,1.6vw,1.6rem)] font-bold uppercase tracking-widest">{side === "red" ? "Red" : "Blue"}</p>
+      <p className="max-w-full break-words text-[clamp(1.6rem,5vw,5rem)] font-bold leading-tight">{fighter.name}</p>
+      <p className="max-w-full break-words text-[clamp(1rem,2.2vw,2.2rem)]">{fighter.club}</p>
+    </div>
+  );
+}
+
+function Scores({ match, serverNow }: { match: BoardMatch; serverNow: number }) {
+  let reading = match.clock.elapsedMs;
+  if (match.clock.running && match.clock.anchorAt !== null) reading += Math.max(0, serverNow - match.clock.anchorAt);
+  if (match.timeLimitMs !== null) reading = Math.min(reading, match.timeLimitMs);
+  const shown = match.timeLimitMs === null ? reading : match.timeLimitMs - reading;
+  const timeUp = match.timeLimitMs !== null && reading >= match.timeLimitMs;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-[1.5vh] p-[1.5vw]">
+      <div className="grid min-h-0 flex-1 grid-cols-2 gap-[1.5vw]">
+        <ScorePanel side="red" fighter={match.red} score={match.score.red} penalties={match.penalties.red} />
+        <ScorePanel side="blue" fighter={match.blue} score={match.score.blue} penalties={match.penalties.blue} />
+      </div>
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-[2vw] rounded-[1.5vw] border border-line bg-panel px-[2vw] py-[0.5vh]">
+        <p className="text-[clamp(1rem,min(2vw,3.5vh),2rem)] text-soft">
+          Doubles: <span className="digits font-bold text-white">{match.doubles}</span>
+        </p>
+        <div className="text-center">
+          <p className={`digits text-[clamp(2.5rem,min(11vw,15vh),10rem)] font-black leading-none ${timeUp ? "text-accent" : ""}`}>
+            {formatClock(shown)}
+          </p>
+          <p className="text-[clamp(0.9rem,min(1.6vw,2.6vh),1.6rem)] text-soft">
+            {match.phase === "overtime"
+              ? "Overtime"
+              : match.phase === "suddenDeath"
+                ? "Sudden death"
+                : timeUp
+                  ? "Time is up"
+                  : match.clock.running
+                    ? "Clock running"
+                    : "Clock stopped"}
+          </p>
+        </div>
+        <p />
+      </div>
+      <p
+        className={`min-h-[1.4em] rounded-[1.5vw] px-[2vw] py-[1vh] text-center text-[clamp(1.1rem,min(3.2vw,5vh),3.2rem)] font-bold ${
+          match.finishText ? "bg-accent text-black" : "bg-panel"
+        }`}
+      >
+        {match.finishText ?? match.lastExchange ?? "Fight"}
+      </p>
+    </div>
+  );
+}
+
+function ScorePanel({
+  side,
+  fighter,
+  score,
+  penalties,
+}: {
+  side: "red" | "blue";
+  fighter: FighterInfo;
+  score: number;
+  penalties: { calls: number; lastLabel: string | null };
+}) {
+  return (
+    <div className={`flex min-h-0 min-w-0 flex-col items-center justify-between overflow-hidden rounded-[2vw] p-[1.2vw] text-center ${side === "red" ? "bg-red" : "bg-blue"}`}>
+      <div className="max-w-full">
+        <p className="text-[clamp(0.8rem,min(1.5vw,2.4vh),1.5rem)] font-bold uppercase tracking-widest">{side === "red" ? "Red" : "Blue"}</p>
+        <p className="max-w-full break-words text-[clamp(1.2rem,min(4.2vw,6.5vh),4.2rem)] font-bold leading-tight">{fighter.name}</p>
+        <p className="max-w-full break-words text-[clamp(0.9rem,min(2vw,3.2vh),2rem)]">{fighter.club}</p>
+      </div>
+      <p className="digits text-[clamp(4rem,min(24vw,30vh),24rem)] font-black leading-[0.9]">{score}</p>
+      <p className="min-h-[1.4em] text-[clamp(0.9rem,min(1.9vw,3vh),1.9rem)]">
+        {penalties.calls > 0 ? `Penalties: ${penalties.calls} (${penalties.lastLabel ?? ""})` : " "}
+      </p>
+    </div>
+  );
+}

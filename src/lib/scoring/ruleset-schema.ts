@@ -281,6 +281,30 @@ const clock = z.strictObject({
   ]),
 });
 
+const injury = z.strictObject({
+  winner: choice(
+    "injury.winner",
+    "A fighter cannot continue",
+    "Who wins when a match is stopped because a fighter cannot carry on, for example after an injury.",
+    [
+      { value: "refereeChooses", label: "The referee decides", description: "The scorekeeper enters the result the referee gives." },
+      { value: "fighterWhoCanContinue", label: "The fighter who can continue", description: "The other fighter wins, whatever the score." },
+      { value: "scoreAsItStood", label: "The score as it stood", description: "Whoever was ahead wins. Level scores are a draw." },
+    ],
+  ),
+});
+
+const noShow = z.strictObject({
+  callSeconds: wholeOrOff(
+    "noShow.callSeconds",
+    "Time to appear after being called (seconds)",
+    "How long a fighter has to come to the ring before the match can be given as a forfeit. Saved for the call countdown, which is not built yet.",
+    10,
+    3600,
+    "No set time",
+  ),
+});
+
 export const ruleSetSchema = z
   .strictObject({
     format: z.literal(RULESET_FORMAT),
@@ -311,6 +335,8 @@ export const ruleSetSchema = z
       { value: "suddenDeath", label: "Sudden death", description: "The match goes on until the scores differ." },
     ]),
     clock,
+    injury: injury.default({ winner: "refereeChooses" }),
+    noShow: noShow.default({ callSeconds: null }),
     minimumScore: wholeOrOff(
       "minimumScore",
       "Lowest score",

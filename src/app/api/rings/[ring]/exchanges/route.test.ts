@@ -224,7 +224,7 @@ describe("undo, penalties and results", () => {
     const penalty = () => ({ id: id(), matchId: "demo-match-1", kind: "penalty", side: "blue", typeId: "penalty", clockMs: 0, createdAt: SENT_AT });
     await send([penalty(), penalty()]);
     const rows = await db.penalty.findMany({ where: { matchId: "demo-match-1" }, orderBy: { createdAt: "asc" } });
-    expect(rows.map((row) => [row.fighterId, row.step, row.label, row.points])).toEqual([
+    expect(rows.map((row) => [row.personId, row.step, row.label, row.points])).toEqual([
       ["demo-fighter-2", 1, "Warning", 0],
       ["demo-fighter-2", 2, "1 point", 1],
     ]);

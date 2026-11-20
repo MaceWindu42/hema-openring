@@ -44,6 +44,9 @@ export interface RingSnapshot {
   // short when the queue is long).
   waitingCount: number;
   lastResult: LastResult | null;
+  // Set when the match on now cannot start yet, with the reason in plain
+  // words: one of its fighters is still in a live match on another ring.
+  blockedReason: string | null;
 }
 
 export type EntryVerdict =
@@ -71,6 +74,8 @@ export interface BoardMatch {
   // Set when the rules say the match is over but the result is not confirmed.
   finishText: string | null;
   phase: "regular" | "overtime" | "suddenDeath";
+  // True while a medical hold is on.
+  onHold: boolean;
 }
 
 // Everything a scoreboard shows. Worked out on the server so the scoreboard
@@ -106,3 +111,5 @@ export interface DeviceInfo {
 export const DEVICE_ONLINE_MS = 10_000;
 // How long the scoreboard shows the ring number after a device claims it.
 export const RING_SPLASH_MS = 8_000;
+// The most entries a scorekeeper sends in one request.
+export const MAX_BATCH = 50;

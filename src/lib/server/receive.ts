@@ -9,10 +9,14 @@ import type { EntryVerdict } from "@/lib/ring-types";
 import type { RuleSet } from "@/lib/scoring/ruleset-schema";
 import { checkEntryAgainstRules, computeMatchState, type LogEntry } from "@/lib/scoring/score";
 import type { Db } from "./db";
-import { rulesFromConfig, toLogEntry } from "./ring-state";
+import { liveClash, rulesFromConfig, toLogEntry } from "./ring-state";
 
 // An entry cannot claim to be older than this when it arrives.
 const MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+// An entry made this recently was sent while the device was connected. Older
+// ones waited on the device through a dropped connection.
+const FRESH_MS = 20_000;
 
 interface MatchContext {
   id: string;
@@ -41,6 +45,8 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
 
   return db.$transaction(async (tx) => {
     const contexts = new Map<string, MatchContext | null>();
+    // Matches refused in this batch because a fighter is busy elsewhere.
+    const refused = new Map<string, string>();
 
     const contextFor = async (matchId: string): Promise<MatchContext | null> => {
       if (contexts.has(matchId)) return contexts.get(matchId) ?? null;
@@ -111,22 +117,51 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
       const age = Math.min(Math.max(input.sentAt - createdAt, 0), MAX_AGE_MS);
       const occurredAt = new Date(now - age);
 
+      // A match may not start while one of its fighters is in a live match
+      // on another ring: nobody can fight in two places at once, so one of
+      // the two matches has the wrong fighter. This is only enforced for a
+      // connected scorekeeper. Entries that waited through a dropped
+      // connection record a fight that has already happened, so they are
+      // kept, and the clash shows on the organiser's desk instead.
+      if (!context.started && entry.kind !== "result") {
+        let message = refused.get(context.id) ?? null;
+        if (message === null && age < FRESH_MS) {
+          message = await liveClash(tx, context.id);
+          if (message) refused.set(context.id, message);
+        }
+        if (message) {
+          verdicts.push({ status: "rejected", reason: message });
+          continue;
+        }
+      }
+
+      // The private note is kept on the match only, so it can never travel
+      // to a screen with the list of entries.
+      let note = "";
+      let toStore: LogEntry = entry;
+      if (entry.kind === "result" && entry.note !== undefined) {
+        const { note: privateNote, ...publicPart } = entry;
+        note = privateNote.trim();
+        toStore = publicPart;
+      }
+
       await tx.exchange.create({
         data: {
-          id: entry.id,
+          id: toStore.id,
           matchId: context.id,
           seq: context.nextSeq,
-          kind: entry.kind,
-          data: JSON.stringify(entry),
-          clockMs: entry.clockMs,
+          kind: toStore.kind,
+          data: JSON.stringify(toStore),
+          clockMs: toStore.clockMs,
           occurredAt,
           deviceId: input.deviceId,
         },
       });
       context.nextSeq += 1;
-      context.entries.push({ ...entry, at: occurredAt.getTime() });
+      context.entries.push({ ...toStore, at: occurredAt.getTime() });
 
-      if (!context.started) {
+      // A forfeit before the first exchange never counts as a started match.
+      if (!context.started && entry.kind !== "result") {
         await tx.match.update({ where: { id: context.id }, data: { startedAt: occurredAt } });
         context.started = true;
       }
@@ -139,7 +174,7 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
             data: {
               exchangeId: entry.id,
               matchId: context.id,
-              fighterId: entry.side === "red" ? context.redFighterId : context.blueFighterId,
+              personId: entry.side === "red" ? context.redFighterId : context.blueFighterId,
               typeId: entry.typeId,
               step: item.penalty.step,
               label: item.penalty.label,
@@ -159,6 +194,8 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
             finishedAt: occurredAt,
             winner: state.result?.winner ?? "draw",
             endReason: state.result?.reason ?? "endedEarly",
+            endSide: state.result?.side ?? null,
+            endNote: note || null,
             redScore: state.score.red,
             blueScore: state.score.blue,
           },
@@ -171,4 +208,3 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
     return verdicts;
   });
 }
-

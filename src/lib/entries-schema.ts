@@ -43,7 +43,16 @@ export const wireEntrySchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...base, kind: z.literal("undo"), undoesId: base.id }),
   z.strictObject({ ...base, kind: z.literal("clock_start") }),
   z.strictObject({ ...base, kind: z.literal("clock_stop") }),
-  z.strictObject({ ...base, kind: z.literal("result") }),
+  z.strictObject({ ...base, kind: z.literal("hold_start") }),
+  z.strictObject({ ...base, kind: z.literal("hold_end") }),
+  z.strictObject({
+    ...base,
+    kind: z.literal("result"),
+    ending: z.enum(["rules", "forfeit", "couldNotContinue", "disqualified"]).optional(),
+    side: side.optional(),
+    winner: z.enum(["red", "blue", "draw"]).optional(),
+    note: z.string().max(500).optional(),
+  }),
 ]);
 
 // Entries are checked one at a time after this, so that one bad entry cannot
@@ -53,5 +62,3 @@ export const batchSchema = z.object({
   sentAt: z.number().finite(),
   entries: z.array(z.unknown()).max(100),
 });
-
-export const MAX_BATCH = 50;

@@ -1,0 +1,145 @@
+"use client";
+
+// The first-run setup page: name the event, make the organiser sign-in and
+// choose the event code. Nothing about any club is built in.
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { APP_NAME } from "@/lib/app";
+import { ApiError, api } from "@/lib/client/api";
+
+export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
+  const [eventName, setEventName] = useState("");
+  const [organiserName, setOrganiserName] = useState("organiser");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [eventCode, setEventCode] = useState(suggestedCode);
+  const [loadDemo, setLoadDemo] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/api/setup", { body: { eventName, organiserName, password, eventCode, loadDemo } });
+      router.replace("/desk");
+      router.refresh();
+    } catch (problem) {
+      setError(problem instanceof ApiError ? problem.message : "That did not work. Try again.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="mx-auto w-full max-w-2xl p-4 sm:p-8">
+      <p className="text-lg font-semibold text-soft">{APP_NAME}</p>
+      <h1 className="mt-1 text-4xl font-bold">Set up your event</h1>
+      <p className="mt-3 text-lg text-soft">
+        This takes a minute and happens once. Everything is saved on this computer. You can change the event name, the code and the
+        number of rings later.
+      </p>
+
+      <form className="card mt-6 flex flex-col gap-5" onSubmit={submit}>
+        <div>
+          <label className="label" htmlFor="eventName">
+            Event name
+          </label>
+          <input
+            id="eventName"
+            className="field"
+            value={eventName}
+            onChange={(event) => setEventName(event.target.value)}
+            maxLength={120}
+            required
+            autoFocus
+          />
+          <p className="hint">Shown on the scoreboards. For example: Spring Open 2027.</p>
+        </div>
+
+        <div>
+          <label className="label" htmlFor="organiserName">
+            Organiser sign-in name
+          </label>
+          <input
+            id="organiserName"
+            className="field"
+            value={organiserName}
+            onChange={(event) => setOrganiserName(event.target.value)}
+            maxLength={60}
+            autoComplete="username"
+            autoCapitalize="none"
+            required
+          />
+        </div>
+
+        <div>
+          <label className="label" htmlFor="password">
+            Organiser password
+          </label>
+          <input
+            id="password"
+            className="field"
+            type={showPassword ? "text" : "password"}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            minLength={8}
+            maxLength={200}
+            autoComplete="new-password"
+            required
+          />
+          <p className="hint">At least 8 characters. You need it to open the organiser desk. There is no way to recover it, so write it down.</p>
+          <label className="mt-2 flex min-h-12 cursor-pointer items-center gap-3 text-base">
+            <input type="checkbox" className="h-6 w-6" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} />
+            Show the password
+          </label>
+        </div>
+
+        <div>
+          <label className="label" htmlFor="eventCode">
+            Event code
+          </label>
+          <input
+            id="eventCode"
+            className="field max-w-xs text-2xl font-bold uppercase tracking-widest"
+            value={eventCode}
+            onChange={(event) => setEventCode(event.target.value)}
+            maxLength={12}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            required
+          />
+          <p className="hint">
+            4 to 12 letters or numbers. Each ring screen asks for this code before it can record scores, so a spectator who finds the
+            address cannot. Keep it at the tournament desk.
+          </p>
+        </div>
+
+        <label className="flex min-h-12 cursor-pointer items-start gap-3 text-base">
+          <input type="checkbox" className="mt-1 h-6 w-6 shrink-0" checked={loadDemo} onChange={(event) => setLoadDemo(event.target.checked)} />
+          <span>
+            <span className="font-semibold">Load a made-up tournament so I can try it straight away.</span>
+            <span className="block text-soft">
+              Adds eight invented fighters and four matches on ring 1. One button on the desk clears it again. Untick this if you
+              are setting up a real event.
+            </span>
+          </span>
+        </label>
+
+        {error && (
+          <p className="notice notice-warn" role="alert">
+            {error}
+          </p>
+        )}
+
+        <div>
+          <button type="submit" className="btn btn-primary min-h-14 px-8 text-lg" disabled={busy}>
+            {busy ? "Setting up" : "Set up and open the desk"}
+          </button>
+        </div>
+      </form>
+    </main>
+  );
+}

@@ -12,7 +12,7 @@ import {
 } from "@/lib/ring-types";
 import { describeFinish, describeScored } from "@/lib/scoring/describe";
 import { parseRuleSet, type RuleSet } from "@/lib/scoring/ruleset-schema";
-import { computeMatchState, type FinishReason, type LogEntry, type Winner } from "@/lib/scoring/score";
+import { computeMatchState, type FinishReason, type LogEntry, type Side, type Winner } from "@/lib/scoring/score";
 import { getTournament } from "./auth";
 import type { DbOrTx } from "./db";
 
@@ -30,6 +30,28 @@ export function toLogEntry(row: Pick<Exchange, "data" | "occurredAt">): LogEntry
 }
 
 const fighter = (row: { name: string; club: string }): FighterInfo => ({ name: row.name, club: row.club });
+
+// A plain message if either fighter of a match is in a live match on another
+// ring, or null if both are free. A match is live once it has started and
+// until its result is confirmed.
+export async function liveClash(db: DbOrTx, matchId: string): Promise<string | null> {
+  const match = await db.match.findUnique({ where: { id: matchId }, select: { redFighterId: true, blueFighterId: true, ringId: true } });
+  if (!match) return null;
+  const people = [match.redFighterId, match.blueFighterId];
+  const other = await db.match.findFirst({
+    where: {
+      id: { not: matchId },
+      ringId: { not: match.ringId },
+      status: "queued",
+      startedAt: { not: null },
+      OR: [{ redFighterId: { in: people } }, { blueFighterId: { in: people } }],
+    },
+    include: { ring: true, red: true, blue: true },
+  });
+  if (!other) return null;
+  const busy = people.includes(other.redFighterId) ? other.red : other.blue;
+  return `${busy.name} is in a match on ring ${other.ring.number} that has not finished. Confirm that result first, or ask the organiser to check the match list.`;
+}
 
 export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Date.now()): Promise<RingSnapshot | null> {
   const tournament = await getTournament(db);
@@ -54,6 +76,11 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
     }),
   ]);
 
+  // Warn the scorekeeper before they start a match whose fighter is still
+  // in a live match on another ring.
+  const first = rows[0];
+  const blockedReason = first && first.startedAt === null ? await liveClash(db, first.id) : null;
+
   const ruleSets: Record<string, RuleSet> = {};
   const matches: SnapshotMatch[] = rows.map((row) => {
     if (!ruleSets[row.ruleSetId]) ruleSets[row.ruleSetId] = rulesFromConfig(row.ruleSet.config);
@@ -77,7 +104,11 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
       winner: finished.winner as Winner,
       text: describeFinish(
         rulesFromConfig(finished.ruleSet.config),
-        { reason: (finished.endReason ?? "endedEarly") as FinishReason, winner: finished.winner as Winner },
+        {
+          reason: (finished.endReason ?? "endedEarly") as FinishReason,
+          winner: finished.winner as Winner,
+          side: (finished.endSide ?? undefined) as Side | undefined,
+        },
         names,
       ),
     };
@@ -91,6 +122,7 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
     matches,
     waitingCount,
     lastResult,
+    blockedReason,
   };
 }
 
@@ -134,6 +166,7 @@ export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.
       lastExchange: state.last ? describeScored(rules, state.last) : null,
       finishText: state.finish ? describeFinish(rules, state.finish, { red: first.red.name, blue: first.blue.name }) : null,
       phase: state.phase,
+      onHold: state.onHold,
     };
   }
 

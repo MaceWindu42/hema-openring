@@ -1,0 +1,144 @@
+// People and the divisions they enter: adding one by hand, and the
+// spreadsheet import, export and template.
+//
+// A person is saved once however many divisions they enter. Each division
+// they are in is a separate entry row.
+import {
+  buildTemplate,
+  exportPeople,
+  personKey,
+  planImport,
+  type ExistingEvent,
+  type ExistingPerson,
+  type ImportPlan,
+} from "@/lib/contestants";
+import { getTournament } from "./auth";
+import type { Db, DbOrTx } from "./db";
+import { TOURNAMENT_ID, defaultRuleSetRow } from "./desk";
+import { HttpError } from "./http";
+
+async function loadExisting(db: DbOrTx): Promise<{ people: ExistingPerson[]; events: ExistingEvent[] }> {
+  const [people, events] = await Promise.all([
+    db.person.findMany({
+      where: { tournamentId: TOURNAMENT_ID },
+      orderBy: [{ name: "asc" }, { createdAt: "asc" }],
+      include: { entries: true },
+    }),
+    db.event.findMany({ where: { tournamentId: TOURNAMENT_ID }, orderBy: { createdAt: "asc" } }),
+  ]);
+  return {
+    people: people.map((person) => ({
+      id: person.id,
+      name: person.name,
+      club: person.club,
+      hemaRatingsId: person.hemaRatingsId,
+      ratingsConsent: person.ratingsConsent,
+      noPhotos: person.noPhotos,
+      entries: person.entries.map((entry) => ({ eventId: entry.eventId, tier: entry.tier, status: entry.status })),
+    })),
+    events: events.map((event) => ({ id: event.id, name: event.name })),
+  };
+}
+
+export async function addPerson(db: Db, input: { name: string; club: string; eventId?: string | null }): Promise<void> {
+  if (!(await getTournament(db))) throw new HttpError(409, "The event has not been set up yet.");
+  const all = await db.person.findMany({ where: { tournamentId: TOURNAMENT_ID } });
+  const key = personKey(input.name, input.club);
+  let person = all.find((row) => personKey(row.name, row.club) === key);
+  if (person && !input.eventId) throw new HttpError(409, "That person is already on the list.");
+  if (!person) {
+    person = await db.person.create({ data: { tournamentId: TOURNAMENT_ID, name: input.name, club: input.club } });
+  }
+  if (input.eventId) {
+    const event = await db.event.findUnique({ where: { id: input.eventId } });
+    if (!event) throw new HttpError(400, "That division no longer exists.");
+    await db.entry.upsert({
+      where: { eventId_personId: { eventId: event.id, personId: person.id } },
+      create: { eventId: event.id, personId: person.id },
+      update: { status: "entered" },
+    });
+  }
+}
+
+export async function removePerson(db: Db, personId: string): Promise<void> {
+  const used = await db.match.count({ where: { OR: [{ redFighterId: personId }, { blueFighterId: personId }] } });
+  if (used > 0) throw new HttpError(409, "This person is in a match, so they cannot be removed.");
+  await db.person.deleteMany({ where: { id: personId } });
+}
+
+// Works out what an import would do. Nothing is saved.
+export async function previewImport(db: Db, text: string, createEvents: string[]): Promise<ImportPlan> {
+  if (!(await getTournament(db))) throw new HttpError(409, "The event has not been set up yet.");
+  return planImport(text, await loadExisting(db), createEvents);
+}
+
+// Saves an import. The plan is worked out again from the text and from what
+// is saved at this moment, inside one transaction, so what is saved is
+// always what a fresh preview would show.
+export async function applyImport(db: Db, text: string, createEvents: string[]): Promise<ImportPlan> {
+  if (!(await getTournament(db))) throw new HttpError(409, "The event has not been set up yet.");
+  return db.$transaction(
+    async (tx) => {
+      const existing = await loadExisting(tx);
+      const plan = planImport(text, existing, createEvents);
+      if (!plan.canApply) return plan;
+
+      const eventIdByName = new Map(existing.events.map((event) => [event.name, event.id]));
+      if (plan.eventsToCreate.length > 0) {
+        const rules = await defaultRuleSetRow(tx);
+        for (const name of plan.eventsToCreate) {
+          const created = await tx.event.create({ data: { tournamentId: TOURNAMENT_ID, name, ruleSetId: rules.id } });
+          eventIdByName.set(name, created.id);
+        }
+      }
+
+      for (const person of plan.people) {
+        if (person.action === "same") continue;
+        let personId = person.personId;
+        if (personId === null) {
+          const created = await tx.person.create({
+            data: { tournamentId: TOURNAMENT_ID, name: person.name, club: person.club, ...person.set },
+          });
+          personId = created.id;
+        } else if (Object.keys(person.set).length > 0) {
+          await tx.person.update({ where: { id: personId }, data: person.set });
+        }
+        for (const entry of person.enter) {
+          const eventId = eventIdByName.get(entry.event);
+          if (!eventId) continue;
+          await tx.entry.upsert({
+            where: { eventId_personId: { eventId, personId } },
+            create: { eventId, personId, tier: entry.tier },
+            update: { status: "entered", tier: entry.tier },
+          });
+        }
+        for (const eventName of person.withdraw) {
+          const eventId = eventIdByName.get(eventName);
+          if (!eventId) continue;
+          await tx.entry.updateMany({ where: { eventId, personId }, data: { status: "withdrawn" } });
+        }
+      }
+      return plan;
+    },
+    { timeout: 60_000 },
+  );
+}
+
+// A short account of a saved import for the desk to show.
+export function describeImport(plan: ImportPlan): string {
+  if (!plan.canApply) return "Nothing needed saving: everyone in the file is already on the list as written.";
+  const people = (count: number) => (count === 1 ? "1 person" : `${count} people`);
+  const parts = [`${people(plan.summary.add)} added`, `${people(plan.summary.change)} changed`, `${people(plan.summary.same)} left as they were`];
+  let message = `Saved: ${parts.join(", ")}.`;
+  if (plan.eventsToCreate.length > 0) message += ` New divisions: ${plan.eventsToCreate.join(", ")}.`;
+  return message;
+}
+
+export async function templateCsv(db: Db): Promise<string> {
+  return buildTemplate((await loadExisting(db)).events);
+}
+
+export async function exportCsv(db: Db): Promise<string> {
+  const existing = await loadExisting(db);
+  return exportPeople(existing.people, existing.events);
+}

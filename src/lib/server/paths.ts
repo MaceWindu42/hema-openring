@@ -3,7 +3,8 @@
 import path from "node:path";
 
 export function dataDir(): string {
-  return path.resolve(process.env.DATA_DIR || path.join(process.cwd(), "data"));
+  // The comments below tell the build tool not to try to bundle these folders.
+  return path.resolve(/*turbopackIgnore: true*/ process.env.DATA_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), "data"));
 }
 
 export function dbFile(): string {
@@ -15,5 +16,7 @@ export function secretFile(): string {
 }
 
 export function migrationsDir(): string {
-  return path.resolve(process.env.MIGRATIONS_DIR || path.join(process.cwd(), "prisma", "migrations"));
+  return path.resolve(
+    /*turbopackIgnore: true*/ process.env.MIGRATIONS_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), "prisma", "migrations"),
+  );
 }

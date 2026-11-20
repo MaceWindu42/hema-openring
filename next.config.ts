@@ -1,9 +1,13 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Build a self-contained server folder, which keeps the Docker image small.
+  output: "standalone",
+  // Every page here shows live data from the data file, so nothing is
+  // prerendered or cached. Cache Components stays off for that reason.
+  poweredByHeader: false,
+  // Ring devices open the development server by its network address.
+  allowedDevOrigins: ["*.local", "*.lan"],
   turbopack: {
     rules: {
       "*.css": {

@@ -57,14 +57,14 @@ export async function loadDemo(db: Db): Promise<void> {
     }
 
     for (const fighter of DEMO_FIGHTERS) {
-      await tx.fighter.upsert({
+      await tx.person.upsert({
         where: { id: fighter.id },
         create: { ...fighter, tournamentId: TOURNAMENT_ID, isDemo: true },
         update: {},
       });
       await tx.entry.upsert({
-        where: { eventId_fighterId: { eventId: DEMO_EVENT_ID, fighterId: fighter.id } },
-        create: { eventId: DEMO_EVENT_ID, fighterId: fighter.id },
+        where: { eventId_personId: { eventId: DEMO_EVENT_ID, personId: fighter.id } },
+        create: { eventId: DEMO_EVENT_ID, personId: fighter.id },
         update: {},
       });
     }
@@ -99,7 +99,7 @@ export async function clearDemo(db: Db): Promise<void> {
         OR: [{ isDemo: true }, { event: { isDemo: true } }, { red: { isDemo: true } }, { blue: { isDemo: true } }],
       },
     });
-    await tx.fighter.deleteMany({ where: { isDemo: true } });
+    await tx.person.deleteMany({ where: { isDemo: true } });
     await tx.event.deleteMany({ where: { isDemo: true } });
   });
 }

@@ -1,6 +1,6 @@
 // What the organiser can do from the desk page: set the event up, manage
-// fighters, divisions, matches and rule sets, and see the ring devices.
-import { parseFighterCsv } from "@/lib/csv";
+// divisions, matches and rule sets, and see the ring devices. People and
+// the spreadsheet import are in people.ts.
 import { DEVICE_ONLINE_MS } from "@/lib/ring-types";
 import { DEFAULT_RULESET } from "@/lib/scoring/bundled";
 import { parseRuleSet, type RuleSet } from "@/lib/scoring/ruleset-schema";
@@ -161,96 +161,6 @@ export async function removeDivision(db: Db, eventId: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Fighters
-// ---------------------------------------------------------------------------
-
-const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
-export async function addFighter(db: Db, input: { name: string; club: string; eventId?: string | null }): Promise<void> {
-  await requireTournament(db);
-  const all = await db.fighter.findMany({ where: { tournamentId: TOURNAMENT_ID } });
-  let fighter = all.find((row) => sameText(row.name, input.name) && sameText(row.club, input.club));
-  if (fighter && !input.eventId) {
-    throw new HttpError(409, "That fighter is already on the list.");
-  }
-  if (!fighter) {
-    fighter = await db.fighter.create({ data: { tournamentId: TOURNAMENT_ID, name: input.name, club: input.club } });
-  }
-  if (input.eventId) {
-    const event = await db.event.findUnique({ where: { id: input.eventId } });
-    if (!event) throw new HttpError(400, "That division no longer exists.");
-    await db.entry.upsert({
-      where: { eventId_fighterId: { eventId: event.id, fighterId: fighter.id } },
-      create: { eventId: event.id, fighterId: fighter.id },
-      update: {},
-    });
-  }
-}
-
-export async function removeFighter(db: Db, fighterId: string): Promise<void> {
-  const used = await db.match.count({ where: { OR: [{ redFighterId: fighterId }, { blueFighterId: fighterId }] } });
-  if (used > 0) throw new HttpError(409, "This fighter is in a match, so they cannot be removed.");
-  await db.fighter.deleteMany({ where: { id: fighterId } });
-}
-
-export interface ImportReport {
-  added: number;
-  alreadyThere: number;
-  divisionsAdded: string[];
-  problems: string[];
-}
-
-export async function importFighters(db: Db, csvText: string): Promise<ImportReport> {
-  await requireTournament(db);
-  const { rows, problems } = parseFighterCsv(csvText);
-  const report: ImportReport = { added: 0, alreadyThere: 0, divisionsAdded: [], problems };
-  if (rows.length === 0) return report;
-
-  await db.$transaction(
-    async (tx) => {
-      const fighters = await tx.fighter.findMany({ where: { tournamentId: TOURNAMENT_ID } });
-      const events = await tx.event.findMany({ where: { tournamentId: TOURNAMENT_ID } });
-      const rules = await defaultRuleSetRow(tx);
-      const key = (name: string, club: string) => `${name.trim().toLowerCase()}|${club.trim().toLowerCase()}`;
-      const byKey = new Map(fighters.map((row) => [key(row.name, row.club), row.id]));
-      const eventByName = new Map(events.map((row) => [row.name.trim().toLowerCase(), row.id]));
-
-      for (const row of rows) {
-        let fighterId = byKey.get(key(row.name, row.club));
-        if (fighterId) {
-          report.alreadyThere += 1;
-        } else {
-          const created = await tx.fighter.create({
-            data: { tournamentId: TOURNAMENT_ID, name: row.name, club: row.club },
-          });
-          fighterId = created.id;
-          byKey.set(key(row.name, row.club), fighterId);
-          report.added += 1;
-        }
-        if (row.division) {
-          let eventId = eventByName.get(row.division.toLowerCase());
-          if (!eventId) {
-            const created = await tx.event.create({
-              data: { tournamentId: TOURNAMENT_ID, name: row.division, ruleSetId: rules.id },
-            });
-            eventId = created.id;
-            eventByName.set(row.division.toLowerCase(), eventId);
-            report.divisionsAdded.push(row.division);
-          }
-          await tx.entry.upsert({
-            where: { eventId_fighterId: { eventId, fighterId } },
-            create: { eventId, fighterId },
-            update: {},
-          });
-        }
-      }
-    },
-    { timeout: 60_000 },
-  );
-  return report;
-}
-
-// ---------------------------------------------------------------------------
 // Matches
 // ---------------------------------------------------------------------------
 
@@ -269,8 +179,8 @@ export async function addMatch(
     const [ring, event, red, blue] = await Promise.all([
       tx.ring.findUnique({ where: { tournamentId_number: { tournamentId: TOURNAMENT_ID, number: input.ringNumber } } }),
       tx.event.findUnique({ where: { id: input.eventId } }),
-      tx.fighter.findUnique({ where: { id: input.redFighterId } }),
-      tx.fighter.findUnique({ where: { id: input.blueFighterId } }),
+      tx.person.findUnique({ where: { id: input.redFighterId } }),
+      tx.person.findUnique({ where: { id: input.blueFighterId } }),
     ]);
     if (!ring) throw new HttpError(400, "There is no ring with that number.");
     if (!event) throw new HttpError(400, "Choose a division for the match.");
@@ -380,7 +290,22 @@ export interface DeskData {
   ringClashes: number[];
   divisions: { id: string; name: string; ruleSetId: string; ruleSetName: string; fighters: number; matches: number; isDemo: boolean }[];
   ruleSets: { id: string; key: string; version: number; name: string; description: string; builtIn: boolean; inUse: boolean }[];
-  fighters: { id: string; name: string; club: string; divisions: string[]; isDemo: boolean; inMatches: boolean }[];
+  fighters: {
+    id: string;
+    name: string;
+    club: string;
+    // Divisions the person is entered in, and ones they have withdrawn from.
+    divisions: string[];
+    withdrawn: string[];
+    tier: string | null;
+    hemaRatingsId: string | null;
+    ratingsConsent: boolean | null;
+    noPhotos: boolean;
+    isDemo: boolean;
+    inMatches: boolean;
+  }[];
+  // People who are in a live match on more than one ring, in plain words.
+  liveClashes: string[];
   rings: {
     number: number;
     matches: {
@@ -403,13 +328,13 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     db.event.findMany({
       where: { tournamentId: TOURNAMENT_ID },
       orderBy: { createdAt: "asc" },
-      include: { ruleSet: true, _count: { select: { entries: true, matches: true } } },
+      include: { ruleSet: true, _count: { select: { entries: { where: { status: "entered" } }, matches: true } } },
     }),
     db.ruleSet.findMany({
       orderBy: [{ builtIn: "desc" }, { name: "asc" }, { version: "asc" }],
       include: { _count: { select: { events: true, matches: true } } },
     }),
-    db.fighter.findMany({
+    db.person.findMany({
       where: { tournamentId: TOURNAMENT_ID },
       orderBy: [{ name: "asc" }],
       include: { entries: { include: { event: true } }, _count: { select: { redMatches: true, blueMatches: true } } },
@@ -435,6 +360,21 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       claims.set(device.ringNumber, (claims.get(device.ringNumber) ?? 0) + 1);
     }
   }
+
+  // A person in a live match on two rings at once means one of the matches
+  // has the wrong fighter. A match is live once started and until confirmed.
+  const liveRings = new Map<string, { name: string; rings: Set<number> }>();
+  for (const match of matches) {
+    if (match.status !== "queued" || match.startedAt === null) continue;
+    for (const person of [match.red, match.blue]) {
+      const seen = liveRings.get(person.id) ?? { name: person.name, rings: new Set<number>() };
+      seen.rings.add(match.ring.number);
+      liveRings.set(person.id, seen);
+    }
+  }
+  const liveClashes = [...liveRings.values()]
+    .filter((seen) => seen.rings.size > 1)
+    .map((seen) => `${seen.name} is in a match that has started and not finished on rings ${[...seen.rings].sort((a, b) => a - b).join(" and ")}. One of those matches has the wrong fighter, or a result is waiting to be confirmed.`);
 
   const rings: DeskData["rings"] = [];
   for (let number = 1; number <= tournament.ringCount; number++) {
@@ -497,10 +437,16 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       id: row.id,
       name: row.name,
       club: row.club,
-      divisions: row.entries.map((entry) => entry.event.name),
+      divisions: row.entries.filter((entry) => entry.status === "entered").map((entry) => entry.event.name),
+      withdrawn: row.entries.filter((entry) => entry.status !== "entered").map((entry) => entry.event.name),
+      tier: row.entries.find((entry) => entry.status === "entered" && entry.tier)?.tier ?? null,
+      hemaRatingsId: row.hemaRatingsId,
+      ratingsConsent: row.ratingsConsent,
+      noPhotos: row.noPhotos,
       isDemo: row.isDemo,
       inMatches: row._count.redMatches + row._count.blueMatches > 0,
     })),
+    liveClashes,
     rings,
   };
 }

@@ -368,7 +368,7 @@ describe("a second rule set: cap of 7 with the afterblow taken off", () => {
     expect(state.score).toEqual({ red: 4, blue: 0 });
     expect(state.finish).toBeNull();
     const out = computeMatchState(CAP_AND_DEDUCT, [...entries, penalty("blue", "safety")]);
-    expect(out.finish).toEqual({ reason: "disqualified", winner: "red" });
+    expect(out.finish).toEqual({ reason: "disqualified", winner: "red", side: "blue" });
   });
 
   it("in overtime the leader wins on their next point", () => {
@@ -434,8 +434,8 @@ describe("preview and wording", () => {
     expect(words([hit("red", "head")])).toBe("Red: hit to the head, 3 points");
     expect(words([hit("blue", "torso-cut")])).toBe("Blue: cut to the torso, 1 point");
     expect(words([hit("blue", "disarm")])).toBe("Blue: clean disarm, 3 points");
-    expect(words([afterblow("red", "head", "legs")])).toBe("Red: hit to the head, afterblow hit to the leg. 1 point to Red");
-    expect(words([afterblow("red", "head", "neck")])).toBe("Red: hit to the head, afterblow hit to the neck. No points");
+    expect(words([afterblow("red", "head", "legs")])).toBe("Red: hit to the head. Afterblow by Blue: hit to the leg. 1 point to Red");
+    expect(words([afterblow("red", "head", "neck")])).toBe("Red: hit to the head. Afterblow by Blue: hit to the neck. No points");
     expect(words([double("legs", "head")])).toBe("Double: Red hit to the leg, Blue hit to the head. 1 point to Blue");
     expect(words([noExchange()])).toBe("No exchange");
     expect(words([ringOut("blue")])).toBe("Blue stepped out of the ring. 1 point to Red");

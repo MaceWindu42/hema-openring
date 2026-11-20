@@ -1,0 +1,744 @@
+"use client";
+
+// The organiser's desk: everything needed to run the event from one page.
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { APP_NAME } from "@/lib/app";
+import { ApiError, api } from "@/lib/client/api";
+import type { DeskData } from "@/lib/server/desk";
+
+type Message = { tone: "good" | "warn"; text: string };
+type Act = (body: Record<string, unknown>, options?: { confirm?: string }) => Promise<boolean>;
+
+export function Desk({ initial }: { initial: DeskData }) {
+  const [data, setData] = useState(initial);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [origin, setOrigin] = useState("");
+  const busyRef = useRef(false);
+  const router = useRouter();
+
+  useEffect(() => {
+    // The address ring screens should open is this page's own address, so
+    // no host name is ever written into the app.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOrigin(window.location.origin);
+  }, []);
+
+  // Keep the device list and live scores fresh.
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      if (busyRef.current || document.hidden) return;
+      try {
+        const fresh = await api<DeskData>("/api/desk", { timeoutMs: 5000 });
+        if (!busyRef.current) setData(fresh);
+      } catch (problem) {
+        if (problem instanceof ApiError && problem.status === 401) router.replace("/sign-in");
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [router]);
+
+  const act: Act = useCallback(async (body, options) => {
+    if (options?.confirm && !window.confirm(options.confirm)) return false;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const result = await api<{ message: string | null; data: DeskData }>("/api/desk", { body, timeoutMs: 60_000 });
+      setData(result.data);
+      setMessage(result.message ? { tone: "good", text: result.message } : null);
+      return true;
+    } catch (problem) {
+      if (problem instanceof ApiError && problem.status === 401) {
+        router.replace("/sign-in");
+        return false;
+      }
+      setMessage({ tone: "warn", text: problem instanceof ApiError ? problem.message : "That did not work. Try again." });
+      return false;
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, [router]);
+
+  const signOut = async () => {
+    await api("/api/auth/sign-out", { method: "POST", body: {} }).catch(() => null);
+    router.replace("/sign-in");
+  };
+
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(origin);
+
+  return (
+    <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 pb-24 sm:p-8">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-lg font-semibold text-soft">{APP_NAME}: organiser desk</p>
+          <h1 className="break-words text-4xl font-bold">{data.tournament.name}</h1>
+        </div>
+        <div className="flex items-center gap-3">
+          <p className="text-base text-soft">Signed in as {data.organiser}</p>
+          <button type="button" className="btn" onClick={signOut}>
+            Sign out
+          </button>
+        </div>
+      </header>
+
+      {message && (
+        <div
+          className={`notice sticky top-2 z-10 flex items-start justify-between gap-3 bg-panel ${message.tone === "good" ? "notice-good" : "notice-warn"}`}
+          role={message.tone === "warn" ? "alert" : "status"}
+        >
+          <p>{message.text}</p>
+          <button type="button" className="btn btn-small shrink-0" onClick={() => setMessage(null)}>
+            OK
+          </button>
+        </div>
+      )}
+
+      <TryIt data={data} act={act} busy={busy} />
+      <RingScreens data={data} act={act} busy={busy} origin={origin} local={local} />
+      <Matches data={data} act={act} busy={busy} />
+      <Fighters data={data} act={act} busy={busy} />
+      <Divisions data={data} act={act} busy={busy} />
+      <RuleSets data={data} act={act} busy={busy} />
+      <Settings data={data} act={act} busy={busy} />
+
+      <section className="card">
+        <h2 className="text-2xl font-bold">Backup</h2>
+        <p className="mt-2 text-base text-soft">
+          Everything is kept in one data file. Download a copy to a USB stick during the event and again at the end. To put a copy
+          back, stop the app and replace the file named scoring.db in the data folder.
+        </p>
+        <a className="btn mt-4" href="/api/desk/backup">
+          Download a backup copy
+        </a>
+      </section>
+    </main>
+  );
+}
+
+interface SectionProps {
+  data: DeskData;
+  act: Act;
+  busy: boolean;
+}
+
+function TryIt({ data, act, busy }: SectionProps) {
+  return (
+    <section className="card border-accent">
+      <h2 className="text-2xl font-bold">Try it with a made-up tournament</h2>
+      {data.demoLoaded ? (
+        <>
+          <p className="mt-2 text-base text-soft">
+            The made-up tournament is loaded: invented fighters and matches on ring 1. Open the two ring screens in two browser
+            windows side by side, start the clock and score a match. The scoreboard follows as you go.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <a className="btn btn-primary" href="/start?ring=1" target="_blank" rel="noreferrer">
+              Open the ring 1 scorekeeper
+            </a>
+            <a className="btn btn-primary" href="/ring/1/board" target="_blank" rel="noreferrer">
+              Open the ring 1 scoreboard
+            </a>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={busy}
+              onClick={() =>
+                act(
+                  { action: "clearDemo" },
+                  { confirm: "Clear the made-up tournament? Its fighters, matches and any scores entered for them are removed. Real fighters and matches are not touched." },
+                )
+              }
+            >
+              Clear the made-up tournament
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="mt-2 text-base text-soft">
+            Adds eight invented fighters and four matches on ring 1, so you can see how scoring works with no ring hardware. It is
+            marked as made up and one button clears it again.
+          </p>
+          <button type="button" className="btn btn-primary mt-4" disabled={busy} onClick={() => act({ action: "loadDemo" })}>
+            Load the made-up tournament
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+function RingScreens({ data, act, busy, origin, local }: SectionProps & { origin: string; local: boolean }) {
+  const rings = Array.from({ length: data.tournament.ringCount }, (_, index) => index + 1);
+  const describeRole = (device: DeskData["devices"][number]) =>
+    device.role === "ring" ? `Ring ${device.ringNumber}` : device.role === "overview" ? "Overview screen" : "Has not chosen yet";
+
+  return (
+    <section className="card">
+      <h2 className="text-2xl font-bold">Ring screens</h2>
+      <p className="mt-2 text-base text-soft">
+        On each ring&apos;s touchscreen, open the start-up address and enter the event code. The screen then asks which ring it is.
+      </p>
+      <dl className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div className="rounded-xl border border-line p-4">
+          <dt className="text-sm font-semibold text-soft">Start-up address for ring screens</dt>
+          <dd className="mt-1 break-all text-xl font-bold">{origin ? `${origin}/start` : "/start"}</dd>
+          {local && (
+            <p className="hint">
+              That address only works on this computer. Other devices on the network use this computer&apos;s network address in
+              place of &quot;localhost&quot;, with the same number after the colon.
+            </p>
+          )}
+        </div>
+        <div className="rounded-xl border border-line p-4">
+          <dt className="text-sm font-semibold text-soft">Event code</dt>
+          <dd className="mt-1 text-3xl font-black tracking-widest">{data.tournament.eventCode}</dd>
+          <p className="hint">Change it under Event settings, lower on this page.</p>
+        </div>
+      </dl>
+
+      <div className="mt-4 flex flex-col gap-2">
+        {rings.map((number) => (
+          <div key={number} className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-3">
+            <p className="w-20 text-lg font-bold">Ring {number}</p>
+            <a className="btn btn-small" href={`/start?ring=${number}`} target="_blank" rel="noreferrer">
+              Scorekeeper on this computer
+            </a>
+            <a className="btn btn-small" href={`/ring/${number}/board`} target="_blank" rel="noreferrer">
+              Scoreboard
+            </a>
+          </div>
+        ))}
+      </div>
+
+      <h3 className="mt-6 text-xl font-bold">Screens that have entered the code</h3>
+      {data.ringClashes.map((number) => (
+        <p key={number} className="notice notice-warn mt-3" role="alert">
+          More than one screen is set as ring {number}. Scores entered on either will count. If one of them has been replaced or is
+          set wrongly, remove it from this list or change its ring on the screen itself.
+        </p>
+      ))}
+      {data.devices.length === 0 ? (
+        <p className="mt-3 text-base text-soft">None yet. A screen appears here as soon as it enters the event code.</p>
+      ) : (
+        <ul className="mt-3 flex flex-col gap-2">
+          {data.devices.map((device) => (
+            <li key={device.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line p-3">
+              <p className="min-w-40 flex-1 font-semibold">{device.label}</p>
+              <p className="w-40">{describeRole(device)}</p>
+              <p className={`w-36 font-semibold ${device.connected ? "text-good" : "text-warn"}`}>
+                {device.connected ? "Connected" : "Not connected"}
+              </p>
+              <button
+                type="button"
+                className="btn btn-small"
+                disabled={busy}
+                onClick={() =>
+                  act(
+                    { action: "removeDevice", deviceId: device.id },
+                    { confirm: `Remove ${device.label}? It will have to enter the event code again before it can score.` },
+                  )
+                }
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Matches({ data, act, busy }: SectionProps) {
+  const [ringNumber, setRingNumber] = useState(1);
+  const [eventId, setEventId] = useState("");
+  const [redFighterId, setRed] = useState("");
+  const [blueFighterId, setBlue] = useState("");
+  const division = eventId || data.divisions[0]?.id || "";
+
+  const add = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const done = await act({
+      action: "addMatch",
+      ringNumber: Math.min(ringNumber, data.tournament.ringCount),
+      eventId: division,
+      redFighterId,
+      blueFighterId,
+    });
+    if (done) {
+      setRed("");
+      setBlue("");
+    }
+  };
+
+  return (
+    <section className="card">
+      <h2 className="text-2xl font-bold">Matches</h2>
+      <p className="mt-2 text-base text-soft">Each ring fights its matches in the order shown. A new match goes to the end of its ring&apos;s list.</p>
+
+      {data.rings.map((ring) => (
+        <div key={ring.number} className="mt-4">
+          <h3 className="text-xl font-bold">Ring {ring.number}</h3>
+          {ring.matches.length === 0 ? (
+            <p className="mt-1 text-base text-soft">No matches yet.</p>
+          ) : (
+            <ol className="mt-2 flex flex-col gap-2">
+              {ring.matches.map((match, index) => (
+                <li key={match.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line p-3">
+                  <p className="w-8 text-soft">{index + 1}.</p>
+                  <p className="min-w-52 flex-1">
+                    <span className="font-semibold">{match.red}</span> <span className="text-soft">(red) against</span>{" "}
+                    <span className="font-semibold">{match.blue}</span> <span className="text-soft">(blue)</span>
+                    <span className="block text-sm text-soft">{match.division}</span>
+                  </p>
+                  <p className="digits w-24 font-semibold">{match.score ? `${match.score.red} to ${match.score.blue}` : ""}</p>
+                  <p
+                    className={`w-32 font-semibold ${match.status === "on now" ? "text-accent" : match.status === "finished" ? "text-soft" : ""}`}
+                  >
+                    {match.status === "finished"
+                      ? match.winner === "red"
+                        ? "Red won"
+                        : match.winner === "blue"
+                          ? "Blue won"
+                          : match.winner === "draw"
+                            ? "Draw"
+                            : "Both lost"
+                      : match.status === "on now"
+                        ? "On now"
+                        : "Waiting"}
+                  </p>
+                  {match.canRemove ? (
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      disabled={busy}
+                      onClick={() => act({ action: "removeMatch", matchId: match.id }, { confirm: "Remove this match from the list?" })}
+                    >
+                      Remove
+                    </button>
+                  ) : (
+                    <span className="w-[5.5rem]" />
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      ))}
+
+      <h3 className="mt-6 text-xl font-bold">Add a match</h3>
+      {data.fighters.length < 2 ? (
+        <p className="mt-1 text-base text-soft">Add at least two fighters first, under Fighters below.</p>
+      ) : (
+        <form className="mt-3 grid gap-4 sm:grid-cols-2" onSubmit={add}>
+          <div>
+            <label className="label" htmlFor="matchRing">
+              Ring
+            </label>
+            <select id="matchRing" className="field" value={ringNumber} onChange={(event) => setRingNumber(Number(event.target.value))}>
+              {data.rings.map((ring) => (
+                <option key={ring.number} value={ring.number}>
+                  Ring {ring.number}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="matchDivision">
+              Division
+            </label>
+            <select id="matchDivision" className="field" value={division} onChange={(event) => setEventId(event.target.value)}>
+              {data.divisions.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="matchRed">
+              Red fighter
+            </label>
+            <FighterSelect id="matchRed" fighters={data.fighters} value={redFighterId} onChange={setRed} />
+          </div>
+          <div>
+            <label className="label" htmlFor="matchBlue">
+              Blue fighter
+            </label>
+            <FighterSelect id="matchBlue" fighters={data.fighters} value={blueFighterId} onChange={setBlue} />
+          </div>
+          <div className="sm:col-span-2">
+            <button type="submit" className="btn btn-primary" disabled={busy || !redFighterId || !blueFighterId}>
+              Add the match
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function FighterSelect({
+  id,
+  fighters,
+  value,
+  onChange,
+}: {
+  id: string;
+  fighters: DeskData["fighters"];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <select id={id} className="field" value={value} onChange={(event) => onChange(event.target.value)} required>
+      <option value="">Choose a fighter</option>
+      {fighters.map((fighter) => (
+        <option key={fighter.id} value={fighter.id}>
+          {fighter.name}
+          {fighter.club ? ` (${fighter.club})` : ""}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function Fighters({ data, act, busy }: SectionProps) {
+  const [name, setName] = useState("");
+  const [club, setClub] = useState("");
+  const [eventId, setEventId] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const add = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (await act({ action: "addFighter", name, club, eventId: eventId || null })) {
+      setName("");
+      setClub("");
+    }
+  };
+
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    await act({ action: "importFighters", csv: await file.text() });
+    if (fileInput.current) fileInput.current.value = "";
+  };
+
+  return (
+    <section className="card">
+      <h2 className="text-2xl font-bold">Fighters</h2>
+
+      <h3 className="mt-4 text-xl font-bold">Import from a spreadsheet</h3>
+      <p className="mt-1 text-base text-soft">
+        Save the spreadsheet as a CSV file with a first row naming the columns: <span className="font-semibold text-white">name</span>,{" "}
+        <span className="font-semibold text-white">club</span> and <span className="font-semibold text-white">division</span>. Only name is
+        needed. Fighters already on the list are not added twice, so the same file can be imported again after late entries.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <label className="btn btn-primary cursor-pointer">
+          Choose a CSV file
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".csv,text/csv,text/plain"
+            className="sr-only"
+            disabled={busy}
+            onChange={(event) => importFile(event.target.files?.[0])}
+          />
+        </label>
+        <a className="btn" href="/example-fighters.csv" download>
+          Download an example file
+        </a>
+      </div>
+
+      <h3 className="mt-6 text-xl font-bold">Add a fighter by hand</h3>
+      <form className="mt-3 grid gap-4 sm:grid-cols-3" onSubmit={add}>
+        <div>
+          <label className="label" htmlFor="fighterName">
+            Name
+          </label>
+          <input id="fighterName" className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
+        </div>
+        <div>
+          <label className="label" htmlFor="fighterClub">
+            Club
+          </label>
+          <input id="fighterClub" className="field" value={club} onChange={(event) => setClub(event.target.value)} maxLength={120} />
+        </div>
+        <div>
+          <label className="label" htmlFor="fighterDivision">
+            Division
+          </label>
+          <select id="fighterDivision" className="field" value={eventId} onChange={(event) => setEventId(event.target.value)}>
+            <option value="">None yet</option>
+            {data.divisions.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="sm:col-span-3">
+          <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
+            Add the fighter
+          </button>
+        </div>
+      </form>
+
+      <h3 className="mt-6 text-xl font-bold">
+        On the list: {data.fighters.length === 1 ? "1 fighter" : `${data.fighters.length} fighters`}
+      </h3>
+      {data.fighters.length > 0 && (
+        <ul className="mt-2 flex flex-col gap-2">
+          {data.fighters.map((fighter) => (
+            <li key={fighter.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line p-3">
+              <p className="min-w-44 flex-1 font-semibold">
+                {fighter.name}
+                {fighter.isDemo && <span className="ml-2 rounded-full border border-accent px-2 text-sm font-normal text-accent">made up</span>}
+              </p>
+              <p className="min-w-44 flex-1 text-soft">{fighter.club || "No club given"}</p>
+              <p className="min-w-32 flex-1 text-sm text-soft">{fighter.divisions.join(", ")}</p>
+              {fighter.inMatches ? (
+                <span className="w-[5.5rem] text-sm text-soft">In a match</span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  disabled={busy}
+                  onClick={() => act({ action: "removeFighter", fighterId: fighter.id }, { confirm: `Remove ${fighter.name} from the list?` })}
+                >
+                  Remove
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Divisions({ data, act, busy }: SectionProps) {
+  const [name, setName] = useState("");
+  const [ruleSetId, setRuleSetId] = useState("");
+  const chosen = ruleSetId || data.ruleSets[0]?.id || "";
+
+  return (
+    <section className="card">
+      <h2 className="text-2xl font-bold">Divisions</h2>
+      <p className="mt-2 text-base text-soft">
+        A division is one competition within the event, such as open longsword. Each has a rule set. Changing it affects matches
+        that have not started. Matches already started or finished keep the rules they were fought under.
+      </p>
+      <ul className="mt-3 flex flex-col gap-2">
+        {data.divisions.map((division) => (
+          <li key={division.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line p-3">
+            <p className="min-w-40 flex-1 font-semibold">
+              {division.name}
+              {division.isDemo && <span className="ml-2 rounded-full border border-accent px-2 text-sm font-normal text-accent">made up</span>}
+              <span className="block text-sm font-normal text-soft">
+                {division.fighters === 1 ? "1 fighter" : `${division.fighters} fighters`},{" "}
+                {division.matches === 1 ? "1 match" : `${division.matches} matches`}
+              </span>
+            </p>
+            <label className="sr-only" htmlFor={`rules-${division.id}`}>
+              Rule set for {division.name}
+            </label>
+            <select
+              id={`rules-${division.id}`}
+              className="field w-full sm:w-80"
+              value={division.ruleSetId}
+              disabled={busy}
+              onChange={(event) => act({ action: "setDivisionRuleSet", eventId: division.id, ruleSetId: event.target.value })}
+            >
+              {data.ruleSets.map((rules) => (
+                <option key={rules.id} value={rules.id}>
+                  {rules.name} (version {rules.version})
+                </option>
+              ))}
+            </select>
+            {division.matches === 0 ? (
+              <button
+                type="button"
+                className="btn btn-small"
+                disabled={busy}
+                onClick={() => act({ action: "removeDivision", eventId: division.id }, { confirm: `Remove the division ${division.name}?` })}
+              >
+                Remove
+              </button>
+            ) : (
+              <span className="w-[5.5rem]" />
+            )}
+          </li>
+        ))}
+      </ul>
+      <form
+        className="mt-4 grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (await act({ action: "addDivision", name, ruleSetId: chosen })) setName("");
+        }}
+      >
+        <div>
+          <label className="label" htmlFor="divisionName">
+            New division name
+          </label>
+          <input id="divisionName" className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required />
+        </div>
+        <div>
+          <label className="label" htmlFor="divisionRules">
+            Rule set
+          </label>
+          <select id="divisionRules" className="field" value={chosen} onChange={(event) => setRuleSetId(event.target.value)}>
+            {data.ruleSets.map((rules) => (
+              <option key={rules.id} value={rules.id}>
+                {rules.name} (version {rules.version})
+              </option>
+            ))}
+          </select>
+        </div>
+        <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
+          Add the division
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function RuleSets({ data, act, busy }: SectionProps) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    await act({ action: "importRuleSet", file: await file.text() });
+    if (fileInput.current) fileInput.current.value = "";
+  };
+
+  return (
+    <section className="card">
+      <h2 className="text-2xl font-bold">Rule sets</h2>
+      <p className="mt-2 text-base text-soft">
+        A rule set is a file of settings: what each target scores, how afterblows, doubles and penalties work, and how a match ends.
+        Export one to share it or to change it in a text editor, then import the changed file with a higher version number.
+      </p>
+      <ul className="mt-3 flex flex-col gap-2">
+        {data.ruleSets.map((rules) => (
+          <li key={rules.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line p-3">
+            <div className="min-w-52 flex-1">
+              <p className="font-semibold">
+                {rules.name} <span className="font-normal text-soft">(version {rules.version})</span>
+              </p>
+              <p className="text-sm text-soft">{rules.description}</p>
+            </div>
+            <a className="btn btn-small" href={`/api/desk/rulesets/${rules.id}`}>
+              Export
+            </a>
+            {!rules.builtIn && !rules.inUse && (
+              <button
+                type="button"
+                className="btn btn-small"
+                disabled={busy}
+                onClick={() => act({ action: "removeRuleSet", ruleSetId: rules.id }, { confirm: `Remove ${rules.name} version ${rules.version}?` })}
+              >
+                Remove
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <label className="btn btn-primary mt-4 cursor-pointer">
+        Import a rule set file
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".json,application/json"
+          className="sr-only"
+          disabled={busy}
+          onChange={(event) => importFile(event.target.files?.[0])}
+        />
+      </label>
+    </section>
+  );
+}
+
+function Settings({ data, act, busy }: SectionProps) {
+  const [name, setName] = useState(data.tournament.name);
+  const [eventCode, setEventCode] = useState(data.tournament.eventCode);
+  const [ringCount, setRingCount] = useState(String(data.tournament.ringCount));
+
+  return (
+    <section className="card">
+      <h2 className="text-2xl font-bold">Event settings</h2>
+      <div className="mt-3 grid gap-6 sm:grid-cols-3">
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void act({ action: "updateSettings", name });
+          }}
+        >
+          <label className="label" htmlFor="settingName">
+            Event name
+          </label>
+          <input id="settingName" className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
+          <button type="submit" className="btn" disabled={busy || name.trim() === data.tournament.name}>
+            Save the name
+          </button>
+        </form>
+
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void act({ action: "updateSettings", ringCount: Number(ringCount) });
+          }}
+        >
+          <label className="label" htmlFor="settingRings">
+            Number of rings
+          </label>
+          <input
+            id="settingRings"
+            className="field"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={12}
+            value={ringCount}
+            onChange={(event) => setRingCount(event.target.value)}
+            required
+          />
+          <button type="submit" className="btn" disabled={busy || Number(ringCount) === data.tournament.ringCount}>
+            Save the number of rings
+          </button>
+        </form>
+
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void act(
+              { action: "updateSettings", eventCode },
+              { confirm: "Change the event code? Every ring screen will stop scoring until it enters the new code. Entries already made stay safe on each screen and are sent once it has." },
+            );
+          }}
+        >
+          <label className="label" htmlFor="settingCode">
+            Event code
+          </label>
+          <input
+            id="settingCode"
+            className="field font-bold uppercase tracking-widest"
+            value={eventCode}
+            onChange={(event) => setEventCode(event.target.value)}
+            maxLength={12}
+            autoComplete="off"
+            required
+          />
+          <button type="submit" className="btn" disabled={busy || eventCode.trim().toUpperCase() === data.tournament.eventCode}>
+            Change the code
+          </button>
+        </form>
+      </div>
+    </section>
+  );
+}
