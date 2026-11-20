@@ -730,7 +730,7 @@ function MatchPanel({
         {flow.step === "forfeit" && (
           <Step title={`${names[flow.side]} is not here?`} tone={flow.side} onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
             <p className="text-2xl font-bold">
-              {describeFinish(rules, { reason: "forfeit", winner: otherSide(flow.side), side: flow.side }, names)}
+              {names[otherSide(flow.side)]} ({sideName(otherSide(flow.side))}) will win by forfeit.
             </p>
             <p className="mt-2 text-lg text-soft">
               Only do this when the referee or the organiser has said the fighter has had their time to appear. The match is

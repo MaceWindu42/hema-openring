@@ -56,9 +56,9 @@ The server is light. A spare PC is plenty, and a Raspberry Pi 5 is the intended 
 
 Measured on a Windows 11 laptop running the Docker image (amd64), with one scorekeeper and one scoreboard open:
 
-- **Memory:** MEMORY_MEASURED
-- **Disk:** the image is IMAGE_SIZE. The data file was DATA_SIZE with the made-up tournament loaded and one match scored.
-- **Processor:** PROCESSOR_MEASURED
+- **Memory:** about 100 MB just after starting, and about 145 MB after a scripted match and a minute of two screens asking for updates. It was not watched for longer than that.
+- **Disk:** the image is about 440 MB. The data file was under 200 KB with the made-up tournament loaded and one match scored.
+- **Processor:** about 5% of one processor core while two screens asked for updates (one every second, one every two seconds).
 
 Not measured: more than one ring at once, a full day of matches, or a Raspberry Pi. The reference server for this project is a small office PC with 8 GB of memory, which is far more than the figures above. Treat anything beyond one ring as untested until it has been tried.
 
@@ -202,7 +202,29 @@ To build an arm64 image on a PC instead: `docker buildx build --platform linux/a
 
 ## What was tested
 
-TESTED_SECTION
+This version was checked on one Windows 11 laptop. Nothing below has been tried at a real event.
+
+**Checked:**
+
+- **Unit tests** (`npm test`): 285 tests of the scoring function under three differently configured rule sets, the three recording levels, the clock and its adjustments, match endings, the offline queue, the address that receives entries, the people import, rule set files, sign-in tokens and first start.
+- **A scripted pass** (`npm run smoke`, 26 checks) against the built app and against the Docker container: first-run setup, access rules, a ring device entering the event code, a match scored with the same entries sent twice, undo, a clock adjustment, the result, and clearing the made-up tournament.
+- **By hand in a Chromium browser** at 1280 by 800: setup, sign-in, the desk, pasting people in and saving after the preview, entering the event code (wrong, then right) and choosing a ring, scoring by points and by category, adding detail, an afterblow, a penalty, undo, a medical hold, a match ended because a fighter could not continue (with a private note), a forfeit, adjusting the clock, finishing a match, changing what a division records, and the scoreboard following along and showing the winner.
+- **A dropped connection:** the server was stopped while the scorekeeper page was open. The page showed Offline, kept its clock running and took an entry. When the server came back the entry arrived once.
+- **The backup download** returned a complete data file (checked by request, not by clicking the button).
+- **Phone width (375px):** the desk, scorekeeper and scoreboard had no sideways scrolling and no control under 48px high, measured by script.
+- **Docker on a PC (amd64):** `docker compose up` built the image, created the data file and secret in the mounted folder, and the app ran as an ordinary user inside the container.
+- **The arm64 image (the kind a Raspberry Pi 5 uses):** built on the PC under emulation, which took about 50 minutes there, and passed the same scripted pass while running under emulation. This shows the image builds and runs for that kind of processor. It is not the same as trying it on a real Pi.
+
+**Not checked:**
+
+- **Firefox.** Only a Chromium browser was used.
+- **A real touchscreen**, a Raspberry Pi as a ring station, and one Pi driving two screens.
+- **A Raspberry Pi as the server.**
+- **A TV as a second screen:** the button that opens the scoreboard in a new window and the Full screen button are there, but dragging the window to a second screen and going full screen were not exercised.
+- **Some buttons were not clicked by hand**, though most of the logic behind them is covered by the unit tests: Double, Ring-out and No exchange on the scorekeeper, recording by target as a division's setting, Reopen on the desk, importing people from a file (pasting was tried), exporting and importing a rule set, adding a match or a division by hand, and removing a screen.
+- **A real Wi-Fi drop.** The dropped connection was imitated by stopping the server.
+- **More than one ring at once**, and a full day of matches.
+- **Linux and macOS** as the computer running Docker.
 
 ## For people changing the code
 
@@ -220,6 +242,10 @@ npm run lint
 - **The rule set format**, with a label and description for every setting, is in [`src/lib/scoring/ruleset-schema.ts`](src/lib/scoring/ruleset-schema.ts).
 - **The offline queue** is [`src/lib/offline-queue.ts`](src/lib/offline-queue.ts), and the server side that receives it is [`src/lib/server/receive.ts`](src/lib/server/receive.ts).
 - **The data model** is [`prisma/schema.prisma`](prisma/schema.prisma). The app applies the files in `prisma/migrations` itself when it starts. After changing the schema, run `npx prisma migrate dev --name what_changed` to write a new one.
+
+If the development server ever reloads a page over and over, stop it, delete the `.next/dev` folder and start it again. This was seen after the development server was killed while it was running, and went away with a fresh `.next/dev`. The built app (`npm start` or Docker) is not affected.
+
+`npm run smoke` runs a scripted pass against a running copy. Only point it at a freshly started copy with an empty data folder: it sets the event up.
 
 The folder this project lives in may have a different name from the project. That is fine.
 
