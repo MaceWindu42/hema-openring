@@ -1,0 +1,62 @@
+{
+  "format": "hema-scoring-ruleset",
+  "formatVersion": 1,
+  "kind": "match",
+  "id": "priority-targets-longsword",
+  "version": 1,
+  "name": "Priority targets longsword",
+  "description": "High and low priority targets, one afterblow compared by priority, a 120 second match that also ends on a 7 point lead. Modelled on the published Battle Born VI (2026) longsword rules. Check the organiser's current rules before relying on it.",
+  "notes": "",
+  "targets": [
+    { "id": "head", "label": "Head", "phrase": "hit to the head", "points": 3, "priority": 2, "group": "High priority" },
+    { "id": "neck", "label": "Neck", "phrase": "hit to the neck", "points": 3, "priority": 2, "group": "High priority" },
+    { "id": "shoulders", "label": "Shoulders", "phrase": "hit to the shoulders", "points": 3, "priority": 2, "group": "High priority" },
+    { "id": "upper-arms", "label": "Upper arms", "phrase": "hit to the upper arm", "points": 3, "priority": 2, "group": "High priority" },
+    { "id": "chest-thrust", "label": "Chest (thrust)", "phrase": "thrust to the chest", "points": 3, "priority": 2, "group": "High priority" },
+    { "id": "hands", "label": "Hands", "phrase": "hit to the hand", "points": 1, "priority": 1, "group": "Low priority" },
+    { "id": "lower-arms", "label": "Lower arms", "phrase": "hit to the lower arm", "points": 1, "priority": 1, "group": "Low priority" },
+    { "id": "torso-cut", "label": "Torso (cut)", "phrase": "cut to the torso", "points": 1, "priority": 1, "group": "Low priority" },
+    { "id": "hips", "label": "Hips", "phrase": "hit to the hips", "points": 1, "priority": 1, "group": "Low priority" },
+    { "id": "legs", "label": "Legs", "phrase": "hit to the leg", "points": 1, "priority": 1, "group": "Low priority" }
+  ],
+  "actions": [
+    { "id": "disarm", "label": "Clean disarm", "phrase": "clean disarm", "points": 3 }
+  ],
+  "modifiers": [],
+  "afterblow": {
+    "mode": "priority",
+    "higherPriorityPoints": 1,
+    "equalPriorityPoints": 0,
+    "deductPoints": 1
+  },
+  "doubles": {
+    "mode": "priority",
+    "higherPriorityPoints": 1,
+    "equalPriorityPoints": 0,
+    "limit": null
+  },
+  "ringOut": { "mode": "opponentScores", "points": 1 },
+  "penalties": {
+    "pointsGoTo": "opponent",
+    "types": [
+      {
+        "id": "penalty",
+        "label": "Penalty",
+        "steps": [
+          { "label": "Warning", "points": 0, "effect": "none" },
+          { "label": "1 point", "points": 1, "effect": "none" },
+          { "label": "3 points", "points": 3, "effect": "none" }
+        ]
+      }
+    ]
+  },
+  "end": {
+    "timeLimitSeconds": 120,
+    "pointsCap": null,
+    "leadToWin": 7,
+    "overtime": null
+  },
+  "tie": "draw",
+  "clock": { "mode": "running" },
+  "minimumScore": 0
+}

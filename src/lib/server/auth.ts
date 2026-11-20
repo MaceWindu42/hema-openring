@@ -1,0 +1,101 @@
+// Who is asking: the organiser, a ring device, or anyone at all.
+//
+// Organiser pages need the organiser sign-in. Scoring needs a device that
+// entered the event code. Scoreboards are open to anyone on the network.
+// Both sign-ins are a signed cookie that page scripts cannot read.
+import type { Device, Tournament } from "@/generated/prisma/client";
+import { getDb, type DbOrTx } from "./db";
+import { HttpError } from "./http";
+import { getSecret } from "./secret";
+import { signToken, verifyToken } from "./tokens";
+
+export const ORGANISER_COOKIE = "openring_organiser";
+export const DEVICE_COOKIE = "openring_device";
+
+const ORGANISER_DAYS = 7;
+const DEVICE_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function readCookie(request: Request, name: string): string | null {
+  const header = request.headers.get("cookie");
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const index = part.indexOf("=");
+    if (index === -1) continue;
+    if (part.slice(0, index).trim() === name) return decodeURIComponent(part.slice(index + 1).trim());
+  }
+  return null;
+}
+
+function cookieHeader(name: string, value: string, maxAgeSeconds: number): string {
+  // No "Secure" flag: the app is used over plain http on a private network.
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
+}
+
+export function organiserCookie(staffId: string, now = Date.now()): string {
+  const token = signToken({ t: "org", id: staffId, exp: now + ORGANISER_DAYS * DAY_MS }, getSecret());
+  return cookieHeader(ORGANISER_COOKIE, token, ORGANISER_DAYS * 24 * 60 * 60);
+}
+
+export function deviceCookie(deviceId: string, now = Date.now()): string {
+  const token = signToken({ t: "dev", id: deviceId, exp: now + DEVICE_DAYS * DAY_MS }, getSecret());
+  return cookieHeader(DEVICE_COOKIE, token, DEVICE_DAYS * 24 * 60 * 60);
+}
+
+export function clearCookie(name: string): string {
+  return cookieHeader(name, "", 0);
+}
+
+export async function getTournament(db: DbOrTx): Promise<Tournament | null> {
+  return db.tournament.findUnique({ where: { id: "main" } });
+}
+
+// The signed-in organiser for a cookie value, or null.
+export async function organiserFromToken(token: string | null | undefined): Promise<{ id: string; name: string } | null> {
+  const data = verifyToken(token, getSecret());
+  if (!data || data.t !== "org") return null;
+  const db = await getDb();
+  const staff = await db.staff.findUnique({ where: { id: data.id } });
+  return staff ? { id: staff.id, name: staff.name } : null;
+}
+
+// The ring device for a cookie value, or null. A device stops counting when
+// the event code has been changed since it entered the code.
+export async function deviceFromToken(token: string | null | undefined, touch = true): Promise<Device | null> {
+  const data = verifyToken(token, getSecret());
+  if (!data || data.t !== "dev") return null;
+  const db = await getDb();
+  const [device, tournament] = await Promise.all([db.device.findUnique({ where: { id: data.id } }), getTournament(db)]);
+  if (!device || !tournament || device.codeEpoch !== tournament.codeEpoch) return null;
+  // Note that the device is alive, at most once a second.
+  if (touch && Date.now() - device.lastSeenAt.getTime() > 1000) {
+    const lastSeenAt = new Date();
+    await db.device.update({ where: { id: device.id }, data: { lastSeenAt } }).catch(() => null);
+    return { ...device, lastSeenAt };
+  }
+  return device;
+}
+
+export function organiserFromRequest(request: Request) {
+  return organiserFromToken(readCookie(request, ORGANISER_COOKIE));
+}
+
+export function deviceFromRequest(request: Request, touch = true) {
+  return deviceFromToken(readCookie(request, DEVICE_COOKIE), touch);
+}
+
+export async function requireOrganiser(request: Request): Promise<{ id: string; name: string }> {
+  const organiser = await organiserFromRequest(request);
+  if (!organiser) throw new HttpError(401, "Sign in as the organiser first.");
+  return organiser;
+}
+
+// The device, if it entered the event code and has claimed this ring.
+export async function requireRingDevice(request: Request, ringNumber: number): Promise<Device> {
+  const device = await deviceFromRequest(request);
+  if (!device) throw new HttpError(401, "This screen needs the event code before it can score.");
+  if (device.role !== "ring" || device.ringNumber !== ringNumber) {
+    throw new HttpError(403, `This screen is not set as the scorekeeper for ring ${ringNumber}.`);
+  }
+  return device;
+}

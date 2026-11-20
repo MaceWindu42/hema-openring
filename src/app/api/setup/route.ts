@@ -1,0 +1,36 @@
+// First-run setup: names the event, creates the organiser sign-in and sets
+// the event code. Works once. After that the organiser signs in instead.
+import { z } from "zod";
+import { organiserCookie } from "@/lib/server/auth";
+import { getDb } from "@/lib/server/db";
+import { loadDemo } from "@/lib/server/demo";
+import { setUpTournament } from "@/lib/server/desk";
+import { assertSameOrigin, ok, readJson, route } from "@/lib/server/http";
+
+const schema = z.object({
+  eventName: z
+    .string("Give the event a name.")
+    .trim()
+    .min(1, "Give the event a name.")
+    .max(120, "The event name is too long."),
+  organiserName: z
+    .string("Choose a sign-in name.")
+    .trim()
+    .min(1, "Choose a sign-in name.")
+    .max(60, "The sign-in name is too long."),
+  password: z
+    .string("Choose a password.")
+    .min(8, "The password needs at least 8 characters.")
+    .max(200, "The password is too long."),
+  eventCode: z.string("Choose an event code.").trim().min(1, "Choose an event code.").max(40),
+  loadDemo: z.boolean().optional(),
+});
+
+export const POST = route(async (request) => {
+  assertSameOrigin(request);
+  const input = await readJson(request, schema);
+  const db = await getDb();
+  const { staffId } = await setUpTournament(db, input);
+  if (input.loadDemo) await loadDemo(db);
+  return ok({ ok: true }, { headers: { "Set-Cookie": organiserCookie(staffId) } });
+});

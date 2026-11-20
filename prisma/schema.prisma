@@ -1,0 +1,221 @@
+// Data model for the tournament scoring app.
+// Everything lives in one SQLite file. The app applies the SQL files in
+// prisma/migrations itself when it starts (see src/lib/server/migrate.ts).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// One row only (id "main"): the tournament this server is running.
+model Tournament {
+  id        String   @id @default("main")
+  name      String
+  // Short code a ring device must enter before it may score.
+  eventCode String
+  // Goes up by one each time the code changes, which signs every device out.
+  codeEpoch Int      @default(1)
+  ringCount Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  events   Event[]
+  fighters Fighter[]
+  rings    Ring[]
+}
+
+// People who may use the organiser desk.
+model Staff {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  passwordHash String
+  role         String   @default("organiser")
+  createdAt    DateTime @default(now())
+}
+
+// A rule set is saved settings, not code. "config" holds the same JSON that
+// is exported to and imported from a rule set file.
+//
+// A row is one version of one rule set and is never changed once saved.
+// "key" is the id written in the file and stays the same across versions.
+// A match points at the exact row it was fought under, so a later version
+// never changes an old result.
+model RuleSet {
+  id            String   @id @default(cuid())
+  key           String
+  version       Int
+  name          String
+  formatVersion Int
+  config        String
+  builtIn       Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  events  Event[]
+  matches Match[]
+
+  @@unique([key, version])
+}
+
+// One competition inside the tournament, usually a division such as
+// "Open longsword". Called a division in the screens.
+//
+// "kind" is "match" for two fighters facing each other, the only kind built
+// so far. It is here so that judged solo events (cutting, for example) can be
+// added later with their own tables beside Match, sharing Event, Entry,
+// Fighter, Ring and RuleSet.
+model Event {
+  id           String   @id @default(cuid())
+  tournamentId String
+  kind         String   @default("match")
+  name         String
+  ruleSetId    String
+  isDemo       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id])
+  ruleSet    RuleSet    @relation(fields: [ruleSetId], references: [id])
+  entries    Entry[]
+  matches    Match[]
+
+  @@unique([tournamentId, name])
+}
+
+model Fighter {
+  id           String   @id @default(cuid())
+  tournamentId String
+  name         String
+  club         String   @default("")
+  isDemo       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  tournament  Tournament @relation(fields: [tournamentId], references: [id])
+  entries     Entry[]
+  redMatches  Match[]    @relation("red")
+  blueMatches Match[]    @relation("blue")
+  penalties   Penalty[]
+}
+
+// A fighter entered in a division.
+model Entry {
+  id        String @id @default(cuid())
+  eventId   String
+  fighterId String
+
+  event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  fighter Fighter @relation(fields: [fighterId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, fighterId])
+}
+
+model Ring {
+  id           String @id @default(cuid())
+  tournamentId String
+  number       Int
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id])
+  matches    Match[]
+
+  @@unique([tournamentId, number])
+}
+
+// A match waits in its ring's queue in "position" order. The score is never
+// stored while the match runs: it is worked out from the exchanges. The result
+// columns are filled in once, when the scorekeeper confirms the result.
+model Match {
+  id            String    @id @default(cuid())
+  eventId       String
+  ringId        String
+  ruleSetId     String
+  redFighterId  String
+  blueFighterId String
+  position      Int
+  // "queued" until the result is confirmed, then "finished".
+  status        String    @default("queued")
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  // "red", "blue", "draw" or "doubleLoss".
+  winner        String?
+  endReason     String?
+  redScore      Int?
+  blueScore     Int?
+  isDemo        Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+
+  event     Event      @relation(fields: [eventId], references: [id])
+  ring      Ring       @relation(fields: [ringId], references: [id])
+  ruleSet   RuleSet    @relation(fields: [ruleSetId], references: [id])
+  red       Fighter    @relation("red", fields: [redFighterId], references: [id])
+  blue      Fighter    @relation("blue", fields: [blueFighterId], references: [id])
+  exchanges Exchange[]
+  penalties Penalty[]
+
+  @@index([ringId, status, position])
+}
+
+// The append-only record of everything the scorekeeper enters for a match, in
+// order: scoring exchanges, penalty calls, clock starts and stops, undos and
+// the confirmed result. Rows are never changed or deleted. An undo is a new
+// row that points at the row it takes back.
+//
+// The id is made up by the scorekeeper device, so sending the same row twice
+// cannot store it twice.
+model Exchange {
+  id         String   @id
+  matchId    String
+  // Order within the match, given out by the server as rows arrive.
+  seq        Int
+  // hit, double, no_exchange, ring_out, penalty, undo, clock_start,
+  // clock_stop or result.
+  kind       String
+  // The whole entry as JSON, in the shape the scoring function reads.
+  data       String
+  // Match clock reading when it was entered, in milliseconds.
+  clockMs    Int
+  // When it happened, by the server's clock.
+  occurredAt DateTime
+  receivedAt DateTime @default(now())
+  deviceId   String?
+
+  match   Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  penalty Penalty?
+
+  @@unique([matchId, seq])
+}
+
+// One row per penalty call, so a fighter's penalties can be looked up across
+// matches. Written once alongside its exchange row and never changed. Whether
+// it was later undone is read from the exchange list.
+model Penalty {
+  id         String   @id @default(cuid())
+  exchangeId String   @unique
+  matchId    String
+  fighterId  String
+  typeId     String
+  step       Int
+  label      String
+  points     Int
+  reason     String   @default("")
+  createdAt  DateTime @default(now())
+
+  exchange Exchange @relation(fields: [exchangeId], references: [id], onDelete: Cascade)
+  match    Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  fighter  Fighter  @relation(fields: [fighterId], references: [id])
+}
+
+// A screen that entered the event code. It then claims a ring or the overview.
+model Device {
+  id         String    @id @default(cuid())
+  label      String
+  userAgent  String    @default("")
+  // "none", "ring" or "overview".
+  role       String    @default("none")
+  ringNumber Int?
+  claimedAt  DateTime?
+  codeEpoch  Int
+  lastSeenAt DateTime  @default(now())
+  createdAt  DateTime  @default(now())
+}

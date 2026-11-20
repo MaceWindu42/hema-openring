@@ -1,0 +1,33 @@
+// Organiser sign-in.
+import { z } from "zod";
+import { organiserCookie } from "@/lib/server/auth";
+import { getDb } from "@/lib/server/db";
+import { HttpError, assertSameOrigin, clientAddress, ok, readJson, route } from "@/lib/server/http";
+import { hashPassword, verifyPassword } from "@/lib/server/password";
+import { clearFailures, isBlocked, recordFailure } from "@/lib/server/ratelimit";
+
+const schema = z.object({
+  name: z.string("Enter your sign-in name.").trim().min(1, "Enter your sign-in name.").max(60),
+  password: z.string("Enter your password.").min(1, "Enter your password.").max(200),
+});
+
+// Checked against when the name is unknown, so that a wrong name takes as
+// long to refuse as a wrong password.
+let decoy: Promise<string> | null = null;
+
+export const POST = route(async (request) => {
+  assertSameOrigin(request);
+  const key = `sign-in:${clientAddress(request)}`;
+  if (isBlocked(key)) throw new HttpError(429, "Too many wrong tries. Wait a minute, then try again.");
+  const input = await readJson(request, schema);
+  const db = await getDb();
+  const staff = (await db.staff.findMany()).find((row) => row.name.toLowerCase() === input.name.toLowerCase());
+  decoy ??= hashPassword("not a real password");
+  const matches = await verifyPassword(input.password, staff ? staff.passwordHash : await decoy);
+  if (!staff || !matches) {
+    recordFailure(key);
+    throw new HttpError(401, "That name and password do not match.");
+  }
+  clearFailures(key);
+  return ok({ ok: true }, { headers: { "Set-Cookie": organiserCookie(staff.id) } });
+});

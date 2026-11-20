@@ -1,0 +1,5 @@
+// The project's name lives here and nowhere else in the code.
+// Every screen, page title and banner reads it from this file, so renaming
+// the project is a change to these two lines (plus the README and LICENSE).
+export const APP_NAME = "HEMA OpenRing";
+export const APP_SHORT_NAME = "OpenRing";

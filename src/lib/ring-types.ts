@@ -1,0 +1,108 @@
+// Shapes of the data that travels between the server and the ring screens.
+// No server-only imports: used by pages in the browser as well.
+import type { RuleSet } from "./scoring/ruleset-schema";
+import type { LogEntry, Points, Winner } from "./scoring/score";
+
+export interface FighterInfo {
+  name: string;
+  club: string;
+}
+
+// An entry as a scorekeeper device sends it: the scoring entry plus the match
+// it belongs to and the device's own time when it was made. The server only
+// uses the device time to work out how long ago that was.
+export type WireEntry = LogEntry & { matchId: string; createdAt: number };
+
+export interface SnapshotMatch {
+  id: string;
+  division: string;
+  ruleSetId: string;
+  red: FighterInfo;
+  blue: FighterInfo;
+  // What the server has stored for this match, in order. "at" is server time.
+  entries: LogEntry[];
+}
+
+export interface LastResult {
+  red: FighterInfo;
+  blue: FighterInfo;
+  score: Points;
+  winner: Winner;
+  text: string;
+}
+
+// Everything a scorekeeper page needs to run a ring, including the next few
+// matches so that it can carry on if the connection drops.
+export interface RingSnapshot {
+  serverNow: number;
+  tournamentName: string;
+  ringNumber: number;
+  ruleSets: Record<string, RuleSet>;
+  // Matches still to be decided, in order. The first is the one on now.
+  matches: SnapshotMatch[];
+  // How many matches are still to be decided in total (the list above is cut
+  // short when the queue is long).
+  waitingCount: number;
+  lastResult: LastResult | null;
+}
+
+export type EntryVerdict =
+  | { status: "accepted" }
+  | { status: "duplicate" }
+  | { status: "rejected"; reason: string };
+
+export interface ReceiveResponse {
+  results: EntryVerdict[];
+  snapshot: RingSnapshot;
+}
+
+export interface BoardMatch {
+  id: string;
+  division: string;
+  red: FighterInfo;
+  blue: FighterInfo;
+  started: boolean;
+  score: Points;
+  doubles: number;
+  penalties: { red: { calls: number; lastLabel: string | null }; blue: { calls: number; lastLabel: string | null } };
+  clock: { running: boolean; elapsedMs: number; anchorAt: number | null };
+  timeLimitMs: number | null;
+  lastExchange: string | null;
+  // Set when the rules say the match is over but the result is not confirmed.
+  finishText: string | null;
+  phase: "regular" | "overtime" | "suddenDeath";
+}
+
+// Everything a scoreboard shows. Worked out on the server so the scoreboard
+// page only has to draw it.
+export interface BoardState {
+  serverNow: number;
+  tournamentName: string;
+  ringNumber: number;
+  // Show the ring number full screen until this server time, after a device
+  // has just claimed the ring. Null when there is nothing to show.
+  splashUntil: number | null;
+  // False when the ring's scorekeeper has not been heard from for a while.
+  // Null when no device has claimed the ring.
+  scorekeeperConnected: boolean | null;
+  current: BoardMatch | null;
+  onDeck: { division: string; red: FighterInfo; blue: FighterInfo } | null;
+  lastResult: LastResult | null;
+}
+
+export interface DeviceInfo {
+  setUp: boolean;
+  tournamentName: string | null;
+  ringCount: number;
+  // True when this browser may act as a ring device (it entered the code, or
+  // the organiser is signed in on it).
+  admitted: boolean;
+  organiser: boolean;
+  device: { id: string; label: string; role: "none" | "ring" | "overview"; ringNumber: number | null } | null;
+  serverNow: number;
+}
+
+// A device counts as connected if the server heard from it this recently.
+export const DEVICE_ONLINE_MS = 10_000;
+// How long the scoreboard shows the ring number after a device claims it.
+export const RING_SPLASH_MS = 8_000;

@@ -1,0 +1,57 @@
+// Checks the entries a scorekeeper device sends before the server stores them.
+import { z } from "zod";
+
+const side = z.enum(["red", "blue"]);
+const ref = z.string().min(1).max(40);
+
+const base = {
+  // Made up by the device. Long enough that two devices never pick the same.
+  id: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
+  matchId: z.string().min(1).max(64),
+  clockMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 60 * 60 * 1000),
+  createdAt: z.number().finite(),
+};
+
+export const wireEntrySchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    ...base,
+    kind: z.literal("hit"),
+    side,
+    scoreId: ref,
+    modifiers: z.array(ref).max(8).optional(),
+    afterblow: z.strictObject({ targetId: ref.nullable() }).nullable().optional(),
+  }),
+  z.strictObject({
+    ...base,
+    kind: z.literal("double"),
+    redTargetId: ref.nullable().optional(),
+    blueTargetId: ref.nullable().optional(),
+  }),
+  z.strictObject({ ...base, kind: z.literal("no_exchange") }),
+  z.strictObject({ ...base, kind: z.literal("ring_out"), side }),
+  z.strictObject({
+    ...base,
+    kind: z.literal("penalty"),
+    side,
+    typeId: ref,
+    reason: z.string().max(200).optional(),
+  }),
+  z.strictObject({ ...base, kind: z.literal("undo"), undoesId: base.id }),
+  z.strictObject({ ...base, kind: z.literal("clock_start") }),
+  z.strictObject({ ...base, kind: z.literal("clock_stop") }),
+  z.strictObject({ ...base, kind: z.literal("result") }),
+]);
+
+// Entries are checked one at a time after this, so that one bad entry cannot
+// hold up the rest of a device's queue.
+export const batchSchema = z.object({
+  // The device's own time when it sent the batch.
+  sentAt: z.number().finite(),
+  entries: z.array(z.unknown()).max(100),
+});
+
+export const MAX_BATCH = 50;
