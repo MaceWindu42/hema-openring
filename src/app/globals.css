@@ -1,4 +1,9 @@
-@import "tailwindcss";
+/*
+  Tailwind is told exactly where to look for class names: the "src" folder
+  and nothing else. That keeps it from reading build output, logs and data.
+*/
+@import "tailwindcss" source(none);
+@source "../";
 
 /*
   One look for every screen: white text on near-black, with strong red and

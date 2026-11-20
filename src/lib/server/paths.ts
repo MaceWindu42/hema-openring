@@ -2,8 +2,10 @@
 // lives in one folder, "data", so a backup is a copy of that folder.
 import path from "node:path";
 
+// The "turbopackIgnore" notes below tell the build tool that these folders
+// are only known when the app runs, so it should not try to bundle them.
+
 export function dataDir(): string {
-  // The comments below tell the build tool not to try to bundle these folders.
   return path.resolve(/*turbopackIgnore: true*/ process.env.DATA_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), "data"));
 }
 

@@ -124,7 +124,7 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
   // The server's warning about the first match only applies while that
   // match is still the one on this screen.
   const blockedReason =
-    current && !current.state.started && view.finishedHere === 0 && ring.link !== "offline" ? ring.snapshot.blockedReason : null;
+    current && !current.state.started && view.finishedHere === 0 && ring.link !== "offline" ? (ring.snapshot.blockedReason ?? null) : null;
 
   return (
     <Shell
@@ -278,12 +278,13 @@ function MatchPanel({
   upNext: { red: { name: string }; blue: { name: string } } | null;
 }) {
   const { match, rules, state, entries } = current;
-  const level: RecordingLevel = match.recording;
+  // A picture saved on this device by an older version may lack this.
+  const level: RecordingLevel = match.recording ?? rules.recording.level;
   const reading = clockReadingMs(state.clock, now, rules);
   const limitMs = rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000;
   const shown = limitMs === null ? reading : Math.max(0, limitMs - reading);
   const names = { red: match.red.name, blue: match.blue.name };
-  const blocked = blockedReason !== null;
+  const blocked = Boolean(blockedReason);
   const [note, setNote] = useState("");
 
   const start = (next: Flow) => {

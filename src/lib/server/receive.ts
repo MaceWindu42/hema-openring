@@ -35,7 +35,7 @@ export interface ReceiveInput {
   // The device's own time when it sent the batch.
   sentAt: number;
   entries: unknown[];
-  // The server's time now. Only passed in by tests.
+  // The server time the batch arrived. Left out, the time now is used.
   now?: number;
 }
 

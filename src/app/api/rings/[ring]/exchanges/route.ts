@@ -9,6 +9,9 @@ import { receiveEntries } from "@/lib/server/receive";
 import { loadRingSnapshot } from "@/lib/server/ring-state";
 
 export const POST = route(async (request, context: { params: Promise<{ ring: string }> }) => {
+  // Note the time before doing anything else, so that the time each entry
+  // happened is not pushed later by the checks below.
+  const arrivedAt = Date.now();
   assertSameOrigin(request);
   const ringNumber = ringNumberFrom((await context.params).ring);
   const device = await requireRingDevice(request, ringNumber);
@@ -19,6 +22,7 @@ export const POST = route(async (request, context: { params: Promise<{ ring: str
     deviceId: device.id,
     sentAt: batch.sentAt,
     entries: batch.entries,
+    now: arrivedAt,
   });
   const snapshot = await loadRingSnapshot(db, ringNumber);
   if (!snapshot) throw new HttpError(404, "There is no ring with that number.");
