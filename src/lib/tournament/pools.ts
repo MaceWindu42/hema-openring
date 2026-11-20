@@ -1,0 +1,158 @@
+// Drawing pools.
+//
+// drawPools takes the people entered in a division, how many pools to make
+// and a draw number, and returns who is in which pool. The same people, the
+// same number of pools and the same draw number always give the same draw,
+// whatever order the people are handed over in, so "show me that draw again"
+// works. A different draw number gives a different draw.
+//
+// What the draw does, in order:
+//   1. People with a seed number go in first, strongest first, in a
+//      serpentine: pools 1, 2, 3, then 3, 2, 1, and so on. That keeps the
+//      strongest apart and the pools level.
+//   2. Everyone else goes in after, in an order that is random but fixed by
+//      the draw number, one club at a time with the biggest club first. Each
+//      person goes to one of the smallest pools so far, and among those to
+//      the one with the fewest people from their own club.
+//
+// Pool sizes never differ by more than one.
+//
+// Pure: no database or framework imports.
+import { compareText, makeRandom, shuffled } from "./random";
+
+export interface DrawEntrant {
+  id: string;
+  club: string;
+  // The seed number on the person's entry: 1 is the strongest. Null when
+  // none was given.
+  seed: number | null;
+}
+
+// "Pool A", "Pool B", and after "Pool Z", "Pool AA".
+export function poolName(number: number): string {
+  let rest = Math.max(1, Math.floor(number));
+  let letters = "";
+  while (rest > 0) {
+    rest -= 1;
+    letters = String.fromCharCode(65 + (rest % 26)) + letters;
+    rest = Math.floor(rest / 26);
+  }
+  return `Pool ${letters}`;
+}
+
+export const MIN_POOL_SIZE = 2;
+
+// The most pools a number of people can fill.
+export function maxPools(entrants: number): number {
+  return Math.floor(entrants / MIN_POOL_SIZE);
+}
+
+// How many pools give pools of about the size asked for.
+export function poolCountForSize(entrants: number, targetSize: number): number {
+  if (entrants < MIN_POOL_SIZE) return 0;
+  const size = Math.max(MIN_POOL_SIZE, Math.floor(targetSize));
+  return Math.min(maxPools(entrants), Math.max(1, Math.round(entrants / size)));
+}
+
+// A plain reason the draw cannot be made, or null when it can.
+export function drawProblem(entrants: number, poolCount: number): string | null {
+  if (entrants < MIN_POOL_SIZE) return "A pool needs at least two people. Enter more people in this division first.";
+  if (!Number.isInteger(poolCount) || poolCount < 1) return "Choose at least one pool.";
+  if (poolCount > maxPools(entrants)) {
+    const most = maxPools(entrants);
+    return `${entrants} people can fill at most ${most} ${most === 1 ? "pool" : "pools"}, because a pool needs at least two people.`;
+  }
+  return null;
+}
+
+// "4 pools: 2 of 5 and 2 of 4".
+export function describeSizes(sizes: readonly number[]): string {
+  const counts = new Map<number, number>();
+  for (const size of sizes) counts.set(size, (counts.get(size) ?? 0) + 1);
+  const parts = [...counts.entries()].sort((a, b) => b[0] - a[0]).map(([size, count]) => `${count} of ${size}`);
+  return `${sizes.length} ${sizes.length === 1 ? "pool" : "pools"}: ${parts.join(" and ")}`;
+}
+
+// People with no club are never treated as clubmates of each other.
+function clubKey(entrant: DrawEntrant): string {
+  const club = entrant.club.trim().toLowerCase().replace(/\s+/g, " ");
+  return club === "" ? `no-club:${entrant.id}` : `club:${club}`;
+}
+
+// Returns the pools in order, each a list of person ids in the order they
+// were drawn into it.
+export function drawPools(entrants: readonly DrawEntrant[], poolCount: number, drawSeed: number): string[][] {
+  const problem = drawProblem(entrants.length, poolCount);
+  if (problem) throw new Error(problem);
+  const random = makeRandom(drawSeed);
+  const everyone = [...entrants].sort((a, b) => compareText(a.id, b.id));
+  const pools: DrawEntrant[][] = Array.from({ length: poolCount }, () => []);
+
+  // 1. Seeded people, strongest first, in a serpentine.
+  const seeded = everyone
+    .filter((entrant) => entrant.seed !== null)
+    .sort((a, b) => (a.seed as number) - (b.seed as number) || compareText(a.id, b.id));
+  seeded.forEach((entrant, index) => {
+    const row = Math.floor(index / poolCount);
+    const column = index % poolCount;
+    pools[row % 2 === 0 ? column : poolCount - 1 - column].push(entrant);
+  });
+
+  // 2. Everyone else, biggest club first, in an order fixed by the draw number.
+  const unseeded = shuffled(
+    everyone.filter((entrant) => entrant.seed === null),
+    random,
+  );
+  const clubs = new Map<string, DrawEntrant[]>();
+  for (const entrant of unseeded) {
+    const key = clubKey(entrant);
+    clubs.set(key, [...(clubs.get(key) ?? []), entrant]);
+  }
+  // A stable sort: clubs of the same size keep their random order.
+  const byClub = [...clubs.values()].sort((a, b) => b.length - a.length);
+  // Which pool wins when two are equally good, so pool 1 is not always first.
+  const preference = shuffled(
+    pools.map((_, index) => index),
+    random,
+  );
+
+  for (const entrant of byClub.flat()) {
+    const key = clubKey(entrant);
+    const smallest = Math.min(...pools.map((pool) => pool.length));
+    let best = -1;
+    let bestClubmates = Infinity;
+    for (const index of preference) {
+      if (pools[index].length !== smallest) continue;
+      const clubmates = pools[index].filter((other) => clubKey(other) === key).length;
+      if (clubmates < bestClubmates) {
+        best = index;
+        bestClubmates = clubmates;
+      }
+    }
+    pools[best].push(entrant);
+  }
+
+  return pools.map((pool) => pool.map((entrant) => entrant.id));
+}
+
+// Where the draw had to put clubmates together: one line for each club
+// with more than one person in a pool. Empty when every pool has at most
+// one person from each club.
+export function clubmateNotes(pools: readonly (readonly { club: string }[])[]): string[] {
+  const notes: string[] = [];
+  pools.forEach((pool, index) => {
+    const counts = new Map<string, { name: string; count: number }>();
+    for (const member of pool) {
+      const name = member.club.trim();
+      if (name === "") continue;
+      const key = name.toLowerCase().replace(/\s+/g, " ");
+      const seen = counts.get(key) ?? { name, count: 0 };
+      seen.count += 1;
+      counts.set(key, seen);
+    }
+    for (const { name, count } of counts.values()) {
+      if (count > 1) notes.push(`${poolName(index + 1)} has ${count} people from ${name}.`);
+    }
+  });
+  return notes;
+}
