@@ -2,16 +2,20 @@
 
 Tournament scoring for historical fencing (HEMA) that a club can run by itself, in the hall, with no internet.
 
-One small computer runs the app. Every screen in the hall is a web page from that computer. Each ring has two screens: one where the scorekeeper enters what the referee calls, and a scoreboard facing the fighters and the crowd.
+One small computer runs the app. Every screen in the hall is a web page from that computer. Each ring has two screens: one where the scorekeeper enters what the referee calls, and a scoreboard facing the fighters and the crowd. An overview screen shows every ring at once, and a live page lets spectators and fighters follow on their phones.
 
-This is an early version. It runs **one ring from start to finish**, and it is honest about what is missing: see [What is not built yet](#what-is-not-built-yet).
+This is an early version. It runs **several rings at once, each from start to finish**, with matches added to each ring by hand. It is honest about what is missing: see [What is not built yet](#what-is-not-built-yet).
 
 ## What works today
 
 - **Setup in the browser.** The first time you open it, it asks for the event name, an organiser sign-in and an event code. Nothing about any club is built in.
-- **Try it with a made-up tournament.** One button loads invented fighters and matches so you can score a match within a minute, with no ring hardware. One button clears it again.
-- **Scorekeeper screen.** Tap the fighter, tap what the referee called, check the points, confirm. Clock with start, stop and adjust. Afterblow, double, no exchange, ring-out, penalty, undo, medical hold, "not here" (forfeit), and confirming the result, after which the next match loads.
+- **Try it with a made-up tournament.** One button loads invented fighters and matches on three rings, so you can score a match within a minute, with no ring hardware. One button clears it again.
+- **Scorekeeper screen.** Tap the fighter, tap what the referee called, check the points, confirm. Clock with start, stop and adjust. Afterblow, double, no exchange, ring-out, penalty, undo, medical hold, "not here" (the final call), and confirming the result, after which the next match loads.
 - **Scoreboard screen.** Names, clubs, colours, score, clock, the last exchange in plain words, penalties and doubles, who is up next, and the winner for a few seconds when a result is confirmed.
+- **Several rings at once.** Each ring has its own list of matches, its own scorekeeper and its own scoreboard. Nobody can be in a match on two rings at the same time: a ring passes over a match whose fighter is busy elsewhere and offers the next one that can start.
+- **Overview screen.** Every ring on one TV, laid out to fit however many rings are busy, turning its own pages and announcing final calls and winners.
+- **Live page for phones.** Scores, what is up next and results on every ring, with "Find a fighter" to follow one person. Read only, no sign-in.
+- **Final call.** "Not here" beside a fighter starts a countdown at the ring and puts "Final call" on the overview and on phones. The scorekeeper confirms the forfeit when it runs out. It is never given automatically.
 - **Keeps working when the connection drops.** The scorekeeper screen carries on, shows how many entries are waiting, and sends them in order when the connection returns, without counting anything twice.
 - **Scores are never typed as totals.** The server works every score out from the list of exchanges, using a rule set that is a settings file, not code.
 - **People from a spreadsheet.** One row per person, a column per division. Checked and previewed before anything is saved, safe to import again.
@@ -33,6 +37,17 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Wind
 4. Fill in the setup page. Leave "Load a made-up tournament" ticked.
 5. On the organiser desk, under "Try it with a made-up tournament", open **the ring 1 scorekeeper** and **the ring 1 scoreboard**. Put the two windows side by side.
 6. Press **Start clock**, tap **Red scored**, tap **High**, tap **Confirm**. Watch the scoreboard follow.
+
+### Try three rings and the overview
+
+The made-up tournament has twelve invented fighters in two divisions, with matches waiting on rings 1, 2 and 3. Three of the fighters are in both divisions, which is what lets you see the rule about being in two places at once.
+
+1. From the same box on the desk, open **the ring 1, ring 2 and ring 3 scorekeepers**, each in its own window, and **the overview screen** in another. One computer can score all three rings for a try-out.
+2. On ring 1, press **Start clock**. Now look at ring 2: its first match needs Marit Solberg, who is fighting on ring 1, so it says "Waiting for Marit Solberg, fighting on ring 1" and shows the next match that can start instead. Start that one too.
+3. Score a few hits on each. The overview follows all three rings, and every few seconds it turns to an "Up next" page and back.
+4. On ring 3, tap **Not here** beside a name. A 60 second countdown starts on the scorekeeper, and "Final call" appears on the overview. Cancel it, or wait for it to run out and give the match as a forfeit.
+5. Confirm the result on ring 1. The winner is announced on the overview, and ring 2 goes back to the match it passed over as soon as it is free to.
+6. Open **the live page for phones** from the same box, type a few letters of a name into **Find a fighter**, and pick the person. You see only their matches, on every ring, and how many matches are ahead of each.
 
 To stop it, press Ctrl+C in the terminal. To start it in the background instead, use `docker compose up -d`, and `docker compose down` to stop.
 
@@ -60,7 +75,9 @@ Measured on a Windows 11 laptop running the Docker image (amd64), with one score
 - **Disk:** the image is about 440 MB. The data file was under 200 KB with the made-up tournament loaded and one match scored.
 - **Processor:** about 5% of one processor core while two screens asked for updates (one every second, one every two seconds).
 
-Not measured: more than one ring at once, a full day of matches, or a Raspberry Pi. The reference server for this project is a small office PC with 8 GB of memory, which is far more than the figures above. Treat anything beyond one ring as untested until it has been tried.
+Those figures are from the first version, with one ring. They have not been taken again with several rings. Two figures from this version: the container used about 175 MB of memory just after the scripted pass described under [What was tested](#what-was-tested), and after a try-out with three rings scored by hand, ten rings set up and about thirty matches listed, the data file was 190 KB.
+
+Not measured: memory and processor use with several rings, a full day of matches, a hall full of phones on the live page, or a Raspberry Pi. The reference server for this project is a small office PC with 8 GB of memory, which is far more than the figures above.
 
 **Browsers:** current Chrome (including Chromium on a Raspberry Pi) and Firefox, on a computer. Tablets, phones used as scorekeepers, and the browsers built into TVs are not supported or tested. The pages do fit a phone screen for reading.
 
@@ -74,6 +91,62 @@ A ring is always two separate pages on two separate screens.
 The **event code** is on the organiser desk. A screen cannot record scores until it has entered the code, so a spectator who finds the address cannot change a score. Scoreboards need no code: they only show.
 
 The organiser desk lists every screen that has entered the code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring.
+
+## Several rings at once
+
+Set the number of rings under **Event settings** on the desk (up to 12). Every ring then has its own start-up button, its own list of matches, its own scorekeeper and its own scoreboard. What one ring does never changes another ring's score.
+
+- **Each ring at a glance.** Under **Ring screens**, the desk has a row for every ring: whether its screen is connected, the match that is on now (or the one that will start next), and how many are waiting.
+- **Moving matches.** Under **Matches**, a waiting match has **Up** and **Down** buttons and a **Move to ring** list. A moved match goes to the end of the other ring's list. A match that is on now stays where it is, and so does one with a final call out.
+- **One person, one match at a time.** A person is stored once however many divisions they enter, so the app knows when the same fighter is wanted on two rings. A match cannot start while one of its fighters is in a match on another ring that has started and not finished.
+- **Skipped because busy.** When the next match on a ring needs a fighter who is busy, the scorekeeper sees it in plain words ("Waiting for Marit Solberg, fighting on ring 1") and is shown the next match on that ring that can start now. The skipped match keeps its place in the list and comes back by itself as soon as both of its fighters are free. If the ring has already started the other match, that one is finished first.
+- **Nothing on the ring can start.** If every waiting match needs a busy fighter, the scorekeeper and the scoreboard say who they are waiting for.
+
+Rest between a person's fights is not looked at yet. Only a match that has started and not finished counts as busy.
+
+### One computer, several rings
+
+A ring station is one ring. Choosing a ring on the start-up screen replaces whatever that screen was before. The links on the desk that say **Scorekeeper on this computer** work differently: each one adds its ring, so the organiser's computer can score several rings in several browser windows. That is meant for trying the app out, and for covering a ring whose station has failed. The desk then lists that one screen with every ring it holds.
+
+## The overview screen
+
+Open `http://<server>:3400/overview` on a TV away from the rings, or choose **Overview screen** on any ring screen's start-up page. It needs no code and no clicks.
+
+- **It fits itself to what is busy.** It shows every ring that has a match on or waiting. One to three rings share a single row of large panels. Four make two by two, five or six make three by two, and seven to nine make three by three. More than nine are split evenly over two pages.
+- **Each panel** has the ring number, the division, both fighters in their colours, the score, the clock, and whether the clock is running, stopped, or the match is paused for a medical hold.
+- **A ring between matches** shows the result just finished and who is next.
+- **A ring whose screen has gone quiet** shows "Not connected" in place of its score, so nobody reads a stale score as the current one. If the overview itself loses the server it says "Reconnecting", shows every running match as not connected, and carries on by itself when the server is back.
+- **It turns its own pages.** After the rings comes an "Up next" page with the next few matches on each ring, then the rings again. How long each page stays up is **Overview screen: seconds on each page** under **Event settings** (12 seconds unless you change it). Every overview screen turns the page at the same moment.
+- **Announcements** run along the bottom: "Final call: Kaveh Darzi to ring 3" with its countdown, and the winner of a match for about fifteen seconds after the result is confirmed. With more than one thing to say, they take turns.
+
+Every overview screen shows the same thing. Choosing which divisions a screen follows, and pool tables and brackets in the rotation, come later.
+
+## The live page for phones
+
+`http://<server>:3400/live` is for spectators and fighters. The desk shows the address under **Screens for everyone** so you can put it on a poster.
+
+- **On now:** every ring's current match and score.
+- **Up next:** the matches waiting on each ring, in order.
+- **Finished:** every confirmed result with its score, newest first.
+- **Find a fighter:** type part of a name or a club and pick the person. The page then shows only their matches across every ring: on now, still to fight, and finished. The phone remembers who was picked.
+- **No start times.** A waiting match says "3 matches before this one on ring 1", never a clock time, because fights overrun.
+- **Final calls** show at the top, and a fighter who is being called sees "Final call: go to ring 2 now" on their own match.
+
+It only reads. It has no buttons that change anything and needs no sign-in. It asks the server for news every five seconds and stops asking while the phone's screen is off. The overview and the live page read the same small address, which the server works out at most once a second however many phones ask, and a phone that already has the latest picture is told "nothing new" instead of being sent it again.
+
+Phones that join a Wi-Fi network with no internet often warn about it, and some quietly go back to mobile data, which cannot reach a server in the hall. Say so on the poster: "Scores only. Stay connected when your phone asks."
+
+## A fighter who is not here
+
+- The scorekeeper taps **Not here** beside the name, before the match has started.
+- A **final call** starts. The scorekeeper's screen counts down, the ring's own scoreboard shows it, and "Final call: <name> to ring N" appears on the overview screens and on the live page.
+- If the fighter arrives, the scorekeeper taps **<name> is here: cancel the call** and starts the match as usual.
+- When the call runs out, **Give the match as a forfeit** becomes available. The scorekeeper confirms, and the opponent is given the win. It is never given automatically: until the scorekeeper confirms, the match is simply still waiting.
+- **Nobody loses a match for being where the schedule sent them.** A call is never made, and a forfeit is never accepted, for a fighter who is in a match on another ring. The screen says where they are instead.
+
+How long the call lasts is the rule set's `noShow.callSeconds` setting. The bundled rule set gives 60 seconds. With "no set time" the call still goes out and the scorekeeper can confirm the forfeit when the referee says so.
+
+The call is part of the match record, like every other entry, so every screen agrees about it, it survives a page reload or a restart of the server, and a call made while the ring was offline is sent when the connection returns.
 
 ### Running a ring without a Pi
 
@@ -138,7 +211,9 @@ A person is stored once however many divisions they enter. That is what will let
 
 A rule set is a file of settings: what each kind of hit scores, how afterblows, doubles, ring-outs and penalties work, how a match ends, and what happens on a tie. Scoring is driven entirely by that file.
 
-The app ships with one, **Priority targets longsword**, in [`rulesets/priority-targets-longsword.json`](rulesets/priority-targets-longsword.json). It is modelled on the published Battle Born VI (2026) longsword rules: a high priority hit scores 3, a low priority hit 1, a clean disarm 3, a ring-out gives the opponent 1, one afterblow is compared by priority, penalties go warning, 1 point, 3 points, and a match ends at 120 seconds or on a 7 point lead. Check an organiser's current rules before relying on it. Two things in it are this project's assumptions, not confirmed from the published rules: penalty points go to the opponent, and the clock runs until the scorekeeper stops it.
+The app ships with one, **Priority targets longsword**, in [`rulesets/priority-targets-longsword.json`](rulesets/priority-targets-longsword.json). It is modelled on the published Battle Born VI (2026) longsword rules: a high priority hit scores 3, a low priority hit 1, a clean disarm 3, a ring-out gives the opponent 1, one afterblow is compared by priority, penalties go warning, 1 point, 3 points, and a match ends at 120 seconds or on a 7 point lead. Check an organiser's current rules before relying on it. Three things in it are this project's assumptions, not confirmed from the published rules: penalty points go to the opponent, the clock runs until the scorekeeper stops it, and a fighter has 60 seconds to appear after a final call.
+
+The bundled rule set is now **version 2**. The only change from version 1 is the 60 second final call. A data file from the earlier version keeps version 1 beside it, and its divisions and matches stay on version 1 until you choose version 2 for a division on the desk.
 
 To change the rules today: export the rule set from the organiser desk, edit the file in a text editor, raise its `version` number, and import it. The app checks the file and explains problems in plain words, including contradictions such as a points cap lower than the biggest single hit. Each match remembers the exact version it was fought under, so a later version never changes an old result. A form for editing rule sets in the browser is planned and not built.
 
@@ -155,13 +230,13 @@ The points are the same at every level, because the rule set maps a target to it
 ## How a match can end
 
 - **As the rules decide:** on a lead, a points cap or time. Time running out does not make a match final: the scorekeeper confirms the result, and until then the clock can be put back and the match carried on.
-- **Forfeit:** "Not here" beside a fighter before the match starts.
+- **Forfeit:** "Not here" beside a fighter before the match starts, then confirmed by the scorekeeper once the final call has run out. See [A fighter who is not here](#a-fighter-who-is-not-here).
 - **Could not continue:** from a medical hold. Who wins is a rule set setting: the referee decides (the default), the fighter who can continue, or the score as it stood. An optional private note is kept for the organiser and never shown on a scoreboard.
 - **Disqualification:** when a penalty step in the rule set says so.
 
 After a result is confirmed, only the organiser can reopen the match, from the desk.
 
-A match cannot be started while one of its fighters is in a match on another ring that has started and not finished.
+A match cannot be started while one of its fighters is in a match on another ring that has started and not finished. See [Several rings at once](#several-rings-at-once).
 
 ## Your data
 
@@ -170,7 +245,9 @@ A match cannot be started while one of its fighters is in a match on another rin
 - `data/secret.key` signs the sign-in cookies. Deleting it signs everyone out and a new one is made.
 - The organiser password is stored only as a salted hash. There is no way to recover it. If it is lost, the only way back in today is to start with an empty `data` folder.
 - Exchanges are never changed or deleted. An undo is a new entry that points at the one it takes back.
-- This is an early version: the layout of the data file may change between versions, and carrying data forward from one early version to the next is not promised yet. The app makes a copy in `data/backups` before any upgrade and leaves the file untouched if an upgrade fails.
+- The app upgrades an older data file by itself when it starts. It makes a copy in `data/backups` first and leaves the file untouched if an upgrade fails. A data file from the first version (one ring) upgrades to this one with its matches, scores and screens intact: that is covered by a test that uses a real file written by the first version.
+- This is still an early version: the layout of the data file may change again, and carrying data forward is checked one version at a time, not promised for ever.
+- Nothing private goes to a public screen. A note about an injury, and a reason written against a penalty or a clock change, are kept for the organiser. The scoreboards, the overview and the live page are never sent them.
 
 ## Raspberry Pi 5 as the server
 
@@ -186,28 +263,39 @@ To build an arm64 image on a PC instead: `docker buildx build --platform linux/a
 
 ## What is not built yet
 
-- More than one ring has not been tried, though the number of rings can be set.
-- **Overview screens** (every ring at once). The address `/overview` holds a place for it.
-- A **spectator results page**.
-- **Pools, brackets and ranking.** Matches are added to a ring's list by hand. Being entered in a division is stored and shown, nothing more.
-- **Scheduling**, including keeping one person off two rings at once. Only the check at match start exists.
+- **Pools, brackets and ranking.** Matches are added to a ring's list by hand. Being entered in a division is stored and shown, nothing more. The overview and the live page have no standings.
+- **Planning the running order.** The app stops one person being in two live matches and passes over a match whose fighter is busy, but it does not arrange the day: no clash table between divisions, no suggested order, no rest time between a person's fights, no warning that someone is due on two rings soon.
+- **Rough times.** The live page says how many matches are ahead, never when.
+- **Per-screen overview settings.** Every overview screen shows every ring, with one page time for all of them.
+- **Check-in and gear check**, and withdrawing a person from a division or the event.
+- **A forfeit when both fighters are missing**, and a final call for more than one fighter of a match at a time.
 - A **live relay** to a club website and a **HEMA Ratings export**.
 - A **rule set editor** in the browser, a "try an exchange" panel and a printable rule sheet.
 - **Judged solo events** such as cutting.
-- A **call countdown** for fighters who have not appeared. The rule set has a place for its length.
 - The **Raspberry Pi ring-station image**, the server install script, and the `openring.local` name.
 - Opening the scorekeeper page with **no connection at all** (see above).
 - Changing or resetting the organiser password, and more than one organiser.
-- Moving a match up or down a ring's list, or to another ring.
+- Dragging matches into order. There are up and down buttons.
+- A guest Wi-Fi network for spectators. The live page is ready for one, but setting the network up is outside the app.
 
 ## What was tested
 
 This version was checked on one Windows 11 laptop. Nothing below has been tried at a real event.
 
-**Checked:**
+**Checked in this version (several rings, the overview, the live page and the final call):**
 
-- **Unit tests** (`npm test`): 285 tests of the scoring function under three differently configured rule sets, the three recording levels, the clock and its adjustments, match endings, the offline queue, the address that receives entries, the people import, rule set files, sign-in tokens and first start.
-- **A scripted pass** (`npm run smoke`, 26 checks) against the built app and against the Docker container: first-run setup, access rules, a ring device entering the event code, a match scored with the same entries sent twice, undo, a clock adjustment, the result, and clearing the made-up tournament.
+- **Unit tests** (`npm test`): 455 tests. New in this version: the rule for which match a ring is on, including skipping a match whose fighter is busy; the final call in the scoring function; three rings scoring at once against a real data file, with nobody ever in two live matches; the final call from start to forfeit, cancelled, refused for a busy fighter, and resent; moving and reordering matches; which screen may score which ring; the overview's layout chooser, page rotation and announcements; the live page's fighter filter; that the public address never carries a private field; and a data file from the first version upgrading.
+- **A scripted pass** (`npm run smoke`, 70 checks) against the built app and against the Docker container: everything in the first version's pass, plus a second ring scoring at the same time, a match passed over because its fighter is busy and coming back, the overview and live page data, the "nothing new" answer, a final call started, resent, cancelled and confirmed as a forfeit, one computer holding two rings, moving a match up and to another ring, and the overview's page time.
+- **By hand in a Chromium browser:** three scorekeepers for rings 1, 2 and 3 open at once in three tabs of one browser, with the overview and the live page in two more. Ring 2 passing over its first match while that fighter was on ring 1, and going back to it afterwards. A final call started on ring 3, seen on the scorekeeper (1280 by 800), on the overview, on the live page and on the ring's own scoreboard, still there after the page was reloaded, then run out and confirmed as a forfeit. A result confirmed and the winner announced on the overview. A waiting match moved up and moved to another ring from the desk, with both scorekeepers following. "Overview screen" chosen at start-up landing on the overview, and coming straight back to it.
+- **The overview's layouts** at 1920 by 1080, with real rings: three in a row, four as two by two, nine as three by three, and ten split over two pages of five. The "Up next" page with three rings and with five. A ring with no connected screen showing "Not connected".
+- **Losing the server:** the server was stopped with the overview and three scorekeepers open. The overview showed "Reconnecting" and "Not connected" for every running match, and carried on by itself when the server came back. A final call cancelled and another started while the server was down were both sent, in order, when it came back, and the overview then showed the right time left.
+- **Phone width (375px):** the live page, the desk, the scorekeeper with a final call showing, the scoreboard and the overview had no sideways scrolling, and no control on the live page, desk or scorekeeper was under 48px high, measured by script. The overview is far too small to read on a phone, which is what the live page is for.
+- **Docker on a PC (amd64):** `docker compose build` built the image with this version's code, `docker compose up` created a fresh data file, and the scripted pass ran against the container. The container used about 175 MB of memory just after that pass.
+- **A first-version data file:** a real file written by the first version's own code (finished matches, a match under way, a private note, a forfeit and three screens) is upgraded in the test suite and checked afterwards: nothing lost, the same scores, the match under way still scorable, and each screen still on its ring. It was not also done by hand through the browser.
+
+**Checked in the first version, and not gone through by hand again:**
+
+- **Unit tests** of the scoring function under three differently configured rule sets, the three recording levels, the clock and its adjustments, match endings, the offline queue, the address that receives entries, the people import, rule set files, sign-in tokens and first start. These still run and pass.
 - **By hand in a Chromium browser** at 1280 by 800: setup, sign-in, the desk, pasting people in and saving after the preview, entering the event code (wrong, then right) and choosing a ring, scoring by points and by category, adding detail, an afterblow, a penalty, undo, a medical hold, a match ended because a fighter could not continue (with a private note), a forfeit, adjusting the clock, finishing a match, changing what a division records, and the scoreboard following along and showing the winner.
 - **A dropped connection:** the server was stopped while the scorekeeper page was open. The page showed Offline, kept its clock running and took an entry. When the server came back the entry arrived once.
 - **The backup download** returned a complete data file (checked by request, not by clicking the button).
@@ -217,13 +305,19 @@ This version was checked on one Windows 11 laptop. Nothing below has been tried 
 
 **Not checked:**
 
-- **Firefox.** Only a Chromium browser was used.
+- **Firefox.** Only a Chromium browser was used. The overview sizes its type from each panel's own size (CSS container query units), which Firefox has supported since version 110 and Chrome since 105, but it has not been looked at in Firefox.
+- **Three separate devices.** Three rings were scored from three tabs of one browser on one computer, which share one sign-in. Three ring stations, each with its own, are covered by the unit tests and the scripted pass only.
+- **A real TV across a real hall**, for whether the overview's type is large enough, and a real phone for the live page. Both were looked at in a browser window set to the right size.
+- **The overview left open all day.** It was watched for some minutes, through two stops of the server. Nothing was measured over hours.
+- **Many phones at once** on the live page. The sharing of one reading between many requests is tested, but no load was put on it.
+- **Five to eight rings** on the overview's grid were not looked at one by one (four, nine and ten were).
 - **A real touchscreen**, a Raspberry Pi as a ring station, and one Pi driving two screens.
 - **A Raspberry Pi as the server.**
 - **A TV as a second screen:** the button that opens the scoreboard in a new window and the Full screen button are there, but dragging the window to a second screen and going full screen were not exercised.
 - **Some buttons were not clicked by hand**, though most of the logic behind them is covered by the unit tests: Double, Ring-out and No exchange on the scorekeeper, recording by target as a division's setting, Reopen on the desk, importing people from a file (pasting was tried), exporting and importing a rule set, adding a match or a division by hand, and removing a screen.
 - **A real Wi-Fi drop.** The dropped connection was imitated by stopping the server.
-- **More than one ring at once**, and a full day of matches.
+- **A full day of matches.**
+- **The arm64 image** (the kind a Raspberry Pi 5 uses) was not built again for this version.
 - **Linux and macOS** as the computer running Docker.
 
 ## For people changing the code
@@ -241,6 +335,10 @@ npm run lint
 - **Scoring** is a pure function: [`src/lib/scoring/score.ts`](src/lib/scoring/score.ts). It runs on the server and in the browser.
 - **The rule set format**, with a label and description for every setting, is in [`src/lib/scoring/ruleset-schema.ts`](src/lib/scoring/ruleset-schema.ts).
 - **The offline queue** is [`src/lib/offline-queue.ts`](src/lib/offline-queue.ts), and the server side that receives it is [`src/lib/server/receive.ts`](src/lib/server/receive.ts).
+- **Which match a ring is on**, including passing over a match whose fighter is busy, is one small function used by the server and the scorekeeper page alike: [`src/lib/queue.ts`](src/lib/queue.ts).
+- **What the public may see** is decided in one place, field by field: [`src/lib/server/public-state.ts`](src/lib/server/public-state.ts), served at `/api/live`. Its shape is in [`src/lib/public-types.ts`](src/lib/public-types.ts). Add nothing private there.
+- **The overview's layout, page rotation and announcements** are plain functions in [`src/lib/overview.ts`](src/lib/overview.ts). A new kind of page (a pool table, a bracket) is a new entry in `PAGE_MAKERS` there and a way to draw it in [`src/components/overview/Overview.tsx`](src/components/overview/Overview.tsx).
+- **Find a fighter** is [`src/lib/live-view.ts`](src/lib/live-view.ts).
 - **The data model** is [`prisma/schema.prisma`](prisma/schema.prisma). The app applies the files in `prisma/migrations` itself when it starts. After changing the schema, run `npx prisma migrate dev --name what_changed` to write a new one.
 
 If the development server ever reloads a page over and over, stop it, delete the `.next/dev` folder and start it again. This was seen after the development server was killed while it was running, and went away with a fresh `.next/dev`. The built app (`npm start` or Docker) is not affected.

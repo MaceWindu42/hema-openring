@@ -278,12 +278,14 @@ function RingScreens({ data, act, busy, origin, local }: SectionProps & { origin
                   <p className="w-28 text-soft">{status.waiting === 1 ? "1 waiting" : `${status.waiting} waiting`}</p>
                 </>
               )}
-              <a className="btn btn-small" href={`/start?ring=${number}`} target="_blank" rel="noreferrer">
-                Scorekeeper on this computer
-              </a>
-              <a className="btn btn-small" href={`/ring/${number}/board`} target="_blank" rel="noreferrer">
-                Scoreboard
-              </a>
+              <div className="flex w-full flex-wrap gap-2">
+                <a className="btn btn-small" href={`/start?ring=${number}`} target="_blank" rel="noreferrer">
+                  Scorekeeper on this computer
+                </a>
+                <a className="btn btn-small" href={`/ring/${number}/board`} target="_blank" rel="noreferrer">
+                  Scoreboard
+                </a>
+              </div>
             </div>
           );
         })}

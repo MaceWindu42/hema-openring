@@ -159,7 +159,10 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
 
 // A hall full of phones asks for this every few seconds. The picture is read
 // from the data file at most once in this time and handed to everyone who
-// asks meanwhile, so fifty phones cost the server the same as one.
+// asks meanwhile, so fifty phones cost the server the same as one. It is
+// also made afresh straight after a score or the desk changes something
+// (see forgetPublicBody), so the screens are never behind by more than the
+// time it takes them to ask.
 export const PUBLIC_CACHE_MS = 1000;
 
 export interface PublicBody {
@@ -205,7 +208,8 @@ export async function publicBody(db: Db, now = Date.now()): Promise<PublicBody |
   return store.pending;
 }
 
-// Forgets the kept picture. For tests.
+// Forgets the kept picture, so the next screen to ask gets a fresh one.
+// Called whenever a score is recorded or the desk changes something.
 export function forgetPublicBody(): void {
   holder.__publicState = { kept: null, pending: null };
 }

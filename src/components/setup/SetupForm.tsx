@@ -122,7 +122,7 @@ export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
           <span>
             <span className="font-semibold">Load a made-up tournament so I can try it straight away.</span>
             <span className="block text-soft">
-              Adds eight invented fighters and four matches on ring 1. One button on the desk clears it again. Untick this if you
+              Adds twelve invented fighters and matches on three rings. One button on the desk clears it again. Untick this if you
               are setting up a real event.
             </span>
           </span>

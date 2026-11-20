@@ -76,8 +76,10 @@ export type OverviewPage =
   | { kind: "upNext"; key: string; rings: UpNextRing[] };
 
 // How many matches the "Up next" page lists for each ring, and how many
-// rings it shows at once.
+// rings it shows at once. With more than three rings on the page the panels
+// are short, so each lists one match fewer to keep the type large.
 export const UP_NEXT_PER_RING = 4;
+export const UP_NEXT_PER_RING_CROWDED = 3;
 export const UP_NEXT_RINGS = 6;
 
 type PageMaker = (state: PublicState, now: number) => OverviewPage[];
@@ -90,19 +92,19 @@ const ringPages: PageMaker = (state, now) =>
     layout: chooseLayout(rings.length),
   }));
 
-export function upNextFor(ring: PublicRing): UpNextRing {
+export function upNextFor(ring: PublicRing, limit = UP_NEXT_PER_RING): UpNextRing {
   const toCome: (PublicWaiting | PublicCurrent)[] = [];
   if (ring.current && !ring.current.started) toCome.push(ring.current);
   toCome.push(...ring.waiting);
-  return { number: ring.number, matches: toCome.slice(0, UP_NEXT_PER_RING), more: Math.max(0, toCome.length - UP_NEXT_PER_RING) };
+  return { number: ring.number, matches: toCome.slice(0, limit), more: Math.max(0, toCome.length - limit) };
 }
 
 const upNextPages: PageMaker = (state) => {
-  const rings = state.rings.map(upNextFor).filter((ring) => ring.matches.length > 0);
+  const rings = state.rings.filter((ring) => upNextFor(ring).matches.length > 0);
   return intoPages(rings, UP_NEXT_RINGS).map((group) => ({
     kind: "upNext",
     key: `next-${group.map((ring) => ring.number).join("-")}`,
-    rings: group,
+    rings: group.map((ring) => upNextFor(ring, group.length > 3 ? UP_NEXT_PER_RING_CROWDED : UP_NEXT_PER_RING)),
   }));
 };
 

@@ -98,7 +98,7 @@ export function Overview() {
         )}
       </header>
 
-      <main key={page?.key ?? "empty"} className="ov-page flex min-h-0 flex-1 flex-col p-[1vw]">
+      <main className="flex min-h-0 flex-1 flex-col p-[1vw]">
         {!page && (
           <div className="m-auto text-center">
             <p className="text-[clamp(2rem,6vw,6rem)] font-bold">No matches are on or waiting</p>
@@ -175,11 +175,11 @@ function LiveScore({ match, serverNow }: { match: PublicCurrent; serverNow: numb
   return (
     <div className="ov-fighters min-h-0 flex-1">
       <ScoreBlock side="red" fighter={match.red} score={match.score.red} />
-      <div className="flex flex-col items-center justify-center text-center">
+      <div className="ov-mid flex flex-col items-center justify-center text-center">
         <p className={`ov-clock digits font-black leading-none ${shown.timeUp ? "text-accent" : ""}`}>{formatClock(shown.ms)}</p>
         <p
-          className={`ov-s mt-[0.3em] rounded-full px-[0.8em] py-[0.1em] font-bold ${
-            paused || match.finishText ? "bg-accent text-black" : match.clock.running ? "bg-good text-black" : "bg-raised text-white"
+          className={`ov-s mt-[0.3em] rounded-[0.7em] px-[0.7em] py-[0.15em] font-bold leading-[1.15] ${
+            paused || match.finishText || shown.timeUp ? "bg-accent text-black" : match.clock.running ? "bg-good text-black" : "bg-raised text-white"
           }`}
         >
           {label}
@@ -193,7 +193,7 @@ function LiveScore({ match, serverNow }: { match: PublicCurrent; serverNow: numb
 function ScoreBlock({ side, fighter, score }: { side: "red" | "blue"; fighter: PublicFighter; score: number }) {
   return (
     <div className={`ov-block flex min-h-0 min-w-0 flex-col items-center justify-center overflow-hidden text-center ${side === "red" ? "bg-red" : "bg-blue"}`}>
-      <p className="ov-l line-clamp-2 max-w-full break-words font-bold leading-[1.05]">{fighter.name}</p>
+      <p className="ov-l line-clamp-2 max-w-full break-words font-bold leading-[1.2]">{fighter.name}</p>
       <p className="ov-s max-w-full truncate">{fighter.club}</p>
       <p className="ov-xl digits font-black leading-[0.95]">{score}</p>
     </div>
@@ -253,7 +253,7 @@ function LastResult({ result }: { result: PublicResult }) {
 function NameBlock({ side, fighter, called }: { side: "red" | "blue"; fighter: PublicFighter; called: boolean }) {
   return (
     <div className={`ov-block flex min-w-0 flex-col justify-center overflow-hidden ${side === "red" ? "bg-red" : "bg-blue"} ${called ? "outline-accent ov-called" : ""}`}>
-      <p className="ov-m line-clamp-2 break-words font-bold leading-[1.05]">{fighter.name}</p>
+      <p className="ov-l line-clamp-2 break-words font-bold leading-[1.2]">{fighter.name}</p>
       <p className="ov-s truncate">{fighter.club}</p>
     </div>
   );
@@ -276,6 +276,8 @@ function CallLine({ call, ringNumber, serverNow }: { call: CallInfo; ringNumber:
 function UpNextPage({ rings }: { rings: UpNextRing[] }) {
   const columns = rings.length <= 3 ? rings.length : rings.length === 4 ? 2 : 3;
   const rows = Math.ceil(rings.length / columns);
+  // The most matches any ring lists, which sets the type size for them all.
+  const lines = Math.max(2, ...rings.map((ring) => ring.matches.length));
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[1vh]">
       <p className="text-[clamp(1.2rem,min(3.4vw,5.5vh),4rem)] font-black leading-none text-accent">Up next</p>
@@ -285,16 +287,19 @@ function UpNextPage({ rings }: { rings: UpNextRing[] }) {
       >
         {rings.map((ring) => (
           <section key={ring.number} className="ov-panel min-h-0 min-w-0 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel" aria-label={`Up next on ring ${ring.number}`}>
-            <div className="ov-inner ov-list flex h-full flex-col">
+            <div className="ov-inner ov-list flex h-full flex-col" style={{ "--ov-rows": lines } as React.CSSProperties}>
               <p className="ov-l font-black leading-none">Ring {ring.number}</p>
               <ol className="flex min-h-0 flex-1 flex-col justify-around">
                 {ring.matches.map((match, position) => (
-                  <li key={match.id} className="flex min-w-0 items-baseline gap-[0.5em]">
-                    <span className="ov-m digits w-[1.2em] shrink-0 text-soft">{position + 1}</span>
+                  <li key={match.id} className="flex min-w-0 items-start gap-[0.4em]">
+                    <span className="ov-m digits w-[1.1em] shrink-0 leading-[1.2] text-soft">{position + 1}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="ov-m block truncate font-bold leading-tight">
+                      <span className="ov-m block truncate font-bold leading-[1.2]">
                         <span className="ov-dot bg-red" />
-                        {match.red.name} <span className="font-normal text-soft">against</span> <span className="ov-dot bg-blue" />
+                        {match.red.name}
+                      </span>
+                      <span className="ov-m block truncate font-bold leading-[1.2]">
+                        <span className="ov-dot bg-blue" />
                         {match.blue.name}
                       </span>
                       <span className="ov-s block truncate text-soft">
@@ -322,21 +327,19 @@ function AnnouncementBar({ announcement, serverNow }: { announcement: Announceme
   if (announcement.kind === "finalCall") {
     const left = announcement.endsAt === null ? null : Math.max(0, announcement.endsAt - serverNow);
     return (
-      <div key={announcement.key} className="ov-announce flex items-center justify-center gap-[3vw] bg-accent px-[2vw] py-[1.5vh] text-black" role="status">
-        <p className="min-w-0 text-center text-[clamp(1.4rem,min(5vw,9vh),7rem)] font-black leading-[1.05]">
+      <div className="flex items-center justify-center gap-[3vw] bg-accent px-[2vw] py-[1.2vh] text-black" role="status">
+        <p className="min-w-0 text-center text-[clamp(1.4rem,min(4.2vw,8vh),6rem)] font-black leading-[1.1]">
           {finalCallText(announcement.name, announcement.ringNumber)}
         </p>
-        {left !== null && (
-          <p className="digits shrink-0 text-[clamp(1.4rem,min(5vw,9vh),7rem)] font-black leading-none">{left > 0 ? formatClock(left + 999) : "Time is up"}</p>
-        )}
+        {left !== null && <p className="digits shrink-0 text-[clamp(1.4rem,min(4.2vw,8vh),6rem)] font-black leading-none">{formatClock(left + 999)}</p>}
       </div>
     );
   }
   const { result } = announcement;
   const tone = result.reason === "forfeit" ? "bg-raised" : result.winner === "red" ? "bg-red" : result.winner === "blue" ? "bg-blue" : "bg-raised";
   return (
-    <div key={announcement.key} className={`ov-announce flex items-center justify-center px-[2vw] py-[1.5vh] ${tone}`} role="status">
-      <p className="min-w-0 text-center text-[clamp(1.4rem,min(4.6vw,8vh),6.5rem)] font-black leading-[1.05]">
+    <div className={`flex items-center justify-center px-[2vw] py-[1.2vh] ${tone}`} role="status">
+      <p className="min-w-0 text-center text-[clamp(1.4rem,min(4.2vw,8vh),6rem)] font-black leading-[1.1]">
         Ring {announcement.ringNumber}: {resultLine(result)}
       </p>
     </div>

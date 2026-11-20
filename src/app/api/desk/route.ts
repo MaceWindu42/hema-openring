@@ -24,6 +24,7 @@ import {
 } from "@/lib/server/desk";
 import { HttpError, assertSameOrigin, ok, route } from "@/lib/server/http";
 import { addPerson, applyImport, describeImport, previewImport, removePerson } from "@/lib/server/people";
+import { forgetPublicBody } from "@/lib/server/public-state";
 import type { ImportPlan } from "@/lib/contestants";
 
 const id = z.string().min(1).max(64);
@@ -179,5 +180,8 @@ export const POST = route(async (request) => {
       message = "The made-up tournament has been cleared.";
       break;
   }
+  // The overview and the live page should see the change the next time
+  // they ask.
+  forgetPublicBody();
   return ok({ message, plan, data: await loadDeskData(db, organiser.name) });
 });

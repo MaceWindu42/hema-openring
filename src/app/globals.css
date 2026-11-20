@@ -208,12 +208,19 @@ body {
   .ov-next-pair {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
+  /* The clock's column keeps one width whatever the words under it say, so
+     the two fighters' blocks do not change size as a match goes on. */
+  .ov-mid {
+    width: calc(var(--ov-clock) * 2.5);
+  }
 }
-/* A list of matches (the "Up next" page) wants more, smaller lines. */
+/* A list of matches (the "Up next" page). Each match has a line for red, a
+   line for blue and a small line underneath, so the type is as large as the
+   number of matches listed (--ov-rows, set by the page) leaves room for. */
 .ov-inner.ov-list {
   --ov-l: min(9cqh, 9cqw);
-  --ov-m: min(5.6cqh, 4.6cqw);
-  --ov-s: min(4cqh, 3.3cqw);
+  --ov-m: min(calc(72cqh / (var(--ov-rows, 4) * 2.9)), 6.4cqw);
+  --ov-s: calc(var(--ov-m) * 0.55);
 }
 .ov-xl {
   font-size: var(--ov-xl);
@@ -247,24 +254,9 @@ body {
   vertical-align: baseline;
 }
 
-/* A new page or announcement fades in. Nothing more. */
-@keyframes ov-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-.ov-page {
-  animation: ov-in 0.5s ease-out both;
-}
-.ov-announce {
-  animation: ov-in 0.4s ease-out both;
-}
-@media (prefers-reduced-motion: reduce) {
-  .ov-page,
-  .ov-announce {
-    animation: none;
-  }
-}
+/*
+  Pages and announcements on the overview change with a plain cut. There is
+  deliberately no fade: a fade starts from nothing, and a screen whose browser
+  is slow to draw (or has been put in the background) would sit dim or blank
+  until it caught up.
+*/

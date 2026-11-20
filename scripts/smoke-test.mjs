@@ -1,7 +1,10 @@
 // A scripted pass through a running copy of the app, the way browsers would
-// use it: first-run setup, a ring device entering the event code, a match
+// use it: first-run setup, ring devices entering the event code, a match
 // scored with the same batch sent twice (as after a dropped connection), a
-// clock adjustment, the result, and what the scoreboard is told.
+// clock adjustment, the result, and what the scoreboard is told. Then several
+// rings at once: a second ring scoring at the same time, a match passed over
+// because its fighter is busy, the overview and live page data, a final call
+// for a missing fighter, and moving matches from the desk.
 //
 // Run it only against a freshly started server with an EMPTY data folder:
 // it sets the event up and then changes the event code. Never point it at a
@@ -14,10 +17,15 @@ const origin = new URL(base).origin;
 
 function jar() {
   let cookie = "";
-  return async (path, body) => {
+  return async (path, body, extraHeaders = {}) => {
     const response = await fetch(base + path, {
       method: body === undefined ? "GET" : "POST",
-      headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), Origin: origin, ...(cookie ? { Cookie: cookie } : {}) },
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        Origin: origin,
+        ...(cookie ? { Cookie: cookie } : {}),
+        ...extraHeaders,
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: "manual",
     });
@@ -30,7 +38,7 @@ function jar() {
     } catch {
       json = text.slice(0, 80);
     }
-    return { status: response.status, json, location: response.headers.get("location") };
+    return { status: response.status, json, text, location: response.headers.get("location"), headers: response.headers };
   };
 }
 
@@ -41,10 +49,18 @@ const check = (label, ok, detail = "") => {
 
 const organiser = jar();
 const device = jar();
+const deviceTwo = jar();
 const stranger = jar();
+
+// ---------------------------------------------------------------------------
+// Setup and who may do what
+// ---------------------------------------------------------------------------
 
 let r = await stranger("/");
 check("a fresh server sends you to the setup page", r.status === 307 && (r.location ?? "").endsWith("/setup"), `${r.status} ${r.location}`);
+
+r = await stranger("/api/live");
+check("the public address says so before the event is set up", r.status === 409, r.json.error);
 
 r = await organiser("/api/setup", { eventName: "Scripted Open", organiserName: "organiser", password: "smoke-test-only-password", eventCode: "E2E777", loadDemo: true });
 check("setup works once", r.status === 200);
@@ -52,11 +68,16 @@ r = await stranger("/api/setup", { eventName: "Again", organiserName: "x", passw
 check("setup is refused a second time", r.status === 409, r.json.error);
 
 r = await organiser("/api/desk", { action: "loadDemo" });
-const matchesAfterSecondLoad = r.json.data.rings[0].matches.length;
-check("loading the made-up tournament twice adds nothing", matchesAfterSecondLoad === 4, `${matchesAfterSecondLoad} matches`);
+const perRing = r.json.data.rings.map((ring) => ring.matches.length);
+check("the made-up tournament is spread over three rings", r.json.data.tournament.ringCount === 3 && perRing.join(",") === "4,4,3", perRing.join(","));
+check("loading the made-up tournament twice adds nothing", r.json.data.fighters.length === 12 && perRing.reduce((a, b) => a + b, 0) === 11, `${r.json.data.fighters.length} fighters`);
+const inTwo = r.json.data.fighters.filter((fighter) => fighter.divisions.length === 2).map((fighter) => fighter.name);
+check("at least one invented fighter is entered in two divisions", inTwo.length >= 1, inTwo.join(", "));
 
 r = await stranger("/api/desk");
 check("the desk needs the organiser sign-in", r.status === 401);
+r = await stranger("/api/desk", { action: "moveMatch", matchId: "demo-match-2", ringNumber: 2 });
+check("moving a match needs the organiser sign-in", r.status === 401);
 r = await stranger("/api/rings/1/exchanges", { sentAt: Date.now(), entries: [] });
 check("scoring needs a device that entered the code", r.status === 401, r.json.error);
 r = await stranger("/api/device/register", { code: "WRONG1" });
@@ -73,10 +94,16 @@ r = await stranger("/api/rings/1/board");
 check("the scoreboard is open to anyone, and shows the ring number just after the claim", r.status === 200 && r.json.splashUntil > r.json.serverNow);
 check("before the match it shows who is up", r.json.current.started === false && r.json.current.red.name === "Aldous Venn");
 
+// ---------------------------------------------------------------------------
+// One ring, start to finish
+// ---------------------------------------------------------------------------
+
 let n = 0;
 const id = () => `e2e-entry-${String(++n).padStart(4, "0")}`;
 const now = Date.now();
-const e = (kind, extra = {}) => ({ id: id(), matchId: "demo-match-1", kind, clockMs: 0, createdAt: now, ...extra });
+const on = (matchId) => (kind, extra = {}) => ({ id: id(), matchId, kind, clockMs: 0, createdAt: now, ...extra });
+const e = on("demo-match-1");
+const PRIVATE_REASON = "smoke-private-penalty-reason";
 const firstBatch = [
   e("clock_start"),
   e("hit", { side: "red", categoryId: "high", clockMs: 8000 }),
@@ -90,7 +117,7 @@ check("a batch of entries is stored", r.status === 200 && r.json.results.every((
 const secondBatch = [
   ...firstBatch,
   e("hit", { side: "red", categoryId: "high", clockMs: 30000, afterblow: { categoryId: "low" } }),
-  e("penalty", { side: "blue", typeId: "penalty", clockMs: 33000 }),
+  e("penalty", { side: "blue", typeId: "penalty", clockMs: 33000, reason: PRIVATE_REASON }),
   e("hit", { side: "red", categoryId: "low", clockMs: 40000 }),
 ];
 const mistake = secondBatch[secondBatch.length - 1];
@@ -109,6 +136,69 @@ check("penalties are counted", r.json.current.penalties.blue.calls === 1 && r.js
 r = await device("/api/rings/1/exchanges", { sentAt: now, entries: [e("undo", { undoesId: mistake.id, clockMs: 41000 })] });
 r = await stranger("/api/rings/1/board");
 check("undo takes the last exchange back", r.json.current.score.red === 4 && r.json.current.lastExchange === "Penalty against Blue: warning", r.json.current.lastExchange);
+
+// ---------------------------------------------------------------------------
+// A second ring at the same time, and the busy rule
+// ---------------------------------------------------------------------------
+
+r = await deviceTwo("/api/device/register", { code: "E2E777" });
+r = await deviceTwo("/api/device/claim", { role: "ring", ringNumber: 2 });
+check("a second device claims ring 2", r.status === 200 && r.json.ringNumber === 2);
+r = await deviceTwo("/api/rings/1/score");
+check("ring 2's device cannot read or score ring 1", r.status === 403, r.json.error);
+r = await device("/api/rings/2/exchanges", { sentAt: now, entries: [on("demo-match-6")("clock_start")] });
+check("ring 1's device cannot score ring 2", r.status === 403, r.json.error);
+
+r = await deviceTwo("/api/rings/2/score");
+const ringTwoFirst = r.json.matches[0];
+check(
+  "ring 2 is told who it is waiting for: its first match needs a fighter who is on ring 1",
+  ringTwoFirst.id === "demo-match-5" && ringTwoFirst.busy?.name === "Marit Solberg" && ringTwoFirst.busy?.ringNumber === 1,
+  JSON.stringify(ringTwoFirst.busy),
+);
+r = await deviceTwo("/api/rings/2/exchanges", { sentAt: now, entries: [on("demo-match-5")("clock_start")] });
+check("that match cannot be started while she is fighting on ring 1", r.json.results[0].status === "rejected", r.json.results[0].reason);
+
+const f = on("demo-match-6");
+r = await deviceTwo("/api/rings/2/exchanges", { sentAt: now, entries: [f("clock_start"), f("hit", { side: "blue", categoryId: "high", clockMs: 4000 })] });
+check("ring 2 scores the next match that can start instead", r.json.results.every((v) => v.status === "accepted"));
+r = await stranger("/api/rings/2/board");
+check(
+  "ring 2's scoreboard shows its own match, and ring 1's is untouched",
+  r.json.current.id === "demo-match-6" && r.json.current.score.blue === 3 && r.json.waitingFor === null,
+  `${r.json.current.id} ${JSON.stringify(r.json.current.score)}`,
+);
+r = await stranger("/api/rings/1/board");
+check("ring 1 still shows Red 4, Blue 4", r.json.current.id === "demo-match-1" && r.json.current.score.red === 4 && r.json.current.score.blue === 4);
+
+// ---------------------------------------------------------------------------
+// The overview and live page data
+// ---------------------------------------------------------------------------
+
+r = await stranger("/api/live");
+const live = r.json;
+const etag = r.headers.get("etag");
+check("the overview and live page data is open to anyone", r.status === 200 && live.rings.length === 3 && live.tournamentName === "Scripted Open");
+check(
+  "it has both rings' matches and scores at once",
+  live.rings[0].current.id === "demo-match-1" && live.rings[0].current.score.red === 4 && live.rings[1].current.id === "demo-match-6" && live.rings[1].current.score.blue === 3,
+);
+check("it says whether each clock is running", live.rings[0].current.clock.running === true && live.rings[1].current.clock.running === true);
+check("it says which rings' scorekeepers are connected", live.rings[0].connected === true && live.rings[1].connected === true && live.rings[2].connected === null, live.rings.map((ring) => ring.connected).join(","));
+check(
+  "the skipped match keeps its place on ring 2, with the reason",
+  live.rings[1].waiting[0].id === "demo-match-5" && live.rings[1].waiting[0].waitingFor === "Waiting for Marit Solberg, fighting on ring 1",
+  live.rings[1].waiting[0].waitingFor,
+);
+check("ring 3 shows who is next", live.rings[2].current.started === false && live.rings[2].current.red.name === "Kaveh Darzi");
+check("it carries the page time set on the desk", live.pageSeconds === 12);
+check("it never carries a penalty's private reason", !r.text.includes(PRIVATE_REASON) && !r.text.includes("reason\":\"smoke"));
+r = await stranger("/api/live", undefined, { "If-None-Match": etag });
+check("a screen that already has the picture is told nothing is new", r.status === 304 && r.text === "" && Number(r.headers.get("x-server-time")) > 0, `${r.status}`);
+
+// ---------------------------------------------------------------------------
+// Ring 1 finishes, and the skipped match comes back on ring 2
+// ---------------------------------------------------------------------------
 
 r = await device("/api/rings/1/exchanges", {
   sentAt: now,
@@ -132,15 +222,118 @@ check(
 r = await device("/api/rings/1/exchanges", { sentAt: now, entries: [{ ...e("hit", { side: "blue", categoryId: "high" }) }] });
 check("nothing more is accepted for a confirmed match", r.json.results[0].status === "rejected", r.json.results[0].reason);
 
+r = await deviceTwo("/api/rings/2/exchanges", { sentAt: now, entries: [f("result", { clockMs: 9000 })] });
+check(
+  "once both fighters are free, ring 2 goes back to the match it passed over",
+  r.json.snapshot.matches[0].id === "demo-match-5" && !r.json.snapshot.matches[0].busy,
+  r.json.snapshot.matches[0].id,
+);
+
+r = await stranger("/api/live");
+check(
+  "finished matches are listed with their scores",
+  r.json.finished.length === 2 && r.json.finished.some((item) => item.id === "demo-match-1" && item.score.red === 7 && item.ringNumber === 1),
+  r.json.finished.map((item) => `${item.id} ${item.score.red}-${item.score.blue}`).join(", "),
+);
+
+// ---------------------------------------------------------------------------
+// A final call on ring 3
+// ---------------------------------------------------------------------------
+
+r = await deviceTwo("/api/device/claim", { role: "ring", ringNumber: 3, keepOthers: true });
+check("one computer can score a second ring in another window", r.status === 200);
+r = await deviceTwo("/api/rings/2/score");
+const stillTwo = r.status === 200;
+r = await deviceTwo("/api/rings/3/score");
+check("and keeps the ring it already had", stillTwo && r.status === 200 && r.json.matches[0].id === "demo-match-9");
+
+const g = on("demo-match-9");
+const call = g("call_start", { side: "red" });
+r = await deviceTwo("/api/rings/3/exchanges", { sentAt: now, entries: [call] });
+check("tapping Not here starts a final call", r.json.results[0].status === "accepted", r.json.results[0].reason ?? "");
+r = await stranger("/api/live");
+const called = r.json.rings[2].current;
+check(
+  "the call shows on the overview and live page data, with its length",
+  called.call?.name === "Kaveh Darzi" && called.call.endsAt - called.call.startedAt === 60000 && called.started === false,
+  JSON.stringify(called.call),
+);
+r = await stranger("/api/rings/3/board");
+check("and on the ring's own scoreboard", r.json.current.call?.name === "Kaveh Darzi" && r.json.current.started === false);
+r = await organiser("/api/desk");
+check("and on the desk", r.json.rings[2].matches[0].call === "Final call for Kaveh Darzi", r.json.rings[2].matches[0].call);
+
+r = await deviceTwo("/api/rings/3/exchanges", { sentAt: now, entries: [call] });
+check("the call is not counted twice if it is sent again", r.json.results[0].status === "duplicate");
+r = await deviceTwo("/api/rings/3/exchanges", { sentAt: now, entries: [g("result", { ending: "forfeit", side: "red" })] });
+check("the forfeit is refused until the call has run out", r.json.results[0].status === "rejected", r.json.results[0].reason);
+r = await stranger("/api/rings/3/board");
+check("the match is still undecided: a forfeit is never automatic", r.json.current.id === "demo-match-9" && r.json.lastResult === null);
+
+r = await deviceTwo("/api/rings/3/exchanges", { sentAt: now, entries: [g("call_end")] });
+r = await stranger("/api/live");
+check("the call can be cancelled when the fighter arrives", r.json.rings[2].current.call === null);
+
+// A call that began 61 seconds ago has run out. The scorekeeper confirms.
+r = await deviceTwo("/api/rings/3/exchanges", {
+  sentAt: now,
+  entries: [{ ...g("call_start", { side: "blue" }), createdAt: now - 61000 }, g("result", { ending: "forfeit", side: "blue" })],
+});
+check("when the call has run out, the scorekeeper can confirm the forfeit", r.json.results.every((v) => v.status === "accepted"), r.json.results.map((v) => v.reason ?? v.status).join(" | "));
+r = await stranger("/api/live");
+const forfeit = r.json.finished.find((item) => item.id === "demo-match-9");
+check("the opponent is given the win by forfeit", forfeit?.winner === "red" && forfeit.reason === "forfeit" && forfeit.text === "Kaveh Darzi (Red) won by forfeit", forfeit?.text);
+check("ring 3 moves on to its next match", r.json.rings[2].current.id === "demo-match-10", r.json.rings[2].current?.id);
+
+// ---------------------------------------------------------------------------
+// The desk
+// ---------------------------------------------------------------------------
+
 r = await organiser("/api/desk");
 const finished = r.json.rings[0].matches[0];
 check("the desk shows how it ended", finished.status === "finished" && finished.ending.includes("Time is up"), finished.ending);
-check("the desk lists the device as connected on ring 1", r.json.devices.length === 1 && r.json.devices[0].connected && r.json.devices[0].ringNumber === 1);
+const screens = r.json.devices.map((item) => item.ringNumbers.join("+")).sort().join(" ");
+check("the desk lists both devices and the rings they hold", r.json.devices.length === 2 && screens === "1 2+3" && r.json.devices.every((item) => item.connected), screens);
+check(
+  "each ring has a status row: screens, the match on now or next, and how many are waiting",
+  r.json.rings[0].status.connectedScreens === 1 && r.json.rings[0].status.next === "Tobias Achterberg against Ines Carvalho" && r.json.rings[0].status.waiting === 3,
+  JSON.stringify(r.json.rings[0].status),
+);
+
+r = await organiser("/api/desk", { action: "shiftMatch", matchId: "demo-match-4", direction: "up" });
+check(
+  "a waiting match can be moved up its ring's list",
+  r.status === 200 && r.json.data.rings[0].matches.map((match) => match.id).join(",") === "demo-match-1,demo-match-2,demo-match-4,demo-match-3",
+  r.json.data?.rings[0].matches.map((match) => match.id).join(","),
+);
+r = await organiser("/api/desk", { action: "moveMatch", matchId: "demo-match-3", ringNumber: 2 });
+const ringTwoIds = r.json.data?.rings[1].matches.map((match) => match.id) ?? [];
+check("a waiting match can be moved to another ring", r.status === 200 && ringTwoIds[ringTwoIds.length - 1] === "demo-match-3", ringTwoIds.join(","));
+r = await deviceTwo("/api/rings/2/score");
+check("and it turns up on that ring's scorekeeper", r.json.matches.some((match) => match.id === "demo-match-3"));
+
+r = await device("/api/rings/1/exchanges", { sentAt: now, entries: [on("demo-match-2")("clock_start")] });
+r = await organiser("/api/desk", { action: "moveMatch", matchId: "demo-match-2", ringNumber: 3 });
+check("a match that is on now cannot be moved", r.status === 409, r.json.error);
+
+r = await organiser("/api/desk", { action: "updateSettings", overviewPageSeconds: 20 });
+r = await stranger("/api/live");
+check("the overview's page time is a setting on the desk", r.json.pageSeconds === 20, `${r.json.pageSeconds}`);
+
+for (const page of ["/overview", "/live"]) {
+  r = await stranger(page);
+  check(`${page} opens with no sign-in`, r.status === 200 && r.text.includes("<html"), `${r.status}`);
+}
 
 r = await organiser("/api/desk", { action: "updateSettings", eventCode: "NEWCODE9" });
 r = await device("/api/rings/1/score");
-check("changing the event code signs every device out", r.status === 401, r.json.error);
+const outOne = r.status;
+r = await deviceTwo("/api/rings/3/score");
+check("changing the event code signs every device out of every ring", outOne === 401 && r.status === 401, r.json.error);
 
 r = await organiser("/api/desk", { action: "clearDemo" });
-check("the made-up tournament clears completely", r.json.data.fighters.length === 0 && r.json.data.rings[0].matches.length === 0 && r.json.data.demoLoaded === false);
+check(
+  "the made-up tournament clears completely",
+  r.json.data.fighters.length === 0 && r.json.data.rings.every((ring) => ring.matches.length === 0) && r.json.data.demoLoaded === false,
+);
 console.log(process.exitCode ? "\nSome checks failed." : "\nAll checks passed.");

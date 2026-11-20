@@ -21,6 +21,7 @@ import {
   OPEN_CALL_MS,
   RESULT_LINGER_MS,
   UP_NEXT_PER_RING,
+  UP_NEXT_PER_RING_CROWDED,
   WINNER_ANNOUNCE_MS,
   announcementAt,
   announcementsAt,
@@ -153,6 +154,20 @@ describe("the page rotation", () => {
     const next = upNextFor(many);
     expect(next.matches).toHaveLength(UP_NEXT_PER_RING);
     expect(next.more).toBe(9 - UP_NEXT_PER_RING);
+  });
+
+  it("lists one match fewer for each ring when more than three rings share the page", () => {
+    const long = (number: number) => ring(number, { waiting: Array.from({ length: 6 }, (_, index) => waiting(`w${number}-${index}`, VENN, SOLBERG)) });
+    const three = buildPages(publicState([long(1), long(2), long(3)]), NOW).find((page) => page.kind === "upNext");
+    const five = buildPages(publicState([long(1), long(2), long(3), long(4), long(5)]), NOW).find((page) => page.kind === "upNext");
+    expect(three?.kind === "upNext" && three.rings.map((item) => [item.matches.length, item.more])).toEqual(Array(3).fill([UP_NEXT_PER_RING, 2]));
+    expect(five?.kind === "upNext" && five.rings.map((item) => [item.matches.length, item.more])).toEqual(Array(5).fill([UP_NEXT_PER_RING_CROWDED, 3]));
+  });
+
+  it("splits what is up next over more pages when more than six rings have matches waiting", () => {
+    const some = (number: number) => ring(number, { waiting: [waiting(`w${number}`, VENN, SOLBERG)] });
+    const pages = buildPages(publicState([1, 2, 3, 4, 5, 6, 7, 8].map(some)), NOW);
+    expect(pages.map((page) => (page.kind === "upNext" ? `next ${page.rings.length}` : `rings ${page.rings.length}`))).toEqual(["rings 8", "next 4", "next 4"]);
   });
 
   it("stays on each page for the time set on the desk, then moves on and comes round again", () => {

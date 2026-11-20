@@ -9,6 +9,10 @@
 - Screens must work at 1280 by 800 and at 375px wide with no sideways scrolling. Touch targets are at least 48px.
 - Exchanges are append-only. An undo is a new entry. Scores are worked out by `src/lib/scoring/score.ts`, never stored as totals.
 - A rule set is settings, not code. A new scoring style should be a new rule set file and, at most, a new setting in `src/lib/scoring/ruleset-schema.ts`.
+- What the public may see is decided in `src/lib/server/public-state.ts`, field by field. Never copy a database row into it, and never add a private note, a penalty or clock reason, or anything about a person beyond name and club. A test lists every field name it may contain.
+- Which match a ring is on is decided by `pickCurrent` in `src/lib/queue.ts`, for the server and the scorekeeper page alike. Do not work it out anywhere else.
+- A bundled rule set is never edited in place: change the file and raise its `version`.
+- Bash heredocs with apostrophes fail in Git Bash on Windows. Write files with an editor tool or a small script file.
 
 ## Next.js
 
