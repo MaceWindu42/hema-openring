@@ -10,6 +10,7 @@ import {
   VENN,
   bracketMatch,
   bracketOf,
+  doubleBracketOf,
   busyRing,
   current,
   division,
@@ -458,6 +459,47 @@ describe("pool tables and brackets in the rotation", () => {
     const state = withDivisions(division("d1", { pools: [pool(1, [VENN, SOLBERG, DARZI], { rows, done: 2 })] }));
     const page = buildPages(state, HERE).find((item) => item.kind === "pools");
     expect(page?.kind === "pools" && page.pools[0].rows).toEqual(rows);
+  });
+
+  it("shows a double elimination bracket of 8 as the winners bracket, the losers bracket and the grand final", () => {
+    expect(shape(bracketSections(doubleBracketOf(8)))).toEqual([
+      ["winners-whole", "winners bracket", 1, ["Winners quarter-finals: 0,1,2,3", "Winners semi-finals: 0,1", "Winners final: 0"], false],
+      ["losers-whole", "losers bracket", 1, ["Losers round 1: 0,1", "Losers round 2: 0,1", "Losers round 3: 0", "Losers final: 0"], false],
+      ["grand-final", "grand final", 1, ["Grand final: 0", "Grand final, second match: 0"], false],
+    ]);
+  });
+
+  it("cuts a big double elimination bracket over two rings into each ring's part of both brackets", () => {
+    const sections = bracketSections(doubleBracketOf(32, { rings: [1, 2], closingRing: 3 }));
+    expect(sections.map((section) => [section.key, section.label, section.ringNumber])).toEqual([
+      ["winners-ring-1-1", "winners bracket, ring 1, 1 of 2", 1],
+      ["winners-ring-1-2", "winners bracket, ring 1, 2 of 2", 1],
+      ["winners-ring-2-1", "winners bracket, ring 2, 1 of 2", 2],
+      ["winners-ring-2-2", "winners bracket, ring 2, 2 of 2", 2],
+      ["winners-closing", "winners bracket, closing rounds", 3],
+      ["losers-ring-1", "losers bracket, ring 1", 1],
+      ["losers-ring-2", "losers bracket, ring 2", 2],
+      ["losers-closing", "losers bracket, closing rounds", 3],
+      ["grand-final", "grand final", 3],
+    ]);
+    // Every match is on a page, and no page has more than four in a round.
+    const losers = sections.filter((section) => section.key.startsWith("losers-"));
+    const shown = new Set(losers.flatMap((section) => section.rounds.flatMap((round) => round.matches.map((match) => `${match.round}:${match.slot}`))));
+    expect(shown.size).toBe(8 + 8 + 4 + 4 + 2 + 2 + 1 + 1);
+    for (const section of sections) for (const round of section.rounds) expect(round.matches.length).toBeLessThanOrEqual(4);
+  });
+
+  it("lets a screen be fixed on the losers bracket or the grand final", () => {
+    const state = withDivisions(division("d1", { bracket: doubleBracketOf(8) }));
+    const losers = buildPages(state, HERE, { show: "section", divisionId: "d1", section: "losers-whole" });
+    expect(losers.map((page) => page.kind === "bracket" && page.part)).toEqual(["losers bracket"]);
+    const final = buildPages(state, HERE, { show: "section", divisionId: "d1", section: "grand-final" });
+    expect(final.map((page) => page.kind === "bracket" && page.rounds.map((round) => round.name))).toEqual([["Grand final", "Grand final, second match"]]);
+  });
+
+  it("leaves the grand final's second match off once it is not needed", () => {
+    const bracket = { ...doubleBracketOf(4), reset: null };
+    expect(bracketSections(bracket).find((section) => section.key === "grand-final")?.rounds.map((round) => round.name)).toEqual(["Grand final"]);
   });
 
   it("keeps a finished bracket match's score and winner", () => {

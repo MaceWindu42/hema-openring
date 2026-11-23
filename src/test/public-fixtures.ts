@@ -15,6 +15,7 @@ import type {
 } from "@/lib/public-types";
 import { DEFAULT_LOOK } from "@/lib/look";
 import { roundHeading } from "@/lib/tournament/bracket";
+import { losersMatchCount, losersRoundCount, partRoundHeading } from "@/lib/tournament/double-elimination";
 import { poolName } from "@/lib/tournament/pools";
 import { fromText } from "@/lib/tournament/words";
 
@@ -147,6 +148,33 @@ export function bracketOf(
     blue: { fighter: null, seed: null, from: fromText(4, 1, "Loser") },
   };
   return { size, ringPlan, kind: "single", rounds, bronze: bronze && size >= 4 ? (replace.bronze ?? third) : null, losers: [], grandFinal: null, reset: null };
+}
+
+// A double elimination bracket of the given size with made-up people in the
+// winners bracket's first round and nobody known after it.
+export function doubleBracketOf(size: number, ringPlan: PublicBracket["ringPlan"] = { rings: [1], closingRing: 1 }): PublicBracket {
+  const winners = bracketOf(size, {}, false, ringPlan).rounds.map((round) => ({
+    ...round,
+    name: partRoundHeading("winners", round.round, losersRoundCount(size)),
+  }));
+  const losers = Array.from({ length: losersRoundCount(size) }, (_, depth) => {
+    const round = depth + 1;
+    return {
+      round,
+      name: partRoundHeading("losers", round, losersRoundCount(size)),
+      matches: Array.from({ length: losersMatchCount(size, round) }, (_, slot) => ({ ...bracketMatch(round, slot, null, null), part: "losers" as const })),
+    };
+  });
+  return {
+    size,
+    ringPlan,
+    kind: "double",
+    rounds: winners,
+    bronze: null,
+    losers,
+    grandFinal: { ...bracketMatch(1, 0, null, null), part: "grandFinal" },
+    reset: { ...bracketMatch(1, 0, null, null), part: "reset" },
+  };
 }
 
 export function division(id: string, extra: Partial<PublicDivision> = {}): PublicDivision {

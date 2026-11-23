@@ -222,15 +222,43 @@ function chunkLabels(count: number): { key: string; label: string }[] {
 // closing rounds: the round where the sections first meet (and the round
 // before, when it fits), through to the final and the bronze match.
 //
-// Only the winners bracket exists today. Double elimination would add its
-// losers bracket and grand final as sections of their own.
+// A double elimination bracket is cut the same way, one bracket at a time:
+// the winners bracket's sections (keys "winners-..."), then the losers
+// bracket's ("losers-..."), then the grand final with its second match
+// ("grand-final"). The losers bracket's first round is losers round 1.
 export function bracketSections(bracket: PublicBracket): BracketSection[] {
   const plan = bracket.ringPlan ?? { rings: [1], closingRing: 1 };
-  const firstRound = bracket.rounds[0]?.matches.length ?? 0;
+  if (bracket.kind !== "double") return treeSections(bracket.rounds, bracket.bronze, plan, null);
+  const sections = [
+    ...treeSections(bracket.rounds, null, plan, { key: "winners", label: "winners bracket" }),
+    ...(bracket.losers.length > 0 ? treeSections(bracket.losers, null, plan, { key: "losers", label: "losers bracket" }) : []),
+  ];
+  if (bracket.grandFinal) {
+    const rounds: PublicBracketRound[] = [{ round: 1, name: "Grand final", matches: [bracket.grandFinal] }];
+    if (bracket.reset) rounds.push({ round: 0, name: "Grand final, second match", matches: [bracket.reset] });
+    sections.push({ key: "grand-final", label: "grand final", ringNumber: plan.closingRing, rounds, bronze: null });
+  }
+  return sections;
+}
+
+// One tree of rounds (a whole single elimination bracket, or the winners or
+// the losers bracket of a double elimination one) cut into sections. Each
+// round's matches are fed by an even block of the first round's matches:
+// with half as many matches as the round before, two each; with as many,
+// one each. "prefix" names the bracket in each section's key and label.
+function treeSections(
+  rounds: PublicBracketRound[],
+  bronze: PublicBracketMatch | null,
+  plan: PublicBracket["ringPlan"],
+  prefix: { key: string; label: string } | null,
+): BracketSection[] {
+  const keyOf = (key: string) => (prefix ? `${prefix.key}-${key}` : key);
+  const labelOf = (label: string | null) => (prefix ? (label ? `${prefix.label}, ${label}` : prefix.label) : label);
+  const firstRound = rounds[0]?.matches.length ?? 0;
   const spread = plan.rings.length > 1;
   if (firstRound <= SECTION_FIRST_ROUND) {
     const one = !spread && plan.rings[0] === plan.closingRing;
-    return [{ key: "whole", label: null, ringNumber: one ? plan.closingRing : null, rounds: bracket.rounds, bronze: bracket.bronze }];
+    return [{ key: keyOf("whole"), label: labelOf(null), ringNumber: one ? plan.closingRing : null, rounds, bronze }];
   }
   const size = firstRound * 2;
 
@@ -260,8 +288,8 @@ export function bracketSections(bracket: PublicBracket): BracketSection[] {
   groups.forEach((group, index) => group.first.forEach((first) => groupOfFirst.set(first, index)));
   // The group a match belongs to: the one all its first-round matches are
   // in, or null when it joins two.
-  const groupOf = (match: PublicBracketMatch): number | null => {
-    const span = size / match.round;
+  const groupOf = (match: PublicBracketMatch, round: PublicBracketRound): number | null => {
+    const span = Math.max(1, Math.round(firstRound / Math.max(1, round.matches.length)));
     let found: number | null | undefined;
     for (let first = match.slot * span; first < (match.slot + 1) * span; first++) {
       const group = groupOfFirst.get(first) ?? null;
@@ -272,11 +300,11 @@ export function bracketSections(bracket: PublicBracket): BracketSection[] {
   };
 
   const sections: BracketSection[] = groups.map((group, index) => ({
-    key: group.key,
-    label: group.label,
+    key: keyOf(group.key),
+    label: labelOf(group.label),
     ringNumber: group.ringNumber,
-    rounds: bracket.rounds
-      .map((round) => ({ ...round, matches: round.matches.filter((match) => groupOf(match) === index) }))
+    rounds: rounds
+      .map((round) => ({ ...round, matches: round.matches.filter((match) => groupOf(match, round) === index) }))
       .filter((round) => round.matches.length > 0),
     bronze: null,
   }));
@@ -285,30 +313,30 @@ export function bracketSections(bracket: PublicBracket): BracketSection[] {
   // round is small enough to fit, the whole of it, so the page reads as the
   // last rounds of the bracket. The round before the first that joins is
   // shown too, when it fits, so it is clear where everyone came from.
-  let start = bracket.rounds.findIndex((round) => round.matches.some((match) => groupOf(match) === null));
-  if (start < 0) start = bracket.rounds.length - 1;
-  if (start > 0 && bracket.rounds[start - 1].matches.length <= SECTION_FIRST_ROUND) start -= 1;
+  let start = rounds.findIndex((round) => round.matches.some((match) => groupOf(match, round) === null));
+  if (start < 0) start = rounds.length - 1;
+  if (start > 0 && rounds[start - 1].matches.length <= SECTION_FIRST_ROUND) start -= 1;
   // In a big bracket over several rings, parts can meet while a round is
   // still too big for one page. Those meetings get pages of their own,
   // four at a time, before the closing rounds.
   const closing: PublicBracketRound[] = [];
-  for (const round of bracket.rounds.slice(start)) {
+  for (const round of rounds.slice(start)) {
     if (round.matches.length <= SECTION_FIRST_ROUND) {
       closing.push(round);
       continue;
     }
-    const joins = intoPages(round.matches.filter((match) => groupOf(match) === null), SECTION_FIRST_ROUND);
+    const joins = intoPages(round.matches.filter((match) => groupOf(match, round) === null), SECTION_FIRST_ROUND);
     joins.forEach((matches, index) =>
       sections.push({
-        key: `joins-${round.round}-${index + 1}`,
-        label: `where the parts meet, ${round.name.toLowerCase()}${joins.length > 1 ? `, ${index + 1} of ${joins.length}` : ""}`,
+        key: keyOf(`joins-${round.round}-${index + 1}`),
+        label: labelOf(`where the parts meet, ${round.name.toLowerCase()}${joins.length > 1 ? `, ${index + 1} of ${joins.length}` : ""}`),
         ringNumber: plan.closingRing,
         rounds: [{ ...round, matches }],
         bronze: null,
       }),
     );
   }
-  sections.push({ key: "closing", label: "closing rounds", ringNumber: plan.closingRing, rounds: closing, bronze: bracket.bronze });
+  sections.push({ key: keyOf("closing"), label: labelOf("closing rounds"), ringNumber: plan.closingRing, rounds: closing, bronze });
   return sections;
 }
 

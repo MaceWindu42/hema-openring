@@ -6,8 +6,9 @@
 // are ahead of it on its ring, never when it will start.
 //
 // No server-only imports: this runs in the browser.
-import type { PublicBracketMatch, PublicCurrent, PublicFighter, PublicPlacing, PublicPool, PublicResult, PublicState, PublicTableRow, PublicWaiting } from "./public-types";
+import type { PublicBracket, PublicBracketMatch, PublicCurrent, PublicFighter, PublicPlacing, PublicPool, PublicResult, PublicState, PublicTableRow, PublicWaiting } from "./public-types";
 import { BRONZE_NAME, roundName } from "./tournament/bracket";
+import { partMatchName } from "./tournament/double-elimination";
 import { ordinal } from "./tournament/standings";
 
 // Lower case, without accents, with single spaces: "Zoë  Brontë" and
@@ -174,16 +175,30 @@ export function fighterMatches(state: PublicState, fighterId: string): FighterMa
 // One person's pool standing and their path through the bracket
 // ---------------------------------------------------------------------------
 
-// Every match of a bracket, first round first, the bronze match last.
-export function bracketMatches(bracket: { rounds: { matches: PublicBracketMatch[] }[]; bronze: PublicBracketMatch | null } | null): PublicBracketMatch[] {
+// Every match of a bracket, first round first, the bronze match last. For
+// double elimination: the winners bracket, then the losers bracket, then the
+// grand final and its second match.
+export function bracketMatches(
+  bracket: Pick<PublicBracket, "rounds" | "bronze"> & Partial<Pick<PublicBracket, "losers" | "grandFinal" | "reset">> | null,
+): PublicBracketMatch[] {
   if (!bracket) return [];
-  const all = bracket.rounds.flatMap((round) => round.matches);
-  return bracket.bronze ? [...all, bracket.bronze] : all;
+  const all = [...bracket.rounds.flatMap((round) => round.matches), ...(bracket.losers ?? []).flatMap((round) => round.matches)];
+  for (const extra of [bracket.bronze, bracket.grandFinal ?? null, bracket.reset ?? null]) if (extra) all.push(extra);
+  return all;
+}
+
+// "Quarter-final", "Bronze match", "Winners semi-final", "Losers round 2",
+// "Losers final", "Grand final", "Grand final, second match".
+export function bracketMatchName(bracket: Pick<PublicBracket, "kind" | "losers" | "bronze">, match: PublicBracketMatch): string {
+  if (bracket.kind === "double") return partMatchName(match.part ?? "winners", match.round, bracket.losers.length);
+  return match === bracket.bronze ? BRONZE_NAME : roundName(match.round);
 }
 
 export interface BracketStep {
-  // "Quarter-final", "Bronze match".
+  // "Quarter-final", "Bronze match", "Losers round 2".
   name: string;
+  // Which part of the bracket the match is in.
+  part: PublicBracketMatch["part"];
   opponent: PublicFighter | null;
   status: PublicBracketMatch["status"];
   // From this person's side. Null until the match has a winner.
@@ -204,7 +219,9 @@ export interface FighterDivision {
   } | null;
   // Their seed in the bracket, when they are in it.
   seed: number | null;
-  // Their bracket matches in order, first round first.
+  // Their bracket matches in order, first round first. In double
+  // elimination: the winners bracket, then the losers bracket, then the
+  // grand final.
   path: BracketStep[];
   placing: PublicPlacing | null;
   final: boolean;
@@ -237,7 +254,7 @@ function stepFor(match: PublicBracketMatch, fighterId: string, name: string): Br
   } else {
     line = `${name}: waits for the ${lowerFirst(other.from ?? "winner of an earlier match")}`;
   }
-  return { name, opponent, status: match.status, outcome, line };
+  return { name, part: match.part ?? "winners", opponent, status: match.status, outcome, line };
 }
 
 // One person's place in every division they are drawn into: their pool
@@ -254,16 +271,13 @@ export function fighterDivisions(state: PublicState, fighterId: string): Fighter
     const path: BracketStep[] = [];
     let seed: number | null = null;
     if (division.bracket) {
-      for (const round of division.bracket.rounds) {
-        for (const match of round.matches) {
-          const side = [match.red, match.blue].find((item) => item.fighter?.id === fighterId);
-          if (!side) continue;
-          seed = side.seed ?? seed;
-          path.push(stepFor(match, fighterId, roundName(match.round)));
-        }
+      const bracket = division.bracket;
+      for (const match of bracketMatches(bracket)) {
+        const side = [match.red, match.blue].find((item) => item.fighter?.id === fighterId);
+        if (!side) continue;
+        seed = side.seed ?? seed;
+        path.push(stepFor(match, fighterId, bracketMatchName({ kind: bracket.kind ?? "single", losers: bracket.losers ?? [], bronze: bracket.bronze }, match)));
       }
-      const bronze = division.bracket.bronze;
-      if (bronze && [bronze.red, bronze.blue].some((item) => item.fighter?.id === fighterId)) path.push(stepFor(bronze, fighterId, BRONZE_NAME));
     }
     const placing = division.placings?.find((item) => item.fighter.id === fighterId) ?? null;
     if (!inPool && path.length === 0 && !placing) continue;

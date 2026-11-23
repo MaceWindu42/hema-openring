@@ -10,6 +10,7 @@ import {
   VENN,
   bracketMatch,
   bracketOf,
+  doubleBracketOf,
   current,
   division,
   person,
@@ -254,6 +255,29 @@ describe("a person's pool standing and path through the bracket", () => {
     expect(searchFighters(drawn, "yuki").map((fighter) => fighter.id)).toEqual(["p9"]);
     const inBracket = publicState([ring(1)], [], 12, [division("d1", { bracket: bracketOf(4, { "4:0": bracketMatch(4, 0, lonely, VENN) }) })]);
     expect(listFighters(inBracket).map((fighter) => fighter.name)).toContain("Yuki Tanabe");
+  });
+
+  it("follows a person through both brackets of a double elimination bracket to the grand final", () => {
+    const double = doubleBracketOf(4);
+    double.rounds[0].matches[0] = { ...bracketMatch(4, 0, VENN, PIKE, { status: "finished", score: { red: 2, blue: 5 }, winner: "blue" }) };
+    double.rounds[0].matches[1] = { ...bracketMatch(4, 1, SOLBERG, CARVALHO, { status: "finished", score: { red: 6, blue: 1 }, winner: "red" }) };
+    double.rounds[1].matches[0] = { ...bracketMatch(2, 0, PIKE, SOLBERG, { status: "finished", score: { red: 4, blue: 3 }, winner: "red" }) };
+    double.losers[0].matches[0] = { ...bracketMatch(1, 0, VENN, CARVALHO, { status: "finished", score: { red: 5, blue: 0 }, winner: "red" }), part: "losers" };
+    double.losers[1].matches[0] = { ...bracketMatch(2, 0, VENN, SOLBERG, { status: "on", ringNumber: 2 }), part: "losers" };
+    double.grandFinal = { ...bracketMatch(1, 0, PIKE, null), part: "grandFinal", blue: { fighter: null, seed: null, from: "Winner of the losers final" } };
+    const state = publicState([ring(1)], [], 12, [division("d1", { bracket: double })]);
+    expect(fighterDivisions(state, VENN.id)[0].path.map((step) => [step.part, step.line])).toEqual([
+      ["winners", "Winners semi-final: lost to Rowan Pike 2 to 5"],
+      ["losers", "Losers round 1: beat Ines Carvalho 5 to 0"],
+      ["losers", "Losers final: on now against Marit Solberg on ring 2"],
+    ]);
+    expect(fighterDivisions(state, PIKE.id)[0].path.map((step) => step.line)).toEqual([
+      "Winners semi-final: beat Aldous Venn 5 to 2",
+      "Winners final: beat Marit Solberg 4 to 3",
+      "Grand final: waits for the winner of the losers final",
+    ]);
+    expect(bracketMatches(double).map((match) => match.part)).toEqual(["winners", "winners", "winners", "losers", "losers", "grandFinal", "reset"]);
+    expect(listFighters(state).map((fighter) => fighter.id).sort()).toEqual([CARVALHO.id, PIKE.id, SOLBERG.id, VENN.id].sort());
   });
 
   it("lists every match of a bracket, the bronze match last", () => {
