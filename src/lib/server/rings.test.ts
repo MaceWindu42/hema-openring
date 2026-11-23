@@ -651,7 +651,8 @@ describe("on deck, on the ring's scoreboard", () => {
   it("sends the scoreboard nothing private about the pair on deck", async () => {
     await start(1, "demo-match-1");
     const board = await loadBoardState(db, 1, NOW);
-    expect(Object.keys(board?.onDeck ?? {}).sort()).toEqual(["blue", "division", "red", "stage"]);
+    expect(Object.keys(board?.onDeck ?? {}).sort()).toEqual(["blue", "division", "look", "red", "stage"]);
+    expect(board?.onDeck?.look).toEqual({ red: { name: "Red", colour: "#c8102e" }, blue: { name: "Blue", colour: "#1d5fd6" }, logo: null });
     expect(Object.keys(board?.onDeck?.red ?? {}).sort()).toEqual(["club", "name"]);
   });
 

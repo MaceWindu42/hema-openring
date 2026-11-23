@@ -23,6 +23,8 @@ import {
   updateSettings,
 } from "@/lib/server/desk";
 import { HttpError, assertSameOrigin, ok, route } from "@/lib/server/http";
+import { LOGO_MAX_BYTES } from "@/lib/server/logo-file";
+import { applyLook, deleteLook, importLook, removeLogo, renameLook, saveLook, setCorners, setLogo, type LookTarget } from "@/lib/server/looks";
 import { addPerson, applyImport, describeImport, previewImport, removePerson } from "@/lib/server/people";
 import { forgetPublicBody } from "@/lib/server/public-state";
 import type { ImportPlan } from "@/lib/contestants";
@@ -31,7 +33,29 @@ const id = z.string().min(1).max(64);
 const name = (what: string, max: number) =>
   z.string(`Enter ${what}.`).trim().min(1, `Enter ${what}.`).max(max, `That is too long for ${what}.`);
 
+// Where a look goes: a division, or the event when there is no division id.
+const divisionId = id.nullable().optional();
+const targetOf = (value: string | null | undefined): LookTarget => (value ? { kind: "division", eventId: value } : { kind: "event" });
+const corner = z.object({ name: z.string().max(200), colour: z.string().max(40) });
+
 const action = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("setCorners"), divisionId, corners: z.object({ red: corner, blue: corner }).nullable() }),
+  z.object({
+    action: z.literal("uploadLogo"),
+    divisionId,
+    fileName: z.string().max(300).default(""),
+    // The picture's bytes, as base64.
+    data: z.string("Choose a picture first.").min(1, "That file is empty.").max(Math.ceil((LOGO_MAX_BYTES * 4) / 3) + 1024, "That picture is larger than 1 MB. Save it smaller and try again."),
+  }),
+  z.object({ action: z.literal("removeLogo"), divisionId }),
+  z.object({ action: z.literal("saveLook"), divisionId, name: z.string().max(200) }),
+  z.object({ action: z.literal("applyLook"), divisionId, lookId: id }),
+  z.object({ action: z.literal("renameLook"), lookId: id, name: z.string().max(200) }),
+  z.object({ action: z.literal("deleteLook"), lookId: id }),
+  z.object({
+    action: z.literal("importLook"),
+    file: z.string("Choose a file to import.").min(1, "The file is empty.").max(1_450_000, "That file is too large for a look."),
+  }),
   z.object({
     action: z.literal("updateSettings"),
     name: name("the event name", 120).optional(),
@@ -122,6 +146,30 @@ export const POST = route(async (request) => {
   let message: string | null = null;
   let plan: ImportPlan | null = null;
   switch (input.action) {
+    case "setCorners":
+      message = await setCorners(db, targetOf(input.divisionId), input.corners);
+      break;
+    case "uploadLogo":
+      message = await setLogo(db, targetOf(input.divisionId), Buffer.from(input.data, "base64"), input.fileName);
+      break;
+    case "removeLogo":
+      message = await removeLogo(db, targetOf(input.divisionId));
+      break;
+    case "saveLook":
+      message = await saveLook(db, input.name, targetOf(input.divisionId));
+      break;
+    case "applyLook":
+      message = await applyLook(db, input.lookId, targetOf(input.divisionId));
+      break;
+    case "renameLook":
+      message = await renameLook(db, input.lookId, input.name);
+      break;
+    case "deleteLook":
+      message = await deleteLook(db, input.lookId);
+      break;
+    case "importLook":
+      message = await importLook(db, input.file);
+      break;
     case "updateSettings":
       await updateSettings(db, input);
       break;

@@ -40,6 +40,7 @@ import { loadBoardState, loadRingSnapshot, rulesFromConfig } from "./ring-state"
 const FIXTURE = path.resolve(import.meta.dirname, "../../test/fixtures/second-slice.db");
 const SECOND_SLICE_LAYOUT = "20261120070908_several_rings";
 const THIS_LAYOUT = "20261120164458_formats_pools_and_brackets";
+const LOOKS_LAYOUT = "20261123100000_looks_and_logos";
 
 let db: Db;
 
@@ -93,7 +94,7 @@ describe("the second-version data file", () => {
 describe("upgrading it", () => {
   it("applies the new layout once, and keeps a copy of the file from before", () => {
     const report = runMigrations(dbFile(), migrationsDir());
-    expect(report.applied).toEqual([THIS_LAYOUT]);
+    expect(report.applied).toEqual([THIS_LAYOUT, LOOKS_LAYOUT]);
     expect(report.backupFile).toBe(path.join(path.dirname(dbFile()), "backups", `before-upgrade-from-${SECOND_SLICE_LAYOUT}.db`));
     const copy = new Database(report.backupFile as string, { readonly: true });
     try {

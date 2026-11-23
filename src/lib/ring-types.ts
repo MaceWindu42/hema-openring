@@ -1,5 +1,6 @@
 // Shapes of the data that travels between the server and the ring screens.
 // No server-only imports: used by pages in the browser as well.
+import type { Look } from "./look";
 import type { Busy } from "./queue";
 import type { RecordingLevel, RuleSet } from "./scoring/ruleset-schema";
 import type { FinishReason, LogEntry, Points, Side, Winner } from "./scoring/score";
@@ -35,6 +36,9 @@ export interface SnapshotMatch {
   // live match on another ring. A picture saved on a device by an older
   // version does not have this.
   busy?: Busy | null;
+  // The division's corner names, colours and logo. A picture saved on a
+  // device by an older version does not have this: it is then red and blue.
+  look?: Look;
 }
 
 // The final call under way for a fighter who is not at the ring. The times
@@ -59,6 +63,8 @@ export interface LastResult {
   // When the result was confirmed, by the server's clock.
   finishedAt: number;
   text: string;
+  // The division's look. Missing from a picture saved by an older version.
+  look?: Look;
 }
 
 // Everything a scorekeeper page needs to run a ring, including the next few
@@ -66,6 +72,9 @@ export interface LastResult {
 export interface RingSnapshot {
   serverNow: number;
   tournamentName: string;
+  // The event's look, for when no match is on. Missing from a picture saved
+  // by an older version.
+  look?: Look;
   ringNumber: number;
   ruleSets: Record<string, RuleSet>;
   // Matches still to be decided, in their listed order: every match that has
@@ -95,6 +104,8 @@ export interface BoardMatch {
   stage: string | null;
   red: FighterInfo;
   blue: FighterInfo;
+  // The division's corner names, colours and logo.
+  look: Look;
   started: boolean;
   score: Points;
   doubles: number;
@@ -119,6 +130,8 @@ export interface BoardMatch {
 export interface BoardState {
   serverNow: number;
   tournamentName: string;
+  // The event's look, for when no match is on.
+  look: Look;
   ringNumber: number;
   // Show the ring number full screen until this server time, after a device
   // has just claimed the ring. Null when there is nothing to show.
@@ -130,7 +143,7 @@ export interface BoardState {
   // The next match on this ring that could start now, after the current
   // one. A match passed over because a fighter is busy on another ring is
   // never on deck. Null when there is none.
-  onDeck: { division: string; stage: string | null; red: FighterInfo; blue: FighterInfo } | null;
+  onDeck: { division: string; stage: string | null; red: FighterInfo; blue: FighterInfo; look: Look } | null;
   // How many matches on this ring have not started, not counting the
   // current one. Nothing on deck with some still listed means they are all
   // waiting for a fighter who is on another ring.

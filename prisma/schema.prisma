@@ -22,6 +22,15 @@ model Tournament {
   ringCount           Int      @default(1)
   // How long each page of the overview screen stays up, in seconds.
   overviewPageSeconds Int      @default(12)
+  // The look of the event: what the two corners are called and their
+  // colours on every screen. The scoring record always says "red" and
+  // "blue" for the two sides: only what the screens show changes.
+  redName             String   @default("Red")
+  redColour           String   @default("#c8102e")
+  blueName            String   @default("Blue")
+  blueColour          String   @default("#1d5fd6")
+  // The event's logo (a Logo row), or null for none.
+  logoId              String?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -105,6 +114,14 @@ model Event {
   // When the organiser marked the division final. Until then its placings
   // are provisional.
   finalAt        DateTime?
+  // The division's own corner names and colours. Null means the event's
+  // (all four are set together, or none).
+  redName        String?
+  redColour      String?
+  blueName       String?
+  blueColour     String?
+  // The division's own logo, or null to use the event's.
+  logoId         String?
   isDemo         Boolean  @default(false)
   createdAt      DateTime @default(now())
 
@@ -353,4 +370,32 @@ model DeviceRing {
 
   @@id([deviceId, ringNumber])
   @@index([ringNumber])
+}
+
+// An uploaded logo, kept in the data file so that a backup carries it and
+// nothing is fetched from outside the hall. The id is made from the file's
+// own bytes, so the same picture uploaded twice is kept once and a screen
+// can keep a copy for as long as it likes. A logo nothing points at any
+// more is removed.
+model Logo {
+  id        String   @id
+  // "image/png", "image/jpeg", "image/webp" or "image/svg+xml".
+  mime      String
+  data      Bytes
+  // The name of the file it was uploaded from, for the desk only.
+  fileName  String   @default("")
+  createdAt DateTime @default(now())
+}
+
+// A saved look: corner names and colours and a logo, kept under a name so
+// an organiser can put the same look on another event or division.
+model Look {
+  id         String   @id @default(cuid())
+  name       String   @unique
+  redName    String
+  redColour  String
+  blueName   String
+  blueColour String
+  logoId     String?
+  createdAt  DateTime @default(now())
 }

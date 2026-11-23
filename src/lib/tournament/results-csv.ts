@@ -71,6 +71,10 @@ export interface ResultsMatch {
 export interface ResultsFile {
   tournament: string;
   division: string;
+  // What the division's two corners are called. The headings name them,
+  // so a division that fights in gold and silver gets "gold score". The
+  // data file itself always says red for the first and blue for the second.
+  corners?: { red: string; blue: string };
   format: string;
   ruleSet: string;
   // How pools are ranked, as a sentence.
@@ -100,8 +104,12 @@ const line = (cells: (string | number | null)[]) => cells.map(csvCell).join(",")
 
 export function buildResultsCsv(file: ResultsFile): string {
   const lines: string[] = [];
+  const red = (file.corners?.red ?? "Red").toLowerCase();
+  const blue = (file.corners?.blue ?? "Blue").toLowerCase();
+  const standard = red === "red" && blue === "blue";
   lines.push(line(["Event", csvText(file.tournament)]));
   lines.push(line(["Division", csvText(file.division)]));
+  if (!standard) lines.push(line(["Corners", csvText(`${file.corners?.red} is the first corner (red in the data file), ${file.corners?.blue} the second (blue)`)]));
   lines.push(line(["Format", file.format]));
   lines.push(line(["Rule set", csvText(file.ruleSet)]));
   lines.push(line(["Pool ranking", file.ranking]));
@@ -152,13 +160,13 @@ export function buildResultsCsv(file: ResultsFile): string {
       "stage",
       "round",
       "ring",
-      "red",
-      "red club",
-      "blue",
-      "blue club",
+      csvText(red),
+      csvText(`${red} club`),
+      csvText(blue),
+      csvText(`${blue} club`),
       "status",
-      "red score",
-      "blue score",
+      csvText(`${red} score`),
+      csvText(`${blue} score`),
       "result",
       "winner",
       "ended by",
@@ -168,12 +176,12 @@ export function buildResultsCsv(file: ResultsFile): string {
       "finished",
       "rule set",
       "match id",
-      "red id",
-      "blue id",
-      "red hema ratings id",
-      "blue hema ratings id",
-      "red ratings consent",
-      "blue ratings consent",
+      csvText(`${red} id`),
+      csvText(`${blue} id`),
+      csvText(`${red} hema ratings id`),
+      csvText(`${blue} hema ratings id`),
+      csvText(`${red} ratings consent`),
+      csvText(`${blue} ratings consent`),
     ]),
   );
   for (const match of file.matches) {

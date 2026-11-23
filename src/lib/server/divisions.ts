@@ -7,6 +7,7 @@
 // division page shows.
 import crypto from "node:crypto";
 import { describeFinish } from "@/lib/scoring/describe";
+import { divisionLook, namesOf } from "./looks";
 import type { RuleSet } from "@/lib/scoring/ruleset-schema";
 import type { FinishReason, Side, Winner } from "@/lib/scoring/score";
 import type { PublicBracket, PublicBracketMatch, PublicBracketSide, PublicDivision, PublicFighter, PublicPlacing, PublicPool, PublicTableRow } from "@/lib/public-types";
@@ -854,6 +855,7 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
   const tournament = await requireTournament(db);
   const loaded = await loadDivision(db, eventId);
   const { row, rules, computed } = loaded;
+  const corners = namesOf(divisionLook(tournament, row));
   const shown = publicDivision(loaded);
   const format = formatOf(row.format);
   const nameOf = nameLookup(row);
@@ -960,6 +962,7 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
                 rules,
                 { reason: (match.endReason ?? "endedEarly") as FinishReason, winner: match.winner as Winner, side: (match.endSide ?? undefined) as Side | undefined },
                 { red: match.red.name, blue: match.blue.name },
+                corners,
               )
             : null,
         canReopen: finished && row.finalAt === null,
@@ -1006,6 +1009,7 @@ export async function divisionResultsCsv(db: Db, eventId: string): Promise<{ fil
   const tournament = await requireTournament(db);
   const loaded = await loadDivision(db, eventId);
   const { row, rules, computed } = loaded;
+  const corners = namesOf(divisionLook(tournament, row));
   const shown = publicDivision(loaded);
   const columns = tableColumns(rules);
   const entryOf = new Map(row.entries.map((entry) => [entry.personId, entry]));
@@ -1017,6 +1021,7 @@ export async function divisionResultsCsv(db: Db, eventId: string): Promise<{ fil
   const file: ResultsFile = {
     tournament: tournament.name,
     division: row.name,
+    corners,
     format: formatLabel(row.format),
     ruleSet: `${row.ruleSet.name} (version ${row.ruleSet.version})`,
     ranking: describeRanking(rules.ranking),
@@ -1060,7 +1065,7 @@ export async function divisionResultsCsv(db: Db, eventId: string): Promise<{ fil
         status: finished ? "finished" : match.startedAt !== null ? "on now" : "waiting",
         redScore: finished ? (match.redScore ?? 0) : null,
         blueScore: finished ? (match.blueScore ?? 0) : null,
-        result: finished ? (winner ?? "") : "",
+        result: finished ? (winner === "red" || winner === "blue" ? corners[winner].toLowerCase() : (winner ?? "")) : "",
         winner: !finished || !winner ? "" : winner === "red" ? match.red.name : winner === "blue" ? match.blue.name : winner === "draw" ? "Draw" : "Both lost",
         reason: finished ? (match.endReason ?? "") : "",
         ending:
@@ -1069,6 +1074,7 @@ export async function divisionResultsCsv(db: Db, eventId: string): Promise<{ fil
                 rules,
                 { reason: (match.endReason ?? "endedEarly") as FinishReason, winner, side: (match.endSide ?? undefined) as Side | undefined },
                 { red: match.red.name, blue: match.blue.name },
+                corners,
               )
             : "",
         doubles: finished ? (tallies.get(match.id)?.doubles ?? 0) : null,

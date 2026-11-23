@@ -26,8 +26,10 @@ import {
   type Winner,
 } from "@/lib/scoring/score";
 import { stageLabel } from "@/lib/tournament/stage";
+import type { Tournament } from "@/generated/prisma/client";
 import { getTournament } from "./auth";
 import type { DbOrTx } from "./db";
+import { divisionLook, eventLook, namesOf } from "./looks";
 
 // How many waiting matches a scorekeeper is sent, so it can carry on offline.
 const UPCOMING = 8;
@@ -201,10 +203,12 @@ export async function loadRingLinks(db: DbOrTx, codeEpoch: number, now: number):
 }
 
 function lastResultFrom(
-  finished: Prisma.MatchGetPayload<{ include: { red: true; blue: true; ruleSet: true } }> | null,
+  tournament: Tournament,
+  finished: Prisma.MatchGetPayload<{ include: { red: true; blue: true; ruleSet: true; event: true } }> | null,
 ): LastResult | null {
   if (!finished || !finished.winner) return null;
   const reason = (finished.endReason ?? "endedEarly") as FinishReason;
+  const look = divisionLook(tournament, finished.event);
   return {
     matchId: finished.id,
     reason,
@@ -217,7 +221,9 @@ function lastResultFrom(
       rulesFromConfig(finished.ruleSet.config),
       { reason, winner: finished.winner as Winner, side: (finished.endSide ?? undefined) as Side | undefined },
       { red: finished.red.name, blue: finished.blue.name },
+      namesOf(look),
     ),
+    look,
   };
 }
 
@@ -235,11 +241,11 @@ async function loadRing(db: DbOrTx, ringNumber: number) {
       // Newest first. Two results confirmed in the same instant go by their
       // place in the list.
       orderBy: [{ finishedAt: "desc" }, { position: "desc" }],
-      include: { red: true, blue: true, ruleSet: true },
+      include: { red: true, blue: true, ruleSet: true, event: true },
     }),
     loadLiveFighters(db),
   ]);
-  return { tournament, queue: arrangeQueue(ringNumber, rows, live), lastResult: lastResultFrom(finished) };
+  return { tournament, queue: arrangeQueue(ringNumber, rows, live), lastResult: lastResultFrom(tournament, finished) };
 }
 
 // ---------------------------------------------------------------------------
@@ -269,12 +275,14 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
       blue: fighter(row.blue),
       entries: row.exchanges.map(toLogEntry),
       busy: queue.busy.get(row.id) ?? null,
+      look: divisionLook(tournament, row.event),
     };
   });
 
   return {
     serverNow: now,
     tournamentName: tournament.name,
+    look: eventLook(tournament),
     ringNumber,
     ruleSets,
     matches,
@@ -287,10 +295,12 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
 // The scoreboard's picture of a ring
 // ---------------------------------------------------------------------------
 
-export function boardMatch(row: QueuedRow, now: number): BoardMatch {
+export function boardMatch(row: QueuedRow, now: number, tournament: Tournament): BoardMatch {
   const rules = rulesFromConfig(row.ruleSet.config);
   const state = computeMatchState(rules, row.exchanges.map(toLogEntry));
   const names = { red: row.red.name, blue: row.blue.name };
+  const look = divisionLook(tournament, row.event);
+  const corners = namesOf(look);
   const timeLimitMs = rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000;
   // Tell both corners when the clock was adjusted, in the same terms the
   // scoreboard's clock uses (time left when there is a limit).
@@ -305,6 +315,7 @@ export function boardMatch(row: QueuedRow, now: number): BoardMatch {
     stage: stageOf(row),
     red: fighter(row.red),
     blue: fighter(row.blue),
+    look,
     started: state.started,
     score: state.score,
     doubles: state.doubles,
@@ -315,8 +326,8 @@ export function boardMatch(row: QueuedRow, now: number): BoardMatch {
     clock: state.clock,
     timeLimitMs,
     clockNotice,
-    lastExchange: state.last ? describeScored(rules, state.last) : null,
-    finishText: state.finish ? describeFinish(rules, state.finish, names) : null,
+    lastExchange: state.last ? describeScored(rules, state.last, corners) : null,
+    finishText: state.finish ? describeFinish(rules, state.finish, names, corners) : null,
     phase: state.phase,
     onHold: state.onHold,
     call: callInfo(rules, state, names),
@@ -335,11 +346,14 @@ export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.
   return {
     serverNow: now,
     tournamentName: tournament.name,
+    look: eventLook(tournament),
     ringNumber,
     splashUntil: link.splashUntil,
     scorekeeperConnected: link.connected,
-    current: queue.current ? boardMatch(queue.current, now) : null,
-    onDeck: onDeck ? { division: onDeck.event.name, stage: stageOf(onDeck), red: fighter(onDeck.red), blue: fighter(onDeck.blue) } : null,
+    current: queue.current ? boardMatch(queue.current, now, tournament) : null,
+    onDeck: onDeck
+      ? { division: onDeck.event.name, stage: stageOf(onDeck), red: fighter(onDeck.red), blue: fighter(onDeck.blue), look: divisionLook(tournament, onDeck.event) }
+      : null,
     queued: queue.rows.filter((row) => row.id !== queue.current?.id && row.startedAt === null).length,
     lastResult,
     waitingFor: waitingForLine(queue),

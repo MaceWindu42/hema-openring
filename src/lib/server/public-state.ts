@@ -28,6 +28,7 @@ import { computeMatchState, type FinishReason, type Side, type Winner } from "@/
 import { getTournament } from "./auth";
 import type { Db } from "./db";
 import { loadPublicDivisions } from "./divisions";
+import { divisionLook, eventLook, namesOf } from "./looks";
 import { dbFile } from "./paths";
 import {
   arrangeQueue,
@@ -52,7 +53,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
   const tournament = await getTournament(db);
   if (!tournament) return null;
 
-  const [queued, finished, live, links, divisions] = await Promise.all([
+  const [queued, finished, live, links, divisions, events] = await Promise.all([
     db.match.findMany({
       where: { status: "queued", ring: { number: { lte: tournament.ringCount } } },
       orderBy: queuedOrder,
@@ -69,7 +70,12 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     loadLiveFighters(db),
     loadRingLinks(db, tournament.codeEpoch, now),
     loadPublicDivisions(db),
+    db.event.findMany({ where: { tournamentId: tournament.id }, orderBy: { createdAt: "asc" } }),
   ]);
+
+  // Each division's look, and the corner names to word its matches with.
+  const divisionLooks: PublicState["divisionLooks"] = events.map((event) => ({ divisionId: event.id, look: divisionLook(tournament, event) }));
+  const cornersOf = (eventId: string) => namesOf(divisionLooks.find((item) => item.divisionId === eventId)?.look ?? eventLook(tournament));
 
   // Reading a stored rule set is the slow part, so each is read once.
   const parsed = new Map<string, RuleSet>();
@@ -90,6 +96,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       id: row.id,
       ringNumber: row.ring.number,
       division: row.event.name,
+      divisionId: row.eventId,
       stage: stageOf(row),
       red: publicFighter(row.red),
       blue: publicFighter(row.blue),
@@ -100,6 +107,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
         rulesOf(row),
         { reason, winner: row.winner as Winner, side: (row.endSide ?? undefined) as Side | undefined },
         { red: row.red.name, blue: row.blue.name },
+        cornersOf(row.eventId),
       ),
       finishedAt: (row.finishedAt ?? new Date(0)).getTime(),
     });
@@ -112,6 +120,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     return {
       id: row.id,
       division: row.event.name,
+      divisionId: row.eventId,
       stage: stageOf(row),
       red: publicFighter(row.red),
       blue: publicFighter(row.blue),
@@ -121,7 +130,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       timeLimitMs: rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000,
       phase: state.phase,
       onHold: state.onHold,
-      finishText: state.finish ? describeFinish(rules, state.finish, names) : null,
+      finishText: state.finish ? describeFinish(rules, state.finish, names, cornersOf(row.eventId)) : null,
       call: callInfo(rules, state, names),
     };
   };
@@ -138,6 +147,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       return {
         id: row.id,
         division: row.event.name,
+        divisionId: row.eventId,
         stage: stageOf(row),
         red: publicFighter(row.red),
         blue: publicFighter(row.blue),
@@ -156,6 +166,8 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
   return {
     serverNow: now,
     tournamentName: tournament.name,
+    look: eventLook(tournament),
+    divisionLooks,
     pageSeconds: tournament.overviewPageSeconds,
     rings,
     finished: results,

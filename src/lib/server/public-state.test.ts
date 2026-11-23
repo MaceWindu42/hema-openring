@@ -245,6 +245,13 @@ describe("private fields", () => {
         "winner",
         // Which pool or bracket round a match belongs to.
         "stage",
+        // Corner names and colours and logos: the event's, and each
+        // division's by its id (which every match carries).
+        "look",
+        "divisionLooks",
+        "divisionId",
+        "colour",
+        "logo",
         // Divisions: pool tables, brackets and placings.
         "divisions",
         "format",

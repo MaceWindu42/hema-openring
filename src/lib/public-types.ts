@@ -7,6 +7,7 @@
 // kept for the organiser can never ride along.
 //
 // No server-only imports: used by pages in the browser as well.
+import type { Look } from "./look";
 import type { CallInfo } from "./ring-types";
 import type { FinishReason, Points, Winner } from "./scoring/score";
 
@@ -21,6 +22,8 @@ export interface PublicFighter {
 interface PublicMatchBase {
   id: string;
   division: string;
+  // The division's id, to find its look in PublicState.divisionLooks.
+  divisionId: string;
   // Where the match belongs in its division: "Pool B", "Quarter-final".
   // Null for a match added by hand.
   stage: string | null;
@@ -57,7 +60,8 @@ export interface PublicResult extends PublicMatchBase {
   score: Points;
   winner: Winner;
   reason: FinishReason;
-  // How it ended in plain words, as in "Rowan Pike (Red) wins by a 7 point lead".
+  // How it ended in plain words, as in "Rowan Pike (Red) wins by a 7 point
+  // lead", with the division's own corner names.
   text: string;
   // When the result was confirmed, on the server's clock.
   finishedAt: number;
@@ -80,6 +84,11 @@ export interface PublicState {
   // The server's clock when this picture was made.
   serverNow: number;
   tournamentName: string;
+  // The event's corner names, colours and logo.
+  look: Look;
+  // Each division's look, with anything the division does not set itself
+  // taken from the event. See lookForDivision.
+  divisionLooks: { divisionId: string; look: Look }[];
   // How long each page of the overview screen stays up, set on the desk.
   pageSeconds: number;
   rings: PublicRing[];
@@ -195,4 +204,9 @@ export interface PublicDivision {
   // organiser marked the division final, on the server's clock.
   final: boolean;
   finalAt: number | null;
+}
+
+// The look to draw a division's match in.
+export function lookForDivision(state: Pick<PublicState, "look" | "divisionLooks">, divisionId: string | null | undefined): Look {
+  return (divisionId ? state.divisionLooks?.find((item) => item.divisionId === divisionId)?.look : undefined) ?? state.look;
 }

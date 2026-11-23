@@ -12,6 +12,7 @@ import { getTournament } from "./auth";
 import { followingMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
 import { HttpError } from "./http";
+import { divisionLook, eventLook, loadDeskLooks, namesOf, type DeskLooks } from "./looks";
 import { hashPassword } from "./password";
 import {
   arrangeQueue,
@@ -472,7 +473,9 @@ export async function removeDevice(db: Db, deviceId: string): Promise<void> {
 export interface DeskData {
   serverNow: number;
   organiser: string;
-  tournament: { name: string; eventCode: string; ringCount: number; overviewPageSeconds: number };
+  tournament: { name: string; eventCode: string; ringCount: number; overviewPageSeconds: number; logo: string | null };
+  // The event's and each division's corners and logo, and the saved looks.
+  looks: DeskLooks;
   demoLoaded: boolean;
   devices: {
     id: string;
@@ -535,6 +538,8 @@ export interface DeskData {
       stage: string | null;
       red: string;
       blue: string;
+      // What the division calls its two corners.
+      corners: { red: string; blue: string };
       // "on now" has started. "next" is the one the ring will start next.
       status: "waiting" | "next" | "on now" | "finished";
       // Set when the match is being passed over because a fighter is busy
@@ -559,7 +564,7 @@ export interface DeskData {
 
 export async function loadDeskData(db: Db, organiser: string, now = Date.now()): Promise<DeskData> {
   const tournament = await requireTournament(db);
-  const [devices, events, ruleSets, fighters, matches, live] = await Promise.all([
+  const [devices, events, ruleSets, fighters, matches, live, looks] = await Promise.all([
     db.device.findMany({ where: { codeEpoch: tournament.codeEpoch }, orderBy: { createdAt: "asc" }, include: { rings: true } }),
     db.event.findMany({
       where: { tournamentId: TOURNAMENT_ID },
@@ -581,6 +586,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       include: queuedInclude,
     }),
     loadLiveFighters(db),
+    loadDeskLooks(db, tournament),
   ]);
 
   const deviceRows = devices.map((device) => ({
@@ -645,12 +651,14 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
         }
         const busy = queue.busy.get(match.id);
         const place = movable.indexOf(match.id);
+        const corners = namesOf(divisionLook(tournament, match.event));
         return {
           id: match.id,
           division: match.event.name,
           stage: stageOf(match),
           red: match.red.name,
           blue: match.blue.name,
+          corners,
           status,
           waitingFor: busy ? waitingForText(busy) : null,
           call,
@@ -662,7 +670,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
                   reason: (match.endReason ?? "endedEarly") as FinishReason,
                   winner: match.winner as Winner,
                   side: (match.endSide ?? undefined) as Side | undefined,
-                })
+                }, undefined, corners)
               : null,
           note: match.endNote,
           canRemove: !finished && match.exchanges.length === 0 && match.stage === null,
@@ -695,7 +703,9 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       eventCode: tournament.eventCode,
       ringCount: tournament.ringCount,
       overviewPageSeconds: tournament.overviewPageSeconds,
+      logo: eventLook(tournament).logo,
     },
+    looks,
     demoLoaded: events.some((event) => event.isDemo) || fighters.some((row) => row.isDemo),
     devices: deviceRows,
     ringClashes: [...claims.entries()]

@@ -13,6 +13,7 @@ import type {
   PublicTableRow,
   PublicWaiting,
 } from "@/lib/public-types";
+import { DEFAULT_LOOK } from "@/lib/look";
 import { roundHeading } from "@/lib/tournament/bracket";
 import { poolName } from "@/lib/tournament/pools";
 import { fromText } from "@/lib/tournament/words";
@@ -30,6 +31,7 @@ export function current(id: string, red: PublicFighter, blue: PublicFighter, ext
   return {
     id,
     division: "Open longsword",
+    divisionId: "open",
     stage: null,
     red,
     blue,
@@ -46,7 +48,7 @@ export function current(id: string, red: PublicFighter, blue: PublicFighter, ext
 }
 
 export function waiting(id: string, red: PublicFighter, blue: PublicFighter, waitingFor: string | null = null): PublicWaiting {
-  return { id, division: "Open longsword", stage: null, red, blue, waitingFor };
+  return { id, division: "Open longsword", divisionId: "open", stage: null, red, blue, waitingFor };
 }
 
 export function result(id: string, ringNumber: number, red: PublicFighter, blue: PublicFighter, extra: Partial<PublicResult> = {}): PublicResult {
@@ -54,6 +56,7 @@ export function result(id: string, ringNumber: number, red: PublicFighter, blue:
     id,
     ringNumber,
     division: "Open longsword",
+    divisionId: "open",
     stage: null,
     red,
     blue,
@@ -78,7 +81,7 @@ export function busyRing(number: number): PublicRing {
 }
 
 export function publicState(rings: PublicRing[], finished: PublicResult[] = [], pageSeconds = 12, divisions: PublicDivision[] = []): PublicState {
-  return { serverNow: 2_000_000, tournamentName: "Test event", pageSeconds, rings, finished, divisions };
+  return { serverNow: 2_000_000, tournamentName: "Test event", look: DEFAULT_LOOK, divisionLooks: [], pageSeconds, rings, finished, divisions };
 }
 
 // ---------------------------------------------------------------------------

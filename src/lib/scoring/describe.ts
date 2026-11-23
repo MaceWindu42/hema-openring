@@ -4,12 +4,19 @@
 //   points only   "Red: 3 points"
 //   category      "Red: high priority, 3 points"
 //   target        "Red: hit to the head, 3 points"
+// "Red" and "Blue" are the corner names unless the event or division calls
+// its corners something else (see src/lib/look.ts): every function here takes
+// the names to use.
 // No server-only imports: runs in the browser.
 import type { RuleSet } from "./ruleset-schema";
 import { otherSide, type FinishReason, type Points, type Recorded, type ScoredEntry, type Side, type Winner } from "./score";
 
-export function sideName(side: Side): string {
-  return side === "red" ? "Red" : "Blue";
+// What the two corners are called on the screens.
+export type CornerNames = { red: string; blue: string };
+export const STANDARD_CORNER_NAMES: CornerNames = { red: "Red", blue: "Blue" };
+
+export function sideName(side: Side, corners: CornerNames = STANDARD_CORNER_NAMES): string {
+  return corners[side];
 }
 
 export function pointsText(count: number): string {
@@ -28,21 +35,21 @@ function phraseFor(rules: RuleSet, recorded: Recorded | null | undefined): strin
 }
 
 // Who gained or lost what, as in "1 point to Red" or "No points".
-function awardText(award: Points): string {
+function awardText(award: Points, corners: CornerNames): string {
   const parts: string[] = [];
   for (const side of ["red", "blue"] as const) {
-    if (award[side] > 0) parts.push(`${pointsText(award[side])} to ${sideName(side)}`);
-    if (award[side] < 0) parts.push(`${sideName(side)} loses ${pointsText(award[side])}`);
+    if (award[side] > 0) parts.push(`${pointsText(award[side])} to ${sideName(side, corners)}`);
+    if (award[side] < 0) parts.push(`${sideName(side, corners)} loses ${pointsText(award[side])}`);
   }
   return parts.length ? parts.join(", ") : "No points";
 }
 
 // One line for an entry, as in "Red: hit to the head, 3 points".
-export function describeScored(rules: RuleSet, item: ScoredEntry): string {
+export function describeScored(rules: RuleSet, item: ScoredEntry, corners: CornerNames = STANDARD_CORNER_NAMES): string {
   const { entry, award } = item;
   switch (entry.kind) {
     case "hit": {
-      const who = sideName(entry.side);
+      const who = sideName(entry.side, corners);
       let what = phraseFor(rules, entry);
       for (const modifierId of entry.modifiers ?? []) {
         const modifier = rules.modifiers.find((m) => m.id === modifierId);
@@ -51,33 +58,33 @@ export function describeScored(rules: RuleSet, item: ScoredEntry): string {
       if (!entry.afterblow || rules.afterblow.mode === "none") {
         return what ? `${who}: ${what}, ${pointsText(award[entry.side])}` : `${who}: ${pointsText(award[entry.side])}`;
       }
-      const answerer = sideName(otherSide(entry.side));
+      const answerer = sideName(otherSide(entry.side), corners);
       if (rules.afterblow.mode === "deduct") {
         return `${who}: ${what ?? "hit"} with an afterblow, ${pointsText(award[entry.side])}`;
       }
       const answer = phraseFor(rules, entry.afterblow);
       const first = what ? `${who}: ${what}.` : `${who} hit.`;
-      return `${first} Afterblow by ${answerer}${answer ? `: ${answer}` : ""}. ${awardText(award)}`;
+      return `${first} Afterblow by ${answerer}${answer ? `: ${answer}` : ""}. ${awardText(award, corners)}`;
     }
     case "double": {
       const red = phraseFor(rules, entry.red);
       const blue = phraseFor(rules, entry.blue);
-      if (red && blue) return `Double: Red ${red}, Blue ${blue}. ${awardText(award)}`;
-      return `Double hit. ${awardText(award)}`;
+      if (red && blue) return `Double: ${corners.red} ${red}, ${corners.blue} ${blue}. ${awardText(award, corners)}`;
+      return `Double hit. ${awardText(award, corners)}`;
     }
     case "no_exchange":
       return "No exchange";
     case "ring_out":
-      return `${sideName(entry.side)} stepped out of the ring. ${awardText(award)}`;
+      return `${sideName(entry.side, corners)} stepped out of the ring. ${awardText(award, corners)}`;
     case "penalty": {
-      const against = sideName(entry.side);
+      const against = sideName(entry.side, corners);
       const step = item.penalty;
       if (!step) return `Penalty against ${against}`;
       if (step.effect === "loseMatch") return `Penalty against ${against}: ${step.label}. ${against} loses the match`;
       if (step.points === 0) return `Penalty against ${against}: ${step.label.toLowerCase()}`;
       const type = rules.penalties.types.find((t) => t.id === entry.typeId);
       const name = type && rules.penalties.types.length > 1 ? `${type.label} against` : "Penalty against";
-      return `${name} ${against}: ${awardText(award)}`;
+      return `${name} ${against}: ${awardText(award, corners)}`;
     }
   }
 }
@@ -87,9 +94,10 @@ export function describeFinish(
   rules: RuleSet,
   finish: { reason: FinishReason; winner: Winner; side?: Side },
   names?: { red: string; blue: string },
+  corners: CornerNames = STANDARD_CORNER_NAMES,
 ): string {
   const { reason, winner, side } = finish;
-  const label = (fighter: Side) => (names ? `${names[fighter]} (${sideName(fighter)})` : sideName(fighter));
+  const label = (fighter: Side) => (names ? `${names[fighter]} (${sideName(fighter, corners)})` : sideName(fighter, corners));
   if (reason === "couldNotContinue") {
     const stopped = side ? `${label(side)} could not continue` : "a fighter could not continue";
     const outcome =
@@ -116,7 +124,7 @@ export function describeFinish(
     case "suddenDeath":
       return `${who} wins in sudden death`;
     case "disqualified":
-      return `${who} wins. ${sideName(otherSide(winner))} was disqualified`;
+      return `${who} wins. ${sideName(otherSide(winner), corners)} was disqualified`;
     default:
       return `${who} wins`;
   }
