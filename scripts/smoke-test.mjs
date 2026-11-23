@@ -4,7 +4,9 @@
 // clock adjustment, the result, and what the scoreboard is told. Then several
 // rings at once: a second ring scoring at the same time, a match passed over
 // because its fighter is busy, the overview and live page data, a final call
-// for a missing fighter, and moving matches from the desk.
+// for a missing fighter, and moving matches from the desk. Then a whole
+// division: pools drawn, scored, who advances confirmed, and a bracket played
+// to the final and the placings.
 //
 // Run it only against a freshly started server with an EMPTY data folder:
 // it sets the event up and then changes the event code. Never point it at a
@@ -324,6 +326,120 @@ for (const page of ["/overview", "/live"]) {
   r = await stranger(page);
   check(`${page} opens with no sign-in`, r.status === 200 && r.text.includes("<html"), `${r.status}`);
 }
+
+// ---------------------------------------------------------------------------
+// A division from the draw to the final
+// ---------------------------------------------------------------------------
+
+// Finish the match still on at ring 1, so nobody in the division is busy.
+r = await device("/api/rings/1/exchanges", { sentAt: now, entries: [on("demo-match-2")("result", { clockMs: 5000 })] });
+check("the match on at ring 1 is finished first", r.json.results.every((v) => v.status === "accepted"));
+
+const OPEN = "/api/desk/divisions/demo-division";
+r = await organiser(OPEN);
+check(
+  "the made-up open division has a format: pools, then the best four to a bracket with a bronze match",
+  r.status === 200 && r.json.format === "poolsThenElimination" && r.json.advanceCount === 4 && r.json.bronzeMatch === true && r.json.entrants.length === 8,
+  `${r.json.format} ${r.json.advanceCount}`,
+);
+check("its ranking is written out in plain words", r.json.rankingText === "Ranked by wins minus losses, then clean exchanges minus dirty ones. If still level: drawing lots.", r.json.rankingText);
+r = await stranger(OPEN);
+check("a division's page needs the organiser sign-in", r.status === 401);
+r = await stranger(OPEN, { action: "previewDraw", poolCount: 2 });
+check("so does drawing its pools", r.status === 401);
+
+r = await organiser(OPEN, { action: "previewDraw", poolCount: 2, drawNumber: 4242 });
+const shownDraw = r.json.preview;
+check("the draw is shown before anything is saved", r.status === 200 && shownDraw.sizes === "2 pools: 2 of 4" && r.json.view.poolsDrawn === false, shownDraw?.sizes);
+check("no pool has two people from one club", shownDraw.pools.every((pool) => new Set(pool.members.map((member) => member.club)).size === pool.members.length));
+r = await organiser(OPEN, { action: "previewDraw", poolCount: 2, drawNumber: 4242 });
+check("the same draw number shows the same draw", JSON.stringify(r.json.preview.pools) === JSON.stringify(shownDraw.pools));
+const expectPools = shownDraw.pools.map((pool) => pool.members.map((member) => member.id));
+r = await organiser(OPEN, { action: "acceptDraw", poolCount: 2, drawNumber: 4242, expect: expectPools });
+check("accepting saves exactly that draw", r.status === 200 && JSON.stringify(r.json.view.pools.map((pool) => pool.members.map((member) => member.id))) === JSON.stringify(expectPools));
+r = await organiser(OPEN, { action: "makePoolMatches" });
+check("the pool matches go on the rings", r.status === 200 && r.json.view.matches.length === 12, r.json.message);
+
+r = await device("/api/rings/1/score");
+const poolMatch = r.json.matches.find((match) => match.stage === "Pool A");
+check("the scorekeeper sees which pool a match belongs to", Boolean(poolMatch), r.json.matches.map((match) => match.stage).join(","));
+const p = on(poolMatch.id);
+r = await device("/api/rings/1/exchanges", {
+  sentAt: now,
+  entries: [p("clock_start"), p("hit", { side: "red", categoryId: "high", clockMs: 3000 }), p("hit", { side: "red", categoryId: "low", clockMs: 6000, afterblow: { categoryId: "low" } }), p("result", { clockMs: 6000 })],
+});
+check("a pool match is scored at the ring", r.json.results.every((v) => v.status === "accepted"), r.json.results.map((v) => v.reason ?? v.status).join(" | "));
+r = await organiser(OPEN, { action: "movePerson", personId: expectPools[0][0], poolNumber: 2 });
+check("once a pool match has been fought the pools are locked, with the reason", r.status === 409 && /locked because a pool match has started/.test(r.json.error), r.json.error);
+
+r = await stranger("/api/live");
+let liveDivision = r.json.divisions.find((item) => item.id === "demo-division");
+check("the public picture has the pool tables", liveDivision?.pools.length === 2 && liveDivision.pools[0].done === 1 && liveDivision.pools[0].rows[0].values.length === 2, JSON.stringify(liveDivision?.pools.map((pool) => pool.done)));
+
+for (const number of [1, 2]) {
+  r = await organiser(OPEN, { action: "fillPool", poolNumber: number });
+  check(`pool ${number}: the rest is filled in with made-up results (made-up tournament only)`, r.status === 200 && /made-up results/.test(r.json.message), r.json.message ?? r.json.error);
+}
+r = await organiser(OPEN);
+check("every pool match now has a result", r.json.poolsComplete === true && r.json.pools.every((pool) => pool.done === pool.total));
+if (r.json.advance.openTies.length > 0) {
+  r = await organiser(OPEN, { action: "drawLots" });
+  check("a tie at the cut is settled by drawing lots when the organiser asks", r.status === 200, r.json.message ?? r.json.error);
+  r = await organiser(OPEN);
+}
+const advance = r.json.advance;
+check("the desk shows who advances, in seeding order, before anything is made", advance.ready === true && advance.advancers.length === 4 && r.json.advanced === false, advance.waitingFor.join(" "));
+check("and how the cut was made", advance.cutNotes.length === 1 && /goes through ahead of/.test(advance.cutNotes[0]), advance.cutNotes[0]);
+
+r = await deviceTwo("/api/device/claim", { role: "ring", ringNumber: 3, keepOthers: true });
+r = await organiser(OPEN, { action: "confirmAdvance", ringNumber: 3, expect: advance.expect });
+check("confirming makes the bracket on the chosen ring", r.status === 200 && r.json.view.advanced === true && r.json.view.bracket.rounds.length === 2, r.json.message ?? r.json.error);
+
+// Plays one bracket match at ring 3: red wins on a 7 point lead.
+async function playBracketMatch(matchId) {
+  const b = on(matchId);
+  const entries = [b("clock_start"), b("hit", { side: "red", categoryId: "high", clockMs: 2000 }), b("hit", { side: "red", categoryId: "high", clockMs: 4000 }), b("hit", { side: "red", categoryId: "high", clockMs: 6000 }), b("result", { clockMs: 6000 })];
+  const started = await deviceTwo("/api/rings/3/exchanges", { sentAt: now, entries: entries.slice(0, 2) });
+  const board = await stranger("/api/rings/3/board");
+  const rest = await deviceTwo("/api/rings/3/exchanges", { sentAt: now, entries: entries.slice(2) });
+  return { ok: [...started.json.results, ...rest.json.results].every((v) => v.status === "accepted"), board: board.json };
+}
+const unfinished = async () => (await organiser(OPEN)).json.matches.filter((match) => match.status !== "finished" && !match.stage.startsWith("Pool"));
+
+let semis = await unfinished();
+check("the two semi-finals are waiting", semis.length === 2 && semis.every((match) => match.stage === "Semi-final"), semis.map((match) => match.stage).join(","));
+r = await deviceTwo("/api/rings/3/score");
+check("the scorekeeper sees them as semi-finals, needing a winner", r.json.matches.filter((match) => match.stage === "Semi-final" && match.needsWinner === true).length === 2);
+let played = await playBracketMatch(semis[0].id);
+check("while a bracket match is on, the scoreboard names it and the pair on deck", played.ok && played.board.current.stage === "Semi-final" && played.board.onDeck !== null && played.board.queued > 0, `${played.board.current?.stage} / ${JSON.stringify(played.board.onDeck)}`);
+played = await playBracketMatch(semis[1].id);
+const closing = await unfinished();
+check("when both semi-finals are confirmed the bronze match and the final are made by themselves", played.ok && closing.map((match) => match.stage).sort().join(",") === "Bronze match,Final", closing.map((match) => match.stage).join(","));
+for (const match of closing) await playBracketMatch(match.id);
+
+r = await organiser(OPEN);
+check("the placings are worked out, provisional until marked final", r.json.placings?.length === 8 && r.json.final === false && r.json.placings[0].place === 1, JSON.stringify(r.json.placings?.slice(0, 3).map((item) => item.fighter.name)));
+r = await organiser(OPEN, { action: "markFinal", final: true });
+check("the organiser marks the division final", r.status === 200 && r.json.view.final === true);
+r = await stranger("/api/live");
+liveDivision = r.json.divisions.find((item) => item.id === "demo-division");
+check(
+  "the public picture has the bracket and the final placings",
+  liveDivision?.final === true && liveDivision.placings.length === 8 && liveDivision.bracket.bronze.status === "finished" && liveDivision.bracket.rounds[1].matches[0].status === "finished",
+);
+check("and still nothing private", !r.text.includes(PRIVATE_REASON) && !r.text.includes("lots") && !r.text.includes("hemaRatingsId"));
+
+r = await organiser(`${OPEN}/results`);
+const csv = r.text;
+check(
+  "the results download as a .csv file with placings, pool tables and every match",
+  r.status === 200 && /attachment; filename="try-it-longsword-results.csv"/.test(r.headers.get("content-disposition") ?? "") && csv.includes("Placings,Final") && csv.includes("\r\nPool tables") && csv.includes("Bronze match,") && csv.includes("Final,"),
+  r.headers.get("content-disposition"),
+);
+r = await stranger(`${OPEN}/results`);
+check("the results file needs the organiser sign-in", r.status === 401);
+r = await organiser("/desk/division/demo-division");
+check("the division page opens for the organiser", r.status === 200 && r.text.includes("<html"), `${r.status}`);
 
 r = await organiser("/api/desk", { action: "updateSettings", eventCode: "NEWCODE9" });
 r = await device("/api/rings/1/score");
