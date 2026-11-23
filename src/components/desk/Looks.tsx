@@ -268,7 +268,7 @@ function DivisionLook({ division, eventLook, act, busy }: { division: DeskData["
     <details className="rounded-xl border border-line p-3" data-division-look={division.id}>
       <summary className="flex min-h-12 cursor-pointer flex-wrap items-center gap-3 py-1">
         {division.look.logo && <Logo src={division.look.logo} className="h-10 max-w-16" />}
-        <span className="min-w-0 flex-1">
+        <span className="min-w-0 flex-1 basis-48">
           <span className="block font-semibold">{division.name}</span>
           <span className="block text-sm text-soft">
             {own ? `Own corners: ${division.look.red.name} and ${division.look.blue.name}` : "The event's corners"}.{" "}
@@ -359,7 +359,7 @@ function SavedLook({ look, data, act, busy }: { look: DeskData["looks"]["saved"]
     <div className="flex flex-col gap-3 rounded-xl border border-line p-3" data-saved-look={look.name}>
       <div className="flex flex-wrap items-center gap-3">
         {look.look.logo && <Logo src={look.look.logo} className="h-10 max-w-16" />}
-        <p className="min-w-0 flex-1 font-semibold">
+        <p className="min-w-0 flex-1 basis-48 font-semibold">
           {look.name}
           <span className="block text-sm font-normal text-soft">
             {look.look.red.name} and {look.look.blue.name}. {look.look.logo ? "With a logo." : "No logo."}

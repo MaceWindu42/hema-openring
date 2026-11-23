@@ -6,7 +6,8 @@
 // because its fighter is busy, the overview and live page data, a final call
 // for a missing fighter, and moving matches from the desk. Then a whole
 // division: pools drawn, scored, who advances confirmed, and a bracket played
-// to the final and the placings.
+// to the final and the placings. Then the look: corner names and colours,
+// a logo, and a saved look put on a division.
 //
 // Run it only against a freshly started server with an EMPTY data folder:
 // it sets the event up and then changes the event code. Never point it at a
@@ -440,6 +441,46 @@ r = await stranger(`${OPEN}/results`);
 check("the results file needs the organiser sign-in", r.status === 401);
 r = await organiser("/desk/division/demo-division");
 check("the division page opens for the organiser", r.status === 200 && r.text.includes("<html"), `${r.status}`);
+
+// ---------------------------------------------------------------------------
+// Colours and logos
+// ---------------------------------------------------------------------------
+
+r = await organiser("/api/desk", { action: "setCorners", divisionId: null, corners: { red: { name: "Gold", colour: "#f2c200" }, blue: { name: "Silver", colour: "#5a6270" } } });
+check("the event's corners can be renamed and recoloured", r.status === 200 && r.json.data.looks.event.red.name === "Gold" && r.json.data.looks.event.blue.colour === "#5a6270", r.json.message);
+r = await organiser("/api/desk", { action: "setCorners", divisionId: null, corners: { red: { name: "Red", colour: "#c8102e" }, blue: { name: "Green", colour: "#1b5e20" } } });
+check("colours that are hard to tell apart are saved with a warning in plain words", r.status === 200 && /colour blind/.test(r.json.message ?? ""), r.json.message);
+r = await organiser("/api/desk", { action: "setCorners", divisionId: null, corners: { red: { name: "Gold", colour: "#f2c200" }, blue: { name: "Silver", colour: "#5a6270" } } });
+
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+r = await organiser("/api/desk", { action: "uploadLogo", divisionId: null, fileName: "event.png", data: PNG });
+const logo = r.json.data?.looks.event.logo ?? "";
+check("a logo can be uploaded for the event", r.status === 200 && /^\/api\/logos\/[0-9a-f]{32}$/.test(logo), logo);
+r = await stranger(logo);
+check("the logo is served to anyone, from the data file", r.status === 200 && r.headers.get("content-type") === "image/png" && /immutable/.test(r.headers.get("cache-control") ?? ""));
+r = await organiser("/api/desk", { action: "uploadLogo", divisionId: null, fileName: "bad.svg", data: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString("base64") });
+check("an SVG logo with a script in it is refused", r.status === 400 && /script/.test(r.json.error), r.json.error);
+
+r = await stranger("/api/live");
+const looked = r.json;
+const womensLook = looked.divisionLooks.find((item) => item.divisionId === "demo-division-2")?.look;
+check("the public picture carries the event's corners and logo", looked.look.red.name === "Gold" && looked.look.blue.name === "Silver" && looked.look.logo === logo);
+check("and each division's own look, with the made-up women's division in black and white", womensLook?.red.name === "Black" && womensLook?.blue.name === "White" && womensLook.logo !== null && womensLook.logo !== logo);
+check("and every match says which division it belongs to", looked.rings.every((ring) => !ring.current || typeof ring.current.divisionId === "string"));
+
+r = await stranger("/api/rings/1/board");
+check("the scoreboard data carries the corners and the logo", r.json.look.red.name === "Gold" && r.json.look.logo === logo && (!r.json.current || r.json.current.look.red.name === "Gold"), JSON.stringify(r.json.look));
+r = await device("/api/rings/1/score");
+check("so does the scorekeeper's", r.status === 200 && r.json.look.red.name === "Gold" && r.json.matches.every((match) => match.look.red.name === "Gold"));
+
+r = await organiser("/api/desk", { action: "saveLook", divisionId: null, name: "Scripted look" });
+const savedLook = r.json.data.looks.saved.find((look) => look.name === "Scripted look");
+check("the event's look can be saved under a name", r.status === 200 && savedLook?.look.red.name === "Gold" && savedLook.look.logo === logo, r.json.message);
+r = await organiser(`/api/desk/looks/${savedLook.id}`);
+check("a saved look downloads as a small file", r.status === 200 && r.json.kind === "openring-look" && r.json.logo?.type === "image/png");
+r = await organiser("/api/desk", { action: "applyLook", lookId: savedLook.id, divisionId: "demo-division-2" });
+r = await stranger("/api/live");
+check("and can be put on a division", r.json.divisionLooks.find((item) => item.divisionId === "demo-division-2")?.look.red.name === "Gold");
 
 r = await organiser("/api/desk", { action: "updateSettings", eventCode: "NEWCODE9" });
 r = await device("/api/rings/1/score");
