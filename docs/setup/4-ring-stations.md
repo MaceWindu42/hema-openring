@@ -1,0 +1,126 @@
+# 4. Ring stations
+
+A ring station shows two pages:
+
+- **The scorekeeper page** on the screen at the table, where the scorekeeper taps what the referee calls.
+- **The scoreboard** on a TV facing the fighters and the crowd.
+
+There are two ways to build one: a laptop (works today, nothing to buy) or a Raspberry Pi 5 with a touchscreen (the neater kit, **not tested yet**).
+
+## Option A: a laptop and a TV
+
+Works with any laptop that runs a current Chrome or Firefox.
+
+1. Join the laptop to the scoring Wi-Fi.
+2. Plug the TV into the laptop's HDMI port. In the computer's display settings, choose **Extend** (not duplicate).
+3. Open `http://openring.local:3400/start` (or the server's number instead of the name). Enter the event code, then choose the ring.
+4. On the scorekeeper page, press **Open the scoreboard in a new window**. Drag that window onto the TV and press **Full screen** on it.
+
+Do not use a private or incognito window: the scorekeeper page saves entries in the browser while the connection is down, and a private window throws them away.
+
+## Option B: a Raspberry Pi 5 with a touchscreen
+
+**Not tested yet.** The steps below are a reasonable starting point, written before the first Pi was in hand. Expect to adjust them, and please report what you changed. A ready-made SD card image is planned to replace this page.
+
+### 1. Put it together
+
+1. Fit the Active Cooler to the Pi.
+2. Screw the Pi to the back of the Waveshare screen and join them with the ribbon cable, following [Waveshare's instructions for the 10.1-DSI-TOUCH-A](https://www.waveshare.com/10.1-dsi-touch-a.htm). The screen takes its power from the Pi.
+3. Plug the TV into the Pi's HDMI port nearest the power socket (HDMI 0).
+
+### 2. Write the SD card
+
+Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on another computer:
+
+- **Device**: Raspberry Pi 5.
+- **Operating system**: Raspberry Pi OS (64-bit), the version **with desktop**.
+- **Settings** (Imager offers these before writing):
+  - Hostname: `ring1` (then `ring2`, `ring3` for the others).
+  - A user name and password. Write them down and keep them with the kit.
+  - Wi-Fi: the **scoring** Wi-Fi's name and password, and your country.
+  - Turn on SSH, so you can look after it from a laptop.
+
+### 3. First start
+
+Put the card in, power it on and wait for the desktop.
+
+1. **Touchscreen.** If the touchscreen stays blank, add the line Waveshare gives for this screen to the end of `/boot/firmware/config.txt` and restart. The exact line is on Waveshare's page for the 10.1-DSI-TOUCH-A.
+2. **Landscape.** The screen is upright by nature. Open **Preferences, Screen Configuration**, choose the touchscreen (its name starts with DSI), set its orientation so it reads the right way round on its stand, and apply.
+3. **Note where the screens sit.** In the same tool, note which screen is on the left and how wide it is (for a landscape touchscreen, 1280 pixels). The start-up script below needs that number.
+4. **Never go blank.** Open a terminal and run `sudo raspi-config`. Under **Display Options**, turn **Screen Blanking** off.
+5. **Use X11.** Still in `raspi-config`, under **Advanced Options**, look for the choice between Wayland and X11 and choose **X11**. With X11 the start-up script can put each page on its own screen. If your version of Raspberry Pi OS no longer offers X11, the script will need a different way of placing windows: report it.
+6. Restart.
+
+### 4. Start both pages by themselves
+
+Open a terminal and create the start-up script:
+
+```
+mkdir -p ~/.config/autostart
+nano ~/openring-ring.sh
+```
+
+Paste this, changing `RING` and, if the screens sit differently, `TOUCH_WIDTH`:
+
+```sh
+#!/bin/sh
+# OpenRing ring station: the scorekeeper page on the touchscreen,
+# the scoreboard on the TV.
+RING=1
+SERVER=http://openring.local:3400
+TOUCH_WIDTH=1280
+
+BROWSER=$(command -v chromium || command -v chromium-browser)
+FLAGS="--kiosk --noerrdialogs --disable-session-crashed-bubble --disable-infobars --check-for-update-interval=31536000"
+
+# Wait for the server to answer, so the pages do not open on an error.
+until curl -s -o /dev/null "$SERVER/start"; do sleep 3; done
+
+"$BROWSER" $FLAGS --user-data-dir="$HOME/.openring/scorekeeper" \
+  --window-position=0,0 "$SERVER/start" &
+sleep 5
+"$BROWSER" $FLAGS --user-data-dir="$HOME/.openring/scoreboard" \
+  --window-position=$TOUCH_WIDTH,0 "$SERVER/ring/$RING/board" &
+```
+
+Save (Ctrl+O, Enter, Ctrl+X). Then make it run at start-up:
+
+```
+chmod +x ~/openring-ring.sh
+nano ~/.config/autostart/openring.desktop
+```
+
+Paste:
+
+```
+[Desktop Entry]
+Type=Application
+Name=OpenRing ring station
+Exec=/home/YOUR-USER-NAME/openring-ring.sh
+```
+
+Change `YOUR-USER-NAME`, save, and restart the Pi.
+
+Why two separate browser profiles: each page keeps its own settings, and the scorekeeper's waiting entries stay safe in its own profile across restarts.
+
+### 5. Join the event
+
+The first time, the scorekeeper page asks for the **event code** and then **which ring** it is. Tap the ring that matches `RING` in the script and the label on the case. It remembers both, so after a restart it goes straight back to scoring. The scoreboard needs no code: it only shows.
+
+When the event code changes (a new event), every screen asks for the new code once.
+
+### 6. Make the other rings
+
+Write a card for each ring the same way, with hostname `ring2`, `ring3`, and `RING=2`, `RING=3` in the script. Label each Pi, its case, its power supply and its tote with the ring number.
+
+A tested ready-made image will make this a matter of writing a card and choosing the ring on the screen. Until then, once one Pi works, you can copy its card (Raspberry Pi Imager and other tools can read a card into an image file), and change the hostname and `RING` on each copy.
+
+## Checking a ring station
+
+- Tap a fighter on the scorekeeper page. The TV should follow within a second or two.
+- Unplug the access point for half a minute. The scorekeeper page should say **Offline** and count waiting entries, then send them when it comes back.
+- Pull the Pi's power and plug it back in. Both pages should come back by themselves on the same ring.
+
+## On the desk
+
+The organiser desk lists every screen that has entered the event code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring.

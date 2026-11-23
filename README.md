@@ -6,6 +6,8 @@ One small computer runs the app. Every screen in the hall is a web page from tha
 
 This is an early version. It runs **several rings at once**, **check-in at the door**, and **a division from the pool draw to the final placings**: pools, pool tables, who advances, a single or double elimination bracket and the results file. It is honest about what is missing: see [What is not built yet](#what-is-not-built-yet).
 
+**Building a kit for real events?** The [setup guide](docs/setup/README.md) covers what to buy, installing the server, the network, ring stations, overview screens, the spectator page, packing for a borrowed venue and the event day itself.
+
 ## What works today
 
 - **Setup in the browser.** The first time you open it, it asks for the event name, an organiser sign-in and an event code. Nothing about any club is built in.
@@ -202,7 +204,7 @@ Both in Chrome or Firefox. Tablets and TV browsers are not supported or tested.
 
 Ring screens never have an address typed into the app: every page talks to whichever server it was loaded from. Nothing in the code names a host.
 
-For now you type the server's address into each ring screen's browser once (for example `http://192.168.1.20:3400/start`). The plan is for each ring station to be pointed at a name such as `openring.local` so nobody types a number at an event. That comes in a later version, together with a ready-made Raspberry Pi image for ring stations and an install script for the server. Neither exists yet.
+You type the server's address into each ring screen's browser once (for example `http://192.168.1.20:3400/start`). The [setup guide](docs/setup/2-server.md) shows how to give the server the name `openring.local` so nobody types a number at an event. A ready-made Raspberry Pi image for ring stations and an install script for the server are planned; neither exists yet, and the guide's Raspberry Pi steps have not been tried on a Pi.
 
 ### When the connection drops
 
