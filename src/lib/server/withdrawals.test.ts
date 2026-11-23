@@ -4,11 +4,12 @@
 // after the pools before the bracket, in a single and a double elimination
 // bracket, and taking a withdrawal back.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { parseCsv } from "@/lib/csv";
 import type { PublicState } from "@/lib/public-types";
 import { beats, playMatch, stageMatches, view } from "@/test/division-helpers";
 import { freshThreeRings } from "@/test/helpers";
 import { closeDb, type Db } from "./db";
-import { acceptDraw, confirmAdvancement, makePoolMatches, previewDraw, setDivisionFormat } from "./divisions";
+import { acceptDraw, confirmAdvancement, divisionResultsCsv, makePoolMatches, previewDraw, setDivisionFormat } from "./divisions";
 import { forgetPublicBody, loadPublicState } from "./public-state";
 import { receiveEntries } from "./receive";
 import { undoWithdrawal, withdrawFromDivision } from "./withdrawals";
@@ -237,6 +238,12 @@ describe("in a single elimination bracket", () => {
     expect(text).not.toContain('"withdrawReason":');
     expect(text).not.toContain('"withdrawNote":');
     expect(text).not.toContain("Injury");
+
+    // The results file marks them withdrawn, and never says why.
+    const csv = (await divisionResultsCsv(db, WOMENS)).text;
+    const name = shown.people.find((item) => item.id === x)?.name as string;
+    expect(parseCsv(csv).find((cells) => cells[2] === name && /^\d/.test(cells[0]))?.[4]).toBe("yes");
+    expect(csv).not.toContain("PRIVATE-WITHDRAW");
   });
 
   it("forfeits a semi-final waiting for them, and the bronze match after it", async () => {

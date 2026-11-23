@@ -83,7 +83,11 @@ export interface ResultsFile {
   // How pools are ranked, as a sentence.
   ranking: string;
   final: boolean;
-  placings: { place: number; shared: boolean; name: string; club: string }[] | null;
+  // A person who withdrew keeps the place their results earned, marked
+  // "withdrawn". Someone whose pool results were set aside has no place and
+  // is listed after the placings ("unplaced"). The reason is never here.
+  placings: { place: number; shared: boolean; name: string; club: string; withdrawn?: boolean }[] | null;
+  unplaced?: { name: string; club: string }[];
   // Headings for the numbers in each pool row's "values".
   columns: string[];
   pools: { name: string; rows: ResultsPoolRow[] }[];
@@ -121,10 +125,11 @@ export function buildResultsCsv(file: ResultsFile): string {
 
   lines.push("");
   lines.push(line(["Placings"]));
-  lines.push(line(["place", "shared", "name", "club"]));
+  lines.push(line(["place", "shared", "name", "club", "withdrawn"]));
   for (const row of file.placings ?? []) {
-    lines.push(line([ordinal(row.place), row.shared ? "yes" : "", csvText(row.name), csvText(row.club)]));
+    lines.push(line([ordinal(row.place), row.shared ? "yes" : "", csvText(row.name), csvText(row.club), row.withdrawn ? "yes" : ""]));
   }
+  for (const row of file.unplaced ?? []) lines.push(line(["", "", csvText(row.name), csvText(row.club), "yes"]));
 
   lines.push("");
   lines.push(line(["Pool tables"]));

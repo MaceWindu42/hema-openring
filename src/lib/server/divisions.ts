@@ -1509,7 +1509,12 @@ export async function divisionResultsCsv(db: Db, eventId: string): Promise<{ fil
     ruleSet: `${row.ruleSet.name} (version ${row.ruleSet.version})`,
     ranking: describeRanking(rules.ranking),
     final: row.finalAt !== null,
-    placings: shown.placings ? shown.placings.map((item) => ({ place: item.place, shared: item.shared, name: item.fighter.name, club: item.fighter.club })) : null,
+    placings: shown.placings
+      ? shown.placings.map((item) => ({ place: item.place, shared: item.shared, name: item.fighter.name, club: item.fighter.club, withdrawn: item.withdrawn === true }))
+      : null,
+    unplaced: (shown.withdrawn ?? [])
+      .filter((fighter) => !(shown.placings ?? []).some((item) => item.fighter.id === fighter.id))
+      .map((fighter) => ({ name: fighter.name, club: fighter.club })),
     columns: columns.map((column) => column.label),
     pools: computed.pools.map((pool) => ({
       name: poolName(pool.number),

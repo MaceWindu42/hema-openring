@@ -1079,10 +1079,10 @@ describe("the results file", () => {
     const start = (title: string) => rows.findIndex((row) => row.length === 1 && row[0] === title);
     const placings = rows.slice(start("Placings") + 2, start("Pool tables")).filter((row) => row.length > 1);
     expect(placings.slice(0, 4)).toEqual([
-      ["1st", "", await nameOf(a1), expect.any(String)],
-      ["2nd", "", await nameOf(a2), expect.any(String)],
-      ["3rd", "", await nameOf(b1), expect.any(String)],
-      ["4th", "", await nameOf(b2), expect.any(String)],
+      ["1st", "", await nameOf(a1), expect.any(String), ""],
+      ["2nd", "", await nameOf(a2), expect.any(String), ""],
+      ["3rd", "", await nameOf(b1), expect.any(String), ""],
+      ["4th", "", await nameOf(b2), expect.any(String), ""],
     ]);
     expect(placings).toHaveLength(8);
 
