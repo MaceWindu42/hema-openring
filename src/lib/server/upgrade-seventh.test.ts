@@ -25,6 +25,8 @@ import { runMigrations } from "./migrate";
 import { dbFile, migrationsDir } from "./paths";
 import { receiveEntries } from "./receive";
 import { loadBoardState } from "./ring-state";
+import { buildObjects } from "./website-link/build";
+import { loadLinkStatus } from "./website-link/settings";
 
 const FIXTURE = path.resolve(import.meta.dirname, "../../test/fixtures/seventh-slice.db");
 const SEVENTH_SLICE_LAYOUT = "20261126100000_check_in_withdrawals_and_rest";
@@ -122,6 +124,11 @@ describe("upgrading it", () => {
     expect(withdrawn.withdrawnAt).not.toBeNull();
     const aldous = await db.person.findUniqueOrThrow({ where: { id: "demo-fighter-1" } });
     expect(aldous).toMatchObject({ hemaRatingsId: "4821", ratingsConsent: true, websiteEntrantId: null });
+    // The link is off and nothing is waiting to leave the hall.
+    const link = await loadLinkStatus(db);
+    expect(link).toMatchObject({ enabled: false, hasCode: false, waiting: 0, linkedDivisions: [] });
+    expect(link.headline).toMatch(/^Not set up/);
+    expect(await buildObjects(db)).toEqual([]);
   });
 
   it("carries on the pool match under way", async () => {

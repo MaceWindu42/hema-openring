@@ -871,7 +871,7 @@ export async function markDivisionFinal(db: Db, eventId: string, final: boolean)
 // What every screen is shown about a division
 // ---------------------------------------------------------------------------
 
-function tableColumns(rules: RuleSet): { index: number; label: string; hint: string }[] {
+export function tableColumns(rules: RuleSet): { index: number; label: string; hint: string }[] {
   const columns: { index: number; label: string; hint: string }[] = [];
   rules.ranking.criteria.forEach((id, index) => {
     const info = criterionInfo(id);
