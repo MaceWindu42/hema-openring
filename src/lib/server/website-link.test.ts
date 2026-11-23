@@ -10,6 +10,8 @@ import type { BuiltObject } from "@/lib/website-link/contract";
 import { includeKey } from "@/lib/website-link/entrants";
 import { playMatch, runDoubleToTheEnd, stageMatches, view } from "@/test/division-helpers";
 import { freshThreeRings } from "@/test/helpers";
+import { GET, POST } from "@/app/api/desk/website-link/route";
+import { organiserCookie } from "./auth";
 import { setCheckedIn, setGear } from "./check-in";
 import { closeDb, getDb, type Db } from "./db";
 import { loadDeskData } from "./desk";
@@ -649,5 +651,42 @@ describe("objects built with nothing linked", () => {
   it("are none, so an event that never links sends nothing", async () => {
     const objects: BuiltObject[] = await buildObjects(db, now);
     expect(objects).toEqual([]);
+  });
+});
+
+describe("the desk's address for the link", () => {
+  const call = async (body?: object, signedIn = true) => {
+    const staff = await db.staff.findFirstOrThrow();
+    const headers: Record<string, string> = { Host: "localhost:3400", Origin: "http://localhost:3400" };
+    if (signedIn) headers.Cookie = organiserCookie(staff.id).split(";")[0];
+    if (body) headers["Content-Type"] = "application/json";
+    const request = new Request("http://localhost:3400/api/desk/website-link", { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined });
+    const response = body ? await POST(request) : await GET(request);
+    return { status: response.status, text: await response.text() };
+  };
+
+  it("needs the organiser sign-in", async () => {
+    expect((await call(undefined, false)).status).toBe(401);
+    expect((await call({ action: "test" }, false)).status).toBe(401);
+  });
+
+  it("takes the code in and never gives it back, and tests and sends from the desk", async () => {
+    const saved = await call({ action: "saveSettings", baseUrl: address, accessCode: FAKE_CODE, enabled: true, sendSeconds: 30 });
+    expect(saved.status).toBe(200);
+    expect(saved.text).not.toContain(FAKE_CODE);
+    expect(JSON.parse(saved.text).status).toMatchObject({ hasCode: true, enabled: true, sendSeconds: 30 });
+    const read = await call();
+    expect(read.text).not.toContain(FAKE_CODE);
+    expect(JSON.parse((await call({ action: "test" })).text).message).toMatch(/^Connected to Example Autumn Open/);
+    const preview = JSON.parse((await call({ action: "previewEntrants", again: true })).text);
+    expect(preview.preview.plan.divisions).toHaveLength(2);
+    const saving = JSON.parse((await call({ action: "saveEntrants", fingerprint: preview.preview.fingerprint })).text);
+    expect(saving.message).toMatch(/^Saved from the website/);
+    const sent = JSON.parse((await call({ action: "sendNow" })).text);
+    expect(sent.message).toMatch(/^Sent. The website took \d+ changes/);
+    expect(JSON.parse((await call({ action: "sendNow" })).text).message).toBe("Nothing new to send: the website has everything.");
+    const refused = await call({ action: "saveSettings", baseUrl: "not an address", accessCode: FAKE_CODE });
+    expect(refused.status).toBe(400);
+    expect(refused.text).not.toContain(FAKE_CODE);
   });
 });

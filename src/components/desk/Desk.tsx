@@ -12,6 +12,7 @@ import { DEFAULT_FORMAT, FORMATS } from "@/lib/tournament/formats";
 import { Logo } from "../Logo";
 import { Looks } from "./Looks";
 import { People } from "./People";
+import { WebsiteLink } from "./WebsiteLink";
 
 type Message = { tone: "good" | "warn"; text: string };
 type Act = (body: Record<string, unknown>, options?: { confirm?: string }) => Promise<boolean>;
@@ -135,6 +136,7 @@ export function Desk({ initial }: { initial: DeskData }) {
       <Looks data={data} act={act} busy={busy} />
       <RuleSets data={data} act={act} busy={busy} />
       <Settings data={data} act={act} busy={busy} />
+      <WebsiteLink />
 
       <section className="card">
         <h2 className="text-2xl font-bold">Backup</h2>
