@@ -44,6 +44,7 @@ const LOOKS_LAYOUT = "20261123100000_looks_and_logos";
 const FOURTH_LAYOUT = "20261124100000_sudden_death_rings_and_screens";
 const FIFTH_LAYOUT = "20261125100000_double_elimination";
 const SIXTH_LAYOUT = "20261126100000_check_in_withdrawals_and_rest";
+const SEVENTH_LAYOUT = "20261127100000_website_link";
 
 let db: Db;
 
@@ -97,7 +98,7 @@ describe("the second-version data file", () => {
 describe("upgrading it", () => {
   it("applies the new layout once, and keeps a copy of the file from before", () => {
     const report = runMigrations(dbFile(), migrationsDir());
-    expect(report.applied).toEqual([THIS_LAYOUT, LOOKS_LAYOUT, FOURTH_LAYOUT, FIFTH_LAYOUT, SIXTH_LAYOUT]);
+    expect(report.applied).toEqual([THIS_LAYOUT, LOOKS_LAYOUT, FOURTH_LAYOUT, FIFTH_LAYOUT, SIXTH_LAYOUT, SEVENTH_LAYOUT]);
     expect(report.backupFile).toBe(path.join(path.dirname(dbFile()), "backups", `before-upgrade-from-${SECOND_SLICE_LAYOUT}.db`));
     const copy = new Database(report.backupFile as string, { readonly: true });
     try {

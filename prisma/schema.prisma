@@ -167,6 +167,10 @@ model Event {
   blueColour     String?
   // The division's own logo, or null to use the event's.
   logoId         String?
+  // The club website's id for this division, when the organiser linked the
+  // two (see src/lib/server/website-link). Only a linked division's results
+  // are sent to the website. Null for none.
+  websiteDivisionId String?
   isDemo         Boolean   @default(false)
   createdAt      DateTime  @default(now())
 
@@ -199,6 +203,14 @@ model Person {
   // upgrade. Every person added from this version on is saved with false.
   checkedIn      Boolean  @default(true)
   checkedInAt    DateTime?
+  // The club website's id for this person ("entrantId"), when they came
+  // from the website's entrant list. A second fetch finds them by it, so it
+  // updates them instead of adding them again. Null for everyone else.
+  websiteEntrantId String?
+  // Whether the website last said, or was last told, that this person is
+  // checked in. When it differs from "checkedIn", the door has changed it
+  // and the website has not been told yet. Null when never linked.
+  websiteCheckedIn Boolean?
   isDemo         Boolean  @default(false)
   createdAt      DateTime @default(now())
 
@@ -482,4 +494,75 @@ model Look {
   blueColour String
   logoId     String?
   createdAt  DateTime @default(now())
+}
+
+// The link to a club website (see src/lib/server/website-link): one row
+// only (id "main"), there once the organiser has saved a setting. With no
+// row the link is off and nothing ever leaves the hall.
+model WebsiteLink {
+  id               String    @id @default("main")
+  // The website's scoring address, ending in /api/scoring/v1.
+  baseUrl          String    @default("")
+  // The access code the website made for this tournament. A secret: it is
+  // never sent to a browser, written to a log or shown in a message.
+  accessCode       String    @default("")
+  enabled          Boolean   @default(false)
+  // How often results are sent, in seconds.
+  sendSeconds      Int       @default(15)
+  // The last answers to the two reads, with the website's tags, so a later
+  // read can ask "only if something changed".
+  tournamentEtag   String?
+  tournamentBody   String?
+  entrantsEtag     String?
+  entrantsBody     String?
+  entrantsReadAt   DateTime?
+  // A fingerprint of the entrant list last saved from the website, so the
+  // desk can say when the website's list has changed since.
+  entrantsSavedHash String?
+  // The tournament's name on the website, from the last successful read.
+  websiteName      String?
+  // The last time anything was accepted, and the last try.
+  lastSendAt       DateTime?
+  lastTryAt        DateTime?
+  // The last problem in plain words, and when. Cleared by a good send.
+  lastError        String?
+  lastErrorAt      DateTime?
+  // Tries that failed in a row, and when to try again after them.
+  failures         Int       @default(0)
+  retryAt          DateTime?
+  // Set when the website refused the code or the tournament: sending stops
+  // until the settings change or the organiser presses Send now.
+  stoppedReason    String?
+  // True when the website's own list of what it holds should be read
+  // before the next send (after a restart, or a change of address or code).
+  needsCatchUp     Boolean   @default(true)
+  // Objects the website refused, with its reasons in plain words, as JSON.
+  rejected         String    @default("")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
+// One object sent to the website, or waiting to go: a ring, a match, a pool
+// table, a bracket, a placing, a person added at the desk, or whether a
+// division or the tournament is final. "seq" goes up by one each time the
+// object changes and is never lowered, so the website always keeps the
+// newest copy, even across a restart. "data" is the object as it is sent at
+// that "seq". "sentSeq" is the last one the website acknowledged.
+model LinkObject {
+  kind          String
+  objectId      String
+  divisionId    String?
+  seq           Int      @default(0)
+  // A fingerprint of divisionId and data, to see whether it changed.
+  hash          String   @default("")
+  deleted       Boolean  @default(false)
+  data          String   @default("")
+  sentSeq       Int      @default(0)
+  // The seq the website refused, and why. It is not sent again until it
+  // changes.
+  rejectedSeq   Int      @default(0)
+  rejectedWhy   String?
+  changedAt     DateTime @default(now())
+
+  @@id([kind, objectId])
 }
