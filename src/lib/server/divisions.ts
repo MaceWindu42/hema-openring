@@ -47,7 +47,7 @@ import { criterionInfo, describeRanking, type LastResort } from "@/lib/tournamen
 import { buildResultsCsv, resultsFileName, type ResultsFile } from "@/lib/tournament/results-csv";
 import { roundRobin } from "@/lib/tournament/round-robin";
 import { formatValue, type StandingRow } from "@/lib/tournament/standings";
-import { bracketNoteSentence, cutSentence, dropText, fromText, listNames, losersFromText, placedBy, tieSentence } from "@/lib/tournament/words";
+import { NO_MATCH_TEXT, bracketNoteSentence, cutSentence, dropText, fromText, listNames, losersFromText, placedBy, tieSentence } from "@/lib/tournament/words";
 import { getTournament } from "./auth";
 import { keyOfRow, makeBracketMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
@@ -866,7 +866,7 @@ function bracketFor(computed: { bracket: BracketView | null; double: DoubleView 
     // bracket that is the empty first-round place.
     const nobodyA = cell.bye && (cell.never === undefined ? cell.a === null : cell.never !== "b");
     const nobodyB = cell.bye && (cell.never === undefined ? cell.b === null : cell.never !== "a");
-    const emptyText = cell.never === "both" ? "No match here" : "Bye";
+    const emptyText = cell.never === "both" ? NO_MATCH_TEXT : "Bye";
     return {
       part,
       round: cell.roundOf,

@@ -16,7 +16,7 @@ import type { DivisionView, DrawPreview } from "@/lib/server/divisions";
 import { ADVANCE_MODES } from "@/lib/tournament/formats";
 import { lookStyle } from "@/lib/look";
 import { Logo } from "../Logo";
-import { BracketDiagram, BracketList } from "../division/Bracket";
+import { BracketParts } from "../division/Bracket";
 import { Placings } from "../division/Placings";
 import { PoolTable, poolProgress } from "../division/PoolTable";
 
@@ -192,22 +192,80 @@ function FormatCard({ view, act, busy }: CardProps) {
 
         {knockout && (
           <div>
-            <label className="flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
-              <input
-                type="checkbox"
-                className="h-6 w-6 accent-[var(--color-accent)]"
-                checked={view.bronzeMatch}
-                disabled={busy || view.locks.bronze !== null}
-                onChange={(event) => act({ action: "setFormat", bronzeMatch: event.target.checked })}
-              />
-              Bronze match
+            <label className="label" htmlFor="bracketType">
+              Kind of bracket
             </label>
-            <p className="hint">
-              {view.bronzeMatch
-                ? "The two people who lose the semi-finals fight for third place."
-                : "No match for third place: both people who lose the semi-finals are third."}
-            </p>
-            {view.locks.bronze && <p className="hint">This cannot change now. {view.locks.bronze}</p>}
+            <select
+              id="bracketType"
+              className="field"
+              value={view.bracketType}
+              disabled={busy || view.locks.bracketType !== null}
+              onChange={(event) => act({ action: "setFormat", bracketType: event.target.value })}
+              data-bracket-type
+            >
+              {view.bracketTypes.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <p className="hint">{view.bracketTypes.find((item) => item.id === view.bracketType)?.description}</p>
+            {view.locks.bracketType && <p className="hint">This cannot change now. {view.locks.bracketType}</p>}
+          </div>
+        )}
+
+        {knockout && view.isDemo && view.bracketType === "single" && view.locks.bracketType === null && (
+          <div className="notice sm:col-span-2" data-try-double>
+            <p>This is a made-up division. Switch it to double elimination to try a losers bracket and a grand final. You can switch back until the bracket is made.</p>
+            <button type="button" className="btn mt-2" disabled={busy} onClick={() => act({ action: "setFormat", bracketType: "double" })}>
+              Try double elimination
+            </button>
+          </div>
+        )}
+
+        {knockout && (
+          <div>
+            {view.bracketType === "double" ? (
+              <>
+                <label className="flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
+                  <input
+                    type="checkbox"
+                    className="h-6 w-6 accent-[var(--color-accent)]"
+                    checked={view.bracketReset}
+                    disabled={busy || view.locks.reset !== null}
+                    onChange={(event) => act({ action: "setFormat", bracketReset: event.target.checked })}
+                    data-bracket-reset
+                  />
+                  Bracket reset
+                </label>
+                <p className="hint">
+                  {view.bracketReset
+                    ? "If the winner of the losers bracket wins the grand final, both have lost once, so a second match decides it."
+                    : "The grand final decides it, whoever wins it."}{" "}
+                  There is no bronze match: third is the loser of the losers final.
+                </p>
+                {view.locks.reset && <p className="hint">This cannot change now. {view.locks.reset}</p>}
+              </>
+            ) : (
+              <>
+                <label className="flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
+                  <input
+                    type="checkbox"
+                    className="h-6 w-6 accent-[var(--color-accent)]"
+                    checked={view.bronzeMatch}
+                    disabled={busy || view.locks.bronze !== null}
+                    onChange={(event) => act({ action: "setFormat", bronzeMatch: event.target.checked })}
+                  />
+                  Bronze match
+                </label>
+                <p className="hint">
+                  {view.bronzeMatch
+                    ? "The two people who lose the semi-finals fight for third place."
+                    : "No match for third place: both people who lose the semi-finals are third."}
+                </p>
+                {view.locks.bronze && <p className="hint">This cannot change now. {view.locks.bronze}</p>}
+              </>
+            )}
             <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
               <input
                 type="checkbox"
@@ -881,7 +939,7 @@ function AdvanceCard({ view, act, busy, rings }: CardProps & { rings: number[] }
               disabled={busy || !advance.ready}
               onClick={() =>
                 act(
-                  { action: "confirmAdvance", expect: advance.expect },
+                  { action: "confirmAdvance", expect: advance.expect, rings: view.bracketRings.rings, closingRing: view.bracketRings.closingRing },
                   {
                     confirm: `Make the bracket with these ${advance.advancers.length} people, in this seeding order? ${view.bracketRingsText} You can take the bracket back until one of its matches starts.`,
                   },
@@ -933,10 +991,13 @@ function BracketRingsPicker({ view, act, busy, rings, later = false }: CardProps
       </div>
       <p className="hint">
         Pick one ring, or several to share the early rounds: each ring runs its own part of the bracket, top to bottom.
+        {view.bracketRingsSuggested ? " Until you choose, the ring or rings with the shortest queue just now are picked." : ""}
       </p>
       <div className="mt-3">
         <label className="label" htmlFor={later ? "laterClosingRing" : "closingRing"}>
-          Ring for the closing matches (where parts meet, the final and the bronze match)
+          {view.bracketType === "double"
+            ? "Ring for the closing matches (where parts meet, the late losers rounds and the grand final)"
+            : "Ring for the closing matches (where parts meet, the final and the bronze match)"}
         </label>
         <select
           id={later ? "laterClosingRing" : "closingRing"}
@@ -966,8 +1027,6 @@ function BracketRingsPicker({ view, act, busy, rings, later = false }: CardProps
 function BracketCard({ view, act, busy, rings }: CardProps & { rings: number[] }) {
   const bracket = view.bracket;
   if (!bracket) return null;
-  // Tall enough for the first round's matches to be read.
-  const height = Math.max(16, bracket.rounds[0].matches.length * 5.6 + 3);
   return (
     <section className="card" data-card="bracket">
       <h2 className="text-2xl font-bold">Bracket</h2>
@@ -979,11 +1038,11 @@ function BracketCard({ view, act, busy, rings }: CardProps & { rings: number[] }
         </ul>
       )}
       {/* The diagram needs room side by side. On a narrow screen the rounds are listed instead. */}
-      <div className="mt-4 hidden text-sm md:block" style={{ height: `${height}rem` }} data-bracket-diagram>
-        <BracketDiagram rounds={bracket.rounds} bronze={bracket.bronze} />
+      <div className="mt-4 hidden text-sm md:block" data-bracket-diagram>
+        <BracketParts bracket={bracket} diagram />
       </div>
       <div className="mt-4 text-base md:hidden" data-bracket-list>
-        <BracketList rounds={bracket.rounds} bronze={bracket.bronze} />
+        <BracketParts bracket={bracket} diagram={false} />
       </div>
 
       <div className="mt-5 flex flex-wrap items-end gap-3">
@@ -1009,8 +1068,9 @@ function BracketCard({ view, act, busy, rings }: CardProps & { rings: number[] }
         )}
       </div>
       <p className="hint">
-        When a bracket result is confirmed at the ring, the winner moves on and the next match is added to this ring by itself. A match already listed can
-        be moved to another ring on the organiser desk, under Matches.
+        When a bracket result is confirmed at the ring, the winner moves on
+        {bracket.kind === "double" ? ", the loser drops to the losers bracket (or is out after a second loss)," : ""} and the next match is added to its ring by
+        itself. A match already listed can be moved to another ring on the organiser desk, under Matches.
       </p>
     </section>
   );

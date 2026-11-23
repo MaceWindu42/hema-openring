@@ -528,9 +528,13 @@ function PoolsPage({ page }: { page: Extract<OverviewPage, { kind: "pools" }> })
 function BracketPage({ page, look }: { page: Extract<OverviewPage, { kind: "bracket" }>; look: Look }) {
   const tallest = Math.max(1, ...page.rounds.map((round) => round.matches.length + (round.round === 2 && page.bronze ? 1.4 : 0)));
   const columns = Math.max(1, page.rounds.length);
+  // A part of a double elimination bracket names itself: "Open longsword
+  // losers bracket, ring 2" rather than "Open longsword bracket, losers
+  // bracket, ring 2".
+  const own = page.part ? /^(winners bracket|losers bracket|grand final)(?:, (.*))?$/.exec(page.part) : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[1vh]" style={lookStyle(look)}>
-      <PageTitle division={page.division} what="bracket" part={page.part} />
+      <PageTitle division={page.division} what={own ? own[1] : "bracket"} part={own ? (own[2] ?? null) : page.part} />
       {page.podium && page.podium.length > 0 && (
         <p className="truncate text-[clamp(1rem,min(2.6vw,4.4vh),3rem)] font-bold" data-ov-podium>
           <span className={page.final ? "text-good" : "text-warn"}>{page.final ? "Final placings: " : "Provisional placings: "}</span>

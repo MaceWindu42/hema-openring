@@ -82,3 +82,7 @@ export function losersFromText(round: number, slot: number, matches: number, las
   if (round === lastRound) return "Winner of the losers final";
   return matches <= 1 ? `Winner of losers round ${round}` : `Winner of losers round ${round}, match ${slot + 1}`;
 }
+
+// A place in a double elimination bracket that nobody will ever reach,
+// because both of its feeders were byes.
+export const NO_MATCH_TEXT = "No match here";

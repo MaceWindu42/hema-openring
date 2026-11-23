@@ -26,7 +26,7 @@ import {
   type PublicWaiting,
 } from "@/lib/public-types";
 import { divisionAndStage } from "@/lib/tournament/stage";
-import { BracketList } from "../division/Bracket";
+import { BracketParts } from "../division/Bracket";
 import { Placings, placeText } from "../division/Placings";
 import { PoolTable, poolProgress } from "../division/PoolTable";
 import { formatClock } from "@/lib/scoring/describe";
@@ -545,7 +545,7 @@ function DivisionCard({ division }: { division: PublicDivision }) {
           <div>
             <h3 className="text-lg font-bold">Bracket</h3>
             <div className="mt-1">
-              <BracketList rounds={division.bracket.rounds} bronze={division.bracket.bronze} />
+              <BracketParts bracket={division.bracket} diagram={false} />
             </div>
           </div>
         )}

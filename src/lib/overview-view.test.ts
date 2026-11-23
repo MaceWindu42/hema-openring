@@ -63,6 +63,8 @@ describe("a screen's setting", () => {
     expect(describeOverviewView({ show: "rings", rings: [3, 1] }, names)).toBe("Rings 1 and 3 only");
     expect(describeOverviewView({ show: "divisions", divisionIds: ["d1", "d2"] }, names)).toBe("Pools and brackets of Longsword and Sabre");
     expect(describeOverviewView({ show: "section", divisionId: "d1", section: "ring-2" }, names)).toBe("Longsword bracket, ring 2, all the time");
+    const double = { ...names, sections: [{ divisionId: "d1", key: "losers-ring-2", label: "losers bracket, ring 2" }] };
+    expect(describeOverviewView({ show: "section", divisionId: "d1", section: "losers-ring-2" }, double)).toBe("Longsword losers bracket, ring 2, all the time");
   });
 });
 

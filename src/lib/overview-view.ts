@@ -63,7 +63,10 @@ export function describeOverviewView(
       return `Pools and brackets of ${list(view.divisionIds.map(divisionName))}`;
     case "section": {
       const section = names.sections?.find((item) => item.divisionId === view.divisionId && item.key === view.section);
-      return `${divisionName(view.divisionId)} bracket, ${section?.label ?? "one part"}, all the time`;
+      const label = section?.label ?? "one part";
+      // A part of a double elimination bracket names itself.
+      if (/^(winners bracket|losers bracket|grand final)/.test(label)) return `${divisionName(view.divisionId)} ${label}, all the time`;
+      return `${divisionName(view.divisionId)} bracket, ${label}, all the time`;
     }
   }
 }

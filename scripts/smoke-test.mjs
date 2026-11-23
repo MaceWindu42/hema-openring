@@ -9,8 +9,10 @@
 // to the final and the placings, with the bracket shared by rings 2 and 3
 // and a semi-final level at time that goes to sudden death. Then an
 // overview screen told from the desk what to show, and a scorecard in the
-// public data. Then the look: corner names and colours, a logo, and a saved
-// look put on a division.
+// public data. Then a double elimination division from the first round to
+// the placings, with the grand final won by the losers bracket champion so
+// that a second grand final is played. Then the look: corner names and
+// colours, a logo, and a saved look put on a division.
 //
 // Run it only against a freshly started server with an EMPTY data folder:
 // it sets the event up and then changes the event code. Never point it at a
@@ -510,6 +512,91 @@ check("or to show one part of a bracket all the time", r.json.device?.overviewVi
 r = await organiser("/api/desk", { action: "updateSettings", scorecardSeconds: 10 });
 r = await stranger("/api/live");
 check("the scorecard time is a setting on the desk", r.json.scorecardSeconds === 10, `${r.json.scorecardSeconds}`);
+
+// ---------------------------------------------------------------------------
+// A double elimination division, with a second grand final
+// ---------------------------------------------------------------------------
+
+// Anything still on at a ring is finished first, so nobody is busy.
+r = await organiser("/api/desk");
+for (const ringRow of r.json.data.rings) {
+  for (const match of ringRow.matches.filter((item) => item.status === "on now")) {
+    const sender = ringRow.number === 1 ? device : deviceTwo;
+    await sender(`/api/rings/${ringRow.number}/exchanges`, { sentAt: now, entries: [on(match.id)("result", { clockMs: 9000 })] });
+  }
+}
+
+const DOUBLE = "/api/desk/divisions/demo-division-2";
+r = await organiser(DOUBLE);
+check(
+  "the made-up elimination-only division starts as single elimination",
+  r.status === 200 && r.json.format === "eliminationOnly" && r.json.bracketType === "single" && r.json.isDemo === true && r.json.entrants.length === 7,
+  `${r.json.format} ${r.json.bracketType}`,
+);
+r = await organiser(DOUBLE, { action: "setFormat", bracketType: "double" });
+check(
+  "it can be switched to double elimination, with the bracket reset on",
+  r.status === 200 && r.json.view.bracketType === "double" && r.json.view.bracketReset === true && /losers bracket/.test(r.json.view.advance.bracketSummary),
+  r.json.view?.advance?.bracketSummary ?? r.json.error,
+);
+r = await organiser(DOUBLE, { action: "setBracketRings", rings: [2], closingRing: 3 });
+check("its bracket goes on ring 2, with ring 3 for the closing matches", r.status === 200 && /late losers rounds and the grand final are on ring 3/.test(r.json.view.bracketRingsText), r.json.view?.bracketRingsText);
+r = await organiser(DOUBLE, { action: "confirmAdvance", expect: r.json.view.advance.expect, rings: [2], closingRing: 3 });
+check(
+  "confirming the seeding makes a winners bracket, a losers bracket and a grand final",
+  r.status === 200 && r.json.view.bracket.kind === "double" && r.json.view.bracket.rounds.length === 3 && r.json.view.bracket.losers.length === 4 && r.json.view.bracket.grandFinal !== null,
+  r.json.message ?? r.json.error,
+);
+r = await organiser(DOUBLE, { action: "setFormat", bracketType: "single" });
+check("once made, the kind of bracket stays", r.status === 409, r.json.error);
+
+// Plays one match at its ring, the given side winning by three clean hits.
+async function playFor(matchId, ringNumber, side) {
+  const b = on(matchId);
+  const hits = [2000, 4000, 6000].map((clockMs) => b("hit", { side, categoryId: "high", clockMs }));
+  const started = await deviceTwo(`/api/rings/${ringNumber}/exchanges`, { sentAt: now, entries: [b("clock_start"), hits[0]] });
+  const board = await stranger(`/api/rings/${ringNumber}/board`);
+  const rest = await deviceTwo(`/api/rings/${ringNumber}/exchanges`, { sentAt: now, entries: [...hits.slice(1), b("clock_stop", { clockMs: 6000 }), b("result", { clockMs: 6000 })] });
+  return { ok: [...started.json.results, ...rest.json.results].every((v) => v.status === "accepted"), board: board.json };
+}
+const stagesPlayed = [];
+const boardStages = new Set();
+let doubleOk = true;
+for (let turn = 0; turn < 30; turn++) {
+  const open = (await organiser(DOUBLE)).json.matches.filter((match) => match.status !== "finished");
+  if (open.length === 0) break;
+  const next = open[0];
+  // The losers bracket champion (blue) wins the grand final, so the two
+  // fight again. Red wins every other match.
+  const played = await playFor(next.id, next.ringNumber, next.stage === "Grand final" ? "blue" : "red");
+  doubleOk = doubleOk && played.ok;
+  stagesPlayed.push(`${next.stage} (ring ${next.ringNumber})`);
+  if (played.board.current?.stage) boardStages.add(played.board.current.stage);
+}
+check("every double elimination match is scored at its ring", doubleOk, stagesPlayed.join(", "));
+check(
+  "winners move on and losers drop down by themselves, through to a second grand final",
+  stagesPlayed.length === 13 && stagesPlayed[stagesPlayed.length - 1] === "Grand final, second match (ring 3)" && stagesPlayed.includes("Grand final (ring 3)") && stagesPlayed.includes("Losers final (ring 3)"),
+  stagesPlayed.join(", "),
+);
+check(
+  "the scoreboard names the part of the bracket",
+  ["Winners quarter-final", "Losers round 1", "Losers final", "Grand final", "Grand final, second match"].every((stage) => boardStages.has(stage)),
+  [...boardStages].join(", "),
+);
+r = await organiser(DOUBLE);
+check("the placings are worked out: everyone, one to seven", r.json.placings?.length === 7 && r.json.placings.map((item) => item.place).join(",") === "1,2,3,4,5,6,7", JSON.stringify(r.json.placings?.map((item) => item.place)));
+r = await stranger("/api/live");
+liveDivision = r.json.divisions.find((item) => item.id === "demo-division-2");
+check(
+  "the public picture has both brackets, the grand final and its second match",
+  liveDivision?.format === "Double elimination only" && liveDivision.bracket.kind === "double" && liveDivision.bracket.grandFinal.status === "finished" && liveDivision.bracket.reset?.status === "finished" && liveDivision.bracket.losers.every((round) => round.matches.every((match) => match.part === "losers")),
+  liveDivision?.format,
+);
+r = await organiser(`${DOUBLE}/results`);
+check("the results file says which part of the bracket each match was in", r.status === 200 && r.text.includes(",bracket part") && r.text.includes(",losers") && r.text.includes(",grand final, second match"));
+r = await organiser("/api/desk", { action: "setOverviewView", deviceId: tvId, view: { show: "section", divisionId: "demo-division-2", section: "losers-whole" } });
+check("an overview screen can be fixed on the losers bracket", r.status === 200 && /losers bracket, all the time/.test(r.json.data.devices.find((item) => item.id === tvId)?.overviewText ?? ""), r.json.data?.devices.find((item) => item.id === tvId)?.overviewText);
 
 // ---------------------------------------------------------------------------
 // Colours and logos
