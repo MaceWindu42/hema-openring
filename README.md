@@ -4,17 +4,19 @@ Tournament scoring for historical fencing (HEMA) that a club can run by itself, 
 
 One small computer runs the app. Every screen in the hall is a web page from that computer. Each ring has two screens: one where the scorekeeper enters what the referee calls, and a scoreboard facing the fighters and the crowd. An overview screen shows every ring at once, and a live page lets spectators and fighters follow on their phones.
 
-This is an early version. It runs **several rings at once, each from start to finish**, with matches added to each ring by hand. It is honest about what is missing: see [What is not built yet](#what-is-not-built-yet).
+This is an early version. It runs **several rings at once**, and **a division from the pool draw to the final placings**: pools, pool tables, who advances, a knockout bracket and the results file. It is honest about what is missing: see [What is not built yet](#what-is-not-built-yet).
 
 ## What works today
 
 - **Setup in the browser.** The first time you open it, it asks for the event name, an organiser sign-in and an event code. Nothing about any club is built in.
 - **Try it with a made-up tournament.** One button loads invented fighters and matches on three rings, so you can score a match within a minute, with no ring hardware. One button clears it again.
-- **Scorekeeper screen.** Tap the fighter, tap what the referee called, check the points, confirm. Clock with start, stop and adjust. Afterblow, double, no exchange, ring-out, penalty, undo, medical hold, "not here" (the final call), and confirming the result, after which the next match loads.
-- **Scoreboard screen.** Names, clubs, colours, score, clock, the last exchange in plain words, penalties and doubles, who is up next, and the winner for a few seconds when a result is confirmed.
+- **Scorekeeper screen.** Tap the fighter, tap what the referee called, check the points, confirm. Clock with start, stop and adjust. Afterblow, double, no exchange, ring-out, penalty, undo, medical hold, "not here" (the final call), and confirming the result, after which the next match loads. Two lines name who is "On deck" and who is "After that", so the table can call fighters up, and say plainly when a pair is waiting for a fighter who is on another ring or when there are no more matches on the ring.
+- **Scoreboard screen.** Names, clubs, colours, score, clock, the last exchange in plain words, penalties and doubles, which pool or bracket round the match belongs to, a small "On deck" line naming the next pair while a match is on, and the winner for a few seconds when a result is confirmed.
+- **Pools and brackets.** Each division is "Pools only", "Pools, then elimination" or "Elimination only". The pool draw keeps clubmates apart, the pool matches go on the rings in a fair order, the tables rank by the rule set's own recipe, and a bracket follows with byes, an optional bronze match and final placings. See [Running a division](#running-a-division-pools-and-a-bracket).
 - **Several rings at once.** Each ring has its own list of matches, its own scorekeeper and its own scoreboard. Nobody can be in a match on two rings at the same time: a ring passes over a match whose fighter is busy elsewhere and offers the next one that can start.
-- **Overview screen.** Every ring on one TV, laid out to fit however many rings are busy, turning its own pages and announcing final calls and winners.
-- **Live page for phones.** Scores, what is up next and results on every ring, with "Find a fighter" to follow one person. Read only, no sign-in.
+- **Overview screen.** Every ring on one TV, laid out to fit however many rings are busy, turning its own pages to pool tables and brackets, and announcing final calls and winners.
+- **Live page for phones.** Scores, what is up next, results, pool tables and brackets, with "Find a fighter" to follow one person through their pool and their path through the bracket. Read only, no sign-in.
+- **Results as a file.** Each division's placings, pool tables and every match with its score and how it ended, as a .csv file for any spreadsheet program.
 - **Final call.** "Not here" beside a fighter starts a countdown at the ring and puts "Final call" on the overview and on phones. The scorekeeper confirms the forfeit when it runs out. It is never given automatically.
 - **Keeps working when the connection drops.** The scorekeeper screen carries on, shows how many entries are waiting, and sends them in order when the connection returns, without counting anything twice.
 - **Scores are never typed as totals.** The server works every score out from the list of exchanges, using a rule set that is a settings file, not code.
@@ -52,6 +54,20 @@ The made-up tournament has twelve invented fighters in two divisions, with match
 To stop it, press Ctrl+C in the terminal. To start it in the background instead, use `docker compose up -d`, and `docker compose down` to stop.
 
 There is nothing to configure for a try-out. The data file and the secret used to sign cookies are created in a folder called `data` next to the project the first time it starts.
+
+### Try a division from the draw to the final
+
+The made-up tournament has two divisions, each with a format: **Try-it longsword** (eight people from four clubs: two pools, then the best four in a bracket with a bronze match) and **Try-it women's longsword** (seven people, elimination only, no bronze match). The eleven matches already on the rings were added by hand for scoring straight away. They count towards no pool and no bracket.
+
+1. On the desk, under "Try it with a made-up tournament", press **Run Try-it longsword**. The division's page opens.
+2. Under **Pools**, leave "2" pools and press **Show the draw**. Look at it: no pool has two people from the same club. Press **Draw again** for a different draw, or **Accept this draw**.
+3. Press **Put the pool matches on the rings**. Pool A goes on ring 1 and Pool B on ring 2, after the matches already there.
+4. Score a pool match on a ring if you like (the scorekeeper says "Pool A" at the top), then press **Fill in the rest of this pool with made-up results** under each pool. That button exists only in the made-up tournament.
+5. Under **Who advances**, read the seeding order and how the cut was made. If people are level, the page says so and offers **Draw lots** (this rule set's last resort) or **Add tie-break matches**. Choose a ring and press **Confirm who advances and make the bracket**.
+6. Score the semi-finals on that ring. When both are confirmed, the bronze match and the final appear by themselves. Score those too.
+7. The placings appear under **Placings and results**. Press **Mark this division final**, then **Download the results (.csv)**.
+
+The overview screen and the live page follow along: pool tables while the pools are on, then the bracket, then the placings.
 
 ### Without Docker
 
@@ -119,7 +135,9 @@ Open `http://<server>:3400/overview` on a TV away from the rings, or choose **Ov
 - **It turns its own pages.** After the rings comes an "Up next" page with the next few matches on each ring, then the rings again. How long each page stays up is **Overview screen: seconds on each page** under **Event settings** (12 seconds unless you change it). Every overview screen turns the page at the same moment.
 - **Announcements** run along the bottom: "Final call: Kaveh Darzi to ring 3" with its countdown, and the winner of a match for about fifteen seconds after the result is confirmed. With more than one thing to say, they take turns.
 
-Every overview screen shows the same thing. Choosing which divisions a screen follows, and pool tables and brackets in the rotation, come later.
+- **Pool tables and brackets** join the rotation after the rings and "Up next", for every division whose pools are drawn or whose bracket is made: up to four pool tables on a page (two when a pool has more than six people), then the bracket in place of the pools once it is made. A bracket of 16 fits one page. A bigger one is split into parts of eight first-round matches each, followed by a page with the closing rounds. A division marked final stays in the rotation for ten minutes with its first three places, then drops out.
+
+Every overview screen shows the same thing. Choosing which divisions a screen follows comes later.
 
 ## The live page for phones
 
@@ -128,7 +146,8 @@ Every overview screen shows the same thing. Choosing which divisions a screen fo
 - **On now:** every ring's current match and score.
 - **Up next:** the matches waiting on each ring, in order.
 - **Finished:** every confirmed result with its score, newest first.
-- **Find a fighter:** type part of a name or a club and pick the person. The page then shows only their matches across every ring: on now, still to fight, and finished. The phone remembers who was picked.
+- **Pools and brackets:** every division with pools or a bracket, folded away until tapped: its placings (marked provisional until the organiser marks the division final), its bracket round by round, and its pool tables.
+- **Find a fighter:** type part of a name or a club and pick the person. The page then shows their place in their pool with the pool's table, their path through the bracket in plain words ("Semi-final: beat Rowan Pike 7 to 3", "Final: waits for the winner of semi-final 2"), their placing, and their matches across every ring: on now, still to fight, and finished. The phone remembers who was picked.
 - **No start times.** A waiting match says "3 matches before this one on ring 1", never a clock time, because fights overrun.
 - **Final calls** show at the top, and a fighter who is being called sees "Final call: go to ring 2 now" on their own match.
 
@@ -172,6 +191,75 @@ Two honest limits:
 
 Keep a paper score sheet at every table anyway.
 
+## Running a division: pools and a bracket
+
+Every division has a page of its own: on the desk, under **Divisions**, press **Pools and bracket** beside it. Everything for the division is there, from the draw to the results file, and the page says in one line what to do next.
+
+### Format
+
+- **Pools only:** everyone in a pool fights everyone else in it. The pool tables decide the placings.
+- **Pools, then elimination:** the pools first, then the best go on to a knockout bracket.
+- **Elimination only:** a knockout bracket from the start.
+
+Choose the format when you add a division, or on its page until the pools are drawn. With a bracket you also choose whether there is a **bronze match** (the two beaten semi-finalists fight for third; without it they are both third) and **how many advance**: a number overall (the best across every pool) or a number from each pool. Double elimination and Swiss are not built yet. The division's format is stored as plain text so they can be added later without changing the data file.
+
+### Drawing pools
+
+- Choose the number of pools, or about how many people you want in each. Only people entered in the division (not withdrawn) are drawn. Pool sizes never differ by more than one.
+- **You see the draw before anything is saved.** It says the pool sizes, and any pool where clubmates could not be kept apart.
+- **Clubs are spread** across the pools as evenly as possible. People with no club are never treated as clubmates.
+- **Seed numbers** are optional, on the division's page before the draw: 1 is the strongest. Seeded people go in first, strongest first, in a snake (pools A, B, C, then C, B, A), which keeps the strongest apart. Everyone else is drawn at random around them.
+- **Each draw has a draw number.** The same people, the same number of pools and the same draw number always give the same draw, so "Draw again" gives a new one and "Show that draw" brings back one you saw before.
+- **Until the first pool match starts** you can move a person to another pool, draw again, or discard the pools. After that the pools are locked, and the page says why: results already depend on who is in which pool. A final call counts as a start.
+
+### Pool matches
+
+**Put the pool matches on the rings** makes every pairing in each pool exactly once and adds them to the end of the pool's ring, in round order. Each pool has its own ring, chosen on the page (the day planner comes later). Inside a pool the order spaces each fighter's matches out: in pools of five or more nobody fights twice in a row, and in pools of three or four only as often as the size makes unavoidable. Red and blue are shared out so nobody is red more than once oftener than blue. Pools that share a ring take turns round by round. Pool matches are scored at the rings like any other match, and the scorekeeper and scoreboard say "Pool B".
+
+### Pool tables
+
+How a pool is ranked is part of the **rule set**, not the program: an ordered list of things to compare, each with a label and a one-line description in the settings catalogue. The first one that differs decides, and the next is only used for people the earlier ones leave level.
+
+| Ranked by | What it means |
+| --- | --- |
+| Wins | More wins is higher. |
+| Wins minus losses | Wins less losses. A draw counts for neither. |
+| Match points | Set points for a win, a draw and a loss (part of the rule set), added up. |
+| Points scored | More points scored over the pool matches is higher. |
+| Points against | Fewer points scored on you is higher. |
+| Points difference | Points scored less points against. |
+| Fewest doubles | Fewer double hits in your matches is higher. |
+| Clean exchanges minus dirty ones | A hit with no afterblow is clean for the fighter who landed it. An afterblow or a double is dirty for both. Clean less dirty. Worked out from the recorded exchanges. |
+| Head to head | Only the matches between the people who are level count. |
+
+A rule set can also **average by matches fought**, for pools of different sizes, and names its **last resort** for people still level on everything: a tie-break match, or drawing lots. Neither is ever used by itself: the organiser presses **Draw lots** or **Add tie-break matches**, and the table then says "Placed by drawing lots" or "Placed by a tie-break match". People still level share a place ("2=").
+
+How results count: **a forfeit** is a win and a loss with no points for either; **a match a fighter could not continue** counts as its recorded winner decides, with the points as they stood; **both fighters lose** is a loss for each.
+
+### Who advances
+
+When every pool match has a confirmed result, the division's page shows the overall standings, who goes through in seeding order, and **how the cut was made** in plain words ("Overall: Tobias Achterberg goes through ahead of Aldous Venn on wins minus losses (1 against -1)."). If people are level across the cut, or level among those going through so their seeding is open, it says so and waits for the organiser to settle it. Nothing advances until the organiser presses **Confirm who advances and make the bracket**. If the standings change while the page is open, the confirmation is refused and the page asks you to look again.
+
+Seeding: with a number overall, the overall standings. With a number from each pool, every pool winner first, then every runner up, and so on, each group in the order of the overall standings.
+
+The bracket can be **taken back** until one of its matches starts, for example to correct a pool result. A pool match cannot be reopened while the bracket stands.
+
+### The bracket
+
+- **Standard seeding:** first against last, second against second to last, with the top seeds apart until the latest round. When the number is not 2, 4, 8, 16 and so on, the top seeds get byes.
+- **People from the same pool** are kept apart in the first round where the seeding allows: the lower seed of such a match swaps with the nearest lower seed of another first-round match. Only people already fighting in the first round are moved, so who gets a bye never changes. When no swap works, the page says so.
+- **Winners move on by themselves.** As each bracket result is confirmed, the next match is made as soon as both of its fighters are known, and added to the end of the bracket's ring. A forfeit or a "could not continue" result moves the recorded winner on. The bronze match is listed before the final.
+- **A bracket match needs a winner.** The scorekeeper cannot confirm one level. If a level result is confirmed anyway (for example after an organiser's reopen), nobody moves on from it and the page says so.
+- **Reopening** a confirmed bracket match is allowed only while the match its winner went on to has not started. That following match is taken off the list, which takes the wrongly advanced fighter back out. It is made again when the reopened match is confirmed.
+
+### Placings
+
+Once the division's last match is confirmed: first, second, third and fourth (two thirds when there is no bronze match), then everyone else who was in the bracket by the round they went out in, then everyone who did not reach the bracket in the order of the overall pool standings. A division with pools only takes its placings straight from the pool tables. The placings are shown as **provisional** until the organiser presses **Mark this division final** (which can be taken back). A final division's results cannot be reopened until "final" is taken back.
+
+### Results as a file
+
+**Download the results (.csv)** on the division's page gives one file with three parts: the placings, the pool tables (every number behind the ranking), and every pool and bracket match with its stage, ring, both fighters and clubs, the score, the result, how it ended (as a code and in words), start and finish times, the rule set, and each fighter's HEMA Ratings id and consent. Private notes are never in it. The HEMA Ratings layout and the website link are later work, and can be made from this file.
+
 ## People and divisions from a spreadsheet
 
 On the organiser desk, under **Fighters**, download the template. It has the right columns for your event:
@@ -211,9 +299,13 @@ A person is stored once however many divisions they enter. That is what will let
 
 A rule set is a file of settings: what each kind of hit scores, how afterblows, doubles, ring-outs and penalties work, how a match ends, and what happens on a tie. Scoring is driven entirely by that file.
 
-The app ships with one, **Priority targets longsword**, in [`rulesets/priority-targets-longsword.json`](rulesets/priority-targets-longsword.json). It is modelled on the published Battle Born VI (2026) longsword rules: a high priority hit scores 3, a low priority hit 1, a clean disarm 3, a ring-out gives the opponent 1, one afterblow is compared by priority, penalties go warning, 1 point, 3 points, and a match ends at 120 seconds or on a 7 point lead. Check an organiser's current rules before relying on it. Three things in it are this project's assumptions, not confirmed from the published rules: penalty points go to the opponent, the clock runs until the scorekeeper stops it, and a fighter has 60 seconds to appear after a final call.
+The app ships with two. The first is **Priority targets longsword**, in [`rulesets/priority-targets-longsword.json`](rulesets/priority-targets-longsword.json). It is modelled on the published Battle Born VI (2026) longsword rules: a high priority hit scores 3, a low priority hit 1, a clean disarm 3, a ring-out gives the opponent 1, one afterblow is compared by priority, penalties go warning, 1 point, 3 points, and a match ends at 120 seconds or on a 7 point lead. Check an organiser's current rules before relying on it. Three things in it are this project's assumptions, not confirmed from the published rules: penalty points go to the opponent, the clock runs until the scorekeeper stops it, and a fighter has 60 seconds to appear after a final call.
 
-The bundled rule set is now **version 2**. The only change from version 1 is the 60 second final call. A data file from the earlier version keeps version 1 beside it, and its divisions and matches stay on version 1 until you choose version 2 for a division on the desk.
+It ranks pools by **wins minus losses, then clean exchanges minus dirty ones**, as the Battle Born column of the design describes, and settles anything still level by drawing lots.
+
+The second is **Fixed afterblow longsword**, in [`rulesets/fixed-afterblow-longsword.json`](rulesets/fixed-afterblow-longsword.json): first to 7 points or 90 seconds with sudden death on a level score, an afterblow takes 1 point off the first hit, a double scores nothing, a 1 point white card and escalating safety cards. Its pools are ranked by an **indicator**: wins, then points difference, then fewest doubles, with a tie-break match as the last resort. It is in the style of events that fence with a fixed cost for the afterblow, not a copy of any one event's rules.
+
+The priority targets rule set is now **version 3**. Version 2 added the 60 second final call, and version 3 added how pools are ranked. A data file from an earlier version keeps its older versions beside the new one, and its divisions and matches stay on them until you choose the newer version for a division on the desk. A rule set saved before rankings existed (file format 1) is ranked the usual way: wins, then points difference, then points scored, then head to head, then lots.
 
 To change the rules today: export the rule set from the organiser desk, edit the file in a text editor, raise its `version` number, and import it. The app checks the file and explains problems in plain words, including contradictions such as a points cap lower than the biggest single hit. Each match remembers the exact version it was fought under, so a later version never changes an old result. A form for editing rule sets in the browser is planned and not built.
 
@@ -245,7 +337,7 @@ A match cannot be started while one of its fighters is in a match on another rin
 - `data/secret.key` signs the sign-in cookies. Deleting it signs everyone out and a new one is made.
 - The organiser password is stored only as a salted hash. There is no way to recover it. If it is lost, the only way back in today is to start with an empty `data` folder.
 - Exchanges are never changed or deleted. An undo is a new entry that points at the one it takes back.
-- The app upgrades an older data file by itself when it starts. It makes a copy in `data/backups` first and leaves the file untouched if an upgrade fails. A data file from the first version (one ring) upgrades to this one with its matches, scores and screens intact: that is covered by a test that uses a real file written by the first version.
+- The app upgrades an older data file by itself when it starts. It makes a copy in `data/backups` first and leaves the file untouched if an upgrade fails. Data files from the first version (one ring) and the second version (several rings) both upgrade to this one with their matches, scores, calls, rule sets, people and screens intact: that is covered by tests that use real files written by each version's own code. Divisions from an earlier version get the usual format (pools, then elimination, the best 8 overall, a bronze match) with nothing drawn.
 - This is still an early version: the layout of the data file may change again, and carrying data forward is checked one version at a time, not promised for ever.
 - Nothing private goes to a public screen. A note about an injury, and a reason written against a penalty or a clock change, are kept for the organiser. The scoreboards, the overview and the live page are never sent them.
 
@@ -263,11 +355,12 @@ To build an arm64 image on a PC instead: `docker buildx build --platform linux/a
 
 ## What is not built yet
 
-- **Pools, brackets and ranking.** Matches are added to a ring's list by hand. Being entered in a division is stored and shown, nothing more. The overview and the live page have no standings.
+- **Double elimination and Swiss.** The format is stored as plain text so they can be added as further choices.
+- **Tiers within a division**, and team scoring.
 - **Planning the running order.** The app stops one person being in two live matches and passes over a match whose fighter is busy, but it does not arrange the day: no clash table between divisions, no suggested order, no rest time between a person's fights, no warning that someone is due on two rings soon.
 - **Rough times.** The live page says how many matches are ahead, never when.
 - **Per-screen overview settings.** Every overview screen shows every ring, with one page time for all of them.
-- **Check-in and gear check**, and withdrawing a person from a division or the event.
+- **Check-in and gear check**, and withdrawing a person from a division or the event once pools are drawn (beyond what a recorded forfeit already does). A person withdrawn before the draw is simply not drawn.
 - **A forfeit when both fighters are missing**, and a final call for more than one fighter of a match at a time.
 - A **live relay** to a club website and a **HEMA Ratings export**.
 - A **rule set editor** in the browser, a "try an exchange" panel and a printable rule sheet.
@@ -282,7 +375,14 @@ To build an arm64 image on a PC instead: `docker buildx build --platform linux/a
 
 This version was checked on one Windows 11 laptop. Nothing below has been tried at a real event.
 
-**Checked in this version (several rings, the overview, the live page and the final call):**
+**Checked in this version (formats, pools, standings, brackets, placings, the results file, and "on deck"):**
+
+- **Unit tests** (`npm test`): 758 tests. New in this version: the pool draw (everyone placed once, sizes within one, clubs spread evenly, seeds in a snake, the same draw for the same draw number whatever order people are listed in), the round-robin order (every pair once, nobody fights themselves, fair red and blue, no back-to-back matches in pools of five or more), every ranking choice and the head to head, averaging, tie-break match and lots rules, standings as a total order under hundreds of random pools and recipes, advancement and seeding both ways with ties at and above the cut, the bracket's shape (a bracket of n has n minus 1 matches plus the bronze match when chosen, byes to the top seeds, keeping pools apart without moving a bye), winners moving on, reopening a bracket match, placings with and without a bronze match, the results file, on deck (including a pair passed over because a fighter is busy, and an empty ring), the overview's pool and bracket pages (a bracket of 16 on one page, 32 and 64 split), Find a fighter's pool standing and bracket path, a whole division run against a real data file through the server's own code, the public picture's allowed field names (extended deliberately), and a data file from the second version upgrading.
+- **A scripted pass** (`npm run smoke`, 102 checks) against the built app on this laptop: everything in the last version's pass, plus a division drawn into pools (shown first, the same draw for the same draw number), its matches put on the rings, one scored at a ring, the pools locked, the rest filled with made-up results, who advances shown with how the cut was made, the bracket confirmed, the semi-finals scored at a ring with "on deck" on its scoreboard, the bronze match and final made by themselves, the placings, marking final, the public picture, and the results file.
+- **By hand in a Chromium browser** (the browser pane of the Claude desktop app): setup, the made-up division drawn into two pools, the draw accepted, the pool matches put on the rings, a hand-added match started on the ring 1 scorekeeper with "On deck" and "After that" showing there and "On deck" on the ring's scoreboard, both pools filled with made-up results, two seeding ties shown and settled by drawing lots, the bracket confirmed on ring 3 with a first-round meeting from one pool reported, the semi-finals, bronze match and final scored (by a small script posing as a ring screen), the placings, marking final, and the results file. The overview at 1920 by 1080 showed the ring panels with "Semi-final", the bracket page with the final placings, and a made-up bracket of 16 on one page with nothing clipped. The live page at 375px showed the pools and brackets section and Find a fighter's pool standing and bracket path. The division page and the live page had no sideways scrolling and no control under 48px high at 375px, measured by script. Two problems found this way were fixed: pool table numbers ran together on narrow screens, and big brackets clipped their boxes on the overview.
+- **Data files from both earlier versions:** real files written by each version's own code are upgraded in the test suite and checked afterwards: every row and value kept, the same scores, the match under way and the final call still live, the imported rule set kept, and an old division run from the draw to the final straight away. It was not also done by hand through the browser.
+
+**Checked in the previous version (several rings, the overview, the live page and the final call), and not gone through by hand again:**
 
 - **Unit tests** (`npm test`): 455 tests. New in this version: the rule for which match a ring is on, including skipping a match whose fighter is busy; the final call in the scoring function; three rings scoring at once against a real data file, with nobody ever in two live matches; the final call from start to forfeit, cancelled, refused for a busy fighter, and resent; moving and reordering matches; which screen may score which ring; the overview's layout chooser, page rotation and announcements; the live page's fighter filter; that the public address never carries a private field; and a data file from the first version upgrading.
 - **A scripted pass** (`npm run smoke`, 70 checks) against the built app and against the Docker container: everything in the first version's pass, plus a second ring scoring at the same time, a match passed over because its fighter is busy and coming back, the overview and live page data, the "nothing new" answer, a final call started, resent, cancelled and confirmed as a forfeit, one computer holding two rings, moving a match up and to another ring, and the overview's page time.
@@ -337,8 +437,10 @@ npm run lint
 - **The offline queue** is [`src/lib/offline-queue.ts`](src/lib/offline-queue.ts), and the server side that receives it is [`src/lib/server/receive.ts`](src/lib/server/receive.ts).
 - **Which match a ring is on**, including passing over a match whose fighter is busy, is one small function used by the server and the scorekeeper page alike: [`src/lib/queue.ts`](src/lib/queue.ts).
 - **What the public may see** is decided in one place, field by field: [`src/lib/server/public-state.ts`](src/lib/server/public-state.ts), served at `/api/live`. Its shape is in [`src/lib/public-types.ts`](src/lib/public-types.ts). Add nothing private there.
-- **The overview's layout, page rotation and announcements** are plain functions in [`src/lib/overview.ts`](src/lib/overview.ts). A new kind of page (a pool table, a bracket) is a new entry in `PAGE_MAKERS` there and a way to draw it in [`src/components/overview/Overview.tsx`](src/components/overview/Overview.tsx).
-- **Find a fighter** is [`src/lib/live-view.ts`](src/lib/live-view.ts).
+- **The tournament engine** is plain functions with no database in [`src/lib/tournament`](src/lib/tournament): the pool draw (`pools.ts`), the round-robin order (`round-robin.ts`), the ranking choices (`ranking.ts`), the tables and tie-breaks (`standings.ts`), who advances and seeding (`advancement.ts`), the bracket's shape, byes, winners moving on and placings (`bracket.ts`), a whole division from plain facts (`division.ts`), and the results file (`results-csv.ts`). The server side that reads the data file for them and saves what changes is [`src/lib/server/divisions.ts`](src/lib/server/divisions.ts), with [`division-data.ts`](src/lib/server/division-data.ts) and [`bracket-matches.ts`](src/lib/server/bracket-matches.ts).
+- **Which match is on deck** is `pickOnDeck` in [`src/lib/queue.ts`](src/lib/queue.ts), worded in [`src/lib/on-deck.ts`](src/lib/on-deck.ts).
+- **The overview's layout, page rotation and announcements** are plain functions in [`src/lib/overview.ts`](src/lib/overview.ts). A kind of page is an entry in `PAGE_MAKERS` there and a way to draw it in [`src/components/overview/Overview.tsx`](src/components/overview/Overview.tsx). Pool tables and brackets are two such kinds.
+- **Find a fighter**, including a person's pool standing and bracket path, is [`src/lib/live-view.ts`](src/lib/live-view.ts).
 - **The data model** is [`prisma/schema.prisma`](prisma/schema.prisma). The app applies the files in `prisma/migrations` itself when it starts. After changing the schema, run `npx prisma migrate dev --name what_changed` to write a new one.
 
 If the development server ever reloads a page over and over, stop it, delete the `.next/dev` folder and start it again. This was seen after the development server was killed while it was running, and went away with a fresh `.next/dev`. The built app (`npm start` or Docker) is not affected.
