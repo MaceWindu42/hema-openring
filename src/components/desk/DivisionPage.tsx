@@ -139,12 +139,14 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
       ))}
 
       <FormatCard view={view} act={act} busy={busy} />
+      <CheckInCard view={view} act={act} busy={busy} />
       {(pooled ? !view.poolsDrawn : !view.advanced) && <PeopleCard view={view} act={act} busy={busy} />}
       {pooled && <PoolsCard view={view} act={act} busy={busy} preview={preview} clearPreview={() => setPreview(null)} rings={rings} />}
       {view.advance && <AdvanceCard view={view} act={act} busy={busy} rings={rings} />}
       {!view.advance && view.ties.length > 0 && <TiesCard view={view} act={act} busy={busy} />}
       {view.bracket && <BracketCard view={view} act={act} busy={busy} rings={rings} />}
       <ResultsCard view={view} act={act} busy={busy} />
+      <WithdrawCard view={view} act={act} busy={busy} />
       {view.matches.length > 0 && <MatchesCard view={view} act={act} busy={busy} ringsInUse={ringsInUse} />}
     </main>
   );
@@ -155,6 +157,8 @@ interface CardProps {
   act: Act;
   busy: boolean;
 }
+
+const withdrawnIds = (view: DivisionView) => new Set(view.people.filter((person) => person.status === "withdrawn").map((person) => person.id));
 
 // ---------------------------------------------------------------------------
 // Format
@@ -353,6 +357,276 @@ function FormatCard({ view, act, busy }: CardProps) {
 }
 
 // ---------------------------------------------------------------------------
+// Check-in and gear, and the planner's minutes per match
+// ---------------------------------------------------------------------------
+
+function CheckInCard({ view, act, busy }: CardProps) {
+  const [lines, setLines] = useState(view.checkIn.checklist.join("\n"));
+  const [minutes, setMinutes] = useState(String(view.checkIn.matchMinutes));
+  const saved = view.checkIn.checklist.join("\n");
+  const drawMade = view.format === "eliminationOnly" ? view.advanced : view.poolsDrawn;
+  return (
+    <section className="card" data-card="check-in">
+      <h2 className="text-2xl font-bold">Check-in and gear</h2>
+      <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3">
+        <input
+          type="checkbox"
+          className="h-6 w-6 shrink-0"
+          checked={view.checkIn.drawNeedsCheckIn}
+          disabled={busy}
+          onChange={(event) => act({ action: "setCheckIn", drawNeedsCheckIn: event.target.checked })}
+        />
+        <span className="text-base">Only people who are checked in with their gear passed go into the {view.format === "eliminationOnly" ? "bracket" : "draw"}</span>
+      </label>
+      <p className="hint">
+        Switched off, everyone entered goes in, checked in or not. It only changes the next {view.format === "eliminationOnly" ? "bracket" : "draw"}.{" "}
+        <a className="underline" href="/desk/check-in">
+          Open the check-in page
+        </a>
+      </p>
+      {!drawMade && view.checkIn.leftOut.length > 0 && (
+        <div className="notice notice-warn mt-3" data-left-out>
+          <p className="font-semibold">Left out for now:</p>
+          <ul className="mt-1 flex flex-col gap-1">
+            {view.checkIn.leftOut.map((item) => (
+              <li key={item.id}>
+                {item.name}: {item.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <form
+        className="mt-4 flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void act({ action: "setCheckIn", gearChecklist: lines.split(/\r?\n/) });
+        }}
+      >
+        <label className="label" htmlFor="gearChecklist">
+          Gear checklist for this division, one line each
+        </label>
+        <textarea id="gearChecklist" className="field min-h-48" value={lines} onChange={(event) => setLines(event.target.value)} />
+        <p className="hint">Shown at the check-in desk for each person entered here. Leave it empty to go back to the standard list.</p>
+        <button type="submit" className="btn" disabled={busy || lines.trim() === saved.trim()}>
+          Save the checklist
+        </button>
+      </form>
+      <form
+        className="mt-4 flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void act({ action: "setCheckIn", matchMinutes: Number(minutes) });
+        }}
+      >
+        <label className="label" htmlFor="matchMinutes">
+          Minutes per match, for the day planner
+        </label>
+        <input
+          id="matchMinutes"
+          className="field w-32"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={30}
+          value={minutes}
+          onChange={(event) => setMinutes(event.target.value)}
+          required
+        />
+        <p className="hint">A first guess, including getting the next pair on. The planner learns from this division&apos;s finished matches.</p>
+        <button type="submit" className="btn" disabled={busy || Number(minutes) === view.checkIn.matchMinutes}>
+          Save the minutes per match
+        </button>
+      </form>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Withdrawals
+// ---------------------------------------------------------------------------
+
+const REASONS = [
+  { id: "injury", label: "Injury" },
+  { id: "left", label: "Left the event" },
+  { id: "disqualified", label: "Disqualified" },
+  { id: "other", label: "Other" },
+] as const;
+
+function WithdrawCard({ view, act, busy }: CardProps) {
+  const [personId, setPersonId] = useState("");
+  const entered = view.people.filter((person) => person.status === "entered");
+  const withdrawn = view.people.filter((person) => person.status === "withdrawn");
+  const chosen = entered.find((person) => person.id === personId) ?? null;
+  return (
+    <section className="card" data-card="withdrawals">
+      <h2 className="text-2xl font-bold">Withdrawals</h2>
+      <p className="mt-2 text-base text-soft">
+        For injury, someone leaving, or a disqualification. Nothing is given as a forfeit until you confirm here. The reason and the note
+        are only for the organiser: screens for everyone just say &quot;Withdrawn&quot;.
+      </p>
+      {entered.length > 0 && (
+        <div className="mt-3">
+          <label className="label" htmlFor="withdrawWho">
+            Withdraw a person
+          </label>
+          <select id="withdrawWho" className="field" value={personId} onChange={(event) => setPersonId(event.target.value)}>
+            <option value="">Choose a person</option>
+            {entered.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.name}
+                {person.club ? ` (${person.club})` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {chosen && chosen.withdraw && (
+        <WithdrawForm key={chosen.id} person={chosen} options={chosen.withdraw} act={act} busy={busy} onDone={() => setPersonId("")} />
+      )}
+      {withdrawn.length > 0 && (
+        <>
+          <h3 className="mt-5 text-xl font-bold">Withdrawn</h3>
+          <ul className="mt-2 flex flex-col gap-2">
+            {withdrawn.map((person) => (
+              <li key={person.id} className="rounded-xl border border-line p-3" data-withdrawn={person.id}>
+                <p className="font-semibold">{person.name}</p>
+                <p className="text-sm text-soft">
+                  {person.withdrawal?.reason}
+                  {person.withdrawal?.note ? `: ${person.withdrawal.note}` : ""}
+                  {person.withdrawal?.pools === "setAside" ? ". Pool results set aside" : ""}
+                  {person.withdrawal && person.withdrawal.changed > 0
+                    ? `. ${person.withdrawal.changed === 1 ? "1 match" : `${person.withdrawal.changed} matches`} changed`
+                    : ""}
+                  .
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-small mt-2"
+                  disabled={busy || person.withdrawal?.undoBlocked !== null}
+                  onClick={() =>
+                    act(
+                      { action: "undoWithdraw", personId: person.id },
+                      { confirm: `Take back ${person.name}'s withdrawal? Any match given as a forfeit is reopened, and any match taken off is put back.` },
+                    )
+                  }
+                >
+                  Take back the withdrawal
+                </button>
+                {person.withdrawal?.undoBlocked && <p className="hint">{person.withdrawal.undoBlocked}</p>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+function WithdrawForm({
+  person,
+  options,
+  act,
+  busy,
+  onDone,
+}: {
+  person: DivisionView["people"][number];
+  options: NonNullable<DivisionView["people"][number]["withdraw"]>;
+  act: Act;
+  busy: boolean;
+  onDone: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
+  const [pools, setPools] = useState<"forfeit" | "setAside">("forfeit");
+  const [bracket, setBracket] = useState<"remake" | "forfeit">(options.canRemakeBracket ? "remake" : "forfeit");
+  return (
+    <form
+      className="mt-3 flex flex-col gap-3 rounded-xl border-2 border-warn p-3"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const done = await act(
+          {
+            action: "withdraw",
+            personId: person.id,
+            reason,
+            note,
+            ...(options.choosePools ? { pools } : {}),
+            ...(options.stage === "bracket" ? { bracket: options.canRemakeBracket ? bracket : "forfeit" } : {}),
+          },
+          { confirm: `Withdraw ${person.name} from this division? You can take it back while nothing it changed has been fought.` },
+        );
+        if (done) onDone();
+      }}
+    >
+      <p className="text-base">{options.text}</p>
+      {options.blocked && <p className="notice notice-warn">{options.blocked}</p>}
+      <fieldset className="flex flex-col gap-1">
+        <legend className="label">Why</legend>
+        {REASONS.map((item) => (
+          <label key={item.id} className="flex min-h-12 cursor-pointer items-center gap-3">
+            <input type="radio" name="withdrawReason" className="h-6 w-6" value={item.id} checked={reason === item.id} onChange={() => setReason(item.id)} />
+            <span>{item.label}</span>
+          </label>
+        ))}
+      </fieldset>
+      <div>
+        <label className="label" htmlFor="withdrawNote">
+          Note, for the organiser only (optional)
+        </label>
+        <input id="withdrawNote" className="field" value={note} maxLength={300} onChange={(event) => setNote(event.target.value)} />
+      </div>
+      {options.choosePools && (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="label">Their pool matches</legend>
+          {(
+            [
+              ["forfeit", "Forfeit their remaining pool matches", "Each opponent is given the win. Results already fought stay in the tables. The usual choice."],
+              ["setAside", "Set aside all their pool results", "Their matches are left out of every table, as if they had never been in the pool."],
+            ] as const
+          ).map(([value, label, hint]) => (
+            <label key={value} className="flex min-h-12 cursor-pointer items-start gap-3 py-1">
+              <input type="radio" name="withdrawPools" className="mt-1 h-6 w-6 shrink-0" checked={pools === value} onChange={() => setPools(value)} />
+              <span>
+                <span className="block font-semibold">{label}</span>
+                <span className="block text-sm text-soft">{hint}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {options.stage === "bracket" && options.canRemakeBracket && (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="label">The bracket</legend>
+          {(
+            [
+              ["remake", "Take the bracket back", "The next person in the standings moves up. You then confirm the bracket again."],
+              ["forfeit", "Keep the bracket", "Their opponent goes through by forfeit."],
+            ] as const
+          ).map(([value, label, hint]) => (
+            <label key={value} className="flex min-h-12 cursor-pointer items-start gap-3 py-1">
+              <input type="radio" name="withdrawBracket" className="mt-1 h-6 w-6 shrink-0" checked={bracket === value} onChange={() => setBracket(value)} />
+              <span>
+                <span className="block font-semibold">{label}</span>
+                <span className="block text-sm text-soft">{hint}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className="btn btn-danger" disabled={busy || reason === "" || options.blocked !== null}>
+          Withdraw {person.name}
+        </button>
+        <button type="button" className="btn" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // People and seed numbers
 // ---------------------------------------------------------------------------
 
@@ -361,8 +635,8 @@ function PeopleCard({ view, act, busy }: CardProps) {
     <section className="card" data-card="people">
       <h2 className="text-2xl font-bold">People in this division</h2>
       <p className="mt-2 text-base text-soft">
-        {view.entrants.length === 1 ? "1 person is" : `${view.entrants.length} people are`} entered. Add or withdraw people on the organiser desk, under
-        Fighters. A seed number is optional: 1 is the strongest. Seeded people are kept apart, and everyone else is drawn at random.
+        {view.entrants.length === 1 ? "1 person is" : `${view.entrants.length} people are`} entered. Add people on the organiser desk, under Fighters, and withdraw them under Withdrawals below.
+        A seed number is optional: 1 is the strongest. Seeded people are kept apart, and everyone else is drawn at random.
       </p>
       {view.entrants.length > 0 && (
         <ul className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -528,6 +802,19 @@ function PoolsCard({
                   </div>
                 ))}
               </div>
+              {preview.leftOut.length > 0 && (
+                <div className="mt-3 text-base" data-draw-left-out>
+                  <p className="font-semibold text-warn">Not in this draw:</p>
+                  <ul className="mt-1 flex flex-col gap-1">
+                    {preview.leftOut.map((item) => (
+                      <li key={item.id}>
+                        {item.name}: {item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="hint">Check them in on the check-in page and show the draw again to put them in.</p>
+                </div>
+              )}
               {preview.notes.length > 0 ? (
                 <ul className="mt-3 text-base text-warn">
                   {preview.notes.map((note) => (
@@ -652,8 +939,11 @@ function PoolsCard({
                 {view.poolMatchesMade && <p className="mt-1 text-sm text-soft">{poolProgress(pool)}</p>}
 
                 <div className="mt-2">
-                  <PoolTable rows={pool.rows} columns={view.columns} caption={`${pool.name} table`} />
+                  <PoolTable rows={pool.rows} columns={view.columns} withdrawn={withdrawnIds(view)} caption={`${pool.name} table`} />
                 </div>
+                {pool.setAside.length > 0 && (
+                  <p className="mt-1 text-sm text-soft">Withdrawn, results set aside: {pool.setAside.join(", ")}</p>
+                )}
 
                 {!locked && view.pools.length > 1 && (
                   <ul className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
@@ -709,7 +999,7 @@ function PoolsCard({
           {view.overall && view.pools.length > 1 && view.poolMatchesMade && (
             <details className="mt-4 rounded-xl border border-line p-3" open={view.poolsComplete && !view.advanced}>
               <summary className="min-h-12 cursor-pointer py-3 text-lg font-bold">Everyone ranked together</summary>
-              <PoolTable rows={view.overall} columns={view.columns} caption="Overall standings" />
+              <PoolTable rows={view.overall} columns={view.columns} withdrawn={withdrawnIds(view)} caption="Overall standings" />
             </details>
           )}
 

@@ -274,6 +274,8 @@ export function useRing(ringNumber: number) {
     view,
     viewRef,
     snapshot: saved?.snapshot ?? null,
+    // The server's clock minus this device's clock.
+    offsetMs: saved?.offsetMs ?? 0,
     pendingCount: pending.length,
     link,
     refusedMessage,

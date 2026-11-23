@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
 import type { OverviewView } from "@/lib/overview-view";
+import { clockTime } from "@/lib/queue";
 import type { DeskData } from "@/lib/server/desk";
 import { DEFAULT_FORMAT, FORMATS } from "@/lib/tournament/formats";
 import { Logo } from "../Logo";
@@ -102,6 +103,15 @@ export function Desk({ initial }: { initial: DeskData }) {
           </button>
         </div>
       )}
+
+      <nav className="flex flex-wrap gap-3" aria-label="Desk pages">
+        <a className="btn btn-primary" href="/desk/check-in">
+          Check-in and gear
+        </a>
+        <a className="btn btn-primary" href="/desk/planner">
+          Day planner
+        </a>
+      </nav>
 
       {data.liveClashes.map((clash) => (
         <p key={clash} className="notice notice-warn" role="alert">
@@ -503,8 +513,9 @@ function Matches({ data, act, busy }: SectionProps) {
       <p className="mt-2 text-base text-soft">
         Each ring fights its matches in the order shown. A new match goes to the end of its ring&apos;s list. A match that is waiting
         can go up or down the list, or to another ring. A match that is on now stays where it is. If a match needs a fighter who is
-        in a match on another ring, its ring passes over it for now and it keeps its place. Pool and bracket matches are made on
-        each division&apos;s own page and turn up here by themselves.
+        in a match on another ring, or is still resting after a fight, its ring passes over it for now and it keeps its place.{" "}
+        <strong>Put on now</strong> makes a match the next one on its ring, rested or not. Pool and bracket matches are made on each
+        division&apos;s own page and turn up here by themselves.
       </p>
 
       {data.rings.map((ring) => (
@@ -551,6 +562,16 @@ function Matches({ data, act, busy }: SectionProps) {
                       >
                         Down
                       </button>
+                      {match.canPutOnNow && (
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          disabled={busy}
+                          onClick={() => act({ action: "putMatchOnNow", matchId: match.id })}
+                        >
+                          Put on now
+                        </button>
+                      )}
                       {data.rings.length > 1 && (
                         <>
                           <label className="sr-only" htmlFor={`move-${match.id}`}>
@@ -613,7 +634,12 @@ function Matches({ data, act, busy }: SectionProps) {
                     </p>
                   )}
                   {match.call && <p className="w-full text-sm font-semibold text-accent">{match.call}. The call is showing on the overview and the live page.</p>}
-                  {match.waitingFor && <p className="w-full text-sm text-warn">{match.waitingFor}. This match keeps its place.</p>}
+                  {match.waitingFor && (
+                    <p className="w-full text-sm text-warn">
+                      {match.restingUntil !== null ? `${match.waitingFor}, until ${clockTime(match.restingUntil)}` : match.waitingFor}. This
+                      match keeps its place.
+                    </p>
+                  )}
                 </li>
               ))}
             </ol>
@@ -724,6 +750,9 @@ function Divisions({ data, act, busy }: SectionProps) {
               </span>
               <span className="block text-sm font-normal text-soft">
                 {division.format}. {division.progress}.
+              </span>
+              <span className="block text-sm font-normal text-soft" data-check-in-counts={division.id}>
+                Entered {division.checkIn.entered}, checked in {division.checkIn.checkedIn}, gear passed {division.checkIn.gearPassed}
               </span>
             </p>
             <a className="btn btn-small btn-primary" href={`/desk/division/${division.id}`} data-division-link={division.id}>
@@ -881,6 +910,7 @@ function Settings({ data, act, busy }: SectionProps) {
   const [ringCount, setRingCount] = useState(String(data.tournament.ringCount));
   const [pageSeconds, setPageSeconds] = useState(String(data.tournament.overviewPageSeconds));
   const [cardSeconds, setCardSeconds] = useState(String(data.tournament.scorecardSeconds));
+  const [restMinutes, setRestMinutes] = useState(String(data.tournament.restSeconds / 60));
 
   return (
     <section className="card">
@@ -1009,6 +1039,37 @@ function Settings({ data, act, busy }: SectionProps) {
           </p>
           <button type="submit" className="btn" disabled={busy || Number(cardSeconds) === data.tournament.scorecardSeconds}>
             Save the scorecard time
+          </button>
+        </form>
+
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void act({ action: "updateSettings", restSeconds: Math.round(Number(restMinutes) * 60) });
+          }}
+        >
+          <label className="label" htmlFor="settingRest">
+            Rest between a person&apos;s fights, in minutes
+          </label>
+          <input
+            id="settingRest"
+            className="field"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={60}
+            step={0.5}
+            value={restMinutes}
+            onChange={(event) => setRestMinutes(event.target.value)}
+            required
+          />
+          <p className="hint">
+            A ring passes over a match whose fighter finished another match less than this long ago, and comes back to it when the
+            rest is over. 0 turns rest off. Put on now, under Matches, starts a match anyway.
+          </p>
+          <button type="submit" className="btn" disabled={busy || Math.round(Number(restMinutes) * 60) === data.tournament.restSeconds}>
+            Save the rest time
           </button>
         </form>
       </div>

@@ -549,6 +549,11 @@ function DivisionCard({ division }: { division: PublicDivision }) {
             </div>
           </div>
         )}
+        {(division.withdrawn ?? []).length > 0 && (
+          <p className="text-base text-soft" data-withdrawn>
+            Withdrawn: {(division.withdrawn ?? []).map((fighter) => fighter.name).join(", ")}
+          </p>
+        )}
         {division.pools.map((pool) => (
           <div key={pool.number}>
             <h3 className="text-lg font-bold">
@@ -558,7 +563,13 @@ function DivisionCard({ division }: { division: PublicDivision }) {
               </span>
             </h3>
             <div className="mt-1 text-base">
-              <PoolTable rows={pool.rows} columns={division.columns} showClub={false} caption={`${division.name}, ${pool.name}`} />
+              <PoolTable
+                rows={pool.rows}
+                columns={division.columns}
+                showClub={false}
+                withdrawn={new Set((division.withdrawn ?? []).map((fighter) => fighter.id))}
+                caption={`${division.name}, ${pool.name}`}
+              />
             </div>
           </div>
         ))}

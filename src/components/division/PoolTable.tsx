@@ -10,6 +10,7 @@ export function PoolTable({
   rows,
   columns,
   highlight,
+  withdrawn,
   showClub = true,
   caption,
 }: {
@@ -17,6 +18,8 @@ export function PoolTable({
   columns: { label: string; hint: string }[];
   // People to pick out: the one being followed, or the ones who advance.
   highlight?: ReadonlySet<string>;
+  // People who withdrew from the division: marked so, never with why.
+  withdrawn?: ReadonlySet<string>;
   showClub?: boolean;
   caption?: string;
 }) {
@@ -63,6 +66,7 @@ export function PoolTable({
                 <span className="block truncate font-semibold">{row.fighter.name}</span>
                 {showClub && row.fighter.club && <span className="block truncate text-[0.75em] text-soft">{row.fighter.club}</span>}
                 {row.placedBy && <span className="block truncate text-[0.75em] text-accent">{row.placedBy}</span>}
+                {withdrawn?.has(row.fighter.id) && <span className="block truncate text-[0.75em] text-warn">Withdrawn</span>}
               </td>
               <td className={num}>{row.wins}</td>
               <td className={num}>{row.losses}</td>

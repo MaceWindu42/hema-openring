@@ -6,7 +6,7 @@
 // without a browser.
 //
 // No server-only imports: this runs in the browser.
-import { waitingForText, type Busy } from "./queue";
+import { waitingForText, type Busy, type Rest } from "./queue";
 import { divisionAndStage } from "./tournament/stage";
 
 interface Pair {
@@ -37,13 +37,18 @@ export function scoreboardOnDeck(board: { onDeck: Pair | null; queued: number },
 // The lines on the scorekeeper's screen: who is on deck, and who is after
 // that. "upcoming" is every other undecided match on the ring, in order.
 export function callUpLines(
-  view: { onDeck: Pair | null; afterThat: Pair | null; upcoming: readonly { busy?: Busy | null }[] },
+  view: { onDeck: Pair | null; afterThat: Pair | null; upcoming: readonly { busy?: Busy | null }[]; resting?: readonly { rest: Rest }[] },
   currentDivision: string | null,
 ): string[] {
   if (view.upcoming.length === 0) return [NO_MORE_MATCHES];
   // A pair that is being passed over, and why, in the words used elsewhere.
   const held = view.upcoming.find((match) => match.busy)?.busy ?? null;
-  const reason = held ? `${waitingForText(held)}. That match keeps its place.` : null;
+  const resting = view.resting?.[0]?.rest ?? null;
+  const reason = held
+    ? `${waitingForText(held)}. That match keeps its place.`
+    : resting
+      ? `Waiting for ${resting.name}, resting between fights. That match keeps its place.`
+      : null;
   if (!view.onDeck) return [`On deck: nobody yet. ${reason ?? "The matches listed here cannot start yet."}`];
   const first = `On deck: ${pairText(view.onDeck, currentDivision)}`;
   if (view.afterThat) return [first, `After that: ${pairText(view.afterThat, currentDivision)}`];

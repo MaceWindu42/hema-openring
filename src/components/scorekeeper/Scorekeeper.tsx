@@ -11,7 +11,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { callUpLines } from "@/lib/on-deck";
-import { noCallText, waitingForText, type Busy } from "@/lib/queue";
+import { noCallText, restingText, waitingForText, type Busy } from "@/lib/queue";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { cornerNames, lookOr, lookStyle } from "@/lib/look";
 import { describeFinish, describeScored, formatClock, pointsText, sideName, type CornerNames } from "@/lib/scoring/describe";
@@ -157,7 +157,7 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
           </div>
         )}
 
-        <Skipped skipped={view.skipped} offered={current !== null} />
+        <Skipped skipped={view.skipped} resting={view.resting} offsetMs={ring.offsetMs} offered={current !== null} />
 
         {current ? (
           <MatchPanel
@@ -170,13 +170,19 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
             beginCall={beginCall}
             callUp={callUpLines(view, current.match.division)}
           />
-        ) : view.skipped.length > 0 ? (
+        ) : view.skipped.length > 0 || view.resting.length > 0 ? (
           <div className="m-auto max-w-2xl py-10 text-center">
             <h1 className="text-3xl font-bold">Nothing on this ring can start yet</h1>
             <p className="mt-3 text-lg text-soft">
-              Every match that is waiting here needs a fighter who is in a match on another ring. The next one appears here by
-              itself as soon as both of its fighters are free.
+              {view.resting.length > 0 && view.skipped.length === 0
+                ? "Every match that is waiting here has a fighter who is resting after their last fight. The next one appears here by itself when the rest is over."
+                : view.resting.length > 0
+                  ? "Every match that is waiting here needs a fighter who is in a match on another ring or resting after a fight. The next one appears here by itself as soon as both of its fighters are free."
+                  : "Every match that is waiting here needs a fighter who is in a match on another ring. The next one appears here by itself as soon as both of its fighters are free."}
             </p>
+            {view.resting.length > 0 && (
+              <p className="mt-3 text-base text-soft">The organiser can put a match on now from the desk if it should not wait.</p>
+            )}
           </div>
         ) : (
           <div className="m-auto max-w-xl py-10 text-center">
@@ -213,14 +219,30 @@ function Refused({ message }: { message: string | null }) {
 
 // Matches that were passed over because one of their fighters is in a match
 // on another ring. Each keeps its place and comes back by itself.
-function Skipped({ skipped, offered }: { skipped: RingView["skipped"]; offered: boolean }) {
-  if (skipped.length === 0) return null;
+function Skipped({
+  skipped,
+  resting,
+  offsetMs,
+  offered,
+}: {
+  skipped: RingView["skipped"];
+  resting: RingView["resting"];
+  offsetMs: number;
+  offered: boolean;
+}) {
+  if (skipped.length === 0 && resting.length === 0) return null;
   return (
     <div className="notice notice-warn" role="status">
       {skipped.map(({ match, busy }) => (
         <p key={match.id} className="text-lg">
           <span className="font-bold">{waitingForText(busy)}.</span> {match.red.name} against {match.blue.name} keeps its place and
           comes back as soon as both fighters are free.
+        </p>
+      ))}
+      {resting.map(({ match, rest }) => (
+        <p key={match.id} className="text-lg" data-resting={match.id}>
+          <span className="font-bold">{restingText(rest, offsetMs)}.</span> {match.red.name} against {match.blue.name} keeps its place
+          and comes back by itself when the rest is over.
         </p>
       ))}
       {offered && <p className="mt-1 text-base text-soft">Meanwhile, the next match that can start now is below.</p>}

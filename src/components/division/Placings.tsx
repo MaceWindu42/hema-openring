@@ -23,7 +23,10 @@ export function Placings({ placings, final, highlight, limit }: { placings: Publ
           >
             <span className={`w-[5.2em] shrink-0 font-bold ${placing.place <= 3 ? "text-accent" : "text-soft"}`}>{placeText(placing)}</span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-semibold">{placing.fighter.name}</span>
+              <span className="block truncate font-semibold">
+                {placing.fighter.name}
+                {placing.withdrawn && <span className="ml-[0.5em] text-[0.75em] font-normal text-warn">Withdrawn</span>}
+              </span>
               {placing.fighter.club && <span className="block truncate text-[0.75em] text-soft">{placing.fighter.club}</span>}
             </span>
           </li>
