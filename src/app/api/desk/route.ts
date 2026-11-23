@@ -9,10 +9,12 @@ import {
   addDivision,
   addMatch,
   PAGE_SECONDS,
+  SCORECARD_SECONDS,
   importRuleSet,
   loadDeskData,
   moveMatch,
   removeDevice,
+  setOverviewView,
   removeDivision,
   removeMatch,
   removeRuleSet,
@@ -28,6 +30,7 @@ import { applyLook, deleteLook, importLook, removeLogo, renameLook, saveLook, se
 import { addPerson, applyImport, describeImport, previewImport, removePerson } from "@/lib/server/people";
 import { forgetPublicBody } from "@/lib/server/public-state";
 import type { ImportPlan } from "@/lib/contestants";
+import { overviewViewSchema } from "@/lib/overview-view";
 
 const id = z.string().min(1).max(64);
 const name = (what: string, max: number) =>
@@ -71,6 +74,12 @@ const action = z.discriminatedUnion("action", [
       .int("Enter a whole number of seconds.")
       .min(PAGE_SECONDS.min, `Each overview page needs at least ${PAGE_SECONDS.min} seconds.`)
       .max(PAGE_SECONDS.max, `Each overview page can stay up for at most ${PAGE_SECONDS.max} seconds.`)
+      .optional(),
+    scorecardSeconds: z
+      .number("Enter a number of seconds.")
+      .int("Enter a whole number of seconds.")
+      .min(SCORECARD_SECONDS.min, "Enter 0 for no scorecards.")
+      .max(SCORECARD_SECONDS.max, `A scorecard can stay up for at most ${SCORECARD_SECONDS.max} seconds.`)
       .optional(),
   }),
   z.object({
@@ -119,6 +128,7 @@ const action = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("removeRuleSet"), ruleSetId: id }),
   z.object({ action: z.literal("removeDevice"), deviceId: id }),
+  z.object({ action: z.literal("setOverviewView"), deviceId: id, view: overviewViewSchema }),
   z.object({ action: z.literal("loadDemo") }),
   z.object({ action: z.literal("clearDemo") }),
 ]);
@@ -225,6 +235,9 @@ export const POST = route(async (request) => {
       break;
     case "removeDevice":
       await removeDevice(db, input.deviceId);
+      break;
+    case "setOverviewView":
+      message = await setOverviewView(db, input.deviceId, input.view);
       break;
     case "loadDemo":
       await loadDemo(db);

@@ -4,6 +4,9 @@
 // tested without a browser.
 //
 // No server-only imports: this runs in the browser.
+import { EVERYTHING, type OverviewView } from "./overview-view";
+import type { FinishReason } from "./scoring/score";
+import { sectionsOfFirstRound } from "./tournament/bracket-rings";
 import type {
   PublicBracket,
   PublicBracketMatch,
@@ -88,12 +91,17 @@ export type OverviewPage =
   | { kind: "upNext"; key: string; rings: UpNextRing[] }
   // Some of a division's pool tables.
   | { kind: "pools"; key: string; division: string; divisionId: string; part: string | null; columns: PublicDivision["columns"]; pools: PublicPool[] }
-  // A division's bracket, or one part of a big one.
+  // A division's bracket, or one section of a big one.
   | {
       kind: "bracket";
       key: string;
       division: string;
       divisionId: string;
+      // Which section of the bracket this is (see bracketSections), and the
+      // ring that runs it, or null when it is the whole bracket over
+      // several rings.
+      section: string;
+      ringNumber: number | null;
       part: string | null;
       rounds: PublicBracketRound[];
       bronze: PublicBracketMatch | null;
@@ -148,8 +156,10 @@ export const POOLS_PER_PAGE = 4;
 export const BIG_POOL = 6;
 export const BIG_POOLS_PER_PAGE = 2;
 
-// A bracket with this many places or fewer fits on one page.
-export const BRACKET_PAGE_SIZE = 16;
+// The most first-round matches on one bracket page. Four (eight people)
+// leaves the names about 40 pixels high on a 1080p TV, readable across a
+// hall. A bigger bracket is shown in sections: see bracketSections.
+export const SECTION_FIRST_ROUND = 4;
 
 // What a division shows on the overview just now: its bracket once that is
 // made, its pool tables before, and nothing once it has been final a while.
@@ -178,43 +188,145 @@ const poolPages: PageMaker = (state, now) =>
       );
     });
 
-// Splits a bracket into pages that each fit a screen. A bracket of 16 or
-// fewer is one page. A bigger one is cut into parts of eight first-round
-// matches, each followed down to the one match it leads to, and a last page
-// with the closing rounds.
-export function bracketParts(bracket: PublicBracket): { part: string | null; rounds: PublicBracketRound[]; bronze: PublicBracketMatch | null }[] {
-  if (bracket.size <= BRACKET_PAGE_SIZE) return [{ part: null, rounds: bracket.rounds, bronze: bracket.bronze }];
-  const perPart = BRACKET_PAGE_SIZE / 2;
-  const depth = Math.log2(BRACKET_PAGE_SIZE);
-  const count = bracket.rounds[0].matches.length / perPart;
-  const parts: { part: string | null; rounds: PublicBracketRound[]; bronze: PublicBracketMatch | null }[] = [];
-  for (let index = 0; index < count; index++) {
-    parts.push({
-      part: `part ${index + 1} of ${count}`,
-      rounds: bracket.rounds.slice(0, depth).map((round, level) => {
-        const each = perPart >> level;
-        return { ...round, matches: round.matches.slice(index * each, (index + 1) * each) };
-      }),
-      bronze: null,
+// One page of a bracket.
+export interface BracketSection {
+  // Stable for the same bracket and rings, so a screen can be told to show
+  // this section all the time: "whole", "ring-2", "half-1", "closing".
+  key: string;
+  // What the page title says after the division: "ring 2", "top half",
+  // "closing rounds". Null for the whole bracket.
+  label: string | null;
+  // The ring that runs this section, or null for a whole bracket that is
+  // spread over several rings.
+  ringNumber: number | null;
+  rounds: PublicBracketRound[];
+  bronze: PublicBracketMatch | null;
+}
+
+function chunkLabels(count: number): { key: string; label: string }[] {
+  if (count === 2) return [{ key: "half-1", label: "top half" }, { key: "half-2", label: "bottom half" }];
+  if (count === 4) {
+    return ["top quarter", "second quarter", "third quarter", "bottom quarter"].map((label, index) => ({ key: `quarter-${index + 1}`, label }));
+  }
+  return Array.from({ length: count }, (_, index) => ({ key: `part-${index + 1}`, label: `part ${index + 1} of ${count}` }));
+}
+
+// Splits a bracket into pages a hall can read from across the room.
+//
+// A bracket with four first-round matches or fewer is one page. A bigger
+// one is shown in sections. When it is spread over several rings each
+// ring's part is a section (cut again if it has more than four first-round
+// matches), so a screen beside a ring can show that ring's part. On one ring
+// it is cut into halves, quarters and so on. Each section follows its
+// matches for as long as they stay inside it. Then a last section shows the
+// closing rounds: the round where the sections first meet (and the round
+// before, when it fits), through to the final and the bronze match.
+//
+// Only the winners bracket exists today. Double elimination would add its
+// losers bracket and grand final as sections of their own.
+export function bracketSections(bracket: PublicBracket): BracketSection[] {
+  const plan = bracket.ringPlan ?? { rings: [1], closingRing: 1 };
+  const firstRound = bracket.rounds[0]?.matches.length ?? 0;
+  const spread = plan.rings.length > 1;
+  if (firstRound <= SECTION_FIRST_ROUND) {
+    const one = !spread && plan.rings[0] === plan.closingRing;
+    return [{ key: "whole", label: null, ringNumber: one ? plan.closingRing : null, rounds: bracket.rounds, bronze: bracket.bronze }];
+  }
+  const size = firstRound * 2;
+
+  // Groups of first-round matches, top to bottom, each with its ring.
+  const ringOfMatch = sectionsOfFirstRound(size, plan.rings.length);
+  const groups: { key: string; label: string; ringNumber: number; first: number[] }[] = [];
+  const sectionsUsed = [...new Set(ringOfMatch)];
+  for (const section of sectionsUsed) {
+    const indices = ringOfMatch.flatMap((value, index) => (value === section ? [index] : []));
+    const chunks = intoPages(indices, SECTION_FIRST_ROUND);
+    const ringNumber = plan.rings[section] ?? plan.closingRing;
+    const labels = chunkLabels(chunks.length);
+    chunks.forEach((chunk, index) => {
+      if (spread) {
+        groups.push({
+          key: chunks.length > 1 ? `ring-${ringNumber}-${index + 1}` : `ring-${ringNumber}`,
+          label: chunks.length > 1 ? `ring ${ringNumber}, ${index + 1} of ${chunks.length}` : `ring ${ringNumber}`,
+          ringNumber,
+          first: chunk,
+        });
+      } else {
+        groups.push({ ...labels[index], ringNumber, first: chunk });
+      }
     });
   }
-  parts.push({ part: "closing rounds", rounds: bracket.rounds.slice(depth - 1), bronze: bracket.bronze });
-  return parts;
+  const groupOfFirst = new Map<number, number>();
+  groups.forEach((group, index) => group.first.forEach((first) => groupOfFirst.set(first, index)));
+  // The group a match belongs to: the one all its first-round matches are
+  // in, or null when it joins two.
+  const groupOf = (match: PublicBracketMatch): number | null => {
+    const span = size / match.round;
+    let found: number | null | undefined;
+    for (let first = match.slot * span; first < (match.slot + 1) * span; first++) {
+      const group = groupOfFirst.get(first) ?? null;
+      if (found === undefined) found = group;
+      else if (found !== group) return null;
+    }
+    return found ?? null;
+  };
+
+  const sections: BracketSection[] = groups.map((group, index) => ({
+    key: group.key,
+    label: group.label,
+    ringNumber: group.ringNumber,
+    rounds: bracket.rounds
+      .map((round) => ({ ...round, matches: round.matches.filter((match) => groupOf(match) === index) }))
+      .filter((round) => round.matches.length > 0),
+    bronze: null,
+  }));
+
+  // The closing rounds: every match that joins two sections, and once a
+  // round is small enough to fit, the whole of it, so the page reads as the
+  // last rounds of the bracket. The round before the first that joins is
+  // shown too, when it fits, so it is clear where everyone came from.
+  let start = bracket.rounds.findIndex((round) => round.matches.some((match) => groupOf(match) === null));
+  if (start < 0) start = bracket.rounds.length - 1;
+  if (start > 0 && bracket.rounds[start - 1].matches.length <= SECTION_FIRST_ROUND) start -= 1;
+  // In a big bracket over several rings, parts can meet while a round is
+  // still too big for one page. Those meetings get pages of their own,
+  // four at a time, before the closing rounds.
+  const closing: PublicBracketRound[] = [];
+  for (const round of bracket.rounds.slice(start)) {
+    if (round.matches.length <= SECTION_FIRST_ROUND) {
+      closing.push(round);
+      continue;
+    }
+    const joins = intoPages(round.matches.filter((match) => groupOf(match) === null), SECTION_FIRST_ROUND);
+    joins.forEach((matches, index) =>
+      sections.push({
+        key: `joins-${round.round}-${index + 1}`,
+        label: `where the parts meet, ${round.name.toLowerCase()}${joins.length > 1 ? `, ${index + 1} of ${joins.length}` : ""}`,
+        ringNumber: plan.closingRing,
+        rounds: [{ ...round, matches }],
+        bronze: null,
+      }),
+    );
+  }
+  sections.push({ key: "closing", label: "closing rounds", ringNumber: plan.closingRing, rounds: closing, bronze: bracket.bronze });
+  return sections;
 }
 
 const bracketPages: PageMaker = (state, now) =>
   state.divisions
     .filter((division) => divisionShowing(division, now) === "bracket" && division.bracket)
     .flatMap((division) =>
-      bracketParts(division.bracket as PublicBracket).map(
-        (part, index): OverviewPage => ({
+      bracketSections(division.bracket as PublicBracket).map(
+        (section): OverviewPage => ({
           kind: "bracket",
-          key: `bracket-${division.id}-${index}`,
+          key: `bracket-${division.id}-${section.key}`,
           division: division.name,
           divisionId: division.id,
-          part: part.part,
-          rounds: part.rounds,
-          bronze: part.bronze,
+          section: section.key,
+          ringNumber: section.ringNumber,
+          part: section.label,
+          rounds: section.rounds,
+          bronze: section.bronze,
           podium: division.placings ? division.placings.filter((placing) => placing.place <= 3) : null,
           final: division.final,
         }),
@@ -225,8 +337,57 @@ const bracketPages: PageMaker = (state, now) =>
 // tables and brackets of the divisions that are running.
 const PAGE_MAKERS: PageMaker[] = [ringPages, upNextPages, poolPages, bracketPages];
 
-export function buildPages(state: PublicState, now: number): OverviewPage[] {
-  return PAGE_MAKERS.flatMap((make) => make(state, now));
+// The pages for one screen. "view" is what the organiser set for it on the
+// desk (see overview-view.ts). Left out, everything.
+export function buildPages(state: PublicState, now: number, view: OverviewView = EVERYTHING): OverviewPage[] {
+  switch (view.show) {
+    case "everything":
+      return PAGE_MAKERS.flatMap((make) => make(state, now));
+    case "rings": {
+      const chosen = new Set(view.rings);
+      // Only the chosen rings, and only the pools fought on them.
+      const narrowed: PublicState = {
+        ...state,
+        rings: state.rings.filter((ring) => chosen.has(ring.number)),
+        divisions: state.divisions.map((division) => ({ ...division, pools: division.pools.filter((pool) => chosen.has(pool.ringNumber)) })),
+      };
+      return PAGE_MAKERS.flatMap((make) => make(narrowed, now)).filter((page) => {
+        if (page.kind !== "bracket") return true;
+        if (page.ringNumber !== null) return chosen.has(page.ringNumber);
+        // A whole bracket spread over several rings: shown if any of them is chosen.
+        const bracket = state.divisions.find((division) => division.id === page.divisionId)?.bracket;
+        return Boolean(bracket && [...bracket.ringPlan.rings, bracket.ringPlan.closingRing].some((number) => chosen.has(number)));
+      });
+    }
+    case "divisions": {
+      const chosen = new Set(view.divisionIds);
+      const narrowed: PublicState = { ...state, divisions: state.divisions.filter((division) => chosen.has(division.id)) };
+      return [...poolPages(narrowed, now), ...bracketPages(narrowed, now)];
+    }
+    case "section": {
+      const narrowed: PublicState = { ...state, divisions: state.divisions.filter((division) => division.id === view.divisionId) };
+      const all = [...poolPages(narrowed, now), ...bracketPages(narrowed, now)];
+      const fixed = all.filter((page) => page.kind === "bracket" && page.section === view.section);
+      // Until that section exists (the bracket is not made yet, or it is
+      // smaller than expected), the division's own pages.
+      return fixed.length > 0 ? fixed : all;
+    }
+  }
+}
+
+// Whether a screen with this setting is about this result: its ring, or
+// its division.
+export function viewShowsResult(view: OverviewView, result: Pick<PublicResult, "ringNumber" | "divisionId">): boolean {
+  switch (view.show) {
+    case "everything":
+      return true;
+    case "rings":
+      return view.rings.includes(result.ringNumber);
+    case "divisions":
+      return view.divisionIds.includes(result.divisionId);
+    case "section":
+      return result.divisionId === view.divisionId;
+  }
 }
 
 // Which page is up at a given moment. It goes by the server's clock, so every
@@ -263,13 +424,14 @@ export function callShowing(call: { startedAt: number; endsAt: number | null }, 
 }
 
 // Everything to announce right now: final calls first, then winners, each in
-// ring order.
-export function announcementsAt(state: PublicState, now: number): Announcement[] {
+// ring order. A screen set to show only some rings or divisions only
+// announces theirs.
+export function announcementsAt(state: PublicState, now: number, view: OverviewView = EVERYTHING): Announcement[] {
   const calls: Announcement[] = [];
   const winners: Announcement[] = [];
   for (const ring of state.rings) {
     const call = ring.current?.call;
-    if (call && callShowing(call, now)) {
+    if (call && callShowing(call, now) && ring.current && viewShowsResult(view, { ringNumber: ring.number, divisionId: ring.current.divisionId })) {
       calls.push({
         kind: "finalCall",
         key: `call-${ring.number}-${call.startedAt}`,
@@ -281,7 +443,7 @@ export function announcementsAt(state: PublicState, now: number): Announcement[]
     }
     const last = ring.lastResult;
     // The winner goes away early if the ring's next match has already started.
-    if (last && now - last.finishedAt < WINNER_ANNOUNCE_MS && now >= last.finishedAt && !ring.current?.started) {
+    if (last && now - last.finishedAt < WINNER_ANNOUNCE_MS && now >= last.finishedAt && !ring.current?.started && viewShowsResult(view, last)) {
       winners.push({ kind: "winner", key: `winner-${last.id}-${last.finishedAt}`, ringNumber: ring.number, result: last });
     }
   }
@@ -341,4 +503,97 @@ export function clockLabel(match: Pick<PublicCurrent, "clock" | "onHold" | "phas
   if (match.phase === "suddenDeath") return "Sudden death";
   if (timeUp) return "Time is up";
   return match.clock.running ? "Clock running" : "Clock stopped";
+}
+
+// ---------------------------------------------------------------------------
+// Scorecards
+// ---------------------------------------------------------------------------
+
+// A result only pops up if it was confirmed this recently: a screen that is
+// switched on, or reconnects, does not replay old results.
+export const SCORECARD_FRESH_MS = 60_000;
+// A card still waiting its turn after this long is dropped.
+export const SCORECARD_STALE_MS = 3 * 60_000;
+
+// How a match ended, in a word or two, for a scorecard.
+export function howItEnded(reason: FinishReason): string {
+  switch (reason) {
+    case "lead":
+      return "Winning lead";
+    case "cap":
+      return "Reached the points cap";
+    case "time":
+      return "Time";
+    case "overtime":
+      return "Overtime";
+    case "suddenDeath":
+      return "Sudden death";
+    case "refereeDecision":
+      return "Referee's decision after sudden death";
+    case "doubleLimit":
+      return "Doubles limit";
+    case "disqualified":
+      return "Disqualification";
+    case "forfeit":
+      return "Forfeit";
+    case "couldNotContinue":
+      return "A fighter could not continue";
+    case "endedEarly":
+      return "Ended by the referee";
+  }
+}
+
+// The scorecards one overview screen has to show. Results are queued as
+// they are confirmed and shown one after another, each for the card time.
+// While the screen is showing a match under way, a card never covers it
+// for longer than the card time: after each card the screen stays clear
+// for the same time before the next.
+export interface ScorecardQueue {
+  // Results this screen already knows about, so each pops up once.
+  seen: string[];
+  waiting: PublicResult[];
+  showing: { result: PublicResult; until: number } | null;
+  // No card before this time.
+  clearUntil: number;
+}
+
+// A screen starts knowing every result there is, so nothing old pops up.
+export function startScorecards(state: PublicState | null): ScorecardQueue {
+  return { seen: state ? state.finished.map((result) => result.id) : [], waiting: [], showing: null, clearUntil: 0 };
+}
+
+const SEEN_KEPT = 1000;
+
+// One step of the queue at time "now". "covering" is true while the page
+// behind the card shows a match under way.
+export function stepScorecards(
+  queue: ScorecardQueue,
+  state: PublicState,
+  view: OverviewView,
+  now: number,
+  covering: boolean,
+): ScorecardQueue {
+  const cardMs = Math.max(0, state.scorecardSeconds ?? 0) * 1000;
+  const seen = new Set(queue.seen);
+  const fresh = state.finished
+    .filter((result) => !seen.has(result.id))
+    .filter((result) => now - result.finishedAt < SCORECARD_FRESH_MS && viewShowsResult(view, result))
+    .sort((a, b) => a.finishedAt - b.finishedAt);
+  for (const result of state.finished) seen.add(result.id);
+  let waiting = cardMs > 0 ? [...queue.waiting, ...fresh] : [];
+  let showing = queue.showing;
+  let clearUntil = queue.clearUntil;
+  if (showing && (now >= showing.until || cardMs === 0)) {
+    showing = null;
+    clearUntil = covering ? now + cardMs : now;
+  }
+  if (!showing && cardMs > 0 && now >= clearUntil) {
+    waiting = waiting.filter((result) => now - result.finishedAt < SCORECARD_STALE_MS);
+    const [next, ...rest] = waiting;
+    if (next) {
+      showing = { result: next, until: now + cardMs };
+      waiting = rest;
+    }
+  }
+  return { seen: [...seen].slice(-SEEN_KEPT), waiting, showing, clearUntil };
 }

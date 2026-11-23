@@ -29,6 +29,9 @@ import { computeRow, divisionInclude, labelOf, loadDivision, matchStatus, tallie
 import { HttpError } from "./http";
 
 export const ADVANCE_COUNT = { min: 1, max: 128 };
+// The highest ring number any event can have, for reading a stored plan
+// where the event's own ring count is not to hand.
+const MAX_RING_NUMBER = 99;
 export const SEED_NUMBER = { min: 1, max: 999 };
 
 const LOCKED =
@@ -795,8 +798,10 @@ function bracketFor(view: BracketView, row: DivisionRow, fighterOf: (id: string)
       winner,
     };
   };
+  const plan = readRingPlan(row.bracketRings, row.bracketRing, MAX_RING_NUMBER);
   return {
     size: view.size,
+    ringPlan: { rings: plan.rings, closingRing: plan.closingRing },
     rounds: view.rounds.map((cells) => ({
       round: cells[0].roundOf,
       name: roundHeading(cells[0].roundOf),

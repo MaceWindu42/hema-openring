@@ -9,7 +9,7 @@
 // The type sizes come from each panel's own size (see ".ov-panel" in
 // globals.css), so the same panel reads well alone on the screen or as one
 // of nine.
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import {
   announcementAt,
@@ -19,12 +19,17 @@ import {
   clockLabel,
   clockShown,
   finalCallText,
+  howItEnded,
   pageIndexAt,
   resultLine,
+  startScorecards,
+  stepScorecards,
   type Announcement,
   type OverviewPage,
+  type ScorecardQueue,
   type UpNextRing,
 } from "@/lib/overview";
+import { describeOverviewView, EVERYTHING, readOverviewView, type OverviewView } from "@/lib/overview-view";
 import { lookStyle, type Look } from "@/lib/look";
 import { lookForDivision, type PublicCurrent, type PublicFighter, type PublicResult, type PublicRing, type PublicState } from "@/lib/public-types";
 import type { CallInfo } from "@/lib/ring-types";
@@ -44,20 +49,41 @@ const STALE_MS = 4000;
 // ring is shown as not connected until the server answers again.
 const LOST_MS = 12_000;
 
+// How often the screen checks in, which is also how soon it picks up a new
+// setting from the desk.
+const CHECK_IN_MS = 4000;
+
 export function Overview() {
   const live = usePublicState(POLL_MS);
   const now = useNow(250);
+  const [view, setView] = useState<OverviewView>(EVERYTHING);
 
   // Tell the server this screen is alive, so the desk can list it as
-  // connected when it was set as an overview screen at start-up.
+  // connected when it was set as an overview screen at start-up. The answer
+  // says what the organiser set this screen to show. A screen opened
+  // without start-up has no setting and shows everything.
   useEffect(() => {
-    const ping = () => void fetch("/api/device/me", { cache: "no-store", credentials: "same-origin" }).catch(() => undefined);
+    const ping = () =>
+      void fetch("/api/device/me", { cache: "no-store", credentials: "same-origin" })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((info: { device?: { role?: string; overviewView?: unknown } | null } | null) => {
+          if (!info) return;
+          const next = info.device?.role === "overview" && info.device.overviewView ? readOverviewView(JSON.stringify(info.device.overviewView)) : EVERYTHING;
+          setView((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
+        })
+        .catch(() => undefined);
     ping();
-    const timer = setInterval(ping, 5000);
+    const timer = setInterval(ping, CHECK_IN_MS);
     return () => clearInterval(timer);
   }, []);
 
   const { state } = live;
+  const serverNowForCards = now + live.offsetMs;
+  const pagesForCards = state ? buildPages(state, serverNowForCards, view) : [];
+  const pageForCards = state ? (pagesForCards[pageIndexAt(pagesForCards.length, serverNowForCards, state.pageSeconds)] ?? null) : null;
+  // A card must never hide a match under way for long.
+  const covering = pageForCards?.kind === "rings" && pageForCards.rings.some((ring) => ring.current?.started);
+  const scorecard = useScorecard(state, view, live.offsetMs, covering);
   if (!state) {
     return (
       <Frame>
@@ -81,16 +107,25 @@ export function Overview() {
   const stale = silence > STALE_MS;
   const lost = silence > LOST_MS;
 
-  const pages = buildPages(state, serverNow);
+  const pages = buildPages(state, serverNow, view);
   const index = pageIndexAt(pages.length, serverNow, state.pageSeconds);
   const page = pages[index] ?? null;
-  const announcement = announcementAt(announcementsAt(state, serverNow), serverNow);
+  const announcement = announcementAt(announcementsAt(state, serverNow, view), serverNow);
+  const viewText =
+    view.show === "everything"
+      ? null
+      : describeOverviewView(view, {
+          divisions: [...state.divisions.map((item) => ({ id: item.id, name: item.name })), ...state.finished.map((item) => ({ id: item.divisionId, name: item.division }))],
+        });
 
   return (
     <Frame>
       <header className="flex items-center gap-[2vw] px-[1.5vw] pt-[1vh] text-[clamp(1rem,min(2.2vw,3.6vh),2.4rem)]">
         {state.look?.logo && <Logo src={state.look.logo} className="-my-[0.3vh] h-[clamp(1.6rem,min(3.6vw,6vh),4rem)] max-w-[16vw]" />}
-        <p className="min-w-0 flex-1 truncate font-bold">{state.tournamentName}</p>
+        <p className="min-w-0 flex-1 truncate font-bold">
+          {state.tournamentName}
+          {viewText && <span className="font-normal text-soft"> · {viewText}</span>}
+        </p>
         {stale && (
           <p className="shrink-0 rounded-full bg-warn px-[1.2vw] py-[0.3vh] font-bold text-black" role="status">
             Reconnecting
@@ -106,10 +141,16 @@ export function Overview() {
       </header>
 
       <main className="flex min-h-0 flex-1 flex-col p-[1vw]">
-        {!page && (
+        {!page && view.show === "everything" && (
           <div className="m-auto text-center">
             <p className="text-[clamp(2rem,6vw,6rem)] font-bold">No matches are on or waiting</p>
             <p className="mt-[2vh] text-[clamp(1rem,2.4vw,2.4rem)] text-soft">Rings appear here by themselves as soon as they have matches.</p>
+          </div>
+        )}
+        {!page && view.show !== "everything" && (
+          <div className="m-auto text-center">
+            <p className="text-[clamp(2rem,6vw,6rem)] font-bold">Nothing to show here yet</p>
+            <p className="mt-[2vh] text-[clamp(1rem,2.4vw,2.4rem)] text-soft">This screen is set to show: {lowerFirst(viewText ?? "")}. It fills in by itself.</p>
           </div>
         )}
         {page?.kind === "rings" && <RingGrid page={page} state={state} serverNow={serverNow} lost={lost} />}
@@ -119,7 +160,70 @@ export function Overview() {
       </main>
 
       {announcement && <AnnouncementBar announcement={announcement} state={state} serverNow={serverNow} />}
+      {scorecard && <Scorecard result={scorecard} state={state} />}
     </Frame>
+  );
+}
+
+// The scorecard to pop up just now, if any. The queue moves on by itself,
+// four times a second, from the latest picture of the event.
+function useScorecard(state: PublicState | null, view: OverviewView, offsetMs: number, covering: boolean): PublicResult | null {
+  const [queue, setQueue] = useState<ScorecardQueue | null>(null);
+  const latest = useRef({ state, view, offsetMs, covering });
+  useEffect(() => {
+    latest.current = { state, view, offsetMs, covering };
+  });
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const { state: picture, view: shown, offsetMs: offset, covering: busy } = latest.current;
+      if (!picture) return;
+      setQueue((before) => stepScorecards(before ?? startScorecards(picture), picture, shown, Date.now() + offset, busy));
+    }, 250);
+    return () => clearInterval(timer);
+  }, []);
+  return queue?.showing?.result ?? null;
+}
+
+// A match's result, large, over the page for a few seconds: both fighters
+// in their corner colours with the score, the winner, how it ended, and the
+// division and stage.
+function Scorecard({ result, state }: { result: PublicResult; state: Looks }) {
+  const look = lookForDivision(state, result.divisionId);
+  const side = (corner: "red" | "blue") => {
+    const fighter = result[corner];
+    const won = result.winner === corner;
+    return (
+      <div
+        className={`flex min-w-0 flex-col items-center justify-center gap-[1vh] rounded-[1.5vw] p-[2vw] text-center ${corner === "red" ? "corner-red" : "corner-blue"} ${
+          result.winner === "red" || result.winner === "blue" ? (won ? "" : "opacity-70") : ""
+        }`}
+      >
+        <p className="text-[clamp(1rem,min(2vw,3.4vh),2.4rem)] font-bold uppercase tracking-widest">
+          {look[corner].name}
+          {won ? ": winner" : ""}
+        </p>
+        <p className="line-clamp-2 max-w-full break-words text-[clamp(1.8rem,min(4.6vw,8vh),6rem)] font-black leading-[1.1]">{fighter.name}</p>
+        <p className="max-w-full truncate text-[clamp(1rem,min(2.2vw,3.6vh),2.6rem)]">{fighter.club}</p>
+        <p className="digits text-[clamp(3rem,min(11vw,20vh),14rem)] font-black leading-none">{result.score[corner]}</p>
+      </div>
+    );
+  };
+  return (
+    <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center bg-black/70 p-[3vh_4vw]" role="status" data-ov-scorecard>
+      <div className="winner-in flex max-h-full w-full max-w-[92vw] flex-col gap-[2vh] rounded-[2vw] border-4 border-accent bg-panel p-[2.5vh_2.5vw]" style={lookStyle(look)}>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-[2vw]">
+          <p className="truncate text-[clamp(1.4rem,min(3.4vw,6vh),4.4rem)] font-black leading-tight">
+            <span className="text-accent">Ring {result.ringNumber}</span> {divisionAndStage(result.division, result.stage)}
+          </p>
+          <p className="text-[clamp(1.2rem,min(2.8vw,5vh),3.4rem)] font-bold text-soft">{howItEnded(result.reason)}</p>
+        </div>
+        <div className="grid min-h-0 grid-cols-2 gap-[2vw]">
+          {side("red")}
+          {side("blue")}
+        </div>
+        <p className="text-center text-[clamp(1.4rem,min(3.4vw,6vh),4.4rem)] font-black leading-tight">{result.text}</p>
+      </div>
+    </div>
   );
 }
 
@@ -199,8 +303,12 @@ function LiveScore({ match, serverNow }: { match: PublicCurrent; serverNow: numb
         <p className={`ov-clock digits font-black leading-none ${shown.timeUp ? "text-accent" : ""}`}>{formatClock(shown.ms)}</p>
         <p
           className={`ov-s mt-[0.3em] rounded-[0.7em] px-[0.7em] py-[0.15em] font-bold leading-[1.15] ${
-            paused || match.finishText || shown.timeUp ? "bg-accent text-black" : match.clock.running ? "bg-good text-black" : "bg-raised text-white"
-          }`}
+            paused || match.finishText || shown.timeUp || match.phase === "suddenDeath"
+              ? "bg-accent text-black"
+              : match.clock.running
+                ? "bg-good text-black"
+                : "bg-raised text-white"
+          } ${match.phase === "suddenDeath" && !match.finishText ? "uppercase" : ""}`}
         >
           {label}
         </p>

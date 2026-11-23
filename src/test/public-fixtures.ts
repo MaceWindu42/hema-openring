@@ -82,7 +82,7 @@ export function busyRing(number: number): PublicRing {
 }
 
 export function publicState(rings: PublicRing[], finished: PublicResult[] = [], pageSeconds = 12, divisions: PublicDivision[] = []): PublicState {
-  return { serverNow: 2_000_000, tournamentName: "Test event", look: DEFAULT_LOOK, divisionLooks: [], pageSeconds, rings, finished, divisions };
+  return { serverNow: 2_000_000, tournamentName: "Test event", look: DEFAULT_LOOK, divisionLooks: [], pageSeconds, scorecardSeconds: 8, rings, finished, divisions };
 }
 
 // ---------------------------------------------------------------------------
@@ -124,7 +124,12 @@ export function bracketMatch(round: number, slot: number, red: PublicFighter | n
 // A bracket of the given size with made-up people in the first round and
 // nobody known after it. "replace" swaps in particular matches, by
 // "round:slot" (or "bronze").
-export function bracketOf(size: number, replace: Record<string, PublicBracketMatch> = {}, bronze = true): PublicBracket {
+export function bracketOf(
+  size: number,
+  replace: Record<string, PublicBracketMatch> = {},
+  bronze = true,
+  ringPlan: PublicBracket["ringPlan"] = { rings: [1], closingRing: 1 },
+): PublicBracket {
   const rounds = [];
   for (let round = size; round >= 2; round /= 2) {
     const matches = [];
@@ -140,7 +145,7 @@ export function bracketOf(size: number, replace: Record<string, PublicBracketMat
     red: { fighter: null, seed: null, from: fromText(4, 0, "Loser") },
     blue: { fighter: null, seed: null, from: fromText(4, 1, "Loser") },
   };
-  return { size, rounds, bronze: bronze && size >= 4 ? (replace.bronze ?? third) : null };
+  return { size, ringPlan, rounds, bronze: bronze && size >= 4 ? (replace.bronze ?? third) : null };
 }
 
 export function division(id: string, extra: Partial<PublicDivision> = {}): PublicDivision {

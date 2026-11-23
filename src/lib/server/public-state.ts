@@ -19,10 +19,13 @@ import {
   type PublicFighter,
   type PublicResult,
   type PublicRing,
+  type PublicScorecard,
   type PublicState,
   type PublicWaiting,
 } from "@/lib/public-types";
-import { describeFinish } from "@/lib/scoring/describe";
+import type { Prisma } from "@/generated/prisma/client";
+import { howItEnded } from "@/lib/overview";
+import { describeFinish, describeScored, formatClock, type CornerNames } from "@/lib/scoring/describe";
 import type { RuleSet } from "@/lib/scoring/ruleset-schema";
 import { computeMatchState, type FinishReason, type Side, type Winner } from "@/lib/scoring/score";
 import { getTournament } from "./auth";
@@ -48,6 +51,62 @@ const publicFighter = (row: { id: string; name: string; club: string }): PublicF
   name: row.name,
   club: row.club,
 });
+
+type FinishedRow = Prisma.MatchGetPayload<{ include: { event: true; red: true; blue: true; ring: true; pool: true } }>;
+
+// A confirmed result, field by field. "winner" must be set.
+function publicResult(row: FinishedRow, rules: RuleSet, corners: CornerNames): PublicResult {
+  const reason = (row.endReason ?? "endedEarly") as FinishReason;
+  return {
+    id: row.id,
+    ringNumber: row.ring.number,
+    division: row.event.name,
+    divisionId: row.eventId,
+    stage: stageOf(row),
+    red: publicFighter(row.red),
+    blue: publicFighter(row.blue),
+    score: { red: row.redScore ?? 0, blue: row.blueScore ?? 0 },
+    winner: row.winner as Winner,
+    reason,
+    text: describeFinish(
+      rules,
+      { reason, winner: row.winner as Winner, side: (row.endSide ?? undefined) as Side | undefined },
+      { red: row.red.name, blue: row.blue.name },
+      corners,
+    ),
+    finishedAt: (row.finishedAt ?? new Date(0)).getTime(),
+  };
+}
+
+// The scorecard of one finished match, for the live page: its result and
+// every exchange that counted, in order, in the division's corner names.
+// Exchanges that were taken back are left out. Penalties are worded
+// without the reason written against them, and the private note is never
+// read. Null for a match that is not finished.
+export async function loadPublicScorecard(db: Db, matchId: string): Promise<PublicScorecard | null> {
+  const tournament = await getTournament(db);
+  if (!tournament) return null;
+  const row = await db.match.findUnique({
+    where: { id: matchId },
+    include: { event: true, red: true, blue: true, ring: true, pool: true, ruleSet: true, exchanges: { orderBy: { seq: "asc" } } },
+  });
+  if (!row || row.status !== "finished" || !row.winner) return null;
+  const rules = rulesFromConfig(row.ruleSet.config);
+  const corners = namesOf(divisionLook(tournament, row.event));
+  const entries = row.exchanges.map(toLogEntry);
+  const state = computeMatchState(rules, entries);
+  const scored = new Map(state.log.map((item) => [item.entry.id, item]));
+  const exchanges: PublicScorecard["exchanges"] = [];
+  for (const entry of entries) {
+    const item = scored.get(entry.id);
+    if (item && !item.voided) exchanges.push({ clock: formatClock(entry.clockMs), text: describeScored(rules, item, corners) });
+    if (entry.kind === "sudden_death_start" && state.suddenDeath?.id === entry.id) {
+      exchanges.push({ clock: formatClock(entry.clockMs), text: "Level at time: sudden death" });
+    }
+  }
+  const result = publicResult(row, rules, corners);
+  return { result, ending: howItEnded(result.reason), exchanges };
+}
 
 export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicState | null> {
   const tournament = await getTournament(db);
@@ -91,26 +150,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
   const results: PublicResult[] = [];
   for (const row of finished) {
     if (!row.winner) continue;
-    const reason = (row.endReason ?? "endedEarly") as FinishReason;
-    results.push({
-      id: row.id,
-      ringNumber: row.ring.number,
-      division: row.event.name,
-      divisionId: row.eventId,
-      stage: stageOf(row),
-      red: publicFighter(row.red),
-      blue: publicFighter(row.blue),
-      score: { red: row.redScore ?? 0, blue: row.blueScore ?? 0 },
-      winner: row.winner as Winner,
-      reason,
-      text: describeFinish(
-        rulesOf(row),
-        { reason, winner: row.winner as Winner, side: (row.endSide ?? undefined) as Side | undefined },
-        { red: row.red.name, blue: row.blue.name },
-        cornersOf(row.eventId),
-      ),
-      finishedAt: (row.finishedAt ?? new Date(0)).getTime(),
-    });
+    results.push(publicResult(row, rulesOf(row), cornersOf(row.eventId)));
   }
 
   const current = (row: QueuedRow): PublicCurrent => {
@@ -170,6 +210,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     look: eventLook(tournament),
     divisionLooks,
     pageSeconds: tournament.overviewPageSeconds,
+    scorecardSeconds: tournament.scorecardSeconds,
     rings,
     finished: results,
     divisions,

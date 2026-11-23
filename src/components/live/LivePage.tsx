@@ -14,7 +14,17 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { fighterDivisions, fighterMatches, searchFighters, type FighterDivision, type FighterMatches } from "@/lib/live-view";
 import { announcementsAt, clockLabel, clockShown, finalCallText, resultLine } from "@/lib/overview";
 import { DEFAULT_LOOK, lookStyle } from "@/lib/look";
-import { lookForDivision, type PublicCurrent, type PublicDivision, type PublicFighter, type PublicResult, type PublicRing, type PublicState, type PublicWaiting } from "@/lib/public-types";
+import {
+  lookForDivision,
+  type PublicCurrent,
+  type PublicDivision,
+  type PublicFighter,
+  type PublicResult,
+  type PublicRing,
+  type PublicScorecard,
+  type PublicState,
+  type PublicWaiting,
+} from "@/lib/public-types";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { BracketList } from "../division/Bracket";
 import { Placings, placeText } from "../division/Placings";
@@ -411,24 +421,82 @@ function Pair({ match }: { match: { red: PublicFighter; blue: PublicFighter; div
   );
 }
 
+// A finished match. Tapping it opens its scorecard: how it ended and every
+// exchange in order, asked for from the server only when wanted.
 function ResultRow({ result, lead }: { result: PublicResult; lead?: string }) {
   const forfeit = result.reason === "forfeit";
+  const [open, setOpen] = useState(false);
+  const [card, setCard] = useState<PublicScorecard | null>(null);
+  const [failed, setFailed] = useState(false);
+  const style = useLookStyle(result.divisionId);
+  const look = lookForDivision(useContext(LooksContext), result.divisionId);
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && !card) {
+      setFailed(false);
+      fetch(`/api/live/match/${encodeURIComponent(result.id)}`, { cache: "no-store" })
+        .then((response) => (response.ok ? (response.json() as Promise<PublicScorecard>) : Promise.reject(new Error("not found"))))
+        .then(setCard)
+        .catch(() => setFailed(true));
+    }
+  };
+
   return (
-    <div className="rounded-xl border border-line bg-panel p-3">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          {lead && <p className="text-lg font-bold text-accent">{lead}</p>}
+    <div className="rounded-xl border border-line bg-panel" style={style} data-result={result.id}>
+      <button type="button" className="flex min-h-12 w-full items-start gap-3 p-3 text-left" aria-expanded={open} onClick={toggle}>
+        <span className="block min-w-0 flex-1">
+          {lead && <span className="block text-lg font-bold text-accent">{lead}</span>}
           <Pair match={result} />
-          <p className="text-sm text-soft">
+          <span className="block text-sm text-soft">
             Ring {result.ringNumber}. {divisionAndStage(result.division, result.stage)}. {result.text}.
-          </p>
-        </div>
+          </span>
+          <span className="mt-1 block text-sm font-semibold text-accent">{open ? "Hide the scorecard" : "Tap for the scorecard"}</span>
+        </span>
         {!forfeit && (
-          <p className="digits shrink-0 text-2xl font-black">
+          <span className="digits shrink-0 text-2xl font-black">
             {result.score.red} to {result.score.blue}
-          </p>
+          </span>
         )}
-      </div>
+      </button>
+      {open && (
+        <div className="border-t border-line p-3" data-scorecard>
+          {failed && <p className="text-base text-warn">The scorecard could not be loaded. Tap again to try once more.</p>}
+          {!failed && !card && <p className="text-base text-soft">Loading the scorecard.</p>}
+          {card && (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                {(["red", "blue"] as const).map((corner) => (
+                  <div key={corner} className={`min-w-0 rounded-lg p-2 ${corner === "red" ? "corner-red" : "corner-blue"}`}>
+                    <p className="text-xs font-bold uppercase tracking-wide">
+                      {look[corner].name}
+                      {card.result.winner === corner ? ": winner" : ""}
+                    </p>
+                    <p className="truncate font-bold">{card.result[corner].name}</p>
+                    <p className="digits text-3xl font-black">{card.result.score[corner]}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-base">
+                <span className="font-semibold">{card.ending}.</span> {card.result.text}.
+              </p>
+              {card.exchanges.length === 0 ? (
+                <p className="mt-2 text-base text-soft">No exchanges were recorded.</p>
+              ) : (
+                <ol className="mt-2 flex flex-col gap-1 text-base">
+                  {card.exchanges.map((exchange, index) => (
+                    <li key={index} className="flex gap-3">
+                      <span className="digits w-12 shrink-0 text-soft">{exchange.clock}</span>
+                      <span className="min-w-0 flex-1">{exchange.text}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

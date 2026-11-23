@@ -27,7 +27,7 @@ import {
   CALL_LINGER_MS,
   FINAL_LINGER_MS,
   POOLS_PER_PAGE,
-  bracketParts,
+  bracketSections,
   divisionShowing,
   OPEN_CALL_MS,
   RESULT_LINGER_MS,
@@ -360,42 +360,63 @@ describe("pool tables and brackets in the rotation", () => {
     ]);
   });
 
-  it("fits a bracket of 16 on one page", () => {
-    const parts = bracketParts(bracketOf(16));
-    expect(parts).toHaveLength(1);
-    expect(parts[0].rounds.map((round) => round.matches.length)).toEqual([8, 4, 2, 1]);
-    expect(parts[0].bronze).not.toBeNull();
-    expect(parts[0].part).toBeNull();
+  const shape = (sections: ReturnType<typeof bracketSections>) =>
+    sections.map((section) => [section.key, section.label, section.ringNumber, section.rounds.map((round) => `${round.name}: ${round.matches.map((match) => match.slot).join(",")}`), section.bronze !== null]);
+
+  it("fits a bracket of 8 on one page", () => {
+    const sections = bracketSections(bracketOf(8));
+    expect(shape(sections)).toEqual([["whole", null, 1, ["Quarter-finals: 0,1,2,3", "Semi-finals: 0,1", "Final: 0"], true]]);
   });
 
-  it("splits a bracket of 32 into two parts and the closing rounds", () => {
-    const parts = bracketParts(bracketOf(32));
-    expect(parts.map((part) => [part.part, part.rounds.map((round) => `${round.name}: ${round.matches.length}`), part.bronze !== null])).toEqual([
-      ["part 1 of 2", ["Round of 32: 8", "Round of 16: 4", "Quarter-finals: 2", "Semi-finals: 1"], false],
-      ["part 2 of 2", ["Round of 32: 8", "Round of 16: 4", "Quarter-finals: 2", "Semi-finals: 1"], false],
-      ["closing rounds", ["Semi-finals: 2", "Final: 1"], true],
+  it("shows a bracket of 16 on one ring as two halves and the closing rounds", () => {
+    expect(shape(bracketSections(bracketOf(16)))).toEqual([
+      ["half-1", "top half", 1, ["Round of 16: 0,1,2,3", "Quarter-finals: 0,1", "Semi-finals: 0"], false],
+      ["half-2", "bottom half", 1, ["Round of 16: 4,5,6,7", "Quarter-finals: 2,3", "Semi-finals: 1"], false],
+      ["closing", "closing rounds", 1, ["Semi-finals: 0,1", "Final: 0"], true],
     ]);
-    // Each part has its own half of the first round, and the match it leads to.
-    expect(parts[0].rounds[0].matches.map((match) => match.slot)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    expect(parts[1].rounds[0].matches.map((match) => match.slot)).toEqual([8, 9, 10, 11, 12, 13, 14, 15]);
-    expect(parts[1].rounds[3].matches.map((match) => match.slot)).toEqual([1]);
   });
 
-  it("splits a bracket of 64 into four parts and the closing rounds, with every match on some page", () => {
-    const bracket = bracketOf(64);
-    const parts = bracketParts(bracket);
-    expect(parts.map((part) => part.part)).toEqual(["part 1 of 4", "part 2 of 4", "part 3 of 4", "part 4 of 4", "closing rounds"]);
-    expect(parts[4].rounds.map((round) => round.matches.length)).toEqual([4, 2, 1]);
-    const shown = new Set(parts.flatMap((part) => part.rounds.flatMap((round) => round.matches.map((match) => `${match.round}:${match.slot}`))));
-    expect(shown.size).toBe(63);
-    // No page has more than eight matches in a column.
-    for (const part of parts) for (const round of part.rounds) expect(round.matches.length).toBeLessThanOrEqual(8);
+  it("shows a bracket of 16 over three rings as each ring's part and the closing rounds", () => {
+    const sections = bracketSections(bracketOf(16, {}, true, { rings: [1, 2, 3], closingRing: 1 }));
+    expect(shape(sections)).toEqual([
+      ["ring-1", "ring 1", 1, ["Round of 16: 0,1,2", "Quarter-finals: 0"], false],
+      ["ring-2", "ring 2", 2, ["Round of 16: 3,4,5", "Quarter-finals: 2"], false],
+      ["ring-3", "ring 3", 3, ["Round of 16: 6,7", "Quarter-finals: 3"], false],
+      ["closing", "closing rounds", 1, ["Quarter-finals: 0,1,2,3", "Semi-finals: 0,1", "Final: 0"], true],
+    ]);
   });
 
-  it("puts a big bracket's parts on pages of their own", () => {
+  it("cuts a ring's part again when it has more than four first-round matches", () => {
+    const sections = bracketSections(bracketOf(32, {}, true, { rings: [2, 3], closingRing: 3 }));
+    expect(sections.map((section) => [section.key, section.label, section.ringNumber])).toEqual([
+      ["ring-2-1", "ring 2, 1 of 2", 2],
+      ["ring-2-2", "ring 2, 2 of 2", 2],
+      ["ring-3-1", "ring 3, 1 of 2", 3],
+      ["ring-3-2", "ring 3, 2 of 2", 3],
+      ["closing", "closing rounds", 3],
+    ]);
+  });
+
+  it("splits a bracket of 64 into quarters... of quarters, with every match on some page and none crowded", () => {
+    for (const plan of [{ rings: [1], closingRing: 1 }, { rings: [1, 2, 3], closingRing: 2 }, { rings: [1, 2, 3, 4, 5], closingRing: 1 }]) {
+      for (const size of [16, 32, 64]) {
+        const sections = bracketSections(bracketOf(size, {}, true, plan));
+        const shown = new Set(sections.flatMap((section) => section.rounds.flatMap((round) => round.matches.map((match) => `${match.round}:${match.slot}`))));
+        expect(shown.size, `${size} over ${plan.rings.join(",")}`).toBe(size - 1);
+        for (const section of sections) for (const round of section.rounds) expect(round.matches.length).toBeLessThanOrEqual(4);
+        expect(new Set(sections.map((section) => section.key)).size).toBe(sections.length);
+        expect(sections.filter((section) => section.bronze !== null).map((section) => section.key)).toEqual(["closing"]);
+      }
+    }
+    expect(bracketSections(bracketOf(64)).map((section) => section.label)).toEqual([
+      "part 1 of 8", "part 2 of 8", "part 3 of 8", "part 4 of 8", "part 5 of 8", "part 6 of 8", "part 7 of 8", "part 8 of 8", "closing rounds",
+    ]);
+  });
+
+  it("puts a big bracket's sections on pages of their own", () => {
     const pages = buildPages(withDivisions(division("d1", { bracket: bracketOf(32) })), HERE);
-    expect(kinds(pages)).toEqual(["rings", "bracket", "bracket", "bracket"]);
-    expect(new Set(pages.map((page) => page.key)).size).toBe(4);
+    expect(kinds(pages)).toEqual(["rings", "bracket", "bracket", "bracket", "bracket", "bracket"]);
+    expect(new Set(pages.map((page) => page.key)).size).toBe(6);
   });
 
   it("carries the first three places once they are known, and whether they are final", () => {
@@ -441,7 +462,7 @@ describe("pool tables and brackets in the rotation", () => {
 
   it("keeps a finished bracket match's score and winner", () => {
     const semi = bracketMatch(4, 0, VENN, SOLBERG, { status: "finished", score: { red: 7, blue: 3 }, winner: "red" });
-    const parts = bracketParts(bracketOf(4, { "4:0": semi }));
+    const parts = bracketSections(bracketOf(4, { "4:0": semi }));
     expect(parts[0].rounds[0].matches[0]).toEqual(semi);
   });
 });

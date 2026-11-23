@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
+import type { OverviewView } from "@/lib/overview-view";
 import type { DeskData } from "@/lib/server/desk";
 import { DEFAULT_FORMAT, FORMATS } from "@/lib/tournament/formats";
 import { Logo } from "../Logo";
@@ -348,7 +349,7 @@ function RingScreens({ data, act, busy, origin, local }: SectionProps & { origin
       ) : (
         <ul className="mt-3 flex flex-col gap-2">
           {data.devices.map((device) => (
-            <li key={device.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line p-3">
+            <li key={device.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line p-3" data-device={device.role}>
               <p className="min-w-40 flex-1 font-semibold">{device.label}</p>
               <p className="w-40">{describeRole(device)}</p>
               <p className={`w-36 font-semibold ${device.connected ? "text-good" : "text-warn"}`}>
@@ -367,11 +368,109 @@ function RingScreens({ data, act, busy, origin, local }: SectionProps & { origin
               >
                 Remove
               </button>
+              {device.role === "overview" && <OverviewScreenSettings key={JSON.stringify(device.overviewView)} device={device} data={data} act={act} busy={busy} />}
             </li>
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+type OverviewChoice = OverviewView["show"];
+
+// What one overview screen shows, set from here so nobody needs a keyboard
+// at the TV. The screen picks a change up within a few seconds.
+function OverviewScreenSettings({ device, data, act, busy }: SectionProps & { device: DeskData["devices"][number] }) {
+  const saved = device.overviewView;
+  const rings = Array.from({ length: data.tournament.ringCount }, (_, index) => index + 1);
+  const [show, setShow] = useState<OverviewChoice>(saved.show);
+  const [chosenRings, setChosenRings] = useState<number[]>(saved.show === "rings" ? saved.rings : []);
+  const [chosenDivisions, setChosenDivisions] = useState<string[]>(saved.show === "divisions" ? saved.divisionIds : []);
+  const firstSection = data.bracketSections[0];
+  const [section, setSection] = useState<string>(
+    saved.show === "section" ? `${saved.divisionId}|${saved.section}` : firstSection ? `${firstSection.divisionId}|${firstSection.sections[0]?.key ?? "whole"}` : "",
+  );
+  const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((value) => value !== item) : [...list, item]);
+
+  let view: OverviewView | null = null;
+  if (show === "everything") view = { show: "everything" };
+  else if (show === "rings" && chosenRings.length > 0) view = { show: "rings", rings: [...chosenRings].sort((a, b) => a - b) };
+  else if (show === "divisions" && chosenDivisions.length > 0) view = { show: "divisions", divisionIds: chosenDivisions };
+  else if (show === "section" && section) {
+    const [divisionId, key] = section.split("|");
+    view = { show: "section", divisionId, section: key };
+  }
+  const id = `overviewShow-${device.id}`;
+
+  return (
+    <div className="w-full rounded-lg bg-raised p-3" data-overview-settings>
+      <p className="text-base">
+        <span className="text-soft">Shows now: </span>
+        <span className="font-semibold">{device.overviewText}</span>
+      </p>
+      <label className="label mt-2" htmlFor={id}>
+        What this screen shows
+      </label>
+      <select id={id} className="field max-w-md" value={show} onChange={(event) => setShow(event.target.value as OverviewChoice)}>
+        <option value="everything">Everything, in turn</option>
+        <option value="rings">Chosen rings only</option>
+        <option value="divisions">Chosen divisions&apos; pools and brackets</option>
+        <option value="section" disabled={data.bracketSections.length === 0}>
+          One part of a bracket, all the time
+        </option>
+      </select>
+      {show === "rings" && (
+        <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Rings this screen shows">
+          {rings.map((number) => (
+            <button
+              key={number}
+              type="button"
+              aria-pressed={chosenRings.includes(number)}
+              className={`btn min-w-24 ${chosenRings.includes(number) ? "btn-primary" : ""}`}
+              onClick={() => setChosenRings(toggle(chosenRings, number))}
+            >
+              Ring {number}
+            </button>
+          ))}
+        </div>
+      )}
+      {show === "divisions" && (
+        <div className="mt-2 flex flex-col gap-1">
+          {data.divisions.map((division) => (
+            <label key={division.id} className="flex min-h-12 cursor-pointer items-center gap-3 text-base">
+              <input
+                type="checkbox"
+                className="h-6 w-6 accent-[var(--color-accent)]"
+                checked={chosenDivisions.includes(division.id)}
+                onChange={() => setChosenDivisions(toggle(chosenDivisions, division.id))}
+              />
+              {division.name}
+            </label>
+          ))}
+        </div>
+      )}
+      {show === "section" && (
+        <select className="field mt-2 max-w-md" aria-label="Bracket part this screen shows" value={section} onChange={(event) => setSection(event.target.value)}>
+          {data.bracketSections.flatMap((item) =>
+            item.sections.map((part) => (
+              <option key={`${item.divisionId}|${part.key}`} value={`${item.divisionId}|${part.key}`}>
+                {item.division}: {part.label}
+              </option>
+            )),
+          )}
+        </select>
+      )}
+      {show !== "everything" && !view && <p className="hint">Choose at least one.</p>}
+      <button
+        type="button"
+        className="btn mt-3"
+        disabled={busy || !view || JSON.stringify(view) === JSON.stringify(saved)}
+        onClick={() => view && act({ action: "setOverviewView", deviceId: device.id, view })}
+      >
+        Save what this screen shows
+      </button>
+    </div>
   );
 }
 
@@ -781,6 +880,7 @@ function Settings({ data, act, busy }: SectionProps) {
   const [eventCode, setEventCode] = useState(data.tournament.eventCode);
   const [ringCount, setRingCount] = useState(String(data.tournament.ringCount));
   const [pageSeconds, setPageSeconds] = useState(String(data.tournament.overviewPageSeconds));
+  const [cardSeconds, setCardSeconds] = useState(String(data.tournament.scorecardSeconds));
 
   return (
     <section className="card">
@@ -879,6 +979,36 @@ function Settings({ data, act, busy }: SectionProps) {
           <p className="hint">How long the overview shows the rings before it turns to what is up next, and back. 5 to 120.</p>
           <button type="submit" className="btn" disabled={busy || Number(pageSeconds) === data.tournament.overviewPageSeconds}>
             Save the page time
+          </button>
+        </form>
+
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void act({ action: "updateSettings", scorecardSeconds: Number(cardSeconds) });
+          }}
+        >
+          <label className="label" htmlFor="settingCardSeconds">
+            Overview screen: seconds a scorecard stays up
+          </label>
+          <input
+            id="settingCardSeconds"
+            className="field"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={30}
+            value={cardSeconds}
+            onChange={(event) => setCardSeconds(event.target.value)}
+            required
+          />
+          <p className="hint">
+            When a result is confirmed, overview screens showing that ring or division pop up its scorecard for this long. 0 turns
+            scorecards off.
+          </p>
+          <button type="submit" className="btn" disabled={busy || Number(cardSeconds) === data.tournament.scorecardSeconds}>
+            Save the scorecard time
           </button>
         </form>
       </div>

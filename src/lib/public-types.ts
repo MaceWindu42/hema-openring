@@ -95,12 +95,26 @@ export interface PublicState {
   divisionLooks: { divisionId: string; look: Look }[];
   // How long each page of the overview screen stays up, set on the desk.
   pageSeconds: number;
+  // How long an overview screen shows a match's scorecard when its result
+  // is confirmed. 0 means scorecards are off.
+  scorecardSeconds: number;
   rings: PublicRing[];
   // Confirmed results across every ring, newest first.
   finished: PublicResult[];
   // Every division that has pools or a bracket, with its tables, bracket
   // and placings.
   divisions: PublicDivision[];
+}
+
+// A finished match's scorecard on the live page: the result and every
+// exchange that counted, in order, in plain words with the division's
+// corner names. Asked for one match at a time, when a phone taps it.
+export interface PublicScorecard {
+  result: PublicResult;
+  // How it ended, in a word or two: "Sudden death", "Forfeit".
+  ending: string;
+  // "1:05" on the match clock, and what happened.
+  exchanges: { clock: string; text: string }[];
 }
 
 // The most finished matches sent at once.
@@ -180,6 +194,10 @@ export interface PublicBracketRound {
 export interface PublicBracket {
   // How many places the first round has: 2, 4, 8, 16, ...
   size: number;
+  // The rings the early rounds share, top part first, and the ring for
+  // the closing matches (see src/lib/tournament/bracket-rings.ts). The
+  // overview shows each ring's part of a big bracket as a page of its own.
+  ringPlan: { rings: number[]; closingRing: number };
   rounds: PublicBracketRound[];
   // The match for third place, when the division has one.
   bronze: PublicBracketMatch | null;

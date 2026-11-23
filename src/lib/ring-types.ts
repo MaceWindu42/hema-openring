@@ -1,6 +1,7 @@
 // Shapes of the data that travels between the server and the ring screens.
 // No server-only imports: used by pages in the browser as well.
 import type { Look } from "./look";
+import type { OverviewView } from "./overview-view";
 import type { Busy } from "./queue";
 import type { RecordingLevel, RuleSet } from "./scoring/ruleset-schema";
 import type { FinishReason, LogEntry, Points, Side, Winner } from "./scoring/score";
@@ -175,7 +176,16 @@ export interface DeviceInfo {
   // "ringNumber" is the ring the screen goes back to at start-up.
   // "ringNumbers" is every ring it is set as, which is more than one only
   // when one computer runs several rings in several windows.
-  device: { id: string; label: string; role: "none" | "ring" | "overview"; ringNumber: number | null; ringNumbers: number[] } | null;
+  // "overviewView" is what an overview screen was set to show on the desk.
+  // Missing from an older server's answer: everything then.
+  device: {
+    id: string;
+    label: string;
+    role: "none" | "ring" | "overview";
+    ringNumber: number | null;
+    ringNumbers: number[];
+    overviewView?: OverviewView;
+  } | null;
   serverNow: number;
 }
 

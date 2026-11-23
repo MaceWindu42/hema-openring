@@ -275,6 +275,9 @@ describe("private fields", () => {
         "placedBy",
         "bracket",
         "size",
+        // The rings a bracket is spread over, for its sections on the overview.
+        "ringPlan",
+        "closingRing",
         "rounds",
         "round",
         "matches",
@@ -289,6 +292,8 @@ describe("private fields", () => {
         "shared",
         "final",
         "finalAt",
+        // How long the overview pops up a scorecard.
+        "scorecardSeconds",
       ].sort(),
     );
   });

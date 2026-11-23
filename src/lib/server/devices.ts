@@ -1,6 +1,7 @@
 // Ring devices: admitting a screen with the event code, and letting it claim
 // a ring or the overview.
 import type { Device } from "@/generated/prisma/client";
+import { readOverviewView } from "@/lib/overview-view";
 import type { DeviceInfo } from "@/lib/ring-types";
 import { deviceFromRequest, getTournament, organiserFromRequest } from "./auth";
 import type { Db } from "./db";
@@ -142,6 +143,7 @@ export async function deviceInfo(db: Db, request: Request): Promise<DeviceInfo> 
           role: device.role as "none" | "ring" | "overview",
           ringNumber: device.ringNumber,
           ringNumbers,
+          overviewView: readOverviewView(device.overviewView),
         }
       : null,
     serverNow: Date.now(),

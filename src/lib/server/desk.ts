@@ -8,6 +8,9 @@ import { parseRuleSet, type RecordingLevel, type RuleSet } from "@/lib/scoring/r
 import { describeFinish } from "@/lib/scoring/describe";
 import { computeMatchState, type FinishReason, type Side, type Winner } from "@/lib/scoring/score";
 import { DEFAULT_FORMAT, formatLabel, isFormat } from "@/lib/tournament/formats";
+import { bracketSections } from "@/lib/overview";
+import { describeOverviewView, readOverviewView, writeOverviewView, type OverviewView } from "@/lib/overview-view";
+import { loadPublicDivisions } from "./divisions";
 import { getTournament } from "./auth";
 import { followingMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
@@ -27,6 +30,9 @@ import {
 } from "./ring-state";
 
 export const MAX_RINGS = 12;
+// How long a scorecard stays up on an overview screen, in seconds. 0 is off.
+export const SCORECARD_SECONDS = { min: 0, max: 30 };
+
 // How long a page of the overview screen may stay up, in seconds.
 export const PAGE_SECONDS = { min: 5, max: 120, standard: 12 };
 export const TOURNAMENT_ID = "main";
@@ -108,12 +114,19 @@ export async function setUpTournament(db: Db, input: SetupInput): Promise<{ staf
 
 export async function updateSettings(
   db: Db,
-  input: { name?: string; eventCode?: string; ringCount?: number; overviewPageSeconds?: number },
+  input: { name?: string; eventCode?: string; ringCount?: number; overviewPageSeconds?: number; scorecardSeconds?: number },
 ): Promise<void> {
   await db.$transaction(async (tx) => {
     const tournament = await requireTournament(tx);
-    const data: { name?: string; eventCode?: string; codeEpoch?: number; ringCount?: number; overviewPageSeconds?: number } = {};
+    const data: { name?: string; eventCode?: string; codeEpoch?: number; ringCount?: number; overviewPageSeconds?: number; scorecardSeconds?: number } = {};
     if (input.name !== undefined) data.name = input.name;
+    if (input.scorecardSeconds !== undefined) {
+      const seconds = input.scorecardSeconds;
+      if (!Number.isInteger(seconds) || seconds < SCORECARD_SECONDS.min || seconds > SCORECARD_SECONDS.max) {
+        throw new HttpError(400, `A scorecard can stay up for ${SCORECARD_SECONDS.min + 1} to ${SCORECARD_SECONDS.max} seconds, or 0 for no scorecards.`);
+      }
+      data.scorecardSeconds = seconds;
+    }
     if (input.overviewPageSeconds !== undefined) {
       const seconds = input.overviewPageSeconds;
       if (!Number.isInteger(seconds) || seconds < PAGE_SECONDS.min || seconds > PAGE_SECONDS.max) {
@@ -462,6 +475,26 @@ export async function removeRuleSet(db: Db, ruleSetId: string): Promise<void> {
 // Devices
 // ---------------------------------------------------------------------------
 
+// Tells one overview screen what to show. The screen picks it up the next
+// time it checks in, within a few seconds.
+export async function setOverviewView(db: Db, deviceId: string, view: OverviewView): Promise<string> {
+  const device = await db.device.findUnique({ where: { id: deviceId } });
+  if (!device) throw new HttpError(404, "That screen is no longer listed.");
+  if (device.role !== "overview") throw new HttpError(409, `${device.label} is not an overview screen.`);
+  if (view.show === "rings") {
+    const tournament = await requireTournament(db);
+    const missing = view.rings.find((number) => number > tournament.ringCount);
+    if (missing) throw new HttpError(400, `There is no ring ${missing}.`);
+  }
+  if (view.show === "divisions" || view.show === "section") {
+    const ids = view.show === "divisions" ? view.divisionIds : [view.divisionId];
+    const found = await db.event.count({ where: { id: { in: ids } } });
+    if (found !== new Set(ids).size) throw new HttpError(400, "That division is no longer there.");
+  }
+  await db.device.update({ where: { id: deviceId }, data: { overviewView: writeOverviewView(view) } });
+  return `${device.label} will show: ${describeOverviewView(view, { divisions: await db.event.findMany({ select: { id: true, name: true } }) }).toLowerCase()}. It changes within a few seconds.`;
+}
+
 export async function removeDevice(db: Db, deviceId: string): Promise<void> {
   await db.device.deleteMany({ where: { id: deviceId } });
 }
@@ -473,7 +506,7 @@ export async function removeDevice(db: Db, deviceId: string): Promise<void> {
 export interface DeskData {
   serverNow: number;
   organiser: string;
-  tournament: { name: string; eventCode: string; ringCount: number; overviewPageSeconds: number; logo: string | null };
+  tournament: { name: string; eventCode: string; ringCount: number; overviewPageSeconds: number; scorecardSeconds: number; logo: string | null };
   // The event's and each division's corners and logo, and the saved looks.
   looks: DeskLooks;
   demoLoaded: boolean;
@@ -487,7 +520,14 @@ export interface DeskData {
     ringNumbers: number[];
     connected: boolean;
     lastSeenAt: number;
+    // For an overview screen: what the organiser set it to show, and that
+    // in a sentence. Everything when nothing was set.
+    overviewView: OverviewView;
+    overviewText: string;
   }[];
+  // The sections of each division's bracket, for fixing an overview screen
+  // on one of them. Only divisions whose bracket has been made.
+  bracketSections: { divisionId: string; division: string; sections: { key: string; label: string }[] }[];
   // Rings that more than one device claims.
   ringClashes: number[];
   divisions: {
@@ -589,6 +629,18 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     loadDeskLooks(db, tournament),
   ]);
 
+  const publicDivisions = await loadPublicDivisions(db);
+  const sectionList = publicDivisions
+    .filter((division) => division.bracket)
+    .map((division) => ({
+      divisionId: division.id,
+      division: division.name,
+      sections: bracketSections(division.bracket as NonNullable<typeof division.bracket>).map((section) => ({ key: section.key, label: section.label ?? "the whole bracket" })),
+    }));
+  const viewNames = {
+    divisions: events.map((event) => ({ id: event.id, name: event.name })),
+    sections: sectionList.flatMap((item) => item.sections.map((section) => ({ divisionId: item.divisionId, key: section.key, label: section.label }))),
+  };
   const deviceRows = devices.map((device) => ({
     id: device.id,
     label: device.label,
@@ -597,6 +649,8 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     ringNumbers: device.role === "ring" ? device.rings.map((claim) => claim.ringNumber).sort((a, b) => a - b) : [],
     connected: now - device.lastSeenAt.getTime() < DEVICE_ONLINE_MS,
     lastSeenAt: device.lastSeenAt.getTime(),
+    overviewView: readOverviewView(device.overviewView),
+    overviewText: describeOverviewView(readOverviewView(device.overviewView), viewNames),
   }));
   // Screens per ring, and how many of them were heard from lately.
   const claims = new Map<number, { screens: number; connected: number }>();
@@ -703,8 +757,10 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       eventCode: tournament.eventCode,
       ringCount: tournament.ringCount,
       overviewPageSeconds: tournament.overviewPageSeconds,
+      scorecardSeconds: tournament.scorecardSeconds,
       logo: eventLook(tournament).logo,
     },
+    bracketSections: sectionList,
     looks,
     demoLoaded: events.some((event) => event.isDemo) || fighters.some((row) => row.isDemo),
     devices: deviceRows,
