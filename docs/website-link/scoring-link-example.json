@@ -1,0 +1,271 @@
+{
+  "objects": [
+    {
+      "kind": "desk_entrant",
+      "id": "desk-1",
+      "seq": 1,
+      "data": { "name": "Dana Walk-In", "club": "Independent" }
+    },
+    {
+      "kind": "ring",
+      "id": "ring-1",
+      "seq": 12,
+      "data": {
+        "name": "Ring 1",
+        "currentMatchId": null,
+        "nextMatchIds": [],
+        "note": "Finished for the day",
+        "sortOrder": 1
+      }
+    },
+    {
+      "kind": "match",
+      "id": "pool-a-1",
+      "seq": 3,
+      "divisionId": "DIVISION_ID",
+      "data": {
+        "label": "Pool A, bout 1",
+        "poolId": "pool-a",
+        "a": { "entrantId": "ENTRANT_1", "score": 5 },
+        "b": { "entrantId": "ENTRANT_2", "score": 3 },
+        "status": "complete",
+        "winner": "a",
+        "ringId": "ring-1",
+        "scheduledAt": "2026-12-05T17:00:00Z",
+        "finishedAt": "2026-12-05T17:04:10Z",
+        "stats": [{ "label": "Doubles", "value": 1 }]
+      }
+    },
+    {
+      "kind": "match",
+      "id": "pool-a-2",
+      "seq": 3,
+      "divisionId": "DIVISION_ID",
+      "data": {
+        "label": "Pool A, bout 2",
+        "poolId": "pool-a",
+        "a": { "entrantId": "ENTRANT_3", "score": 2 },
+        "b": { "deskId": "desk-1", "score": 5 },
+        "status": "complete",
+        "winner": "b",
+        "ringId": "ring-1",
+        "scheduledAt": "2026-12-05T17:06:00Z",
+        "finishedAt": "2026-12-05T17:10:30Z"
+      }
+    },
+    {
+      "kind": "match",
+      "id": "pool-a-3",
+      "seq": 3,
+      "divisionId": "DIVISION_ID",
+      "data": {
+        "label": "Pool A, bout 3",
+        "poolId": "pool-a",
+        "a": { "entrantId": "ENTRANT_1", "score": 5 },
+        "b": { "entrantId": "ENTRANT_3", "score": 2 },
+        "status": "complete",
+        "winner": "a",
+        "ringId": "ring-1",
+        "scheduledAt": "2026-12-05T17:12:00Z",
+        "finishedAt": "2026-12-05T17:15:45Z"
+      }
+    },
+    {
+      "kind": "match",
+      "id": "pool-a-4",
+      "seq": 3,
+      "divisionId": "DIVISION_ID",
+      "data": {
+        "label": "Pool A, bout 4",
+        "poolId": "pool-a",
+        "a": { "entrantId": "ENTRANT_2", "score": 3 },
+        "b": { "deskId": "desk-1", "score": 5 },
+        "status": "complete",
+        "winner": "b",
+        "ringId": "ring-1",
+        "scheduledAt": "2026-12-05T17:18:00Z",
+        "finishedAt": "2026-12-05T17:22:05Z"
+      }
+    },
+    {
+      "kind": "match",
+      "id": "pool-a-5",
+      "seq": 3,
+      "divisionId": "DIVISION_ID",
+      "data": {
+        "label": "Pool A, bout 5",
+        "poolId": "pool-a",
+        "a": { "entrantId": "ENTRANT_1", "score": 5 },
+        "b": { "deskId": "desk-1", "score": 4 },
+        "status": "complete",
+        "winner": "a",
+        "ringId": "ring-1",
+        "scheduledAt": "2026-12-05T17:24:00Z",
+        "finishedAt": "2026-12-05T17:28:20Z"
+      }
+    },
+    {
+      "kind": "match",
+      "id": "pool-a-6",
+      "seq": 3,
+      "divisionId": "DIVISION_ID",
+      "data": {
+        "label": "Pool A, bout 6",
+        "poolId": "pool-a",
+        "a": { "entrantId": "ENTRANT_2", "score": 5 },
+        "b": { "entrantId": "ENTRANT_3", "score": 1 },
+        "status": "complete",
+        "winner": "a",
+        "ringId": "ring-1",
+        "scheduledAt": "2026-12-05T17:30:00Z",
+        "finishedAt": "2026-12-05T17:33:40Z"
+      }
+    },
+    {
+      "kind": "pool",
+      "id": "pool-a",
+      "seq": 7,
+      "divisionId": "DIVISION_ID",
+      "data": {
+        "name": "Pool A",
+        "columns": [
+          { "key": "wins", "label": "W" },
+          { "key": "losses", "label": "L" },
+          { "key": "pointsFor", "label": "For" },
+          { "key": "pointsAgainst", "label": "Against" }
+        ],
+        "rows": [
+          {
+            "rank": 1,
+            "entrant": { "entrantId": "ENTRANT_1" },
+            "values": { "wins": 3, "losses": 0, "pointsFor": 15, "pointsAgainst": 9 }
+          },
+          {
+            "rank": 2,
+            "entrant": { "deskId": "desk-1" },
+            "values": { "wins": 2, "losses": 1, "pointsFor": 14, "pointsAgainst": 10 }
+          },
+          {
+            "rank": 3,
+            "entrant": { "entrantId": "ENTRANT_2" },
+            "values": { "wins": 1, "losses": 2, "pointsFor": 11, "pointsAgainst": 11 }
+          },
+          {
+            "rank": 4,
+            "entrant": { "entrantId": "ENTRANT_3" },
+            "values": { "wins": 0, "losses": 3, "pointsFor": 5, "pointsAgainst": 15 }
+          }
+        ],
+        "matchIds": ["pool-a-1", "pool-a-2", "pool-a-3", "pool-a-4", "pool-a-5", "pool-a-6"],
+        "sortOrder": 1
+      }
+    },
+    {
+      "kind": "match",
+      "id": "sf-1",
+      "seq": 4,
+      "divisionId": "DIVISION_ID",
+      "data": {
+        "label": "Semi-final 1",
+        "round": "Semi-finals",
+        "a": { "entrantId": "ENTRANT_1", "score": 7 },
+        "b": { "entrantId": "ENTRANT_3", "score": 3 },
+        "status": "complete",
+        "winner": "a",
+        "ringId": "ring-1",
+        "scheduledAt": "2026-12-05T18:30:00Z",
+        "finishedAt": "2026-12-05T18:36:15Z"
+      }
+    },
+    {
+      "kind": "match",
+      "id": "sf-2",
+      "seq": 4,
+      "divisionId": "DIVISION_ID",
+      "data": {
+        "label": "Semi-final 2",
+        "round": "Semi-finals",
+        "a": { "deskId": "desk-1", "score": 5 },
+        "b": { "entrantId": "ENTRANT_2", "score": 7 },
+        "status": "complete",
+        "winner": "b",
+        "ringId": "ring-1",
+        "scheduledAt": "2026-12-05T18:40:00Z",
+        "finishedAt": "2026-12-05T18:47:30Z"
+      }
+    },
+    {
+      "kind": "match",
+      "id": "final",
+      "seq": 5,
+      "divisionId": "DIVISION_ID",
+      "data": {
+        "label": "Final",
+        "round": "Final",
+        "a": { "entrantId": "ENTRANT_1", "score": 6 },
+        "b": { "entrantId": "ENTRANT_2", "score": 7 },
+        "status": "complete",
+        "winner": "b",
+        "ringId": "ring-1",
+        "scheduledAt": "2026-12-05T19:00:00Z",
+        "finishedAt": "2026-12-05T19:09:00Z",
+        "note": "Decided on the last exchange"
+      }
+    },
+    {
+      "kind": "bracket",
+      "id": "bracket-main",
+      "seq": 3,
+      "divisionId": "DIVISION_ID",
+      "data": {
+        "name": "Elimination",
+        "rounds": [
+          { "label": "Semi-finals", "matchIds": ["sf-1", "sf-2"] },
+          { "label": "Final", "matchIds": ["final"] }
+        ],
+        "sortOrder": 1
+      }
+    },
+    {
+      "kind": "placing",
+      "id": "place-1",
+      "seq": 1,
+      "divisionId": "DIVISION_ID",
+      "data": { "place": 1, "entrant": { "entrantId": "ENTRANT_2" } }
+    },
+    {
+      "kind": "placing",
+      "id": "place-2",
+      "seq": 1,
+      "divisionId": "DIVISION_ID",
+      "data": { "place": 2, "entrant": { "entrantId": "ENTRANT_1" } }
+    },
+    {
+      "kind": "placing",
+      "id": "place-3a",
+      "seq": 1,
+      "divisionId": "DIVISION_ID",
+      "data": { "place": 3, "placeLabel": "3=", "entrant": { "deskId": "desk-1" } }
+    },
+    {
+      "kind": "placing",
+      "id": "place-3b",
+      "seq": 1,
+      "divisionId": "DIVISION_ID",
+      "data": { "place": 3, "placeLabel": "3=", "entrant": { "entrantId": "ENTRANT_3" } }
+    },
+    {
+      "kind": "division_state",
+      "id": "DIVISION_ID",
+      "seq": 2,
+      "divisionId": "DIVISION_ID",
+      "data": { "status": "final", "at": "2026-12-05T19:15:00Z" }
+    },
+    {
+      "kind": "tournament_state",
+      "id": "tournament",
+      "seq": 2,
+      "data": { "status": "final", "at": "2026-12-05T19:20:00Z" }
+    }
+  ]
+}
