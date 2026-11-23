@@ -690,3 +690,18 @@ describe("the desk's address for the link", () => {
     expect(refused.text).not.toContain(FAKE_CODE);
   });
 });
+
+describe("the desk's note that the website's list changed", () => {
+  it("shows for a new entrant, not for check-in marks", async () => {
+    await linkByFetching();
+    expect((await loadLinkStatus(db)).entrantsChanged).toBe(false);
+    const ada = await db.person.findFirstOrThrow({ where: { websiteEntrantId: "fake-ent-ada" } });
+    await setCheckedIn(db, ada.id, true);
+    await round({ advance: 61_000 });
+    await round({ advance: 61_000 });
+    expect((await loadLinkStatus(db)).entrantsChanged).toBe(false);
+    fake.site.entrants[WEB_LONG].push({ entrantId: "fake-ent-late", displayName: "Lou Late", club: "", status: "confirmed", checkedIn: false, hemaRatingsId: null, ratingsConsent: "granted", noPhotos: false });
+    await round({ advance: 61_000 });
+    expect((await loadLinkStatus(db)).entrantsChanged).toBe(true);
+  });
+});

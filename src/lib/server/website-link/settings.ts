@@ -220,7 +220,7 @@ export async function loadLinkStatus(db: Db, now = Date.now()): Promise<LinkStat
     checkInsWaiting: ready && enabled ? checkInsWaiting : 0,
     linkedDivisions: linkedEvents,
     entrantsReadAt: link?.entrantsReadAt?.getTime() ?? null,
-    entrantsChanged: Boolean(link?.entrantsBody && link.entrantsSavedHash !== null && link.entrantsSavedHash !== fingerprintOf(link.entrantsBody)),
+    entrantsChanged: Boolean(link?.entrantsBody && link.entrantsSavedHash !== null && link.entrantsSavedHash !== listFingerprint(link.entrantsBody)),
   };
 }
 
@@ -229,4 +229,17 @@ export function fingerprintOf(...texts: (string | null | undefined)[]): string {
   const hash = crypto.createHash("sha256");
   for (const text of texts) hash.update(`${(text ?? "").length}:${text ?? ""}`);
   return hash.digest("hex").slice(0, 24);
+}
+
+// The entrant list's fingerprint, leaving out check-in marks: those are
+// kept up to date by themselves (and many were sent from here), so they
+// are no reason to ask the organiser to look at the list again.
+export function listFingerprint(body: string | null | undefined): string {
+  try {
+    const parsed = JSON.parse(body ?? "null") as { divisions?: { entrants?: Record<string, unknown>[] }[] } | null;
+    for (const division of parsed?.divisions ?? []) for (const entrant of division.entrants ?? []) delete entrant.checkedIn;
+    return fingerprintOf(JSON.stringify(parsed));
+  } catch {
+    return fingerprintOf(body);
+  }
 }

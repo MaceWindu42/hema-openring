@@ -12,7 +12,7 @@ import type { Db, DbOrTx } from "../db";
 import { TOURNAMENT_ID, defaultLevel, defaultRuleSetRow } from "../desk";
 import { HttpError } from "../http";
 import { LinkError, callWebsite, type FetchLike } from "./client";
-import { LINK_ID, fingerprintOf, linkReady, loadLink } from "./settings";
+import { LINK_ID, fingerprintOf, linkReady, listFingerprint, loadLink } from "./settings";
 
 function target(link: WebsiteLink, fetch?: FetchLike) {
   return { baseUrl: link.baseUrl, accessCode: link.accessCode, fetch };
@@ -209,7 +209,7 @@ export async function saveEntrants(db: Db, options: { fingerprint: string; choic
           withdrawn += 1;
         }
       }
-      await tx.websiteLink.update({ where: { id: LINK_ID }, data: { entrantsSavedHash: fingerprintOf(link.entrantsBody) } });
+      await tx.websiteLink.update({ where: { id: LINK_ID }, data: { entrantsSavedHash: listFingerprint(link.entrantsBody) } });
 
       const people = (count: number) => (count === 1 ? "1 person" : `${count} people`);
       const parts = [`${people(added)} added`, `${people(changed)} changed`, `${entered} ${entered === 1 ? "entry" : "entries"} made`, `${withdrawn} withdrawn`];

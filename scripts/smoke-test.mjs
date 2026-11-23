@@ -19,6 +19,11 @@
 // middle of the pools (forfeits, and the reason kept private), rest time
 // holding a match back until the organiser puts it on now, and the day
 // planner's data with its clash table and predicted bracket matches.
+// Then the website link: set up, tested, entrants fetched and saved, a
+// match played and sent. That part needs the made-up website running
+// (node scripts/fake-website.mjs, on port 3401); without it, it is skipped
+// with a note, after checking that the desk carries on when the website
+// cannot be reached.
 //
 // Run it only against a freshly started server with an EMPTY data folder:
 // it sets the event up and then changes the event code. Never point it at a
@@ -26,6 +31,8 @@
 //
 //   npm run smoke                          (expects http://localhost:3400)
 //   node scripts/smoke-test.mjs http://some-host:3400
+import { FAKE_CODE } from "./fake-website.mjs";
+
 const base = process.argv[2] ?? "http://localhost:3400";
 const origin = new URL(base).origin;
 
@@ -777,6 +784,84 @@ check("a saved look downloads as a small file", r.status === 200 && r.json.kind 
 r = await organiser("/api/desk", { action: "applyLook", lookId: savedLook.id, divisionId: "demo-division-2" });
 r = await stranger("/api/live");
 check("and can be put on a division", r.json.divisionLooks.find((item) => item.divisionId === "demo-division-2")?.look.red.name === "Gold");
+
+// ---------------------------------------------------------------------------
+// The website link, against the made-up website (scripts/fake-website.mjs)
+// ---------------------------------------------------------------------------
+
+const LINK = "/api/desk/website-link";
+const FAKE = process.env.FAKE_WEBSITE ?? "http://127.0.0.1:3401";
+let fakeUp = false;
+try {
+  fakeUp = (await fetch(`${FAKE}/__fake/state`, { signal: AbortSignal.timeout(2000) })).ok;
+} catch {
+  fakeUp = false;
+}
+r = await stranger(LINK);
+check("the website link needs the organiser sign-in", r.status === 401);
+r = await organiser(LINK);
+check("the website link starts off and not set up", r.status === 200 && r.json.status.enabled === false && /^Not set up/.test(r.json.status.headline), r.json.status?.headline);
+if (!fakeUp) {
+  console.log(`SKIP  the website link against a made-up website: nothing answers at ${FAKE}. Start one with "node scripts/fake-website.mjs" and run this again to include it.`);
+  r = await organiser(LINK, { action: "saveSettings", baseUrl: `${FAKE}/api/scoring/v1`, accessCode: "hsl_smoke-test-no-website-here" });
+  r = await organiser(LINK, { action: "test" });
+  check("with no website there, Test the link says it cannot be reached", /Could not reach the website/.test(r.json.message ?? ""), r.json.message);
+  r = await organiser("/api/desk");
+  check("and the desk carries on as normal", r.status === 200 && r.json.rings.length === 3);
+} else {
+  r = await organiser(LINK, { action: "saveSettings", baseUrl: `${FAKE}/api/scoring/v1`, accessCode: FAKE_CODE, enabled: true, sendSeconds: 5 });
+  check("the link's settings are saved, and the code is never sent back", r.status === 200 && r.json.status.hasCode === true && !r.text.includes(FAKE_CODE), r.json.message);
+  r = await organiser(LINK, { action: "test" });
+  check("Test the link says which tournament it reached", /^Connected to Example Autumn Open/.test(r.json.message ?? ""), r.json.message);
+  r = await organiser(LINK, { action: "previewEntrants", again: true });
+  const linkPlan = r.json.preview?.plan;
+  check(
+    "fetching entrants shows a preview: the longsword division matched by name, the rapier division new, one person to add",
+    linkPlan?.divisions.map((item) => item.choice).join(",") === "demo-division,new" && linkPlan.summary.add === 1 && linkPlan.awaiting.length === 1,
+    JSON.stringify(linkPlan?.summary),
+  );
+  r = await organiser(LINK, { action: "saveEntrants", fingerprint: r.json.preview?.fingerprint });
+  check("saving it adds the new person and links the divisions", /^Saved from the website: 1 person added/.test(r.json.message ?? ""), r.json.message);
+  r = await organiser("/api/desk");
+  check("the person from the website is on the list", r.json.fighters.some((fighter) => fighter.name === "Ada Example"));
+
+  r = await organiser("/api/desk", { action: "addMatch", ringNumber: 3, eventId: "demo-division", redFighterId: "demo-fighter-1", blueFighterId: "demo-fighter-3" });
+  const linkMatch = r.json.data.rings.find((ring) => ring.number === 3).matches.at(-1);
+  const lm = on(linkMatch.id);
+  r = await deviceTwo("/api/rings/3/exchanges", {
+    sentAt: now,
+    entries: [lm("clock_start"), lm("hit", { side: "red", categoryId: "high", clockMs: 3000 }), lm("clock_stop", { clockMs: 5000 }), lm("result", { clockMs: 5000 })],
+  });
+  check("a match is played at a ring", r.json.results?.every((verdict) => verdict.status === "accepted"), JSON.stringify(r.json.results?.map((verdict) => verdict.reason ?? verdict.status)));
+  r = await organiser(LINK, { action: "sendNow" });
+  check("Send now sends to the website", /^Sent\. The website took \d+ changes/.test(r.json.message ?? ""), r.json.message);
+  const arrived = await (await fetch(`${FAKE}/__fake/state`)).json();
+  const sentMatch = arrived.objects.find((item) => item.kind === "match" && item.id === linkMatch.id);
+  check(
+    "the match arrived at the website, pointing at its entrant by id, with the score",
+    sentMatch?.data.status === "complete" && sentMatch.data.a.entrantId === "fake-ent-aldous" && sentMatch.data.a.score === 3 && sentMatch.data.winner === "a",
+    JSON.stringify(sentMatch?.data),
+  );
+  const kindsThere = [...new Set(arrived.objects.map((item) => item.kind))].sort().join(",");
+  check("and so did the rings, pools, bracket, placings and final marks", kindsThere === "bracket,desk_entrant,division_state,match,placing,pool,ring,tournament_state", kindsThere);
+  check(
+    "the longsword division is final on the website, as it is here",
+    arrived.objects.find((item) => item.kind === "division_state" && item.id === "fake-div-longsword")?.data.status === "final",
+  );
+  check("nothing private reached the website", !/PRIVATE|withdrawReason|withdrawNote|gearNote|hemaRatingsId|"checkedIn"/.test(JSON.stringify(arrived.objects)) && !JSON.stringify(arrived).includes(FAKE_CODE));
+  r = await organiser(LINK);
+  check("the desk says the website has everything", r.json.status.waiting === 0 && r.json.status.lastSendAt !== null && r.json.status.lastError === null, r.json.status.headline);
+  r = await organiser(LINK, { action: "saveSettings", enabled: false });
+  check("the link can be turned off", r.json.status.enabled === false);
+  // Take away what came from the website, so the made-up tournament can
+  // be cleared completely below.
+  r = await organiser("/api/desk");
+  const fromWebsite = r.json.fighters.find((fighter) => fighter.name === "Ada Example");
+  const newDivision = r.json.divisions.find((division) => division.name === "Example rapier");
+  await organiser("/api/desk", { action: "removeFighter", fighterId: fromWebsite?.id });
+  r = await organiser("/api/desk", { action: "removeDivision", eventId: newDivision?.id });
+  check("what came from the website can be removed again", r.status === 200 && !r.json.data.fighters.some((fighter) => fighter.name === "Ada Example"), r.json.error);
+}
 
 r = await organiser("/api/desk", { action: "updateSettings", eventCode: "NEWCODE9" });
 r = await device("/api/rings/1/score");
