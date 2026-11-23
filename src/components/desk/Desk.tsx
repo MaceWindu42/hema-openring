@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
 import type { DeskData } from "@/lib/server/desk";
+import { DEFAULT_FORMAT, FORMATS } from "@/lib/tournament/formats";
 import { People } from "./People";
 
 type Message = { tone: "good" | "warn"; text: string };
@@ -153,6 +154,20 @@ function TryIt({ data, act, busy }: SectionProps) {
             Three fighters are in both divisions. While Marit Solberg is fighting on ring 1, ring 2 passes over her match there and
             offers the next one instead. Tap Not here beside a name to see the final call.
           </p>
+          <p className="mt-2 text-base text-soft">
+            To try a whole division, open its page below: draw the pools, put their matches on the rings, score them (or fill a pool
+            with made-up results), confirm who advances, and play the bracket to the final. The matches already on the rings were
+            added by hand for scoring straight away, and count towards no pool.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-3">
+            {data.divisions
+              .filter((division) => division.isDemo)
+              .map((division) => (
+                <a key={division.id} className="btn btn-primary" href={`/desk/division/${division.id}`}>
+                  Run {division.name}
+                </a>
+              ))}
+          </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             {[1, 2, 3]
               .filter((number) => number <= data.tournament.ringCount)
@@ -382,7 +397,8 @@ function Matches({ data, act, busy }: SectionProps) {
       <p className="mt-2 text-base text-soft">
         Each ring fights its matches in the order shown. A new match goes to the end of its ring&apos;s list. A match that is waiting
         can go up or down the list, or to another ring. A match that is on now stays where it is. If a match needs a fighter who is
-        in a match on another ring, its ring passes over it for now and it keeps its place.
+        in a match on another ring, its ring passes over it for now and it keeps its place. Pool and bracket matches are made on
+        each division&apos;s own page and turn up here by themselves.
       </p>
 
       {data.rings.map((ring) => (
@@ -398,7 +414,10 @@ function Matches({ data, act, busy }: SectionProps) {
                   <p className="min-w-52 flex-1">
                     <span className="font-semibold">{match.red}</span> <span className="text-soft">(red) against</span>{" "}
                     <span className="font-semibold">{match.blue}</span> <span className="text-soft">(blue)</span>
-                    <span className="block text-sm text-soft">{match.division}</span>
+                    <span className="block text-sm text-soft">
+                      {match.division}
+                      {match.stage ? `, ${match.stage}` : ""}
+                    </span>
                   </p>
                   <p className="digits w-24 font-semibold">{match.score ? `${match.score.red} to ${match.score.blue}` : ""}</p>
                   <p
@@ -575,6 +594,7 @@ function FighterSelect({
 function Divisions({ data, act, busy }: SectionProps) {
   const [name, setName] = useState("");
   const [ruleSetId, setRuleSetId] = useState("");
+  const [format, setFormat] = useState<string>(DEFAULT_FORMAT);
   const chosen = ruleSetId || data.ruleSets[0]?.id || "";
 
   return (
@@ -583,7 +603,8 @@ function Divisions({ data, act, busy }: SectionProps) {
       <p className="mt-2 text-base text-soft">
         A division is one competition within the event, such as open longsword. Each has a rule set. Changing it affects matches
         that have not started. Matches already started or finished keep the rules they were fought under. Each division also says
-        how much the scorekeeper enters for a hit, to suit how the referees call. The points are the same either way.
+        how much the scorekeeper enters for a hit, to suit how the referees call. The points are the same either way. Each division
+        has its own page, where its pools are drawn and its bracket is run.
       </p>
       <ul className="mt-3 flex flex-col gap-2">
         {data.divisions.map((division) => (
@@ -595,7 +616,13 @@ function Divisions({ data, act, busy }: SectionProps) {
                 {division.fighters === 1 ? "1 fighter" : `${division.fighters} fighters`},{" "}
                 {division.matches === 1 ? "1 match" : `${division.matches} matches`}
               </span>
+              <span className="block text-sm font-normal text-soft">
+                {division.format}. {division.progress}.
+              </span>
             </p>
+            <a className="btn btn-small btn-primary" href={`/desk/division/${division.id}`} data-division-link={division.id}>
+              Pools and bracket
+            </a>
             <label className="sr-only" htmlFor={`rules-${division.id}`}>
               Rule set for {division.name}
             </label>
@@ -642,10 +669,10 @@ function Divisions({ data, act, busy }: SectionProps) {
         ))}
       </ul>
       <form
-        className="mt-4 grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+        className="mt-4 grid gap-4 sm:grid-cols-2 sm:items-end"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (await act({ action: "addDivision", name, ruleSetId: chosen })) setName("");
+          if (await act({ action: "addDivision", name, ruleSetId: chosen, format })) setName("");
         }}
       >
         <div>
@@ -665,6 +692,19 @@ function Divisions({ data, act, busy }: SectionProps) {
               </option>
             ))}
           </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="divisionFormat">
+            Format
+          </label>
+          <select id="divisionFormat" className="field" value={format} onChange={(event) => setFormat(event.target.value)}>
+            {FORMATS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          <p className="hint">{FORMATS.find((item) => item.id === format)?.description} The bronze match and how many advance are set on the division&apos;s page.</p>
         </div>
         <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
           Add the division

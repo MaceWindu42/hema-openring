@@ -8,16 +8,27 @@ import {
   PIKE,
   SOLBERG,
   VENN,
+  bracketMatch,
+  bracketOf,
   busyRing,
   current,
+  division,
+  person,
+  pool,
   publicState,
   result,
   ring,
+  tableRow,
   waiting,
 } from "@/test/public-fixtures";
 import {
   ANNOUNCE_EACH_MS,
+  BIG_POOLS_PER_PAGE,
   CALL_LINGER_MS,
+  FINAL_LINGER_MS,
+  POOLS_PER_PAGE,
+  bracketParts,
+  divisionShowing,
   OPEN_CALL_MS,
   RESULT_LINGER_MS,
   UP_NEXT_PER_RING,
@@ -167,7 +178,7 @@ describe("the page rotation", () => {
   it("splits what is up next over more pages when more than six rings have matches waiting", () => {
     const some = (number: number) => ring(number, { waiting: [waiting(`w${number}`, VENN, SOLBERG)] });
     const pages = buildPages(publicState([1, 2, 3, 4, 5, 6, 7, 8].map(some)), NOW);
-    expect(pages.map((page) => (page.kind === "upNext" ? `next ${page.rings.length}` : `rings ${page.rings.length}`))).toEqual(["rings 8", "next 4", "next 4"]);
+    expect(pages.map((page) => (page.kind === "upNext" ? `next ${page.rings.length}` : page.kind === "rings" ? `rings ${page.rings.length}` : page.kind))).toEqual(["rings 8", "next 4", "next 4"]);
   });
 
   it("stays on each page for the time set on the desk, then moves on and comes round again", () => {
@@ -286,5 +297,151 @@ describe("the clock on a panel", () => {
     expect(clockLabel({ ...stopped, onHold: true }, false)).toBe("Medical hold");
     expect(clockLabel(stopped, true)).toBe("Time is up");
     expect(clockLabel({ ...stopped, finishText: "Aldous Venn (Red) wins by a 7 point lead" }, false)).toBe("Result to be confirmed");
+  });
+});
+
+describe("pool tables and brackets in the rotation", () => {
+  const HERE = 5_000_000;
+  const people = (count: number, prefix = "p") => Array.from({ length: count }, (_, index) => person(`${prefix}${index}`, `Fighter ${prefix}${index}`));
+  const kinds = (pages: ReturnType<typeof buildPages>) => pages.map((page) => page.kind);
+  const withDivisions = (...divisions: Parameters<typeof publicState>[3] & object) => publicState([busyRing(1)], [], 12, divisions);
+
+  it("shows nothing for a division that has no pools and no bracket", () => {
+    expect(divisionShowing(division("d1"), HERE)).toBeNull();
+    expect(kinds(buildPages(withDivisions(division("d1")), HERE))).toEqual(["rings"]);
+  });
+
+  it("adds a division's pool tables after the rings and what is up next", () => {
+    const state = publicState([busyRing(1), ring(2, { waiting: [waiting("w", VENN, SOLBERG)] })], [], 12, [
+      division("d1", { name: "Open longsword", pools: [pool(1, people(4, "a")), pool(2, people(4, "b"))] }),
+    ]);
+    const pages = buildPages(state, HERE);
+    expect(kinds(pages)).toEqual(["rings", "upNext", "pools"]);
+    const page = pages[2];
+    expect(page.kind === "pools" && [page.division, page.part, page.pools.map((item) => item.name), page.columns.map((column) => column.label)]).toEqual([
+      "Open longsword",
+      null,
+      ["Pool A", "Pool B"],
+      ["W-L", "Clean-dirty"],
+    ]);
+  });
+
+  it("puts at most four pool tables on a page, split evenly, and says which pools a page has", () => {
+    const six = division("d1", { pools: [1, 2, 3, 4, 5, 6].map((number) => pool(number, people(4, `q${number}`))) });
+    const pages = buildPages(withDivisions(six), HERE).filter((page) => page.kind === "pools");
+    expect(pages.map((page) => page.kind === "pools" && [page.pools.length, page.part])).toEqual([
+      [3, "Pool A to Pool C"],
+      [3, "Pool D to Pool F"],
+    ]);
+    expect(POOLS_PER_PAGE).toBe(4);
+    const four = division("d2", { pools: [1, 2, 3, 4].map((number) => pool(number, people(5, `r${number}`))) });
+    expect(buildPages(withDivisions(four), HERE).filter((page) => page.kind === "pools")).toHaveLength(1);
+  });
+
+  it("puts fewer big pools on a page, so the rows stay readable", () => {
+    const big = division("d1", { pools: [1, 2, 3, 4].map((number) => pool(number, people(8, `q${number}`))) });
+    const pages = buildPages(withDivisions(big), HERE).filter((page) => page.kind === "pools");
+    expect(pages.map((page) => page.kind === "pools" && page.pools.length)).toEqual([BIG_POOLS_PER_PAGE, BIG_POOLS_PER_PAGE]);
+  });
+
+  it("shows the bracket in place of the pool tables once the bracket is made", () => {
+    const state = withDivisions(division("d1", { pools: [pool(1, people(4))], bracket: bracketOf(4) }));
+    expect(divisionShowing(state.divisions[0], HERE)).toBe("bracket");
+    const pages = buildPages(state, HERE);
+    expect(kinds(pages)).toEqual(["rings", "bracket"]);
+    const page = pages[1];
+    expect(page.kind === "bracket" && [page.division, page.part, page.rounds.map((round) => round.name), page.bronze !== null, page.podium, page.final]).toEqual([
+      "Open longsword",
+      null,
+      ["Semi-finals", "Final"],
+      true,
+      null,
+      false,
+    ]);
+  });
+
+  it("fits a bracket of 16 on one page", () => {
+    const parts = bracketParts(bracketOf(16));
+    expect(parts).toHaveLength(1);
+    expect(parts[0].rounds.map((round) => round.matches.length)).toEqual([8, 4, 2, 1]);
+    expect(parts[0].bronze).not.toBeNull();
+    expect(parts[0].part).toBeNull();
+  });
+
+  it("splits a bracket of 32 into two parts and the closing rounds", () => {
+    const parts = bracketParts(bracketOf(32));
+    expect(parts.map((part) => [part.part, part.rounds.map((round) => `${round.name}: ${round.matches.length}`), part.bronze !== null])).toEqual([
+      ["part 1 of 2", ["Round of 32: 8", "Round of 16: 4", "Quarter-finals: 2", "Semi-finals: 1"], false],
+      ["part 2 of 2", ["Round of 32: 8", "Round of 16: 4", "Quarter-finals: 2", "Semi-finals: 1"], false],
+      ["closing rounds", ["Semi-finals: 2", "Final: 1"], true],
+    ]);
+    // Each part has its own half of the first round, and the match it leads to.
+    expect(parts[0].rounds[0].matches.map((match) => match.slot)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(parts[1].rounds[0].matches.map((match) => match.slot)).toEqual([8, 9, 10, 11, 12, 13, 14, 15]);
+    expect(parts[1].rounds[3].matches.map((match) => match.slot)).toEqual([1]);
+  });
+
+  it("splits a bracket of 64 into four parts and the closing rounds, with every match on some page", () => {
+    const bracket = bracketOf(64);
+    const parts = bracketParts(bracket);
+    expect(parts.map((part) => part.part)).toEqual(["part 1 of 4", "part 2 of 4", "part 3 of 4", "part 4 of 4", "closing rounds"]);
+    expect(parts[4].rounds.map((round) => round.matches.length)).toEqual([4, 2, 1]);
+    const shown = new Set(parts.flatMap((part) => part.rounds.flatMap((round) => round.matches.map((match) => `${match.round}:${match.slot}`))));
+    expect(shown.size).toBe(63);
+    // No page has more than eight matches in a column.
+    for (const part of parts) for (const round of part.rounds) expect(round.matches.length).toBeLessThanOrEqual(8);
+  });
+
+  it("puts a big bracket's parts on pages of their own", () => {
+    const pages = buildPages(withDivisions(division("d1", { bracket: bracketOf(32) })), HERE);
+    expect(kinds(pages)).toEqual(["rings", "bracket", "bracket", "bracket"]);
+    expect(new Set(pages.map((page) => page.key)).size).toBe(4);
+  });
+
+  it("carries the first three places once they are known, and whether they are final", () => {
+    const placings = [1, 2, 3, 3, 5].map((place, index) => ({ place, shared: place === 3, fighter: person(`w${index}`, `Placed ${index}`) }));
+    const done = division("d1", { bracket: bracketOf(4, {}, false), placings });
+    const page = buildPages(withDivisions(done), HERE).find((item) => item.kind === "bracket");
+    expect(page?.kind === "bracket" && [page.podium?.map((item) => item.place), page.final]).toEqual([[1, 2, 3, 3], false]);
+  });
+
+  it("keeps a final division up for ten minutes, then drops it", () => {
+    const final = division("d1", { bracket: bracketOf(4), final: true, finalAt: HERE });
+    expect(divisionShowing(final, HERE + FINAL_LINGER_MS - 1)).toBe("bracket");
+    expect(divisionShowing(final, HERE + FINAL_LINGER_MS)).toBeNull();
+    expect(kinds(buildPages(withDivisions(final), HERE + FINAL_LINGER_MS))).toEqual(["rings"]);
+    const poolsOnly = division("d2", { pools: [pool(1, people(4))], final: true, finalAt: HERE });
+    expect(divisionShowing(poolsOnly, HERE + 1)).toBe("pools");
+    expect(divisionShowing(poolsOnly, HERE + FINAL_LINGER_MS)).toBeNull();
+  });
+
+  it("takes each running division in turn, pools first, then brackets", () => {
+    const state = withDivisions(
+      division("d1", { name: "Longsword", bracket: bracketOf(8) }),
+      division("d2", { name: "Sabre", pools: [pool(1, people(4))] }),
+      division("d3", { name: "Rapier" }),
+    );
+    const pages = buildPages(state, HERE);
+    expect(pages.map((page) => (page.kind === "pools" || page.kind === "bracket" ? `${page.kind} ${page.division}` : page.kind))).toEqual(["rings", "pools Sabre", "bracket Longsword"]);
+    // Every screen in the hall turns to the same page at the same moment.
+    expect(pageIndexAt(pages.length, 24_000, 12)).toBe(2);
+  });
+
+  it("shows pool tables and brackets even when no ring has a match", () => {
+    const state = publicState([ring(1)], [], 12, [division("d1", { pools: [pool(1, people(3))] })]);
+    expect(kinds(buildPages(state, HERE))).toEqual(["pools"]);
+  });
+
+  it("keeps the tables as they were sent: rows, places and who is level", () => {
+    const rows = [tableRow(VENN, 1, { wins: 2, values: ["2", "5"] }), tableRow(SOLBERG, 2, { tied: true }), tableRow(DARZI, 2, { tied: true, placedBy: null })];
+    const state = withDivisions(division("d1", { pools: [pool(1, [VENN, SOLBERG, DARZI], { rows, done: 2 })] }));
+    const page = buildPages(state, HERE).find((item) => item.kind === "pools");
+    expect(page?.kind === "pools" && page.pools[0].rows).toEqual(rows);
+  });
+
+  it("keeps a finished bracket match's score and winner", () => {
+    const semi = bracketMatch(4, 0, VENN, SOLBERG, { status: "finished", score: { red: 7, blue: 3 }, winner: "red" });
+    const parts = bracketParts(bracketOf(4, { "4:0": semi }));
+    expect(parts[0].rounds[0].matches[0]).toEqual(semi);
   });
 });

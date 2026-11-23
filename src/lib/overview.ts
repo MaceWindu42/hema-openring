@@ -4,7 +4,19 @@
 // tested without a browser.
 //
 // No server-only imports: this runs in the browser.
-import type { PublicCurrent, PublicResult, PublicRing, PublicState, PublicWaiting } from "./public-types";
+import type {
+  PublicBracket,
+  PublicBracketMatch,
+  PublicBracketRound,
+  PublicCurrent,
+  PublicDivision,
+  PublicPlacing,
+  PublicPool,
+  PublicResult,
+  PublicRing,
+  PublicState,
+  PublicWaiting,
+} from "./public-types";
 
 // ---------------------------------------------------------------------------
 // Which rings to show, and how to lay them out
@@ -68,12 +80,26 @@ export interface UpNextRing {
   more: number;
 }
 
-// One page of the rotation. Pool tables and brackets will be further kinds
-// of page: add the kind here, a function that makes its pages to
-// PAGE_MAKERS below, and a way to draw it on the overview screen.
+// One page of the rotation. To add a kind of page: add the kind here, a
+// function that makes its pages to PAGE_MAKERS below, and a way to draw it
+// on the overview screen.
 export type OverviewPage =
   | { kind: "rings"; key: string; rings: PublicRing[]; layout: GridLayout }
-  | { kind: "upNext"; key: string; rings: UpNextRing[] };
+  | { kind: "upNext"; key: string; rings: UpNextRing[] }
+  // Some of a division's pool tables.
+  | { kind: "pools"; key: string; division: string; part: string | null; columns: PublicDivision["columns"]; pools: PublicPool[] }
+  // A division's bracket, or one part of a big one.
+  | {
+      kind: "bracket";
+      key: string;
+      division: string;
+      part: string | null;
+      rounds: PublicBracketRound[];
+      bronze: PublicBracketMatch | null;
+      // The first three places, once they are known, and whether they are final.
+      podium: PublicPlacing[] | null;
+      final: boolean;
+    };
 
 // How many matches the "Up next" page lists for each ring, and how many
 // rings it shows at once. With more than three rings on the page the panels
@@ -108,8 +134,93 @@ const upNextPages: PageMaker = (state) => {
   }));
 };
 
-// The rotation, in order: the live grid, then what is up next.
-const PAGE_MAKERS: PageMaker[] = [ringPages, upNextPages];
+// ---------------------------------------------------------------------------
+// Pool tables and brackets
+// ---------------------------------------------------------------------------
+
+// A division that has been marked final stays in the rotation this long, so
+// people can read the result.
+export const FINAL_LINGER_MS = 10 * 60 * 1000;
+
+// The most pool tables on one page, and the most when a pool is big.
+export const POOLS_PER_PAGE = 4;
+export const BIG_POOL = 6;
+export const BIG_POOLS_PER_PAGE = 2;
+
+// A bracket with this many places or fewer fits on one page.
+export const BRACKET_PAGE_SIZE = 16;
+
+// What a division shows on the overview just now: its bracket once that is
+// made, its pool tables before, and nothing once it has been final a while.
+export function divisionShowing(division: PublicDivision, now: number): "pools" | "bracket" | null {
+  if (division.final && division.finalAt !== null && now - division.finalAt >= FINAL_LINGER_MS) return null;
+  if (division.bracket) return "bracket";
+  return division.pools.length > 0 ? "pools" : null;
+}
+
+const poolPages: PageMaker = (state, now) =>
+  state.divisions
+    .filter((division) => divisionShowing(division, now) === "pools")
+    .flatMap((division) => {
+      const biggest = Math.max(...division.pools.map((pool) => pool.rows.length));
+      const pages = intoPages(division.pools, biggest > BIG_POOL ? BIG_POOLS_PER_PAGE : POOLS_PER_PAGE);
+      return pages.map(
+        (pools, index): OverviewPage => ({
+          kind: "pools",
+          key: `pools-${division.id}-${index}`,
+          division: division.name,
+          part: pages.length > 1 ? `${pools[0].name} to ${pools[pools.length - 1].name}` : null,
+          columns: division.columns,
+          pools,
+        }),
+      );
+    });
+
+// Splits a bracket into pages that each fit a screen. A bracket of 16 or
+// fewer is one page. A bigger one is cut into parts of eight first-round
+// matches, each followed down to the one match it leads to, and a last page
+// with the closing rounds.
+export function bracketParts(bracket: PublicBracket): { part: string | null; rounds: PublicBracketRound[]; bronze: PublicBracketMatch | null }[] {
+  if (bracket.size <= BRACKET_PAGE_SIZE) return [{ part: null, rounds: bracket.rounds, bronze: bracket.bronze }];
+  const perPart = BRACKET_PAGE_SIZE / 2;
+  const depth = Math.log2(BRACKET_PAGE_SIZE);
+  const count = bracket.rounds[0].matches.length / perPart;
+  const parts: { part: string | null; rounds: PublicBracketRound[]; bronze: PublicBracketMatch | null }[] = [];
+  for (let index = 0; index < count; index++) {
+    parts.push({
+      part: `part ${index + 1} of ${count}`,
+      rounds: bracket.rounds.slice(0, depth).map((round, level) => {
+        const each = perPart >> level;
+        return { ...round, matches: round.matches.slice(index * each, (index + 1) * each) };
+      }),
+      bronze: null,
+    });
+  }
+  parts.push({ part: "closing rounds", rounds: bracket.rounds.slice(depth - 1), bronze: bracket.bronze });
+  return parts;
+}
+
+const bracketPages: PageMaker = (state, now) =>
+  state.divisions
+    .filter((division) => divisionShowing(division, now) === "bracket" && division.bracket)
+    .flatMap((division) =>
+      bracketParts(division.bracket as PublicBracket).map(
+        (part, index): OverviewPage => ({
+          kind: "bracket",
+          key: `bracket-${division.id}-${index}`,
+          division: division.name,
+          part: part.part,
+          rounds: part.rounds,
+          bronze: part.bronze,
+          podium: division.placings ? division.placings.filter((placing) => placing.place <= 3) : null,
+          final: division.final,
+        }),
+      ),
+    );
+
+// The rotation, in order: the live grid, what is up next, then the pool
+// tables and brackets of the divisions that are running.
+const PAGE_MAKERS: PageMaker[] = [ringPages, upNextPages, poolPages, bracketPages];
 
 export function buildPages(state: PublicState, now: number): OverviewPage[] {
   return PAGE_MAKERS.flatMap((make) => make(state, now));

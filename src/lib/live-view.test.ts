@@ -1,8 +1,26 @@
 // "Find a fighter" on the public live page: one person's matches across
 // every ring, and where each stands in its ring's list.
 import { describe, expect, it } from "vitest";
-import { ACHTERBERG, CARVALHO, DARZI, PIKE, SOLBERG, VENN, current, person, publicState, result, ring, waiting } from "@/test/public-fixtures";
-import { fighterMatches, listFighters, placeText, plainText, searchFighters } from "./live-view";
+import {
+  ACHTERBERG,
+  CARVALHO,
+  DARZI,
+  PIKE,
+  SOLBERG,
+  VENN,
+  bracketMatch,
+  bracketOf,
+  current,
+  division,
+  person,
+  pool,
+  publicState,
+  result,
+  ring,
+  tableRow,
+  waiting,
+} from "@/test/public-fixtures";
+import { bracketMatches, fighterDivisions, fighterMatches, listFighters, placeText, plainText, searchFighters } from "./live-view";
 
 // Solberg is fighting on ring 1, waits twice on ring 2, and has a finished
 // match. Carvalho only waits. Darzi has only a finished match.
@@ -141,5 +159,106 @@ describe("one fighter's matches", () => {
     expect(placeText(0, 4)).toBe("Next on ring 4");
     expect(placeText(1, 4)).toBe("1 match before this one on ring 4");
     expect(placeText(3, 1)).toBe("3 matches before this one on ring 1");
+  });
+});
+
+describe("a person's pool standing and path through the bracket", () => {
+  const seeded = (fighter: typeof VENN | null, seed: number | null) => ({ fighter, seed, from: null });
+
+  // Venn won pool A. Solberg and Darzi are level in second. Carvalho is in pool B.
+  const pools = [
+    pool(1, [VENN, SOLBERG, DARZI], {
+      done: 3,
+      rows: [tableRow(VENN, 1, { wins: 2, fought: 2 }), tableRow(SOLBERG, 2, { tied: true, fought: 2 }), tableRow(DARZI, 2, { tied: true, fought: 2 })],
+    }),
+    pool(2, [CARVALHO, PIKE, ACHTERBERG]),
+  ];
+  // A bracket of four: Venn beat Pike 7 to 3. Carvalho against Solberg is on.
+  // Venn waits in the final.
+  const bracket = bracketOf(4, {
+    "4:0": { ...bracketMatch(4, 0, VENN, PIKE, { status: "finished", score: { red: 7, blue: 3 }, winner: "red", ringNumber: null }), red: seeded(VENN, 1), blue: seeded(PIKE, 4) },
+    "4:1": { ...bracketMatch(4, 1, CARVALHO, SOLBERG, { status: "on", ringNumber: 2 }), red: seeded(CARVALHO, 2), blue: seeded(SOLBERG, 3) },
+    "2:0": { ...bracketMatch(2, 0, VENN, null), red: seeded(VENN, 1) },
+    bronze: { ...bracketMatch(4, 0, PIKE, null), blue: { fighter: null, seed: null, from: "Loser of semi-final 2" } },
+  });
+  const state = publicState([ring(1)], [], 12, [division("d1", { name: "Open longsword", pools, bracket })]);
+
+  it("gives their place in their pool, with the row of the table", () => {
+    const venn = fighterDivisions(state, VENN.id);
+    expect(venn).toHaveLength(1);
+    expect(venn[0]).toMatchObject({ id: "d1", name: "Open longsword", seed: 1, placing: null, final: false });
+    expect(venn[0].pool?.standing).toBe("1st of 3 in Pool A");
+    expect(venn[0].pool?.row).toMatchObject({ wins: 2, fought: 2 });
+    expect(venn[0].pool?.pool.name).toBe("Pool A");
+  });
+
+  it("says when they share a place", () => {
+    expect(fighterDivisions(state, SOLBERG.id)[0].pool?.standing).toBe("2nd equal of 3 in Pool A");
+  });
+
+  it("gives each bracket match in order, in plain words", () => {
+    expect(fighterDivisions(state, VENN.id)[0].path.map((step) => step.line)).toEqual([
+      "Semi-final: beat Rowan Pike 7 to 3",
+      "Final: waits for the winner of semi-final 2",
+    ]);
+    expect(fighterDivisions(state, PIKE.id)[0].path.map((step) => [step.line, step.outcome])).toEqual([
+      ["Semi-final: lost to Aldous Venn 3 to 7", "lost"],
+      ["Bronze match: waits for the loser of semi-final 2", null],
+    ]);
+    expect(fighterDivisions(state, CARVALHO.id)[0].path.map((step) => step.line)).toEqual(["Semi-final: on now against Marit Solberg on ring 2"]);
+  });
+
+  it("covers a bye, a match that is waiting on a ring, and one confirmed with no winner", () => {
+    const five = bracketOf(8, {
+      "8:0": { ...bracketMatch(8, 0, VENN, null), status: "bye", blue: { fighter: null, seed: null, from: "Bye" } },
+      "8:1": bracketMatch(8, 1, DARZI, PIKE, { status: "ready", ringNumber: 3 }),
+      "8:2": bracketMatch(8, 2, SOLBERG, CARVALHO, { status: "finished", score: { red: 4, blue: 4 }, winner: null }),
+      "4:0": bracketMatch(4, 0, VENN, null),
+    });
+    const other = publicState([ring(1)], [], 12, [division("d1", { bracket: five })]);
+    expect(fighterDivisions(other, VENN.id)[0].path.map((step) => step.line)).toEqual([
+      "Quarter-final: a bye, straight to the next round",
+      "Semi-final: waits for the winner of quarter-final 2",
+    ]);
+    expect(fighterDivisions(other, VENN.id)[0].pool).toBeNull();
+    expect(fighterDivisions(other, DARZI.id)[0].path[0].line).toBe("Quarter-final: against Rowan Pike, waiting on ring 3");
+    expect(fighterDivisions(other, SOLBERG.id)[0].path[0]).toMatchObject({ line: "Quarter-final: against Ines Carvalho, no winner yet", outcome: null });
+  });
+
+  it("gives their placing once the division has placings", () => {
+    const placings = [
+      { place: 1, shared: false, fighter: VENN },
+      { place: 2, shared: false, fighter: CARVALHO },
+    ];
+    const done = publicState([ring(1)], [], 12, [division("d1", { pools, bracket, placings, final: true, finalAt: 5 })]);
+    expect(fighterDivisions(done, CARVALHO.id)[0]).toMatchObject({ placing: { place: 2, shared: false }, final: true });
+    expect(fighterDivisions(done, DARZI.id)[0].placing).toBeNull();
+  });
+
+  it("covers every division a person is in, and none they are not in", () => {
+    const two = publicState([ring(1)], [], 12, [
+      division("d1", { name: "Longsword", pools }),
+      division("d2", { name: "Sabre", pools: [pool(1, [VENN, PIKE])] }),
+      division("d3", { name: "Rapier", pools: [pool(1, [CARVALHO, PIKE])] }),
+    ]);
+    expect(fighterDivisions(two, VENN.id).map((item) => [item.name, item.pool?.standing])).toEqual([
+      ["Longsword", "1st of 3 in Pool A"],
+      ["Sabre", "1st of 2 in Pool A"],
+    ]);
+    expect(fighterDivisions(two, "nobody")).toEqual([]);
+  });
+
+  it("lets a person be found from a pool or a bracket before they have any match listed", () => {
+    const lonely = person("p9", "Yuki Tanabe", "Greywater Fencing Society");
+    const drawn = publicState([ring(1)], [], 12, [division("d1", { pools: [pool(1, [lonely, VENN])] })]);
+    expect(searchFighters(drawn, "yuki").map((fighter) => fighter.id)).toEqual(["p9"]);
+    const inBracket = publicState([ring(1)], [], 12, [division("d1", { bracket: bracketOf(4, { "4:0": bracketMatch(4, 0, lonely, VENN) }) })]);
+    expect(listFighters(inBracket).map((fighter) => fighter.name)).toContain("Yuki Tanabe");
+  });
+
+  it("lists every match of a bracket, the bronze match last", () => {
+    expect(bracketMatches(bracketOf(8)).map((match) => match.round)).toEqual([8, 8, 8, 8, 4, 4, 2, 4]);
+    expect(bracketMatches(bracketOf(2))).toHaveLength(1);
+    expect(bracketMatches(null)).toEqual([]);
   });
 });

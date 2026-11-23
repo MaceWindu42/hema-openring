@@ -6,7 +6,9 @@
 // are ahead of it on its ring, never when it will start.
 //
 // No server-only imports: this runs in the browser.
-import type { PublicCurrent, PublicFighter, PublicResult, PublicState, PublicWaiting } from "./public-types";
+import type { PublicBracketMatch, PublicCurrent, PublicFighter, PublicPlacing, PublicPool, PublicResult, PublicState, PublicTableRow, PublicWaiting } from "./public-types";
+import { BRONZE_NAME, roundName } from "./tournament/bracket";
+import { ordinal } from "./tournament/standings";
 
 // Lower case, without accents, with single spaces: "Zoë  Brontë" and
 // "zoe bronte" compare equal.
@@ -19,7 +21,8 @@ export function plainText(value: string): string {
     .trim();
 }
 
-// Everyone with a match on, waiting or finished, once each, in name order.
+// Everyone with a match on, waiting or finished, and everyone in a pool or
+// a bracket (who may have no match listed yet), once each, in name order.
 export function listFighters(state: PublicState): PublicFighter[] {
   const seen = new Map<string, PublicFighter>();
   const note = (match: { red: PublicFighter; blue: PublicFighter }) => {
@@ -31,6 +34,12 @@ export function listFighters(state: PublicState): PublicFighter[] {
     ring.waiting.forEach(note);
   }
   state.finished.forEach(note);
+  for (const division of state.divisions ?? []) {
+    for (const table of division.pools) for (const row of table.rows) seen.set(row.fighter.id, row.fighter);
+    for (const match of bracketMatches(division.bracket)) {
+      for (const side of [match.red, match.blue]) if (side.fighter) seen.set(side.fighter.id, side.fighter);
+    }
+  }
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name) || a.club.localeCompare(b.club));
 }
 
@@ -159,4 +168,104 @@ export function fighterMatches(state: PublicState, fighterId: string): FighterMa
 
   waiting.sort((a, b) => a.ahead - b.ahead || a.ringNumber - b.ringNumber);
   return { fighter, onNow, waiting, finished };
+}
+
+// ---------------------------------------------------------------------------
+// One person's pool standing and their path through the bracket
+// ---------------------------------------------------------------------------
+
+// Every match of a bracket, first round first, the bronze match last.
+export function bracketMatches(bracket: { rounds: { matches: PublicBracketMatch[] }[]; bronze: PublicBracketMatch | null } | null): PublicBracketMatch[] {
+  if (!bracket) return [];
+  const all = bracket.rounds.flatMap((round) => round.matches);
+  return bracket.bronze ? [...all, bracket.bronze] : all;
+}
+
+export interface BracketStep {
+  // "Quarter-final", "Bronze match".
+  name: string;
+  opponent: PublicFighter | null;
+  status: PublicBracketMatch["status"];
+  // From this person's side. Null until the match has a winner.
+  outcome: "won" | "lost" | null;
+  // The whole step as one line: "Quarter-final: beat Kaveh Darzi 7 to 3".
+  line: string;
+}
+
+export interface FighterDivision {
+  id: string;
+  name: string;
+  // Their pool, when the division has pools.
+  pool: {
+    pool: PublicPool;
+    row: PublicTableRow;
+    // "2nd of 5 in Pool B", or "2nd equal of 5 in Pool B".
+    standing: string;
+  } | null;
+  // Their seed in the bracket, when they are in it.
+  seed: number | null;
+  // Their bracket matches in order, first round first.
+  path: BracketStep[];
+  placing: PublicPlacing | null;
+  final: boolean;
+}
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+function stepFor(match: PublicBracketMatch, fighterId: string, name: string): BracketStep {
+  const mine = match.red.fighter?.id === fighterId ? "red" : "blue";
+  const other = mine === "red" ? match.blue : match.red;
+  const opponent = other.fighter;
+  let outcome: BracketStep["outcome"] = null;
+  let line: string;
+  if (match.status === "bye") {
+    line = `${name}: a bye, straight to the next round`;
+  } else if (match.status === "finished" && match.winner !== null) {
+    outcome = match.winner === mine ? "won" : "lost";
+    const own = match.score ? match.score[mine] : null;
+    const theirs = match.score ? match.score[mine === "red" ? "blue" : "red"] : null;
+    const score = own !== null && theirs !== null ? ` ${own} to ${theirs}` : "";
+    line = `${name}: ${outcome === "won" ? "beat" : "lost to"} ${opponent?.name ?? "their opponent"}${score}`;
+  } else if (match.status === "finished") {
+    line = `${name}: against ${opponent?.name ?? "their opponent"}, no winner yet`;
+  } else if (match.status === "on") {
+    line = `${name}: on now against ${opponent?.name ?? "their opponent"}${match.ringNumber ? ` on ring ${match.ringNumber}` : ""}`;
+  } else if (opponent) {
+    line = `${name}: against ${opponent.name}${match.ringNumber ? `, waiting on ring ${match.ringNumber}` : ""}`;
+  } else {
+    line = `${name}: waits for the ${lowerFirst(other.from ?? "winner of an earlier match")}`;
+  }
+  return { name, opponent, status: match.status, outcome, line };
+}
+
+// One person's place in every division they are drawn into: their pool
+// standing and their path through the bracket.
+export function fighterDivisions(state: PublicState, fighterId: string): FighterDivision[] {
+  const found: FighterDivision[] = [];
+  for (const division of state.divisions ?? []) {
+    let inPool: FighterDivision["pool"] = null;
+    for (const table of division.pools) {
+      const row = table.rows.find((item) => item.fighter.id === fighterId);
+      if (!row) continue;
+      inPool = { pool: table, row, standing: `${ordinal(row.rank)}${row.tied ? " equal" : ""} of ${table.rows.length} in ${table.name}` };
+    }
+    const path: BracketStep[] = [];
+    let seed: number | null = null;
+    if (division.bracket) {
+      for (const round of division.bracket.rounds) {
+        for (const match of round.matches) {
+          const side = [match.red, match.blue].find((item) => item.fighter?.id === fighterId);
+          if (!side) continue;
+          seed = side.seed ?? seed;
+          path.push(stepFor(match, fighterId, roundName(match.round)));
+        }
+      }
+      const bronze = division.bracket.bronze;
+      if (bronze && [bronze.red, bronze.blue].some((item) => item.fighter?.id === fighterId)) path.push(stepFor(bronze, fighterId, BRONZE_NAME));
+    }
+    const placing = division.placings?.find((item) => item.fighter.id === fighterId) ?? null;
+    if (!inPool && path.length === 0 && !placing) continue;
+    found.push({ id: division.id, name: division.name, pool: inPool, seed, path, placing, final: division.final });
+  }
+  return found;
 }

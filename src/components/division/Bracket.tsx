@@ -1,0 +1,151 @@
+// A knockout bracket, drawn two ways from the same data:
+//
+//   BracketDiagram  the rounds side by side, first round on the left and the
+//                   final on the right, for a wide screen. Its type size
+//                   comes from the text size around it.
+//   BracketList     the rounds one under another, for a phone.
+//
+// It only draws. Who is drawn against whom is worked out by
+// src/lib/tournament/bracket.ts.
+import type { PublicBracketMatch, PublicBracketRound, PublicBracketSide } from "@/lib/public-types";
+import { BRONZE_NAME } from "@/lib/tournament/bracket";
+
+function sideText(side: PublicBracketSide): string {
+  return side.fighter ? side.fighter.name : (side.from ?? "To be decided");
+}
+
+function SideRow({
+  side,
+  score,
+  won,
+  lost,
+  colour,
+  picked,
+}: {
+  side: PublicBracketSide;
+  score: number | null;
+  won: boolean;
+  lost: boolean;
+  colour: "red" | "blue";
+  picked: boolean;
+}) {
+  return (
+    <div className={`flex min-w-0 items-center gap-[0.4em] px-[0.5em] py-[0.12em] ${picked ? "bg-raised" : ""}`}>
+      <span className={`h-[0.7em] w-[0.28em] shrink-0 rounded-full ${side.fighter ? (colour === "red" ? "bg-red" : "bg-blue") : "bg-line"}`} aria-hidden="true" />
+      {side.seed !== null && <span className="digits w-[1.3em] shrink-0 text-right text-[0.7em] text-soft">{side.seed}</span>}
+      <span className={`min-w-0 flex-1 truncate ${won ? "font-black" : side.fighter ? "font-semibold" : "italic text-soft"} ${lost ? "text-soft" : ""}`}>{sideText(side)}</span>
+      {score !== null && <span className={`digits shrink-0 ${won ? "font-black text-accent" : "text-soft"}`}>{score}</span>}
+    </div>
+  );
+}
+
+export function statusText(match: PublicBracketMatch): string | null {
+  if (match.status === "on") return match.ringNumber ? `On now, ring ${match.ringNumber}` : "On now";
+  if (match.status === "ready") return match.ringNumber ? `Waiting on ring ${match.ringNumber}` : null;
+  if (match.status === "finished" && match.winner === null) return "No winner yet";
+  return null;
+}
+
+export function MatchBox({ match, highlight, showStatus = true }: { match: PublicBracketMatch; highlight?: string | null; showStatus?: boolean }) {
+  const status = showStatus ? statusText(match) : null;
+  if (match.status === "bye") {
+    const through = match.red.fighter ? match.red : match.blue;
+    return (
+      <div className="overflow-hidden rounded-[0.4em] border border-dashed border-line" data-bracket-match={`${match.round}-${match.slot}`}>
+        <SideRow side={through} score={null} won={false} lost={false} colour="red" picked={highlight !== undefined && highlight !== null && through.fighter?.id === highlight} />
+        <p className="px-[0.5em] pb-[0.12em] text-[0.7em] text-soft">Bye: straight to the next round</p>
+      </div>
+    );
+  }
+  return (
+    <div
+      className={`overflow-hidden rounded-[0.4em] border bg-panel ${match.status === "on" ? "border-accent" : "border-line"}`}
+      data-bracket-match={`${match.round}-${match.slot}`}
+    >
+      <SideRow
+        side={match.red}
+        score={match.score ? match.score.red : null}
+        won={match.winner === "red"}
+        lost={match.winner === "blue"}
+        colour="red"
+        picked={Boolean(highlight) && match.red.fighter?.id === highlight}
+      />
+      <div className="border-t border-line" />
+      <SideRow
+        side={match.blue}
+        score={match.score ? match.score.blue : null}
+        won={match.winner === "blue"}
+        lost={match.winner === "red"}
+        colour="blue"
+        picked={Boolean(highlight) && match.blue.fighter?.id === highlight}
+      />
+      {status && <p className={`border-t border-line px-[0.5em] py-[0.05em] text-[0.7em] ${match.status === "on" ? "font-bold text-accent" : "text-soft"}`}>{status}</p>}
+    </div>
+  );
+}
+
+// The rounds side by side. "rounds" may be part of a bigger bracket: each
+// round is simply drawn as a column of its matches, spread evenly.
+export function BracketDiagram({
+  rounds,
+  bronze,
+  highlight,
+  showStatus = true,
+}: {
+  rounds: PublicBracketRound[];
+  bronze: PublicBracketMatch | null;
+  highlight?: string | null;
+  showStatus?: boolean;
+}) {
+  return (
+    <div className="flex h-full min-h-0 w-full gap-[0.9em]">
+      {rounds.map((round, index) => {
+        const last = index === rounds.length - 1;
+        return (
+          <div key={round.round} className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <p className="truncate pb-[0.3em] text-[0.8em] font-bold uppercase tracking-wide text-soft">{round.name}</p>
+            <div className="flex min-h-0 flex-1 flex-col justify-around gap-[0.35em]">
+              {round.matches.map((match) => (
+                <MatchBox key={match.slot} match={match} highlight={highlight} showStatus={showStatus} />
+              ))}
+              {last && bronze && (
+                <div>
+                  <p className="truncate pb-[0.2em] text-[0.8em] font-bold uppercase tracking-wide text-soft">{BRONZE_NAME}</p>
+                  <MatchBox match={bronze} highlight={highlight} showStatus={showStatus} />
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// The rounds one under another, latest round first, so the match everyone
+// is waiting for is at the top.
+export function BracketList({ rounds, bronze, highlight }: { rounds: PublicBracketRound[]; bronze: PublicBracketMatch | null; highlight?: string | null }) {
+  const latestFirst = [...rounds].reverse();
+  return (
+    <div className="flex flex-col gap-3">
+      {latestFirst.map((round, index) => (
+        <div key={round.round}>
+          <h4 className="text-sm font-bold uppercase tracking-wide text-soft">{round.name}</h4>
+          <div className="mt-1 grid gap-2 sm:grid-cols-2">
+            {round.matches.map((match) => (
+              <MatchBox key={match.slot} match={match} highlight={highlight} />
+            ))}
+          </div>
+          {index === 0 && bronze && (
+            <>
+              <h4 className="mt-3 text-sm font-bold uppercase tracking-wide text-soft">{BRONZE_NAME}</h4>
+              <div className="mt-1 grid gap-2 sm:grid-cols-2">
+                <MatchBox match={bronze} highlight={highlight} />
+              </div>
+            </>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
