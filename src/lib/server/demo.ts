@@ -12,6 +12,11 @@
 // Each of the two divisions has a format, so a whole division can be tried
 // from the draw to the final. The eleven matches listed below were added by
 // hand, for scoring straight away: they count towards no pool and no bracket.
+//
+// The two divisions also look different, so colours and logos can be seen:
+// the longsword division keeps the event's red and blue with a logo of its
+// own, and the women's division fights in black and white with another.
+// Both logos are drawn here and belong to nobody.
 import type { RuleSet } from "@/lib/scoring/ruleset-schema";
 import { computeMatchState, otherSide, type LogEntry, type Side } from "@/lib/scoring/score";
 import { poolName } from "@/lib/tournament/pools";
@@ -21,6 +26,7 @@ import { TOURNAMENT_ID, defaultLevel, defaultRuleSetRow, ensureRings } from "./d
 import { loadDivision, matchStatus, rulesOfDivision } from "./division-data";
 import { HttpError } from "./http";
 import { getTournament } from "./auth";
+import { forgetUnusedLogos, keepLogo } from "./looks";
 import { receiveEntries } from "./receive";
 
 export const DEMO_RINGS = 3;
@@ -33,9 +39,43 @@ export const DEMO_SECOND_DIVISION_NAME = "Try-it women's longsword";
 // Eight people: two pools of four, then the best four in a bracket with a
 // bronze match. Seven people: a bracket from the start, so the top seed has
 // a bye, with no bronze match, so there are two thirds.
+// Two invented logos: a shield with crossed swords, and a round badge with
+// a flower. Plain shapes, no writing, nothing taken from anyone.
+const SHIELD_LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+<path d="M60 6 L108 22 V58 C108 86 88 104 60 114 C32 104 12 86 12 58 V22 Z" fill="#1b2a4a" stroke="#e0b84a" stroke-width="6"/>
+<g stroke="#f2f2f2" stroke-width="7" stroke-linecap="round"><line x1="32" y1="28" x2="88" y2="92"/><line x1="88" y1="28" x2="32" y2="92"/></g>
+<g stroke="#e0b84a" stroke-width="7" stroke-linecap="round"><line x1="83" y1="68" x2="65" y2="84"/><line x1="37" y1="68" x2="55" y2="84"/></g>
+</svg>
+`;
+const FLOWER_LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+<circle cx="60" cy="60" r="54" fill="#3a1f5c" stroke="#f2f2f2" stroke-width="6"/>
+<g fill="#e86a9a"><circle cx="60" cy="40" r="14"/><circle cx="79" cy="53.8" r="14"/><circle cx="71.8" cy="76.2" r="14"/><circle cx="48.2" cy="76.2" r="14"/><circle cx="41" cy="53.8" r="14"/></g>
+<circle cx="60" cy="60" r="10" fill="#f2c200"/>
+</svg>
+`;
+
+// "corners" null keeps the event's. Each division has a logo of its own.
 const DEMO_DIVISIONS = [
-  { id: OPEN, name: DEMO_DIVISION_NAME, format: "poolsThenElimination", bronzeMatch: true, advanceMode: "overall", advanceCount: 4 },
-  { id: WOMENS, name: DEMO_SECOND_DIVISION_NAME, format: "eliminationOnly", bronzeMatch: false, advanceMode: "overall", advanceCount: 8 },
+  {
+    id: OPEN,
+    name: DEMO_DIVISION_NAME,
+    format: "poolsThenElimination",
+    bronzeMatch: true,
+    advanceMode: "overall",
+    advanceCount: 4,
+    corners: null,
+    logo: SHIELD_LOGO,
+  },
+  {
+    id: WOMENS,
+    name: DEMO_SECOND_DIVISION_NAME,
+    format: "eliminationOnly",
+    bronzeMatch: false,
+    advanceMode: "overall",
+    advanceCount: 8,
+    corners: { redName: "Black", redColour: "#111111", blueName: "White", blueColour: "#f2f2f2" },
+    logo: FLOWER_LOGO,
+  },
 ];
 
 const DEMO_FIGHTERS: { id: string; name: string; club: string; divisions: string[] }[] = [
@@ -87,6 +127,7 @@ export async function loadDemo(db: Db): Promise<void> {
       const clash = await tx.event.findUnique({
         where: { tournamentId_name: { tournamentId: TOURNAMENT_ID, name: division.name } },
       });
+      const logoId = await keepLogo(tx, Buffer.from(division.logo), `${division.name} logo.svg`);
       await tx.event.create({
         data: {
           id: division.id,
@@ -98,6 +139,8 @@ export async function loadDemo(db: Db): Promise<void> {
           bronzeMatch: division.bronzeMatch,
           advanceMode: division.advanceMode,
           advanceCount: division.advanceCount,
+          ...(division.corners ?? {}),
+          logoId,
           isDemo: true,
         },
       });
@@ -155,6 +198,7 @@ export async function clearDemo(db: Db): Promise<void> {
     });
     await tx.person.deleteMany({ where: { isDemo: true } });
     await tx.event.deleteMany({ where: { isDemo: true } });
+    await forgetUnusedLogos(tx);
   });
 }
 

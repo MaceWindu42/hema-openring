@@ -9,7 +9,8 @@ import { closeDb, type Db } from "./db";
 import { loadDeskData } from "./desk";
 import { divisionResultsCsv } from "./divisions";
 import { checkSvg } from "./logo-file";
-import { applyLook, deleteLook, exportLook, importLook, removeLogo, renameLook, saveLook, setCorners, setLogo } from "./looks";
+import { clearDemo, loadDemo } from "./demo";
+import { applyLook, deleteLook, exportLook, forgetUnusedLogos, importLook, removeLogo, renameLook, saveLook, setCorners, setLogo } from "./looks";
 import { loadPublicState } from "./public-state";
 import { receiveEntries } from "./receive";
 import { loadBoardState, loadRingSnapshot } from "./ring-state";
@@ -33,8 +34,17 @@ const SVG = Buffer.from('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/20
 const entry = (matchId: string, kind: string, extra: object = {}) => ({ id: `looks-${String(++counter).padStart(5, "0")}`, matchId, kind, clockMs: 0, createdAt: 9_000_000, ...extra });
 const send = (ringNumber: number, entries: object[]) => receiveEntries(db, { ringNumber, deviceId: null, sentAt: 9_000_000, entries, now: NOW });
 
+// The made-up tournament gives its divisions looks of their own. These
+// tests start from an event where nothing has a look of its own yet.
+async function plainEvent(): Promise<Db> {
+  const fresh = await freshThreeRings();
+  await fresh.event.updateMany({ data: { redName: null, redColour: null, blueName: null, blueColour: null, logoId: null } });
+  await forgetUnusedLogos(fresh);
+  return fresh;
+}
+
 beforeEach(async () => {
-  db = await freshThreeRings();
+  db = await plainEvent();
 });
 
 afterAll(async () => {
@@ -161,6 +171,25 @@ describe("logos", () => {
   });
 });
 
+describe("the made-up tournament", () => {
+  it("gives its two divisions different looks, and takes its logos away again when cleared", async () => {
+    await clearDemo(db);
+    await loadDemo(db);
+    const state = (await loadPublicState(db, NOW)) as PublicState;
+    const open = lookForDivision(state, "demo-division");
+    const womens = lookForDivision(state, "demo-division-2");
+    expect(open).toMatchObject({ red: { name: "Red" }, blue: { name: "Blue" } });
+    expect(womens).toMatchObject({ red: { name: "Black", colour: "#111111" }, blue: { name: "White", colour: "#f2f2f2" } });
+    expect(open.logo).not.toBeNull();
+    expect(womens.logo).not.toBeNull();
+    expect(open.logo).not.toBe(womens.logo);
+    expect(state.look.logo).toBeNull();
+    expect(await db.logo.count()).toBe(2);
+    await clearDemo(db);
+    expect(await db.logo.count()).toBe(0);
+  });
+});
+
 describe("saved looks", () => {
   it("save a look, put it on a division, rename it and delete it", async () => {
     await setCorners(db, EVENT, GOLD_SILVER);
@@ -197,7 +226,7 @@ describe("saved looks", () => {
     expect(JSON.parse(file.text)).toMatchObject({ kind: "openring-look", name: "Travelling look", red: GOLD_SILVER.red, logo: { type: "image/svg+xml" } });
 
     // On another server: a fresh data file.
-    db = await freshThreeRings();
+    db = await plainEvent();
     expect(await importLook(db, file.text)).toBe("Travelling look was added to the saved looks. Use it for the event or a division.");
     expect(await importLook(db, file.text)).toMatch(/^Travelling look \(2\) was added/);
     const saved = (await loadDeskData(db, "desk")).looks.saved;

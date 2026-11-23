@@ -87,12 +87,13 @@ export type OverviewPage =
   | { kind: "rings"; key: string; rings: PublicRing[]; layout: GridLayout }
   | { kind: "upNext"; key: string; rings: UpNextRing[] }
   // Some of a division's pool tables.
-  | { kind: "pools"; key: string; division: string; part: string | null; columns: PublicDivision["columns"]; pools: PublicPool[] }
+  | { kind: "pools"; key: string; division: string; divisionId: string; part: string | null; columns: PublicDivision["columns"]; pools: PublicPool[] }
   // A division's bracket, or one part of a big one.
   | {
       kind: "bracket";
       key: string;
       division: string;
+      divisionId: string;
       part: string | null;
       rounds: PublicBracketRound[];
       bronze: PublicBracketMatch | null;
@@ -169,6 +170,7 @@ const poolPages: PageMaker = (state, now) =>
           kind: "pools",
           key: `pools-${division.id}-${index}`,
           division: division.name,
+          divisionId: division.id,
           part: pages.length > 1 ? `${pools[0].name} to ${pools[pools.length - 1].name}` : null,
           columns: division.columns,
           pools,
@@ -209,6 +211,7 @@ const bracketPages: PageMaker = (state, now) =>
           kind: "bracket",
           key: `bracket-${division.id}-${index}`,
           division: division.name,
+          divisionId: division.id,
           part: part.part,
           rounds: part.rounds,
           bronze: part.bronze,

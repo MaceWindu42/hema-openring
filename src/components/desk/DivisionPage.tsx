@@ -14,6 +14,8 @@ import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
 import type { DivisionView, DrawPreview } from "@/lib/server/divisions";
 import { ADVANCE_MODES } from "@/lib/tournament/formats";
+import { lookStyle } from "@/lib/look";
+import { Logo } from "../Logo";
 import { BracketDiagram, BracketList } from "../division/Bracket";
 import { Placings } from "../division/Placings";
 import { PoolTable, poolProgress } from "../division/PoolTable";
@@ -94,10 +96,13 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
   const ringsInUse = [...new Set(view.matches.filter((match) => match.status !== "finished").map((match) => match.ringNumber))].sort((a, b) => a - b);
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 pb-24 sm:p-8">
+    <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 pb-24 sm:p-8" style={lookStyle(view.look)}>
       <header className="flex flex-col gap-2">
-        <p className="text-lg font-semibold text-soft">
-          {APP_NAME}: {view.tournamentName}
+        <p className="flex items-center gap-3 text-lg font-semibold text-soft">
+          {view.look.logo && <Logo src={view.look.logo} className="h-10 max-w-20" />}
+          <span className="min-w-0">
+            {APP_NAME}: {view.tournamentName}
+          </span>
         </p>
         <h1 className="break-words text-4xl font-bold">
           {view.name}

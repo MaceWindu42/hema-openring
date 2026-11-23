@@ -10,6 +10,12 @@
   blue for the two fighters and yellow for the thing to press next. It is
   chosen to read in a bright gym and on a TV across a hall, so there is no
   separate light theme.
+
+  "red" and "blue" here are the two corners. An event or a division can
+  give them other names and colours: the page then sets --color-red,
+  --color-on-red (white or black, whichever reads) and --color-red-edge
+  (a light edge for a colour as dark as the background) on the element
+  that holds the match, from lookStyle in src/lib/look.ts.
 */
 @theme {
   --color-ink: #0a0c10;
@@ -18,9 +24,9 @@
   --color-line: #46536a;
   --color-soft: #c9d2df;
   --color-red: #c8102e;
-  --color-red-deep: #8f0b20;
+  --color-on-red: #ffffff;
   --color-blue: #1d5fd6;
-  --color-blue-deep: #143f91;
+  --color-on-blue: #ffffff;
   --color-accent: #ffd60a;
   --color-good: #3ddc84;
   --color-warn: #ffa630;
@@ -77,16 +83,36 @@ body {
     @apply bg-white;
   }
   .btn-red {
-    @apply border-red bg-red text-white;
+    @apply border-red bg-red text-on-red;
+    box-shadow: inset 0 0 0 2px var(--color-red-edge, transparent);
   }
   .btn-red:active {
-    @apply bg-red-deep;
+    background-color: color-mix(in srgb, var(--color-red) 70%, black);
   }
   .btn-blue {
-    @apply border-blue bg-blue text-white;
+    @apply border-blue bg-blue text-on-blue;
+    box-shadow: inset 0 0 0 2px var(--color-blue-edge, transparent);
   }
   .btn-blue:active {
-    @apply bg-blue-deep;
+    background-color: color-mix(in srgb, var(--color-blue) 70%, black);
+  }
+  /* A block in a corner's colour, with writing that reads on it. */
+  .corner-red {
+    @apply bg-red text-on-red;
+    box-shadow: inset 0 0 0 max(2px, 0.25vmin) var(--color-red-edge, transparent);
+  }
+  .corner-blue {
+    @apply bg-blue text-on-blue;
+    box-shadow: inset 0 0 0 max(2px, 0.25vmin) var(--color-blue-edge, transparent);
+  }
+  /* A small dot in a corner's colour, beside a name. */
+  .dot-red {
+    @apply bg-red;
+    box-shadow: 0 0 0 1px var(--color-red-edge, transparent);
+  }
+  .dot-blue {
+    @apply bg-blue;
+    box-shadow: 0 0 0 1px var(--color-blue-edge, transparent);
   }
   .btn-danger {
     @apply border-warn bg-transparent text-warn;

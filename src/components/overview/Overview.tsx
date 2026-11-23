@@ -25,11 +25,13 @@ import {
   type OverviewPage,
   type UpNextRing,
 } from "@/lib/overview";
-import type { PublicCurrent, PublicFighter, PublicResult, PublicRing } from "@/lib/public-types";
+import { lookStyle, type Look } from "@/lib/look";
+import { lookForDivision, type PublicCurrent, type PublicFighter, type PublicResult, type PublicRing, type PublicState } from "@/lib/public-types";
 import type { CallInfo } from "@/lib/ring-types";
 import { formatClock } from "@/lib/scoring/describe";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { FullScreenButton } from "../FullScreenButton";
+import { Logo } from "../Logo";
 import { BracketDiagram } from "../division/Bracket";
 import { placeText } from "../division/Placings";
 import { PoolTable, poolProgress } from "../division/PoolTable";
@@ -87,6 +89,7 @@ export function Overview() {
   return (
     <Frame>
       <header className="flex items-center gap-[2vw] px-[1.5vw] pt-[1vh] text-[clamp(1rem,min(2.2vw,3.6vh),2.4rem)]">
+        {state.look?.logo && <Logo src={state.look.logo} className="-my-[0.3vh] h-[clamp(1.6rem,min(3.6vw,6vh),4rem)] max-w-[16vw]" />}
         <p className="min-w-0 flex-1 truncate font-bold">{state.tournamentName}</p>
         {stale && (
           <p className="shrink-0 rounded-full bg-warn px-[1.2vw] py-[0.3vh] font-bold text-black" role="status">
@@ -109,13 +112,13 @@ export function Overview() {
             <p className="mt-[2vh] text-[clamp(1rem,2.4vw,2.4rem)] text-soft">Rings appear here by themselves as soon as they have matches.</p>
           </div>
         )}
-        {page?.kind === "rings" && <RingGrid page={page} serverNow={serverNow} lost={lost} />}
-        {page?.kind === "upNext" && <UpNextPage rings={page.rings} />}
+        {page?.kind === "rings" && <RingGrid page={page} state={state} serverNow={serverNow} lost={lost} />}
+        {page?.kind === "upNext" && <UpNextPage rings={page.rings} state={state} />}
         {page?.kind === "pools" && <PoolsPage page={page} />}
-        {page?.kind === "bracket" && <BracketPage page={page} />}
+        {page?.kind === "bracket" && <BracketPage page={page} look={lookForDivision(state, page.divisionId)} />}
       </main>
 
-      {announcement && <AnnouncementBar announcement={announcement} serverNow={serverNow} />}
+      {announcement && <AnnouncementBar announcement={announcement} state={state} serverNow={serverNow} />}
     </Frame>
   );
 }
@@ -133,7 +136,10 @@ function Frame({ children }: { children: React.ReactNode }) {
 // The live grid
 // ---------------------------------------------------------------------------
 
-function RingGrid({ page, serverNow, lost }: { page: Extract<OverviewPage, { kind: "rings" }>; serverNow: number; lost: boolean }) {
+// Which looks to draw with: the event's, and each division's.
+type Looks = Pick<PublicState, "look" | "divisionLooks">;
+
+function RingGrid({ page, state, serverNow, lost }: { page: Extract<OverviewPage, { kind: "rings" }>; state: Looks; serverNow: number; lost: boolean }) {
   return (
     <div
       className="grid min-h-0 flex-1 gap-[1vw]"
@@ -143,23 +149,31 @@ function RingGrid({ page, serverNow, lost }: { page: Extract<OverviewPage, { kin
       }}
     >
       {page.rings.map((ring) => (
-        <RingPanel key={ring.number} ring={ring} serverNow={serverNow} lost={lost} />
+        <RingPanel key={ring.number} ring={ring} state={state} serverNow={serverNow} lost={lost} />
       ))}
     </div>
   );
 }
 
-function RingPanel({ ring, serverNow, lost }: { ring: PublicRing; serverNow: number; lost: boolean }) {
+function RingPanel({ ring, state, serverNow, lost }: { ring: PublicRing; state: Looks; serverNow: number; lost: boolean }) {
   const current = ring.current;
+  const look = lookForDivision(state, current?.divisionId ?? ring.lastResult?.divisionId);
+  // A division with a logo of its own shows it beside its name.
+  const ownLogo = look.logo && look.logo !== state.look?.logo ? look.logo : null;
   // A match is under way but nothing has been heard from the ring's screen:
   // the score could be minutes old, so it is not shown.
   const notConnected = current !== null && current.started && (lost || ring.connected !== true);
 
   return (
-    <section className="ov-panel min-h-0 min-w-0 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel" aria-label={`Ring ${ring.number}`}>
+    <section
+      className="ov-panel min-h-0 min-w-0 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel"
+      aria-label={`Ring ${ring.number}`}
+      style={lookStyle(look)}
+    >
       <div className="ov-inner flex h-full flex-col">
-        <div className="flex items-baseline gap-[3cqw]">
+        <div className="flex items-center gap-[3cqw]">
           <p className="ov-l shrink-0 font-black leading-none">Ring {ring.number}</p>
+          {ownLogo && <Logo src={ownLogo} className="h-[var(--ov-l)] max-w-[20cqw]" />}
           <p className="ov-s min-w-0 flex-1 truncate text-soft">{current ? divisionAndStage(current.division, current.stage) : ""}</p>
         </div>
         {notConnected && current ? (
@@ -198,7 +212,7 @@ function LiveScore({ match, serverNow }: { match: PublicCurrent; serverNow: numb
 
 function ScoreBlock({ side, fighter, score }: { side: "red" | "blue"; fighter: PublicFighter; score: number }) {
   return (
-    <div className={`ov-block flex min-h-0 min-w-0 flex-col items-center justify-center overflow-hidden text-center ${side === "red" ? "bg-red" : "bg-blue"}`}>
+    <div className={`ov-block flex min-h-0 min-w-0 flex-col items-center justify-center overflow-hidden text-center ${side === "red" ? "corner-red" : "corner-blue"}`}>
       <p className="ov-l line-clamp-2 max-w-full break-words font-bold leading-[1.2]">{fighter.name}</p>
       <p className="ov-s max-w-full truncate">{fighter.club}</p>
       <p className="ov-xl digits font-black leading-[0.95]">{score}</p>
@@ -258,7 +272,7 @@ function LastResult({ result }: { result: PublicResult }) {
 
 function NameBlock({ side, fighter, called }: { side: "red" | "blue"; fighter: PublicFighter; called: boolean }) {
   return (
-    <div className={`ov-block flex min-w-0 flex-col justify-center overflow-hidden ${side === "red" ? "bg-red" : "bg-blue"} ${called ? "outline-accent ov-called" : ""}`}>
+    <div className={`ov-block flex min-w-0 flex-col justify-center overflow-hidden ${side === "red" ? "corner-red" : "corner-blue"} ${called ? "outline-accent ov-called" : ""}`}>
       <p className="ov-l line-clamp-2 break-words font-bold leading-[1.2]">{fighter.name}</p>
       <p className="ov-s truncate">{fighter.club}</p>
     </div>
@@ -279,7 +293,7 @@ function CallLine({ call, ringNumber, serverNow }: { call: CallInfo; ringNumber:
 // The "Up next" page
 // ---------------------------------------------------------------------------
 
-function UpNextPage({ rings }: { rings: UpNextRing[] }) {
+function UpNextPage({ rings, state }: { rings: UpNextRing[]; state: Looks }) {
   const columns = rings.length <= 3 ? rings.length : rings.length === 4 ? 2 : 3;
   const rows = Math.ceil(rings.length / columns);
   // The most matches any ring lists, which sets the type size for them all.
@@ -297,15 +311,15 @@ function UpNextPage({ rings }: { rings: UpNextRing[] }) {
               <p className="ov-l font-black leading-none">Ring {ring.number}</p>
               <ol className="flex min-h-0 flex-1 flex-col justify-around">
                 {ring.matches.map((match, position) => (
-                  <li key={match.id} className="flex min-w-0 items-start gap-[0.4em]">
+                  <li key={match.id} className="flex min-w-0 items-start gap-[0.4em]" style={lookStyle(lookForDivision(state, match.divisionId))}>
                     <span className="ov-m digits w-[1.1em] shrink-0 leading-[1.2] text-soft">{position + 1}</span>
                     <span className="min-w-0 flex-1">
                       <span className="ov-m block truncate font-bold leading-[1.2]">
-                        <span className="ov-dot bg-red" />
+                        <span className="ov-dot dot-red" />
                         {match.red.name}
                       </span>
                       <span className="ov-m block truncate font-bold leading-[1.2]">
-                        <span className="ov-dot bg-blue" />
+                        <span className="ov-dot dot-blue" />
                         {match.blue.name}
                       </span>
                       <span className="ov-s block truncate text-soft">
@@ -329,7 +343,7 @@ function UpNextPage({ rings }: { rings: UpNextRing[] }) {
 // Announcements
 // ---------------------------------------------------------------------------
 
-function AnnouncementBar({ announcement, serverNow }: { announcement: Announcement; serverNow: number }) {
+function AnnouncementBar({ announcement, state, serverNow }: { announcement: Announcement; state: Looks; serverNow: number }) {
   if (announcement.kind === "finalCall") {
     const left = announcement.endsAt === null ? null : Math.max(0, announcement.endsAt - serverNow);
     return (
@@ -342,9 +356,9 @@ function AnnouncementBar({ announcement, serverNow }: { announcement: Announceme
     );
   }
   const { result } = announcement;
-  const tone = result.reason === "forfeit" ? "bg-raised" : result.winner === "red" ? "bg-red" : result.winner === "blue" ? "bg-blue" : "bg-raised";
+  const tone = result.reason === "forfeit" ? "bg-raised" : result.winner === "red" ? "corner-red" : result.winner === "blue" ? "corner-blue" : "bg-raised";
   return (
-    <div className={`flex items-center justify-center px-[2vw] py-[1.2vh] ${tone}`} role="status">
+    <div className={`flex items-center justify-center px-[2vw] py-[1.2vh] ${tone}`} role="status" style={lookStyle(lookForDivision(state, result.divisionId))}>
       <p className="min-w-0 text-center text-[clamp(1.4rem,min(4.2vw,8vh),6rem)] font-black leading-[1.1]">
         Ring {announcement.ringNumber}: {resultLine(result)}
       </p>
@@ -399,11 +413,11 @@ function PoolsPage({ page }: { page: Extract<OverviewPage, { kind: "pools" }> })
 
 // A division's bracket, or one part of a big one, across the whole screen.
 // A bracket of 16 is one page: eight first-round matches down the left.
-function BracketPage({ page }: { page: Extract<OverviewPage, { kind: "bracket" }> }) {
+function BracketPage({ page, look }: { page: Extract<OverviewPage, { kind: "bracket" }>; look: Look }) {
   const tallest = Math.max(1, ...page.rounds.map((round) => round.matches.length + (round.round === 2 && page.bronze ? 1.4 : 0)));
   const columns = Math.max(1, page.rounds.length);
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[1vh]">
+    <div className="flex min-h-0 flex-1 flex-col gap-[1vh]" style={lookStyle(look)}>
       <PageTitle division={page.division} what="bracket" part={page.part} />
       {page.podium && page.podium.length > 0 && (
         <p className="truncate text-[clamp(1rem,min(2.6vw,4.4vh),3rem)] font-bold" data-ov-podium>

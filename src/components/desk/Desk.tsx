@@ -7,6 +7,8 @@ import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
 import type { DeskData } from "@/lib/server/desk";
 import { DEFAULT_FORMAT, FORMATS } from "@/lib/tournament/formats";
+import { Logo } from "../Logo";
+import { Looks } from "./Looks";
 import { People } from "./People";
 
 type Message = { tone: "good" | "warn"; text: string };
@@ -73,9 +75,12 @@ export function Desk({ initial }: { initial: DeskData }) {
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 pb-24 sm:p-8">
       <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-lg font-semibold text-soft">{APP_NAME}: organiser desk</p>
-          <h1 className="break-words text-4xl font-bold">{data.tournament.name}</h1>
+        <div className="flex min-w-0 items-center gap-4">
+          {data.tournament.logo && <Logo src={data.tournament.logo} className="h-16 max-w-28" />}
+          <div className="min-w-0">
+            <p className="text-lg font-semibold text-soft">{APP_NAME}: organiser desk</p>
+            <h1 className="break-words text-4xl font-bold">{data.tournament.name}</h1>
+          </div>
         </div>
         <div className="flex items-center gap-3">
           <p className="text-base text-soft">Signed in as {data.organiser}</p>
@@ -116,6 +121,7 @@ export function Desk({ initial }: { initial: DeskData }) {
         }}
       />
       <Divisions data={data} act={act} busy={busy} />
+      <Looks data={data} act={act} busy={busy} />
       <RuleSets data={data} act={act} busy={busy} />
       <Settings data={data} act={act} busy={busy} />
 
@@ -375,6 +381,7 @@ function Matches({ data, act, busy }: SectionProps) {
   const [redFighterId, setRed] = useState("");
   const [blueFighterId, setBlue] = useState("");
   const division = eventId || data.divisions[0]?.id || "";
+  const corners = data.looks.divisions.find((item) => item.id === division)?.look ?? data.looks.event;
 
   const add = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -412,8 +419,8 @@ function Matches({ data, act, busy }: SectionProps) {
                 <li key={match.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line p-3">
                   <p className="w-8 text-soft">{index + 1}.</p>
                   <p className="min-w-52 flex-1">
-                    <span className="font-semibold">{match.red}</span> <span className="text-soft">(red) against</span>{" "}
-                    <span className="font-semibold">{match.blue}</span> <span className="text-soft">(blue)</span>
+                    <span className="font-semibold">{match.red}</span> <span className="text-soft">({match.corners.red.toLowerCase()}) against</span>{" "}
+                    <span className="font-semibold">{match.blue}</span> <span className="text-soft">({match.corners.blue.toLowerCase()})</span>
                     <span className="block text-sm text-soft">
                       {match.division}
                       {match.stage ? `, ${match.stage}` : ""}
@@ -546,13 +553,13 @@ function Matches({ data, act, busy }: SectionProps) {
           </div>
           <div>
             <label className="label" htmlFor="matchRed">
-              Red fighter
+              {corners.red.name} fighter
             </label>
             <FighterSelect id="matchRed" fighters={data.fighters} value={redFighterId} onChange={setRed} />
           </div>
           <div>
             <label className="label" htmlFor="matchBlue">
-              Blue fighter
+              {corners.blue.name} fighter
             </label>
             <FighterSelect id="matchBlue" fighters={data.fighters} value={blueFighterId} onChange={setBlue} />
           </div>

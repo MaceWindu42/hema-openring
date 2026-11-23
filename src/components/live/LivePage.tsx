@@ -10,15 +10,17 @@
 //
 // No start times are shown anywhere: a waiting match says how many matches
 // are ahead of it, because fights overrun.
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { fighterDivisions, fighterMatches, searchFighters, type FighterDivision, type FighterMatches } from "@/lib/live-view";
 import { announcementsAt, clockLabel, clockShown, finalCallText, resultLine } from "@/lib/overview";
-import type { PublicCurrent, PublicDivision, PublicFighter, PublicResult, PublicRing, PublicState, PublicWaiting } from "@/lib/public-types";
+import { DEFAULT_LOOK, lookStyle } from "@/lib/look";
+import { lookForDivision, type PublicCurrent, type PublicDivision, type PublicFighter, type PublicResult, type PublicRing, type PublicState, type PublicWaiting } from "@/lib/public-types";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { BracketList } from "../division/Bracket";
 import { Placings, placeText } from "../division/Placings";
 import { PoolTable, poolProgress } from "../division/PoolTable";
 import { formatClock } from "@/lib/scoring/describe";
+import { Logo } from "../Logo";
 import { useNow, usePublicState } from "../use-public-state";
 
 const POLL_MS = 5000;
@@ -27,6 +29,14 @@ const STORAGE_KEY = "openring.live.fighter";
 // How many rows a long list shows before "Show more".
 const FIRST_ROWS = 20;
 const NEXT_PER_RING = 3;
+
+// The event's look and each division's, so that every match on the page is
+// drawn in its own division's corner colours.
+const LooksContext = createContext<Pick<PublicState, "look" | "divisionLooks">>({ look: DEFAULT_LOOK, divisionLooks: [] });
+
+function useLookStyle(divisionId: string | null | undefined): React.CSSProperties {
+  return lookStyle(lookForDivision(useContext(LooksContext), divisionId));
+}
 
 export function LivePage() {
   const live = usePublicState(POLL_MS, { pauseWhenHidden: true });
@@ -77,7 +87,8 @@ export function LivePage() {
   const followedPerson = followed?.fighter ?? followedDivisions.find((item) => item.pool)?.pool?.row.fighter ?? followedDivisions[0]?.placing?.fighter ?? null;
 
   return (
-    <Page title={state.tournamentName}>
+    <LooksContext.Provider value={state}>
+    <Page title={state.tournamentName} logo={state.look?.logo ?? null}>
       {stale && (
         <p className="notice notice-warn" role="status">
           No news from the server for a moment. This page keeps trying by itself. Check you are still on the hall&apos;s Wi-Fi.
@@ -105,15 +116,19 @@ export function LivePage() {
 
       <p className="text-sm text-soft">Scores update by themselves every few seconds. Matches start when the one before ends, so no start times are shown.</p>
     </Page>
+    </LooksContext.Provider>
   );
 }
 
-function Page({ title, children }: { title: string; children: React.ReactNode }) {
+function Page({ title, logo = null, children }: { title: string; logo?: string | null; children: React.ReactNode }) {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 pb-16">
-      <header>
-        <p className="text-base font-semibold text-soft">Live scores</p>
-        <h1 className="break-words text-3xl font-bold">{title}</h1>
+      <header className="flex items-center gap-3">
+        {logo && <Logo src={logo} className="h-16 max-w-24" />}
+        <div className="min-w-0">
+          <p className="text-base font-semibold text-soft">Live scores</p>
+          <h1 className="break-words text-3xl font-bold">{title}</h1>
+        </div>
       </header>
       {children}
     </main>
@@ -341,8 +356,9 @@ function RingNow({ ring, serverNow, lost }: { ring: PublicRing; serverNow: numbe
 
 function ScoreCard({ ringNumber, match, serverNow, connected }: { ringNumber: number; match: PublicCurrent; serverNow: number; connected: boolean }) {
   const shown = clockShown(match, serverNow);
+  const style = useLookStyle(match.divisionId);
   return (
-    <div className="rounded-xl border border-line bg-panel p-3">
+    <div className="rounded-xl border border-line bg-panel p-3" style={style}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h3 className="text-lg font-bold">Ring {ringNumber}</h3>
         <p className="min-w-0 truncate text-sm text-soft">{divisionAndStage(match.division, match.stage)}</p>
@@ -373,7 +389,7 @@ function ScoreCard({ ringNumber, match, serverNow, connected }: { ringNumber: nu
 
 function ScoreLine({ side, fighter, score }: { side: "red" | "blue"; fighter: PublicFighter; score: number }) {
   return (
-    <div className={`mt-2 flex items-center gap-3 rounded-lg px-3 py-2 ${side === "red" ? "bg-red" : "bg-blue"}`}>
+    <div className={`mt-2 flex items-center gap-3 rounded-lg px-3 py-2 ${side === "red" ? "corner-red" : "corner-blue"}`}>
       <p className="min-w-0 flex-1">
         <span className="block break-words text-lg font-bold leading-tight">{fighter.name}</span>
         {fighter.club && <span className="block break-words text-sm">{fighter.club}</span>}
@@ -383,12 +399,13 @@ function ScoreLine({ side, fighter, score }: { side: "red" | "blue"; fighter: Pu
   );
 }
 
-// "Red name against Blue name", each with a dot in their colour.
-function Pair({ match }: { match: { red: PublicFighter; blue: PublicFighter } }) {
+// "Red name against Blue name", each with a dot in their corner's colour.
+function Pair({ match }: { match: { red: PublicFighter; blue: PublicFighter; divisionId?: string } }) {
+  const style = useLookStyle(match.divisionId);
   return (
-    <span className="block break-words text-base font-semibold leading-snug">
-      <span className="ov-dot bg-red" />
-      {match.red.name} <span className="font-normal text-soft">against</span> <span className="ov-dot bg-blue" />
+    <span className="block break-words text-base font-semibold leading-snug" style={style}>
+      <span className="ov-dot dot-red" />
+      {match.red.name} <span className="font-normal text-soft">against</span> <span className="ov-dot dot-blue" />
       {match.blue.name}
     </span>
   );
@@ -432,6 +449,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 // One division: its placings once known, then its bracket, then its pool
 // tables. Folded away until tapped, so the page stays short.
 function DivisionCard({ division }: { division: PublicDivision }) {
+  const style = useLookStyle(division.id);
   const stage = division.placings
     ? division.final
       ? "Final placings"
@@ -442,7 +460,7 @@ function DivisionCard({ division }: { division: PublicDivision }) {
         ? "Pools under way"
         : "Not started";
   return (
-    <details className="rounded-xl border border-line bg-panel p-3" data-live-division={division.id}>
+    <details className="rounded-xl border border-line bg-panel p-3" data-live-division={division.id} style={style}>
       <summary className="min-h-12 cursor-pointer py-2">
         <span className="text-lg font-bold">{division.name}</span>
         <span className="block text-sm text-soft">
@@ -485,8 +503,9 @@ function DivisionCard({ division }: { division: PublicDivision }) {
 // the bracket, and their pool standing with their pool's table.
 function FighterInDivision({ item, fighterId }: { item: FighterDivision; fighterId: string }) {
   const picked = new Set([fighterId]);
+  const style = useLookStyle(item.id);
   return (
-    <section className="card flex flex-col gap-3" data-fighter-division={item.id}>
+    <section className="card flex flex-col gap-3" data-fighter-division={item.id} style={style}>
       <h2 className="text-2xl font-bold">{item.name}</h2>
       {item.placing && (
         <p className="text-lg">

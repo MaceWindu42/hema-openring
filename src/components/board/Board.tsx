@@ -8,8 +8,10 @@ import { useEffect, useState } from "react";
 import { NO_MORE_MATCHES, pairText, scoreboardOnDeck } from "@/lib/on-deck";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { WINNER_VIEW_MS, type BoardMatch, type BoardState, type FighterInfo, type LastResult } from "@/lib/ring-types";
+import { lookOr, lookStyle, type Look } from "@/lib/look";
 import { formatClock } from "@/lib/scoring/describe";
 import { FullScreenButton } from "../FullScreenButton";
+import { Logo } from "../Logo";
 
 const POLL_MS = 1000;
 // Show the "reconnecting" mark once the server has been silent this long.
@@ -121,7 +123,7 @@ export function Board({ ringNumber }: { ringNumber: number }) {
       <Frame>
         {marks}
         <Banner board={board} />
-        <WinnerView last={board.lastResult} />
+        <WinnerView last={board.lastResult} fallback={board.look} />
       </Frame>
     );
   }
@@ -156,9 +158,9 @@ export function Board({ ringNumber }: { ringNumber: number }) {
         <div className="flex flex-1 flex-col justify-center gap-[2vh] p-[2vw]">
           {board.lastResult && <ResultLine board={board} />}
           <p className="text-center text-[clamp(1.5rem,4vw,3.5rem)] font-bold text-accent">Up next</p>
-          <div className="grid grid-cols-2 gap-[2vw]">
-            <NextFighter side="red" fighter={board.current.red} />
-            <NextFighter side="blue" fighter={board.current.blue} />
+          <div className="grid grid-cols-2 gap-[2vw]" style={lookStyle(board.current.look)}>
+            <NextFighter side="red" corner={board.current.look.red.name} fighter={board.current.red} />
+            <NextFighter side="blue" corner={board.current.look.blue.name} fighter={board.current.blue} />
           </div>
           {call && (
             <p className="rounded-[1.5vw] bg-accent px-[2vw] py-[1vh] text-center text-[clamp(1.3rem,min(4vw,7vh),4rem)] font-black text-black" role="status">
@@ -198,10 +200,17 @@ function Frame({ children }: { children: React.ReactNode }) {
   );
 }
 
+// The line along the top: the logo (the division's, or the event's), the
+// ring, and the division or the event's name. It sits above the scores and
+// never over them. The logo is no taller than two lines of this text.
 function Banner({ board }: { board: BoardState }) {
+  const logo = board.current?.look.logo ?? board.look?.logo ?? null;
   return (
-    <div className="flex items-baseline justify-between gap-4 px-[2vw] pt-[1.2vh] text-[clamp(1rem,1.8vw,1.8rem)] text-soft">
-      <p className="font-bold text-white">Ring {board.ringNumber}</p>
+    <div className="flex items-center justify-between gap-4 px-[2vw] pt-[1.2vh] text-[clamp(1rem,1.8vw,1.8rem)] text-soft">
+      <div className="flex min-w-0 shrink-0 items-center gap-[1vw]">
+        {logo && <Logo src={logo} className="h-[clamp(1.6rem,min(4.5vw,6vh),4rem)] max-w-[14vw]" />}
+        <p className="font-bold text-white">Ring {board.ringNumber}</p>
+      </div>
       <p className="truncate pr-[14vw]">{board.current ? divisionAndStage(board.current.division, board.current.stage) : board.tournamentName}</p>
     </div>
   );
@@ -220,7 +229,7 @@ function ResultLine({ board }: { board: BoardState }) {
 
 // Who won, large and in their colour. A forfeit or a match stopped because
 // a fighter could not continue is stated plainly instead, with no fanfare.
-function WinnerView({ last }: { last: LastResult }) {
+function WinnerView({ last, fallback }: { last: LastResult; fallback: Look | undefined }) {
   const score = `${last.score.red} to ${last.score.blue}`;
   const plain = last.reason === "forfeit" || last.reason === "couldNotContinue" || last.winner === "doubleLoss";
   if (plain) {
@@ -246,7 +255,10 @@ function WinnerView({ last }: { last: LastResult }) {
   const own = last.winner === "red" ? last.score.red : last.score.blue;
   const other = last.winner === "red" ? last.score.blue : last.score.red;
   return (
-    <div className={`winner-in m-[2vw] flex flex-1 flex-col items-center justify-center gap-[2vh] rounded-[3vw] p-[3vw] text-center ${last.winner === "red" ? "bg-red" : "bg-blue"}`}>
+    <div
+      className={`winner-in m-[2vw] flex flex-1 flex-col items-center justify-center gap-[2vh] rounded-[3vw] p-[3vw] text-center ${last.winner === "red" ? "corner-red" : "corner-blue"}`}
+      style={lookStyle(lookOr(last.look ?? fallback))}
+    >
       <p className="text-[clamp(1.2rem,3vw,3rem)] font-bold uppercase tracking-widest">Winner</p>
       <p className="max-w-full break-words text-[clamp(2.5rem,min(11vw,22vh),11rem)] font-black leading-none">{winner.name}</p>
       <p className="max-w-full break-words text-[clamp(1.2rem,3vw,3rem)]">{winner.club}</p>
@@ -257,10 +269,10 @@ function WinnerView({ last }: { last: LastResult }) {
   );
 }
 
-function NextFighter({ side, fighter }: { side: "red" | "blue"; fighter: FighterInfo }) {
+function NextFighter({ side, corner, fighter }: { side: "red" | "blue"; corner: string; fighter: FighterInfo }) {
   return (
-    <div className={`flex min-w-0 flex-col items-center rounded-[2vw] p-[2vw] text-center ${side === "red" ? "bg-red" : "bg-blue"}`}>
-      <p className="text-[clamp(0.9rem,1.6vw,1.6rem)] font-bold uppercase tracking-widest">{side === "red" ? "Red" : "Blue"}</p>
+    <div className={`flex min-w-0 flex-col items-center rounded-[2vw] p-[2vw] text-center ${side === "red" ? "corner-red" : "corner-blue"}`}>
+      <p className="text-[clamp(0.9rem,1.6vw,1.6rem)] font-bold uppercase tracking-widest">{corner}</p>
       <p className="max-w-full break-words text-[clamp(1.6rem,5vw,5rem)] font-bold leading-tight">{fighter.name}</p>
       <p className="max-w-full break-words text-[clamp(1rem,2.2vw,2.2rem)]">{fighter.club}</p>
     </div>
@@ -280,9 +292,9 @@ function Scores({ match, serverNow, onDeck }: { match: BoardMatch; serverNow: nu
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[1.5vh] p-[1.5vw]">
-      <div className="grid min-h-0 flex-1 grid-cols-2 gap-[1.5vw]">
-        <ScorePanel side="red" fighter={match.red} score={match.score.red} penalties={match.penalties.red} />
-        <ScorePanel side="blue" fighter={match.blue} score={match.score.blue} penalties={match.penalties.blue} />
+      <div className="grid min-h-0 flex-1 grid-cols-2 gap-[1.5vw]" style={lookStyle(match.look)}>
+        <ScorePanel side="red" corner={match.look.red.name} fighter={match.red} score={match.score.red} penalties={match.penalties.red} />
+        <ScorePanel side="blue" corner={match.look.blue.name} fighter={match.blue} score={match.score.blue} penalties={match.penalties.blue} />
       </div>
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-[2vw] rounded-[1.5vw] border border-line bg-panel px-[2vw] py-[0.5vh]">
         <p className="text-[clamp(1rem,min(2vw,3.5vh),2rem)] text-soft">
@@ -326,19 +338,21 @@ function Scores({ match, serverNow, onDeck }: { match: BoardMatch; serverNow: nu
 
 function ScorePanel({
   side,
+  corner,
   fighter,
   score,
   penalties,
 }: {
   side: "red" | "blue";
+  corner: string;
   fighter: FighterInfo;
   score: number;
   penalties: { calls: number; lastLabel: string | null };
 }) {
   return (
-    <div className={`flex min-h-0 min-w-0 flex-col items-center justify-between overflow-hidden rounded-[2vw] p-[1.2vw] text-center ${side === "red" ? "bg-red" : "bg-blue"}`}>
+    <div className={`flex min-h-0 min-w-0 flex-col items-center justify-between overflow-hidden rounded-[2vw] p-[1.2vw] text-center ${side === "red" ? "corner-red" : "corner-blue"}`}>
       <div className="max-w-full">
-        <p className="text-[clamp(0.8rem,min(1.5vw,2.4vh),1.5rem)] font-bold uppercase tracking-widest">{side === "red" ? "Red" : "Blue"}</p>
+        <p className="text-[clamp(0.8rem,min(1.5vw,2.4vh),1.5rem)] font-bold uppercase tracking-widest">{corner}</p>
         <p className="max-w-full break-words text-[clamp(1.2rem,min(4.2vw,6.5vh),4.2rem)] font-bold leading-tight">{fighter.name}</p>
         <p className="max-w-full break-words text-[clamp(0.9rem,min(2vw,3.2vh),2rem)]">{fighter.club}</p>
       </div>

@@ -13,7 +13,8 @@ import { useCallback, useEffect, useState } from "react";
 import { callUpLines } from "@/lib/on-deck";
 import { noCallText, waitingForText, type Busy } from "@/lib/queue";
 import { divisionAndStage } from "@/lib/tournament/stage";
-import { describeFinish, describeScored, formatClock, pointsText, sideName } from "@/lib/scoring/describe";
+import { cornerNames, lookOr, lookStyle } from "@/lib/look";
+import { describeFinish, describeScored, formatClock, pointsText, sideName, type CornerNames } from "@/lib/scoring/describe";
 import type { RecordingLevel, RuleSet } from "@/lib/scoring/ruleset-schema";
 import {
   callEndsAt,
@@ -312,6 +313,10 @@ function MatchPanel({
   const limitMs = rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000;
   const shown = limitMs === null ? reading : Math.max(0, limitMs - reading);
   const names = { red: match.red.name, blue: match.blue.name };
+  // What this division calls its two corners, and their colours. A picture
+  // saved on this device by an older version has none: red and blue then.
+  const look = lookOr(match.look);
+  const corners = cornerNames(look);
   const [note, setNote] = useState("");
 
   // Only set when this screen is offline and was last told that one of
@@ -360,11 +365,12 @@ function MatchPanel({
   const canStartClock = !state.clock.running && !state.onHold && !call && !(limitMs !== null && reading >= limitMs);
 
   return (
-    <>
+    <div className="contents" style={lookStyle(look)}>
       {/* Scores and clock */}
       <section className="grid grid-cols-2 gap-3 md:grid-cols-[1fr_auto_1fr]">
         <FighterCard
           side="red"
+          corner={corners.red}
           name={match.red.name}
           club={match.red.club}
           score={state.score.red}
@@ -410,6 +416,7 @@ function MatchPanel({
         </div>
         <FighterCard
           side="blue"
+          corner={corners.blue}
           name={match.blue.name}
           club={match.blue.club}
           score={state.score.blue}
@@ -491,7 +498,7 @@ function MatchPanel({
           <>
             {state.finish && (
               <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent">
-                <p className="text-xl font-bold">{describeFinish(rules, state.finish, names)}</p>
+                <p className="text-xl font-bold">{describeFinish(rules, state.finish, names, corners)}</p>
                 <button type="button" className="btn btn-primary attention min-h-16 px-8 text-xl" onClick={() => setFlow({ step: "finish" })}>
                   Confirm result
                 </button>
@@ -503,7 +510,7 @@ function MatchPanel({
                 className="btn btn-red min-h-28 flex-col text-2xl md:min-h-36 md:text-3xl"
                 onClick={() => start({ step: "hit", side: "red", modifiers: [] })}
               >
-                Red scored
+                {corners.red} scored
                 <span className="text-base font-normal md:text-lg">{match.red.name}</span>
               </button>
               <button
@@ -511,7 +518,7 @@ function MatchPanel({
                 className="btn btn-blue min-h-28 flex-col text-2xl md:min-h-36 md:text-3xl"
                 onClick={() => start({ step: "hit", side: "blue", modifiers: [] })}
               >
-                Blue scored
+                {corners.blue} scored
                 <span className="text-base font-normal md:text-lg">{match.blue.name}</span>
               </button>
             </div>
@@ -566,7 +573,7 @@ function MatchPanel({
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 text-base text-soft">
               <p>
-                {state.last ? `Last: ${describeScored(rules, state.last)}` : "Nothing entered yet."}
+                {state.last ? `Last: ${describeScored(rules, state.last, corners)}` : "Nothing entered yet."}
                 {state.doubles > 0 ? ` Doubles so far: ${state.doubles}.` : ""}
               </p>
               <div className="flex flex-wrap items-center gap-3">
@@ -588,7 +595,7 @@ function MatchPanel({
 
         {flow.step === "hit" && (
           <Step
-            title={`${sideName(flow.side)} scored: ${level === "points" ? "how many points?" : level === "priority" ? "which call?" : "what was hit?"}`}
+            title={`${sideName(flow.side, corners)} scored: ${level === "points" ? "how many points?" : level === "priority" ? "which call?" : "what was hit?"}`}
             tone={flow.side}
             onCancel={() => setFlow(IDLE)}
           >
@@ -631,7 +638,7 @@ function MatchPanel({
 
         {flow.step === "detail" && (
           <Step
-            title={`${sideName(flow.draft.side)}: add the detail`}
+            title={`${sideName(flow.draft.side, corners)}: add the detail`}
             tone={flow.draft.side}
             onCancel={() => setFlow({ step: "preview", draft: flow.draft })}
             cancelLabel="Leave it out"
@@ -657,13 +664,13 @@ function MatchPanel({
             title={
               afterblowKind === "higher"
                 ? "Afterblow: whose hit was the higher priority?"
-                : `Afterblow by ${sideName(otherSide(flow.draft.side))}: what was it?`
+                : `Afterblow by ${sideName(otherSide(flow.draft.side), corners)}: what was it?`
             }
             tone={afterblowKind === "higher" ? undefined : otherSide(flow.draft.side)}
             onCancel={() => setFlow({ step: "preview", draft: flow.draft })}
           >
             {afterblowKind === "higher" ? (
-              <HigherChooser names={names} onPick={(higher) => setFlow({ step: "preview", draft: { ...flow.draft, afterblow: { higher } } })} />
+              <HigherChooser names={names} corners={corners} onPick={(higher) => setFlow({ step: "preview", draft: { ...flow.draft, afterblow: { higher } } })} />
             ) : (
               <HitChooser
                 rules={rules}
@@ -676,12 +683,12 @@ function MatchPanel({
         )}
 
         {flow.step === "double-red" && (
-          <Step title="Double: what was Red's hit?" tone="red" onCancel={() => setFlow(IDLE)}>
+          <Step title={`Double: what was ${corners.red}'s hit?`} tone="red" onCancel={() => setFlow(IDLE)}>
             <HitChooser rules={rules} level={level} answersOnly onPick={(red) => setFlow({ step: "double-blue", red })} />
           </Step>
         )}
         {flow.step === "double-blue" && (
-          <Step title="Double: what was Blue's hit?" tone="blue" onCancel={() => setFlow(IDLE)}>
+          <Step title={`Double: what was ${corners.blue}'s hit?`} tone="blue" onCancel={() => setFlow(IDLE)}>
             <HitChooser
               rules={rules}
               level={level}
@@ -692,13 +699,13 @@ function MatchPanel({
         )}
         {flow.step === "double-higher" && (
           <Step title="Double: whose hit was the higher priority?" onCancel={() => setFlow(IDLE)}>
-            <HigherChooser names={names} onPick={(higher) => setFlow({ step: "preview", draft: { kind: "double", higher } })} />
+            <HigherChooser names={names} corners={corners} onPick={(higher) => setFlow({ step: "preview", draft: { kind: "double", higher } })} />
           </Step>
         )}
 
         {flow.step === "ring-out" && (
           <Step title="Ring-out: who stepped out?" onCancel={() => setFlow(IDLE)}>
-            <SidePicker names={names} onPick={(side) => setFlow({ step: "preview", draft: { kind: "ring_out", side } })} />
+            <SidePicker names={names} corners={corners} onPick={(side) => setFlow({ step: "preview", draft: { kind: "ring_out", side } })} />
           </Step>
         )}
 
@@ -706,6 +713,7 @@ function MatchPanel({
           <Step title="Penalty: against which fighter?" onCancel={() => setFlow(IDLE)}>
             <SidePicker
               names={names}
+              corners={corners}
               onPick={(side) =>
                 setFlow(
                   rules.penalties.types.length === 1
@@ -717,7 +725,7 @@ function MatchPanel({
           </Step>
         )}
         {flow.step === "penalty-type" && (
-          <Step title={`Penalty against ${sideName(flow.side)}: which one?`} tone={flow.side} onCancel={() => setFlow(IDLE)}>
+          <Step title={`Penalty against ${sideName(flow.side, corners)}: which one?`} tone={flow.side} onCancel={() => setFlow(IDLE)}>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {rules.penalties.types.map((type) => (
                 <button
@@ -736,6 +744,7 @@ function MatchPanel({
         {flow.step === "preview" && (
           <Preview
             rules={rules}
+            corners={corners}
             entries={entries}
             draft={flow.draft}
             onConfirm={() => confirm(flow.draft)}
@@ -775,7 +784,7 @@ function MatchPanel({
               {state.clockSet && state.clockSet.id === state.undoableId
                 ? `Clock adjustment: back to ${formatClock(limitMs === null ? state.clockSet.fromMs : Math.max(0, limitMs - state.clockSet.fromMs))}`
                 : state.last
-                  ? describeScored(rules, state.last)
+                  ? describeScored(rules, state.last, corners)
                   : ""}
             </p>
             <p className="mt-2 text-lg text-soft">
@@ -796,9 +805,9 @@ function MatchPanel({
 
         {flow.step === "finish" && (
           <Step title="Confirm the result" onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
-            <p className="text-2xl font-bold">{describeFinish(rules, decideOutcome(rules, {}, state.score, state.finish), names)}</p>
+            <p className="text-2xl font-bold">{describeFinish(rules, decideOutcome(rules, {}, state.score, state.finish), names, corners)}</p>
             <p className="digits mt-2 text-xl">
-              Red {state.score.red}, Blue {state.score.blue}
+              {corners.red} {state.score.red}, {corners.blue} {state.score.blue}
             </p>
             {!state.finish && (
               <p className="notice notice-warn mt-3">
@@ -830,7 +839,7 @@ function MatchPanel({
         {flow.step === "forfeit" && (
           <Step title={`Give the match as a forfeit: ${names[flow.side]} did not appear`} tone={flow.side} onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
             <p className="text-2xl font-bold">
-              {names[otherSide(flow.side)]} ({sideName(otherSide(flow.side))}) will win by forfeit.
+              {names[otherSide(flow.side)]} ({sideName(otherSide(flow.side), corners)}) will win by forfeit.
             </p>
             <p className="mt-2 text-lg text-soft">
               Only do this when the referee has said so. The match is recorded as a forfeit with no score, and the next match
@@ -853,6 +862,7 @@ function MatchPanel({
           <Step title="Which fighter cannot continue?" onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
             <SidePicker
               names={names}
+              corners={corners}
               onPick={(side) => {
                 setNote("");
                 setFlow(rules.injury.winner === "refereeChooses" ? { step: "stop-winner", side } : { step: "stop-confirm", side });
@@ -864,11 +874,11 @@ function MatchPanel({
           <Step title="What result did the referee give?" onCancel={() => setFlow({ step: "stop-side" })} cancelLabel="Go back">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <button type="button" className="btn btn-red min-h-24 flex-col text-2xl" onClick={() => setFlow({ step: "stop-confirm", side: flow.side, winner: "red" })}>
-                Red wins
+                {corners.red} wins
                 <span className="text-base font-normal">{names.red}</span>
               </button>
               <button type="button" className="btn btn-blue min-h-24 flex-col text-2xl" onClick={() => setFlow({ step: "stop-confirm", side: flow.side, winner: "blue" })}>
-                Blue wins
+                {corners.blue} wins
                 <span className="text-base font-normal">{names.blue}</span>
               </button>
               <button type="button" className="btn min-h-24 text-2xl" onClick={() => setFlow({ step: "stop-confirm", side: flow.side, winner: "draw" })}>
@@ -884,10 +894,11 @@ function MatchPanel({
                 rules,
                 decideOutcome(rules, { ending: "couldNotContinue", side: flow.side, winner: flow.winner }, state.score, state.finish),
                 names,
+                corners,
               )}
             </p>
             <p className="digits mt-2 text-xl">
-              Red {state.score.red}, Blue {state.score.blue}
+              {corners.red} {state.score.red}, {corners.blue} {state.score.blue}
             </p>
             <label className="label mt-4" htmlFor="endNote">
               Private note for the organiser (optional)
@@ -920,7 +931,7 @@ function MatchPanel({
           </Step>
         )}
       </section>
-    </>
+    </div>
   );
 }
 
@@ -932,6 +943,7 @@ function isHoldStep(flow: Flow): boolean {
 
 function FighterCard({
   side,
+  corner,
   name,
   club,
   score,
@@ -939,6 +951,8 @@ function FighterCard({
   onNotHere,
 }: {
   side: Side;
+  // What the corner is called: "Red", "Gold".
+  corner: string;
   name: string;
   club: string;
   score: number;
@@ -946,14 +960,14 @@ function FighterCard({
   onNotHere?: () => void;
 }) {
   return (
-    <div className={`flex min-w-0 flex-col rounded-2xl p-3 md:p-4 ${side === "red" ? "bg-red" : "bg-blue"}`}>
-      <p className="text-sm font-bold uppercase tracking-wide">{sideName(side)}</p>
+    <div className={`flex min-w-0 flex-col rounded-2xl p-3 md:p-4 ${side === "red" ? "corner-red" : "corner-blue"}`}>
+      <p className="text-sm font-bold uppercase tracking-wide">{corner}</p>
       <p className="truncate text-xl font-bold md:text-2xl">{name}</p>
       <p className="truncate text-sm md:text-base">{club || " "}</p>
       <div className="mt-1 flex items-end justify-between gap-2">
         <p className="digits text-6xl font-bold leading-none md:text-7xl">{score}</p>
         {onNotHere && (
-          <button type="button" className="btn btn-small border-white bg-black/30" onClick={onNotHere}>
+          <button type="button" className="btn btn-small border-white bg-black/60" onClick={onNotHere}>
             Not here
           </button>
         )}
@@ -992,30 +1006,30 @@ function Step({
   );
 }
 
-function SidePicker({ names, onPick }: { names: { red: string; blue: string }; onPick: (side: Side) => void }) {
+function SidePicker({ names, corners, onPick }: { names: { red: string; blue: string }; corners: CornerNames; onPick: (side: Side) => void }) {
   return (
     <div className="grid grid-cols-2 gap-3">
       <button type="button" className="btn btn-red min-h-28 flex-col text-2xl" onClick={() => onPick("red")}>
-        Red
+        {corners.red}
         <span className="text-base font-normal">{names.red}</span>
       </button>
       <button type="button" className="btn btn-blue min-h-28 flex-col text-2xl" onClick={() => onPick("blue")}>
-        Blue
+        {corners.blue}
         <span className="text-base font-normal">{names.blue}</span>
       </button>
     </div>
   );
 }
 
-function HigherChooser({ names, onPick }: { names: { red: string; blue: string }; onPick: (higher: Higher) => void }) {
+function HigherChooser({ names, corners, onPick }: { names: { red: string; blue: string }; corners: CornerNames; onPick: (higher: Higher) => void }) {
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <button type="button" className="btn btn-red min-h-24 flex-col text-2xl" onClick={() => onPick("red")}>
-        Red&apos;s hit
+        {corners.red}&apos;s hit
         <span className="text-base font-normal">{names.red}</span>
       </button>
       <button type="button" className="btn btn-blue min-h-24 flex-col text-2xl" onClick={() => onPick("blue")}>
-        Blue&apos;s hit
+        {corners.blue}&apos;s hit
         <span className="text-base font-normal">{names.blue}</span>
       </button>
       <button type="button" className="btn min-h-24 text-2xl" onClick={() => onPick("equal")}>
@@ -1108,6 +1122,7 @@ function HitChooser({
 
 function Preview({
   rules,
+  corners,
   entries,
   draft,
   onConfirm,
@@ -1116,6 +1131,7 @@ function Preview({
   onAddDetail,
 }: {
   rules: RuleSet;
+  corners: CornerNames;
   entries: CurrentMatch["entries"];
   draft: Draft;
   onConfirm: () => void;
@@ -1139,9 +1155,9 @@ function Preview({
 
   return (
     <Step title="Check, then confirm" onCancel={onCancel}>
-      <p className="text-2xl font-bold md:text-3xl">{describeScored(rules, scored)}</p>
+      <p className="text-2xl font-bold md:text-3xl">{describeScored(rules, scored, corners)}</p>
       <p className="digits mt-2 text-xl text-soft">
-        Score will be Red {after.score.red}, Blue {after.score.blue}.
+        Score will be {corners.red} {after.score.red}, {corners.blue} {after.score.blue}.
       </p>
       <div className="mt-4 flex flex-wrap gap-3">
         <button type="button" className="btn btn-primary min-h-24 flex-1 px-10 text-3xl sm:min-w-72 sm:flex-none md:min-h-32" onClick={onConfirm}>

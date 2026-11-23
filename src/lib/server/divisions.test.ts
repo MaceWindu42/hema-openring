@@ -1098,8 +1098,10 @@ describe("the results file", () => {
 
   it("can be downloaded before anything has happened", async () => {
     const rows = parseCsv((await divisionResultsCsv(db, WOMENS)).text);
-    expect(rows[2]).toEqual(["Format", "Elimination only"]);
-    expect(rows[5]).toEqual(["Placings", "Not decided yet"]);
+    // The made-up women's division fights in black and white.
+    expect(rows[2]).toEqual(["Corners", "Black is the first corner (red in the data file), White the second (blue)"]);
+    expect(rows[3]).toEqual(["Format", "Elimination only"]);
+    expect(rows[6]).toEqual(["Placings", "Not decided yet"]);
   });
 });
 

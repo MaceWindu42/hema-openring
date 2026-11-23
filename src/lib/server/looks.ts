@@ -137,7 +137,9 @@ export async function setCorners(db: Db, target: LookTarget, input: Corners | nu
 // Logos
 // ---------------------------------------------------------------------------
 
-async function keepLogo(db: DbOrTx, bytes: Uint8Array, fileName: string): Promise<string> {
+// Keeps a checked logo in the data file and returns its id. The same
+// picture is kept once however often it is uploaded.
+export async function keepLogo(db: DbOrTx, bytes: Uint8Array, fileName: string): Promise<string> {
   const logo = checkLogo(bytes);
   await db.logo.upsert({
     where: { id: logo.id },

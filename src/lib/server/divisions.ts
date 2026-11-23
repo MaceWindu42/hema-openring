@@ -7,6 +7,7 @@
 // division page shows.
 import crypto from "node:crypto";
 import { describeFinish } from "@/lib/scoring/describe";
+import type { Look } from "@/lib/look";
 import { divisionLook, namesOf } from "./looks";
 import type { RuleSet } from "@/lib/scoring/ruleset-schema";
 import type { FinishReason, Side, Winner } from "@/lib/scoring/score";
@@ -793,6 +794,8 @@ export interface DivisionView {
   serverNow: number;
   organiser: string;
   tournamentName: string;
+  // The division's corner names, colours and logo (its own, or the event's).
+  look: Look;
   ringCount: number;
   id: string;
   name: string;
@@ -898,6 +901,7 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
     serverNow: now,
     organiser,
     tournamentName: tournament.name,
+    look: divisionLook(tournament, row),
     ringCount: tournament.ringCount,
     id: row.id,
     name: row.name,

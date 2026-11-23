@@ -652,7 +652,8 @@ describe("on deck, on the ring's scoreboard", () => {
     await start(1, "demo-match-1");
     const board = await loadBoardState(db, 1, NOW);
     expect(Object.keys(board?.onDeck ?? {}).sort()).toEqual(["blue", "division", "look", "red", "stage"]);
-    expect(board?.onDeck?.look).toEqual({ red: { name: "Red", colour: "#c8102e" }, blue: { name: "Blue", colour: "#1d5fd6" }, logo: null });
+    // The division's corners (the event's red and blue) and its own logo.
+    expect(board?.onDeck?.look).toEqual({ red: { name: "Red", colour: "#c8102e" }, blue: { name: "Blue", colour: "#1d5fd6" }, logo: expect.stringMatching(/^\/api\/logos\/[0-9a-f]{32}$/) });
     expect(Object.keys(board?.onDeck?.red ?? {}).sort()).toEqual(["club", "name"]);
   });
 

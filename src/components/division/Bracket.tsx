@@ -31,7 +31,7 @@ function SideRow({
 }) {
   return (
     <div className={`flex min-w-0 items-center gap-[0.4em] px-[0.5em] py-[0.12em] ${picked ? "bg-raised" : ""}`}>
-      <span className={`h-[0.7em] w-[0.28em] shrink-0 rounded-full ${side.fighter ? (colour === "red" ? "bg-red" : "bg-blue") : "bg-line"}`} aria-hidden="true" />
+      <span className={`h-[0.7em] w-[0.28em] shrink-0 rounded-full ${side.fighter ? (colour === "red" ? "dot-red" : "dot-blue") : "bg-line"}`} aria-hidden="true" />
       {side.seed !== null && <span className="digits w-[1.3em] shrink-0 text-right text-[0.7em] text-soft">{side.seed}</span>}
       <span className={`min-w-0 flex-1 truncate ${won ? "font-black" : side.fighter ? "font-semibold" : "italic text-soft"} ${lost ? "text-soft" : ""}`}>{sideText(side)}</span>
       {score !== null && <span className={`digits shrink-0 ${won ? "font-black text-accent" : "text-soft"}`}>{score}</span>}
