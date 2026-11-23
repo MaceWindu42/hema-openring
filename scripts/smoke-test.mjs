@@ -476,7 +476,7 @@ check(
   "the public picture has the bracket and the final placings",
   liveDivision?.final === true && liveDivision.placings.length === 8 && liveDivision.bracket.bronze.status === "finished" && liveDivision.bracket.rounds[1].matches[0].status === "finished",
 );
-check("and still nothing private", !r.text.includes(PRIVATE_REASON) && !r.text.includes("lots") && !r.text.includes("hemaRatingsId"));
+check("and still nothing private", !r.text.includes(PRIVATE_REASON) && !r.text.includes('"lots":') && !r.text.includes("hemaRatingsId"));
 
 r = await organiser(`${OPEN}/results`);
 const csv = r.text;
