@@ -37,7 +37,7 @@ describe("an overview screen's setting", () => {
   it("is everything until the desk sets one, and the screen is told when it checks in", async () => {
     expect((await me(overviewId)).device?.overviewView).toEqual(EVERYTHING);
     const message = await setOverviewView(db, overviewId, { show: "rings", rings: [2, 3] });
-    expect(message).toBe("Screen 7 will show: rings 2 and 3 only. It changes within a few seconds.");
+    expect(message).toBe("Screen 7 now shows: Rings 2 and 3 only. It changes within a few seconds.");
     expect((await me(overviewId)).device?.overviewView).toEqual({ show: "rings", rings: [2, 3] });
     const desk = await loadDeskData(db, "desk");
     expect(desk.devices.find((device) => device.id === overviewId)).toMatchObject({ overviewView: { show: "rings", rings: [2, 3] }, overviewText: "Rings 2 and 3 only" });

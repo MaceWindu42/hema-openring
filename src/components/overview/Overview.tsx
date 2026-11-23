@@ -14,6 +14,7 @@ import { APP_NAME } from "@/lib/app";
 import {
   announcementAt,
   announcementsAt,
+  bracketSections,
   buildPages,
   callShowing,
   clockLabel,
@@ -116,6 +117,9 @@ export function Overview() {
       ? null
       : describeOverviewView(view, {
           divisions: [...state.divisions.map((item) => ({ id: item.id, name: item.name })), ...state.finished.map((item) => ({ id: item.divisionId, name: item.division }))],
+          sections: state.divisions.flatMap((item) =>
+            item.bracket ? bracketSections(item.bracket).map((section) => ({ divisionId: item.id, key: section.key, label: section.label ?? "the whole bracket" })) : [],
+          ),
         });
 
   return (

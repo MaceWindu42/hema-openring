@@ -398,6 +398,12 @@ function byPriority(
   return { red: winner === "red" ? higherPoints : 0, blue: winner === "blue" ? higherPoints : 0 };
 }
 
+// The rule set's sudden death settings. A rule set saved on a scorekeeper
+// device by an older version of the app has none: no sudden death then.
+export function suddenDeathRules(rules: RuleSet): RuleSet["suddenDeath"] {
+  return rules.suddenDeath ?? { mode: "none", doublesLimit: null, timeLimitSeconds: null };
+}
+
 export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]): MatchState {
   const problems: string[] = [];
   const modifiers = new Map(rules.modifiers.map((m) => [m.id, m]));
@@ -463,7 +469,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
   // Sudden death, and who won it, once it has begun.
   let suddenDeath: SuddenDeathState | null = null;
   let suddenDeathWinner: Side | null = null;
-  const suddenDeathSeconds = rules.suddenDeath.timeLimitSeconds;
+  const suddenDeathSeconds = suddenDeathRules(rules).timeLimitSeconds;
 
   const change = (side: Side, amount: number): number => {
     const before = score[side];
@@ -640,7 +646,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
             suddenDeath.doubles += 1;
             wanted.red = 0;
             wanted.blue = 0;
-            const cap = rules.suddenDeath.doublesLimit;
+            const cap = suddenDeathRules(rules).doublesLimit;
             if (deciding && cap !== null && suddenDeath.doubles >= cap) suddenDeath.exhausted = "doubles";
           } else if (entry.kind === "hit") {
             const hit = resolveRecorded(rules, entry);
@@ -837,7 +843,7 @@ export function suddenDeathProblem(
   if (state.score.red !== state.score.blue) return "The scores are not level, so there is no sudden death.";
   if (match.fromTheStart) return null;
   if (!match.needsWinner) return "Only a match that needs a winner goes to sudden death. This one may end level.";
-  if (rules.suddenDeath.mode !== "suddenDeath") return "This match's rule set has no sudden death.";
+  if (suddenDeathRules(rules).mode !== "suddenDeath") return "This match's rule set has no sudden death.";
   if (state.finish && state.finish.winner !== "draw") return "The match is already over under the rules.";
   if (!state.timeUp) return "Sudden death only starts when time has run out with the scores level.";
   return null;

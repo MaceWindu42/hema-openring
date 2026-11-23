@@ -25,6 +25,7 @@ import {
   previewEntry,
   resolveRecorded,
   suddenDeathProblem,
+  suddenDeathRules,
   type Recorded,
   type ScoringEntry,
   type Side,
@@ -401,9 +402,9 @@ function MatchPanel({
                 ? "Medical hold"
                 : state.phase === "overtime"
                   ? "Overtime"
-                  : state.phase === "suddenDeath"
+                  : state.phase === "suddenDeath" || state.suddenDeath
                     ? state.suddenDeath && limitMs === null
-                      ? "Sudden death: time in it"
+                      ? "Sudden death, time so far"
                       : "Sudden death"
                     : state.timeUp
                       ? "Time is up"
@@ -539,7 +540,7 @@ function MatchPanel({
               <p className="notice border-accent text-xl font-bold" role="status" data-sudden-death>
                 Sudden death: the first clean exchange wins.
                 {state.suddenDeath && state.suddenDeath.doubles > 0
-                  ? ` Doubles in sudden death: ${state.suddenDeath.doubles}${rules.suddenDeath.doublesLimit !== null ? ` of ${rules.suddenDeath.doublesLimit}` : ""}.`
+                  ? ` Doubles in sudden death: ${state.suddenDeath.doubles}${suddenDeathRules(rules).doublesLimit !== null ? ` of ${suddenDeathRules(rules).doublesLimit}` : ""}.`
                   : ""}
               </p>
             )}
@@ -1234,7 +1235,7 @@ function Preview({
   onAddDetail: (draft: HitDraft) => void;
 }) {
   const candidate = { ...draft, id: "preview", clockMs: 0 } as ScoringEntry;
-  const { after, scored } = previewEntry(rules, entries, candidate);
+  const { before, after, scored } = previewEntry(rules, entries, candidate);
   const hit = draft.kind === "hit" ? resolveRecorded(rules, draft) : null;
   const canAfterblow = draft.kind === "hit" && rules.afterblow.mode !== "none" && Boolean(hit?.afterblow);
   // A quicker call can have its detail added when wanted. It is never needed.
@@ -1253,6 +1254,12 @@ function Preview({
       <p className="digits mt-2 text-xl text-soft">
         Score will be {corners.red} {after.score.red}, {corners.blue} {after.score.blue}.
       </p>
+      {after.suddenDeath && !before.finish && after.finish && (
+        <p className="mt-2 text-xl font-bold text-accent">This ends sudden death: {describeFinish(rules, after.finish, undefined, corners)}.</p>
+      )}
+      {after.suddenDeath && !before.finish && !after.finish && (scored.entry.kind === "double" || (scored.entry.kind === "hit" && scored.entry.afterblow)) && (
+        <p className="mt-2 text-xl font-bold">In sudden death this scores nothing and the match goes on.</p>
+      )}
       <div className="mt-4 flex flex-wrap gap-3">
         <button type="button" className="btn btn-primary min-h-24 flex-1 px-10 text-3xl sm:min-w-72 sm:flex-none md:min-h-32" onClick={onConfirm}>
           Confirm

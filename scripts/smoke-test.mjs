@@ -6,8 +6,11 @@
 // because its fighter is busy, the overview and live page data, a final call
 // for a missing fighter, and moving matches from the desk. Then a whole
 // division: pools drawn, scored, who advances confirmed, and a bracket played
-// to the final and the placings. Then the look: corner names and colours,
-// a logo, and a saved look put on a division.
+// to the final and the placings, with the bracket shared by rings 2 and 3
+// and a semi-final level at time that goes to sudden death. Then an
+// overview screen told from the desk what to show, and a scorecard in the
+// public data. Then the look: corner names and colours, a logo, and a saved
+// look put on a division.
 //
 // Run it only against a freshly started server with an EMPTY data folder:
 // it sets the event up and then changes the event code. Never point it at a
@@ -393,30 +396,73 @@ check("the desk shows who advances, in seeding order, before anything is made", 
 check("and how the cut was made", advance.cutNotes.length === 1 && /goes through ahead of/.test(advance.cutNotes[0]), advance.cutNotes[0]);
 
 r = await deviceTwo("/api/device/claim", { role: "ring", ringNumber: 3, keepOthers: true });
-r = await organiser(OPEN, { action: "confirmAdvance", ringNumber: 3, expect: advance.expect });
-check("confirming makes the bracket on the chosen ring", r.status === 200 && r.json.view.advanced === true && r.json.view.bracket.rounds.length === 2, r.json.message ?? r.json.error);
+r = await organiser(OPEN, { action: "setBracketRings", rings: [2, 3], closingRing: 3 });
+check(
+  "the bracket can be shared by two rings, with a ring for its closing matches",
+  r.status === 200 && JSON.stringify(r.json.view.bracketRings) === JSON.stringify({ rings: [2, 3], closingRing: 3 }) && /Rings 2 and 3 share the early rounds/.test(r.json.message ?? ""),
+  r.json.message ?? r.json.error,
+);
+r = await organiser(OPEN, { action: "confirmAdvance", expect: advance.expect });
+check("confirming makes the bracket on the chosen rings", r.status === 200 && r.json.view.advanced === true && r.json.view.bracket.rounds.length === 2, r.json.message ?? r.json.error);
 
-// Plays one bracket match at ring 3: red wins on a 7 point lead.
-async function playBracketMatch(matchId) {
+// Plays one bracket match at its ring: red wins on a 7 point lead.
+async function playBracketMatch(matchId, ringNumber) {
   const b = on(matchId);
   const entries = [b("clock_start"), b("hit", { side: "red", categoryId: "high", clockMs: 2000 }), b("hit", { side: "red", categoryId: "high", clockMs: 4000 }), b("hit", { side: "red", categoryId: "high", clockMs: 6000 }), b("result", { clockMs: 6000 })];
-  const started = await deviceTwo("/api/rings/3/exchanges", { sentAt: now, entries: entries.slice(0, 2) });
-  const board = await stranger("/api/rings/3/board");
-  const rest = await deviceTwo("/api/rings/3/exchanges", { sentAt: now, entries: entries.slice(2) });
+  const started = await deviceTwo(`/api/rings/${ringNumber}/exchanges`, { sentAt: now, entries: entries.slice(0, 2) });
+  const board = await stranger(`/api/rings/${ringNumber}/board`);
+  const rest = await deviceTwo(`/api/rings/${ringNumber}/exchanges`, { sentAt: now, entries: entries.slice(2) });
   return { ok: [...started.json.results, ...rest.json.results].every((v) => v.status === "accepted"), board: board.json };
 }
 const unfinished = async () => (await organiser(OPEN)).json.matches.filter((match) => match.status !== "finished" && !match.stage.startsWith("Pool"));
 
 let semis = await unfinished();
 check("the two semi-finals are waiting", semis.length === 2 && semis.every((match) => match.stage === "Semi-final"), semis.map((match) => match.stage).join(","));
+check("one semi-final is on ring 2 and the other on ring 3", semis.map((match) => match.ringNumber).sort().join(",") === "2,3", semis.map((match) => match.ringNumber).join(","));
 r = await deviceTwo("/api/rings/3/score");
-check("the scorekeeper sees them as semi-finals, needing a winner", r.json.matches.filter((match) => match.stage === "Semi-final" && match.needsWinner === true).length === 2);
-let played = await playBracketMatch(semis[0].id);
-check("while a bracket match is on, the scoreboard names it and the pair on deck", played.ok && played.board.current.stage === "Semi-final" && played.board.onDeck !== null && played.board.queued > 0, `${played.board.current?.stage} / ${JSON.stringify(played.board.onDeck)}`);
-played = await playBracketMatch(semis[1].id);
+check("the scorekeeper sees a semi-final, needing a winner", r.json.matches.some((match) => match.stage === "Semi-final" && match.needsWinner === true));
+
+// The semi-final on ring 2 is level when time runs out: sudden death.
+const levelSemi = semis.find((match) => match.ringNumber === 2);
+const s = on(levelSemi.id);
+r = await deviceTwo("/api/rings/2/exchanges", {
+  sentAt: now,
+  entries: [s("clock_start"), s("hit", { side: "red", categoryId: "low", clockMs: 10000 }), s("hit", { side: "blue", categoryId: "low", clockMs: 20000 }), s("clock_stop", { clockMs: 120000 })],
+});
+check("a semi-final can end level at time", r.json.results.every((v) => v.status === "accepted"));
+const suddenDeath = s("sudden_death_start", { clockMs: 120000 });
+r = await deviceTwo("/api/rings/2/exchanges", { sentAt: now, entries: [suddenDeath] });
+check("the scorekeeper sends it to sudden death", r.json.results[0].status === "accepted", JSON.stringify(r.json.results));
+r = await deviceTwo("/api/rings/2/exchanges", { sentAt: now, entries: [suddenDeath] });
+check("the same sudden death entry sent again counts once", r.json.results[0].status === "duplicate", JSON.stringify(r.json.results));
+r = await stranger("/api/rings/2/board");
+check("the scoreboard shows sudden death, with no time limit", r.json.current?.phase === "suddenDeath" && r.json.current.timeLimitMs === null && r.json.current.suddenDeathFromMs === 120000, JSON.stringify(r.json.current?.phase));
+r = await deviceTwo("/api/rings/2/exchanges", {
+  sentAt: now,
+  entries: [s("clock_start", { clockMs: 120000 }), s("double", { higher: "red", clockMs: 125000 }), s("hit", { side: "blue", categoryId: "high", clockMs: 131000 })],
+});
+r = await stranger("/api/rings/2/board");
+check("a double does not end it, the first clean hit does", r.json.current?.finishText === `${levelSemi.blue} (Blue) wins in sudden death`, r.json.current?.finishText);
+r = await deviceTwo("/api/rings/2/exchanges", { sentAt: now, entries: [s("clock_stop", { clockMs: 131000 }), s("result", { clockMs: 131000 })] });
+check("and the result is confirmed the usual way", r.json.results.every((v) => v.status === "accepted"));
+
+let played = await playBracketMatch(semis.find((match) => match.ringNumber === 3).id, 3);
+check("while a bracket match is on, the scoreboard names it", played.ok && played.board.current.stage === "Semi-final", `${played.board.current?.stage}`);
 const closing = await unfinished();
 check("when both semi-finals are confirmed the bronze match and the final are made by themselves", played.ok && closing.map((match) => match.stage).sort().join(",") === "Bronze match,Final", closing.map((match) => match.stage).join(","));
-for (const match of closing) await playBracketMatch(match.id);
+check("on the ring for the closing matches", closing.every((match) => match.ringNumber === 3), closing.map((match) => match.ringNumber).join(","));
+for (const match of closing) await playBracketMatch(match.id, 3);
+
+r = await stranger("/api/live");
+const suddenResult = r.json.finished.find((result) => result.id === levelSemi.id);
+check("the public picture has the sudden death result for the scorecard", suddenResult?.reason === "suddenDeath" && suddenResult.stage === "Semi-final" && suddenResult.winner === "blue" && r.json.scorecardSeconds === 8, JSON.stringify(suddenResult?.reason));
+r = await stranger(`/api/live/match/${levelSemi.id}`);
+check(
+  "a phone can open its scorecard, with every exchange in order and sudden death in it",
+  r.status === 200 && r.json.ending === "Sudden death" && r.json.exchanges.map((item) => item.text).includes("Level at time: sudden death") && r.json.exchanges.length === 5,
+  JSON.stringify(r.json.exchanges?.map((item) => item.text)),
+);
+check("and nothing private", !r.text.includes(PRIVATE_REASON) && !r.text.includes("note"));
 
 r = await organiser(OPEN);
 check("the placings are worked out, provisional until marked final", r.json.placings?.length === 8 && r.json.final === false && r.json.placings[0].place === 1, JSON.stringify(r.json.placings?.slice(0, 3).map((item) => item.fighter.name)));
@@ -441,6 +487,29 @@ r = await stranger(`${OPEN}/results`);
 check("the results file needs the organiser sign-in", r.status === 401);
 r = await organiser("/desk/division/demo-division");
 check("the division page opens for the organiser", r.status === 200 && r.text.includes("<html"), `${r.status}`);
+
+// ---------------------------------------------------------------------------
+// An overview screen told what to show
+// ---------------------------------------------------------------------------
+
+const tv = jar();
+r = await tv("/api/device/register", { code: "E2E777" });
+r = await tv("/api/device/claim", { role: "overview" });
+r = await tv("/api/device/me");
+check("an overview screen shows everything until it is told otherwise", r.json.device?.role === "overview" && r.json.device.overviewView?.show === "everything", JSON.stringify(r.json.device?.overviewView));
+const tvId = r.json.device.id;
+r = await organiser("/api/desk");
+check("the desk lists it with what it shows", r.json.devices.some((item) => item.id === tvId && item.overviewText === "Everything, in turn"));
+r = await organiser("/api/desk", { action: "setOverviewView", deviceId: tvId, view: { show: "rings", rings: [2, 3] } });
+check("the desk tells it to show rings 2 and 3 only", r.status === 200 && /Rings 2 and 3 only/.test(r.json.message ?? ""), r.json.message ?? r.json.error);
+r = await tv("/api/device/me");
+check("and the screen is told when it next checks in", JSON.stringify(r.json.device?.overviewView) === JSON.stringify({ show: "rings", rings: [2, 3] }));
+r = await organiser("/api/desk", { action: "setOverviewView", deviceId: tvId, view: { show: "section", divisionId: "demo-division", section: "whole" } });
+r = await tv("/api/device/me");
+check("or to show one part of a bracket all the time", r.json.device?.overviewView?.show === "section", JSON.stringify(r.json.device?.overviewView));
+r = await organiser("/api/desk", { action: "updateSettings", scorecardSeconds: 10 });
+r = await stranger("/api/live");
+check("the scorecard time is a setting on the desk", r.json.scorecardSeconds === 10, `${r.json.scorecardSeconds}`);
 
 // ---------------------------------------------------------------------------
 // Colours and logos

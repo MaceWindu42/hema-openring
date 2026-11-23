@@ -42,6 +42,16 @@ describe("the setting", () => {
     expect(parsed.ok && parsed.ruleSet.suddenDeath).toEqual({ mode: "none", doublesLimit: null, timeLimitSeconds: null });
   });
 
+  it("is off for a rule set a scorekeeper device saved under an older version, which has no such setting at all", () => {
+    const { suddenDeath: _removed, ...saved } = RULES;
+    void _removed;
+    const older = saved as RuleSet;
+    const state = computeMatchState(older, levelAtTime());
+    expect(state.finish).toEqual({ reason: "time", winner: "draw" });
+    expect(suddenDeathProblem(older, state, BRACKET)).toMatch(/no sudden death/);
+    expect(computeMatchState(older, [...levelAtTime(), double(121_000)]).doubles).toBe(1);
+  });
+
   it("refuses sudden death with no time limit to run out", () => {
     const parsed = parseRuleSet({ ...RULES, end: { ...RULES.end, timeLimitSeconds: null } });
     expect(parsed.ok).toBe(false);

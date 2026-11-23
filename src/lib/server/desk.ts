@@ -492,7 +492,11 @@ export async function setOverviewView(db: Db, deviceId: string, view: OverviewVi
     if (found !== new Set(ids).size) throw new HttpError(400, "That division is no longer there.");
   }
   await db.device.update({ where: { id: deviceId }, data: { overviewView: writeOverviewView(view) } });
-  return `${device.label} will show: ${describeOverviewView(view, { divisions: await db.event.findMany({ select: { id: true, name: true } }) }).toLowerCase()}. It changes within a few seconds.`;
+  const sections = (await loadPublicDivisions(db)).flatMap((division) =>
+    division.bracket ? bracketSections(division.bracket).map((section) => ({ divisionId: division.id, key: section.key, label: section.label ?? "the whole bracket" })) : [],
+  );
+  const text = describeOverviewView(view, { divisions: await db.event.findMany({ select: { id: true, name: true } }), sections });
+  return `${device.label} now shows: ${text}. It changes within a few seconds.`;
 }
 
 export async function removeDevice(db: Db, deviceId: string): Promise<void> {

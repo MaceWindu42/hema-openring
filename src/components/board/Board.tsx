@@ -295,14 +295,14 @@ function Scores({ match, serverNow, onDeck }: { match: BoardMatch; serverNow: nu
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[1.5vh] p-[1.5vw]">
       {suddenDeath && (
-        <p className="attention rounded-[1.5vw] bg-accent px-[2vw] py-[0.6vh] text-center text-[clamp(1.6rem,min(5vw,8vh),5rem)] font-black uppercase leading-tight tracking-wider text-black" data-sudden-death>
-          Sudden death
-          <span className="block text-[clamp(0.9rem,min(2vw,3.2vh),2rem)] font-bold normal-case tracking-normal">The first clean hit wins</span>
+        <p className="attention rounded-[1.5vw] bg-accent px-[2vw] py-[0.4vh] text-center text-black" data-sudden-death>
+          <span className="text-[clamp(1.4rem,min(4.4vw,7vh),4.6rem)] font-black uppercase leading-tight tracking-wider">Sudden death</span>
+          <span className="ml-[1.5vw] text-[clamp(0.9rem,min(2.2vw,3.6vh),2.4rem)] font-bold">The first clean hit wins</span>
         </p>
       )}
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-[1.5vw]" style={lookStyle(match.look)}>
-        <ScorePanel side="red" corner={match.look.red.name} fighter={match.red} score={match.score.red} penalties={match.penalties.red} />
-        <ScorePanel side="blue" corner={match.look.blue.name} fighter={match.blue} score={match.score.blue} penalties={match.penalties.blue} />
+        <ScorePanel side="red" corner={match.look.red.name} fighter={match.red} score={match.score.red} penalties={match.penalties.red} compact={suddenDeath} />
+        <ScorePanel side="blue" corner={match.look.blue.name} fighter={match.blue} score={match.score.blue} penalties={match.penalties.blue} compact={suddenDeath} />
       </div>
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-[2vw] rounded-[1.5vw] border border-line bg-panel px-[2vw] py-[0.5vh]">
         <p className="text-[clamp(1rem,min(2vw,3.5vh),2rem)] text-soft">
@@ -350,12 +350,15 @@ function ScorePanel({
   fighter,
   score,
   penalties,
+  compact = false,
 }: {
   side: "red" | "blue";
   corner: string;
   fighter: FighterInfo;
   score: number;
   penalties: { calls: number; lastLabel: string | null };
+  // Smaller digits, to leave room for the sudden death banner.
+  compact?: boolean;
 }) {
   return (
     <div className={`flex min-h-0 min-w-0 flex-col items-center justify-between overflow-hidden rounded-[2vw] p-[1.2vw] text-center ${side === "red" ? "corner-red" : "corner-blue"}`}>
@@ -364,7 +367,7 @@ function ScorePanel({
         <p className="max-w-full break-words text-[clamp(1.2rem,min(4.2vw,6.5vh),4.2rem)] font-bold leading-tight">{fighter.name}</p>
         <p className="max-w-full break-words text-[clamp(0.9rem,min(2vw,3.2vh),2rem)]">{fighter.club}</p>
       </div>
-      <p className="digits text-[clamp(4rem,min(24vw,30vh),24rem)] font-black leading-[0.9]">{score}</p>
+      <p className={`digits font-black leading-[0.9] ${compact ? "text-[clamp(3.5rem,min(20vw,22vh),20rem)]" : "text-[clamp(4rem,min(24vw,30vh),24rem)]"}`}>{score}</p>
       <p className="min-h-[1.4em] text-[clamp(0.9rem,min(1.9vw,3vh),1.9rem)]">
         {penalties.calls > 0 ? `Penalties: ${penalties.calls} (${penalties.lastLabel ?? ""})` : " "}
       </p>
