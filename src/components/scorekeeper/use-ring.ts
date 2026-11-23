@@ -237,7 +237,7 @@ export function useRing(ringNumber: number) {
     const queue = queueRef.current;
     const current = viewRef.current.current;
     if (!queue || !current) return false;
-    const clockMs = entry.clockMs ?? clockReadingMs(current.state.clock, Date.now(), current.rules);
+    const clockMs = entry.clockMs ?? clockReadingMs(current.state.clock, Date.now(), current.state.clockLimitMs);
     const wire = {
       ...entry,
       id: newEntryId(),

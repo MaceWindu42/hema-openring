@@ -22,9 +22,13 @@ export interface SnapshotMatch {
   // Null for a match added by hand. A picture saved on a device by an older
   // version does not have this.
   stage?: string | null;
-  // True for a bracket match, which cannot end level: somebody has to go
-  // through to the next round.
+  // True for a bracket or tie-break match, which cannot end level:
+  // somebody has to go through to the next round.
   needsWinner?: boolean;
+  // True for a tie-break match the organiser made a sudden death match: the
+  // scorekeeper starts it in sudden death. Missing from a picture saved on a
+  // device by an older version.
+  suddenDeathOnly?: boolean;
   ruleSetId: string;
   // How much of each hit the scorekeeper records in this match's division.
   recording: RecordingLevel;
@@ -111,7 +115,12 @@ export interface BoardMatch {
   doubles: number;
   penalties: { red: { calls: number; lastLabel: string | null }; blue: { calls: number; lastLabel: string | null } };
   clock: { running: boolean; elapsedMs: number; anchorAt: number | null };
+  // The reading the clock stops at: the time limit, or in sudden death its
+  // own limit. Null when there is none.
   timeLimitMs: number | null;
+  // The clock reading when sudden death began, or null outside it. With no
+  // limit, the clock then shows the time spent in sudden death.
+  suddenDeathFromMs: number | null;
   lastExchange: string | null;
   // A short line to show for a few seconds after the clock was adjusted,
   // such as "Clock set to 1:12", with the server time it should go away.

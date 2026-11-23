@@ -668,6 +668,8 @@ function PoolsCard({
 // ---------------------------------------------------------------------------
 
 function TieButtons({ view, act, busy }: CardProps) {
+  // Tie-break matches are sudden death unless the organiser says otherwise.
+  const [suddenDeath, setSuddenDeath] = useState(true);
   const lots = (
     <button
       key="lots"
@@ -680,13 +682,23 @@ function TieButtons({ view, act, busy }: CardProps) {
     </button>
   );
   const matches = (
-    <button key="matches" type="button" className={`btn ${view.lastResort === "tieBreakMatch" ? "btn-primary" : ""}`} disabled={busy} onClick={() => act({ action: "addTieBreaks" })}>
+    <button
+      key="matches"
+      type="button"
+      className={`btn ${view.lastResort === "tieBreakMatch" ? "btn-primary" : ""}`}
+      disabled={busy}
+      onClick={() => act({ action: "addTieBreaks", suddenDeath })}
+    >
       Add tie-break matches
     </button>
   );
   return (
     <>
       <div className="mt-3 flex flex-wrap gap-3">{view.lastResort === "lots" ? [lots, matches] : [matches, lots]}</div>
+      <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3 text-base">
+        <input type="checkbox" className="h-6 w-6 accent-[var(--color-accent)]" checked={suddenDeath} onChange={(event) => setSuddenDeath(event.target.checked)} />
+        <span>Tie-break matches are sudden death: the first clean exchange wins. Untick for full matches.</span>
+      </label>
       <p className="hint">
         This rule set&apos;s last resort is {view.lastResort === "lots" ? "drawing lots" : "a tie-break match"}. The other is offered in case it is needed.
         Whichever is used is written on the pool table.

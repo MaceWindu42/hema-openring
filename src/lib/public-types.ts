@@ -38,7 +38,11 @@ export interface PublicCurrent extends PublicMatchBase {
   score: Points;
   // "anchorAt" is on the server's clock.
   clock: { running: boolean; elapsedMs: number; anchorAt: number | null };
+  // The reading the clock stops at: the time limit, or in sudden death its
+  // own limit. Null when there is none.
   timeLimitMs: number | null;
+  // The clock reading when sudden death began, or null outside it.
+  suddenDeathFromMs: number | null;
   phase: "regular" | "overtime" | "suddenDeath";
   // True while the match is paused for a medical hold.
   onHold: boolean;

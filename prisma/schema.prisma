@@ -22,6 +22,9 @@ model Tournament {
   ringCount           Int      @default(1)
   // How long each page of the overview screen stays up, in seconds.
   overviewPageSeconds Int      @default(12)
+  // How long an overview screen shows a match's scorecard when its result
+  // is confirmed, in seconds. 0 means scorecards are off.
+  scorecardSeconds    Int      @default(8)
   // The look of the event: what the two corners are called and their
   // colours on every screen. The scoring record always says "red" and
   // "blue" for the two sides: only what the screens show changes.
@@ -79,33 +82,46 @@ model RuleSet {
 // added later with their own tables beside Match, sharing Event, Entry,
 // Fighter, Ring and RuleSet.
 model Event {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   tournamentId   String
-  kind           String   @default("match")
+  kind           String    @default("match")
   name           String
   ruleSetId      String
   // How much of each hit the scorekeeper records in this division: "points",
   // "priority" (the scoring category) or "detail" (the target). It starts as
   // the rule set's own choice and can be changed per division. It does not
   // change what a hit scores.
-  recordingLevel String   @default("priority")
+  recordingLevel String    @default("priority")
   // The shape of the division: "poolsOnly", "poolsThenElimination" or
   // "eliminationOnly" (see src/lib/tournament/formats.ts). Plain text, so
   // that double elimination and Swiss can be added later as further values.
-  format         String   @default("poolsThenElimination")
+  format         String    @default("poolsThenElimination")
   // Whether the two beaten semi-finalists fight for third place.
-  bronzeMatch    Boolean  @default(true)
+  bronzeMatch    Boolean   @default(true)
   // Who goes from the pools to the bracket: "overall" (the best
   // advanceCount across every pool) or "perPool" (the best advanceCount
   // from each pool).
-  advanceMode    String   @default("overall")
-  advanceCount   Int      @default(8)
+  advanceMode    String    @default("overall")
+  advanceCount   Int       @default(8)
   // The draw number of the pool draw that was accepted (or, with no pools,
   // of the random part of the bracket seeding). The same people and the
   // same number always give the same draw.
   drawSeed       Int?
-  // The ring new bracket matches are put on.
+  // The ring for the bracket's closing matches: those that join two rings'
+  // parts of the bracket, the final and the bronze match. When
+  // "bracketRings" is empty it is the ring for the whole bracket.
   bracketRing    Int?
+  // The rings the bracket's early rounds are spread over, top part of the
+  // bracket first, as ring numbers with commas between ("1,2,3"). Empty
+  // means one ring: "bracketRing".
+  bracketRings   String    @default("")
+  // The organiser's switches for the draw. Both are best effort and never
+  // stop a draw. Changing one only affects the next draw or bracket.
+  //   spreadClubs     spread clubmates across the pools where possible
+  //   separatePools   keep people from the same pool apart in the bracket's
+  //                   first round where the seeding allows
+  spreadClubs    Boolean   @default(true)
+  separatePools  Boolean   @default(true)
   // When the organiser confirmed who advances and the bracket was made.
   advancedAt     DateTime?
   // What the organiser was shown when confirming: how ties at the cut
@@ -122,8 +138,8 @@ model Event {
   blueColour     String?
   // The division's own logo, or null to use the event's.
   logoId         String?
-  isDemo         Boolean  @default(false)
-  createdAt      DateTime @default(now())
+  isDemo         Boolean   @default(false)
+  createdAt      DateTime  @default(now())
 
   tournament Tournament @relation(fields: [tournamentId], references: [id])
   ruleSet    RuleSet    @relation(fields: [ruleSetId], references: [id])
@@ -161,14 +177,14 @@ model Person {
 
 // A person entered in a division: one row per person per division.
 model Entry {
-  id        String   @id @default(cuid())
-  eventId   String
-  personId  String
+  id           String   @id @default(cuid())
+  eventId      String
+  personId     String
   // The tier or skill band within the division, when the event uses them.
-  tier      String?
+  tier         String?
   // "entered" or "withdrawn". A withdrawal keeps the row, so the record
   // shows the person was once entered.
-  status    String   @default("entered")
+  status       String   @default("entered")
   // A seed number for this division, when the organiser gave one: 1 is the
   // strongest. Used by the pool draw, and to seed a bracket with no pools.
   seed         Int?
@@ -183,7 +199,7 @@ model Entry {
   // counting from 0 at the top.
   bracketSeed  Int?
   bracketSlot  Int?
-  createdAt DateTime @default(now())
+  createdAt    DateTime @default(now())
 
   event  Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
@@ -268,6 +284,9 @@ model Match {
   poolId        String?
   round         Int?
   slot          Int?
+  // True for a tie-break match the organiser made a sudden death match:
+  // the first clean exchange wins, with no ordinary time first.
+  suddenDeath   Boolean   @default(false)
   isDemo        Boolean   @default(false)
   createdAt     DateTime  @default(now())
 
@@ -343,16 +362,19 @@ model Penalty {
 // one computer can run several rings in several browser windows (useful when
 // trying the app out, or when a ring station has failed).
 model Device {
-  id         String    @id @default(cuid())
-  label      String
-  userAgent  String    @default("")
+  id           String    @id @default(cuid())
+  label        String
+  userAgent    String    @default("")
   // "none", "ring" or "overview".
-  role       String    @default("none")
-  ringNumber Int?
-  claimedAt  DateTime?
-  codeEpoch  Int
-  lastSeenAt DateTime  @default(now())
-  createdAt  DateTime  @default(now())
+  role         String    @default("none")
+  // For an overview screen: what it shows, as JSON (see
+  // src/lib/overview-view.ts). Null shows everything.
+  overviewView String?
+  ringNumber   Int?
+  claimedAt    DateTime?
+  codeEpoch    Int
+  lastSeenAt   DateTime  @default(now())
+  createdAt    DateTime  @default(now())
 
   rings DeviceRing[]
 }

@@ -39,6 +39,7 @@ export function current(id: string, red: PublicFighter, blue: PublicFighter, ext
     score: { red: 0, blue: 0 },
     clock: { running: false, elapsedMs: 0, anchorAt: null },
     timeLimitMs: 120_000,
+    suddenDeathFromMs: null,
     phase: "regular",
     onHold: false,
     finishText: null,

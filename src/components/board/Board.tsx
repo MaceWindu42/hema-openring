@@ -286,12 +286,20 @@ function Scores({ match, serverNow, onDeck }: { match: BoardMatch; serverNow: nu
   let reading = match.clock.elapsedMs;
   if (match.clock.running && match.clock.anchorAt !== null) reading += Math.max(0, serverNow - match.clock.anchorAt);
   if (match.timeLimitMs !== null) reading = Math.min(reading, match.timeLimitMs);
-  const shown = match.timeLimitMs === null ? reading : match.timeLimitMs - reading;
+  const shown = match.timeLimitMs === null ? Math.max(0, reading - (match.suddenDeathFromMs ?? 0)) : match.timeLimitMs - reading;
   const timeUp = match.timeLimitMs !== null && reading >= match.timeLimitMs;
   const clockNotice = match.clockNotice && serverNow < match.clockNotice.until ? match.clockNotice.text : null;
 
+  const suddenDeath = match.phase === "suddenDeath" && !match.finishText && !match.onHold;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[1.5vh] p-[1.5vw]">
+      {suddenDeath && (
+        <p className="attention rounded-[1.5vw] bg-accent px-[2vw] py-[0.6vh] text-center text-[clamp(1.6rem,min(5vw,8vh),5rem)] font-black uppercase leading-tight tracking-wider text-black" data-sudden-death>
+          Sudden death
+          <span className="block text-[clamp(0.9rem,min(2vw,3.2vh),2rem)] font-bold normal-case tracking-normal">The first clean hit wins</span>
+        </p>
+      )}
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-[1.5vw]" style={lookStyle(match.look)}>
         <ScorePanel side="red" corner={match.look.red.name} fighter={match.red} score={match.score.red} penalties={match.penalties.red} />
         <ScorePanel side="blue" corner={match.look.blue.name} fighter={match.blue} score={match.score.blue} penalties={match.penalties.blue} />

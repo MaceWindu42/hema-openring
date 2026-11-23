@@ -29,6 +29,7 @@ import { loadBoardState, loadRingSnapshot } from "./ring-state";
 const FIXTURE = path.resolve(import.meta.dirname, "../../test/fixtures/third-slice.db");
 const THIRD_SLICE_LAYOUT = "20261120164458_formats_pools_and_brackets";
 const THIS_LAYOUT = "20261123100000_looks_and_logos";
+const FOURTH_LAYOUT = "20261124100000_sudden_death_rings_and_screens";
 
 let db: Db;
 
@@ -67,7 +68,7 @@ describe("the third-version data file", () => {
 describe("upgrading it", () => {
   it("applies the new layout once, and keeps a copy of the file from before", () => {
     const report = runMigrations(dbFile(), migrationsDir());
-    expect(report.applied).toEqual([THIS_LAYOUT]);
+    expect(report.applied).toEqual([THIS_LAYOUT, FOURTH_LAYOUT]);
     expect(report.backupFile).toBe(path.join(path.dirname(dbFile()), "backups", `before-upgrade-from-${THIRD_SLICE_LAYOUT}.db`));
     expect(runMigrations(dbFile(), migrationsDir())).toEqual({ applied: [], backupFile: null });
   });
@@ -92,7 +93,10 @@ describe("upgrading it", () => {
     const after = new Database(dbFile(), { readonly: true });
     try {
       for (const table of tables) {
-        expect(after.prepare(`SELECT ${was[table].list} FROM "${table}" ORDER BY ${was[table].order}`).all(), table).toEqual(was[table].rows);
+        const rows = after.prepare(`SELECT ${was[table].list} FROM "${table}" ORDER BY ${was[table].order}`).all() as { id?: string }[];
+        // Newer bundled rule sets are added beside the old ones.
+        const kept = table === "RuleSet" ? rows.filter((row) => (was[table].rows as { id?: string }[]).some((old) => old.id === row.id)) : rows;
+        expect(kept, table).toEqual(was[table].rows);
       }
       // The event keeps the red and blue it always had, with no logo, and
       // no division has a look of its own.

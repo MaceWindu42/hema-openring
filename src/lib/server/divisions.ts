@@ -418,7 +418,12 @@ export async function drawLots(db: Db, eventId: string): Promise<string> {
 }
 
 // Adds a tie-break match for every pair of people in a tie that is waiting.
-export async function addTieBreakMatches(db: Db, eventId: string): Promise<string> {
+// With "suddenDeath" (the usual choice) each is a sudden death match: the
+// first clean exchange wins. Otherwise each is a full match, which goes to
+// sudden death only if it is level when time runs out and the rule set says
+// so.
+export async function addTieBreakMatches(db: Db, eventId: string, options: { suddenDeath?: boolean } = {}): Promise<string> {
+  const suddenDeath = options.suddenDeath ?? true;
   return db.$transaction(async (tx) => {
     const loaded = await loadDivision(tx, eventId);
     const ties = checkTiesCanBeSettled(loaded);
@@ -459,6 +464,7 @@ export async function addTieBreakMatches(db: Db, eventId: string): Promise<strin
               blueFighterId: blue,
               position: place.position,
               stage: "tiebreak",
+              suddenDeath,
               poolId: samePool ? (pool?.id ?? null) : null,
               isDemo: row.isDemo,
             },
@@ -468,7 +474,8 @@ export async function addTieBreakMatches(db: Db, eventId: string): Promise<strin
       }
     }
     if (made === 0) throw new HttpError(409, "The tie-break matches for these ties are already on a ring, waiting to be fought.");
-    return `${made === 1 ? "1 tie-break match was" : `${made} tie-break matches were`} added. The tie is settled when ${made === 1 ? "its result is" : "their results are"} confirmed.`;
+    const kind = suddenDeath ? (made === 1 ? "1 sudden death tie-break match was" : `${made} sudden death tie-break matches were`) : made === 1 ? "1 tie-break match was" : `${made} tie-break matches were`;
+    return `${kind} added. The tie is settled when ${made === 1 ? "its result is" : "their results are"} confirmed.`;
   });
 }
 

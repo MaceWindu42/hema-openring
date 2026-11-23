@@ -1,9 +1,9 @@
 {
   "format": "hema-scoring-ruleset",
-  "formatVersion": 2,
+  "formatVersion": 3,
   "kind": "match",
   "id": "fixed-afterblow-longsword",
-  "version": 1,
+  "version": 2,
   "name": "Fixed afterblow longsword",
   "description": "First to 7 points or 90 seconds, with sudden death if the scores are level. An afterblow takes 1 point off the first hit, and a double scores nothing. Pools are ranked by an indicator: wins, then points difference, then fewest doubles. In the style of events that fence with a fixed cost for the afterblow. It is not a copy of any one event's rules: check an organiser's own before relying on it.",
   "notes": "",
@@ -135,6 +135,11 @@
     "overtime": null
   },
   "tie": "suddenDeath",
+  "suddenDeath": {
+    "mode": "suddenDeath",
+    "doublesLimit": null,
+    "timeLimitSeconds": null
+  },
   "clock": {
     "mode": "running"
   },

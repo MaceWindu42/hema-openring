@@ -76,7 +76,7 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("makePoolMatches") }),
   z.object({ action: z.literal("fillPool"), poolNumber }),
   z.object({ action: z.literal("drawLots") }),
-  z.object({ action: z.literal("addTieBreaks") }),
+  z.object({ action: z.literal("addTieBreaks"), suddenDeath: z.boolean().optional() }),
   z.object({ action: z.literal("redrawSeeding"), drawNumber: drawNumber.optional() }),
   z.object({ action: z.literal("confirmAdvance"), ringNumber, expect: people }),
   z.object({ action: z.literal("undoAdvance") }),
@@ -139,7 +139,7 @@ export const POST = route(async (request, context: Context) => {
       message = await drawLots(db, eventId);
       break;
     case "addTieBreaks":
-      message = await addTieBreakMatches(db, eventId);
+      message = await addTieBreakMatches(db, eventId, { suddenDeath: input.suddenDeath });
       break;
     case "redrawSeeding":
       await redrawSeeding(db, eventId, input.drawNumber);

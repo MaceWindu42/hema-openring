@@ -31,7 +31,7 @@ describe("first start", () => {
     const rules = await db.ruleSet.findMany({ orderBy: { key: "desc" } });
     expect(rules).toHaveLength(BUNDLED_RULESETS.length);
     expect(rules[0]).toMatchObject({ key: DEFAULT_RULESET.id, version: DEFAULT_RULESET.version, builtIn: true });
-    expect(rules[1]).toMatchObject({ key: "fixed-afterblow-longsword", version: 1, builtIn: true });
+    expect(rules[1]).toMatchObject({ key: "fixed-afterblow-longsword", version: 2, builtIn: true });
     expect(await db.tournament.count()).toBe(0);
   });
 

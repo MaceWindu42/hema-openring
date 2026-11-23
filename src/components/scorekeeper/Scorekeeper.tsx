@@ -24,6 +24,7 @@ import {
   pointChoices,
   previewEntry,
   resolveRecorded,
+  suddenDeathProblem,
   type Recorded,
   type ScoringEntry,
   type Side,
@@ -56,7 +57,8 @@ type Flow =
   | { step: "forfeit"; side: Side }
   | { step: "stop-side" }
   | { step: "stop-winner"; side: Side }
-  | { step: "stop-confirm"; side: Side; winner?: Side | "draw" };
+  | { step: "stop-confirm"; side: Side; winner?: Side | "draw" }
+  | { step: "referee-confirm"; winner: Side };
 
 const IDLE: Flow = { step: "idle" };
 
@@ -85,14 +87,15 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
     setFlow(IDLE);
   }
 
-  // Stop the clock by itself when it reaches the time limit.
+  // Stop the clock by itself when it reaches the time limit (in sudden
+  // death, sudden death's own limit, when it has one).
   useEffect(() => {
     const live = viewRef.current.current;
     if (!live || !live.state.clock.running) return;
-    const limit = live.rules.end.timeLimitSeconds;
-    if (limit === null) return;
-    if (clockReadingMs(live.state.clock, Date.now(), live.rules) >= limit * 1000) {
-      record({ kind: "clock_stop", clockMs: limit * 1000 });
+    const limitMs = live.state.clockLimitMs;
+    if (limitMs === null) return;
+    if (clockReadingMs(live.state.clock, Date.now(), limitMs) >= limitMs) {
+      record({ kind: "clock_stop", clockMs: limitMs });
     }
   }, [now, record, viewRef]);
 
@@ -309,9 +312,11 @@ function MatchPanel({
   const { match, rules, state, entries } = current;
   // A picture saved on this device by an older version may lack this.
   const level: RecordingLevel = match.recording ?? rules.recording.level;
-  const reading = clockReadingMs(state.clock, now, rules);
-  const limitMs = rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000;
-  const shown = limitMs === null ? reading : Math.max(0, limitMs - reading);
+  const limitMs = state.clockLimitMs;
+  const reading = clockReadingMs(state.clock, now, limitMs);
+  // In sudden death with no limit of its own, the clock counts the time
+  // spent in sudden death.
+  const shown = limitMs === null ? Math.max(0, reading - (state.suddenDeath?.fromMs ?? 0)) : Math.max(0, limitMs - reading);
   const names = { red: match.red.name, blue: match.blue.name };
   // What this division calls its two corners, and their colours. A picture
   // saved on this device by an older version has none: red and blue then.
@@ -327,8 +332,16 @@ function MatchPanel({
   // The final call under way for a fighter who is not here.
   const call = !state.started ? state.call : null;
 
-  // A bracket match cannot be confirmed level: nobody could move on.
+  // A bracket or tie-break match cannot be confirmed level: nobody could
+  // move on, and the tie would stay.
   const levelBracketMatch = match.needsWinner === true && decideOutcome(rules, {}, state.score, state.finish).winner === "draw";
+  // Sudden death: offered when time runs out level in a match that needs a
+  // winner, or from the start for a tie-break made a sudden death match.
+  const fromTheStart = match.suddenDeathOnly === true;
+  const suddenDeathOffered =
+    suddenDeathProblem(rules, state, { needsWinner: match.needsWinner === true, fromTheStart }) === null &&
+    (fromTheStart || !state.clock.running);
+  const suddenDeathExhausted = state.suddenDeath?.exhausted ?? null;
   const callEnds = call ? callEndsAt(rules, call) : null;
   const callLeftMs = callEnds === null ? null : Math.max(0, callEnds - now);
   const callRunOut = call !== null && (callLeftMs === null || callLeftMs <= 0);
@@ -362,7 +375,8 @@ function MatchPanel({
   const afterblowKind = answerKind(rules.afterblow.mode);
   const doubleKind = answerKind(rules.doubles.mode === "priority" ? "priority" : "none");
 
-  const canStartClock = !state.clock.running && !state.onHold && !call && !(limitMs !== null && reading >= limitMs);
+  const canStartClock =
+    !state.clock.running && !state.onHold && !call && !(limitMs !== null && reading >= limitMs) && !(fromTheStart && !state.suddenDeath);
 
   return (
     <div className="contents" style={lookStyle(look)}>
@@ -382,13 +396,15 @@ function MatchPanel({
             <p className="digits text-5xl font-bold leading-none md:text-6xl" aria-label="Match clock">
               {formatClock(shown)}
             </p>
-            <p className="mt-1 text-sm text-soft">
+            <p className={`mt-1 text-sm ${state.phase === "suddenDeath" && !state.onHold ? "font-bold uppercase text-accent" : "text-soft"}`}>
               {state.onHold
                 ? "Medical hold"
                 : state.phase === "overtime"
                   ? "Overtime"
                   : state.phase === "suddenDeath"
-                    ? "Sudden death"
+                    ? state.suddenDeath && limitMs === null
+                      ? "Sudden death: time in it"
+                      : "Sudden death"
                     : state.timeUp
                       ? "Time is up"
                       : limitMs === null
@@ -496,7 +512,57 @@ function MatchPanel({
 
         {!state.onHold && !call && flow.step === "idle" && (
           <>
-            {state.finish && (
+            {suddenDeathOffered && (
+              <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent" data-sudden-death-offer>
+                <div>
+                  <p className="text-xl font-bold">
+                    {fromTheStart ? "This tie-break is a sudden death match" : "Level at time. Go to sudden death"}
+                  </p>
+                  <p className="text-base text-soft">
+                    The first clean exchange wins: a hit with no afterblow. Doubles and afterblows score nothing and the match goes on.
+                    {fromTheStart ? " Starting sudden death also starts the clock." : " Start the clock when the referee says fight."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary attention min-h-16 px-8 text-xl"
+                  onClick={() => {
+                    record({ kind: "sudden_death_start" });
+                    if (fromTheStart && !state.clock.running) record({ kind: "clock_start" });
+                  }}
+                >
+                  {fromTheStart ? "Start sudden death" : "Go to sudden death"}
+                </button>
+              </div>
+            )}
+            {state.phase === "suddenDeath" && !state.finish && !suddenDeathExhausted && (
+              <p className="notice border-accent text-xl font-bold" role="status" data-sudden-death>
+                Sudden death: the first clean exchange wins.
+                {state.suddenDeath && state.suddenDeath.doubles > 0
+                  ? ` Doubles in sudden death: ${state.suddenDeath.doubles}${rules.suddenDeath.doublesLimit !== null ? ` of ${rules.suddenDeath.doublesLimit}` : ""}.`
+                  : ""}
+              </p>
+            )}
+            {suddenDeathExhausted && !state.finish && (
+              <div className="notice border-accent" role="alert">
+                <p className="text-xl font-bold">
+                  {suddenDeathExhausted === "doubles"
+                    ? "Doubles limit reached in sudden death. The referee decides the winner."
+                    : "Sudden death time is up. The referee decides the winner."}
+                </p>
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <button type="button" className="btn btn-red min-h-20 flex-col text-2xl" onClick={() => setFlow({ step: "referee-confirm", winner: "red" })}>
+                    {corners.red} wins
+                    <span className="text-base font-normal">{names.red}</span>
+                  </button>
+                  <button type="button" className="btn btn-blue min-h-20 flex-col text-2xl" onClick={() => setFlow({ step: "referee-confirm", winner: "blue" })}>
+                    {corners.blue} wins
+                    <span className="text-base font-normal">{names.blue}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+            {state.finish && !suddenDeathOffered && (
               <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent">
                 <p className="text-xl font-bold">{describeFinish(rules, state.finish, names, corners)}</p>
                 <button type="button" className="btn btn-primary attention min-h-16 px-8 text-xl" onClick={() => setFlow({ step: "finish" })}>
@@ -781,7 +847,9 @@ function MatchPanel({
         {flow.step === "undo" && state.undoableId && (
           <Step title="Take back the last entry?" onCancel={() => setFlow(IDLE)} cancelLabel="Keep it">
             <p className="text-2xl font-bold">
-              {state.clockSet && state.clockSet.id === state.undoableId
+              {state.suddenDeath && state.suddenDeath.id === state.undoableId
+                ? "Sudden death: back to level at time"
+                : state.clockSet && state.clockSet.id === state.undoableId
                 ? `Clock adjustment: back to ${formatClock(limitMs === null ? state.clockSet.fromMs : Math.max(0, limitMs - state.clockSet.fromMs))}`
                 : state.last
                   ? describeScored(rules, state.last, corners)
@@ -816,8 +884,11 @@ function MatchPanel({
             )}
             {levelBracketMatch && (
               <p className="notice notice-warn mt-3" role="alert">
-                This is a bracket match, so it needs a winner: somebody has to go through to the next round. Go back and carry on
-                until one fighter is ahead. If time has run out, ask the referee, then use Adjust the clock to put time back.
+                This match needs a winner: somebody has to go through, or the tie it was made to break would stay. Go back and carry
+                on until one fighter is ahead.{" "}
+                {suddenDeathOffered
+                  ? "Time has run out level, so go to sudden death."
+                  : "If time has run out, ask the referee, then use Adjust the clock to put time back."}
               </p>
             )}
             <p className="mt-3 text-lg text-soft">Once confirmed, the result is final on this screen and the next match loads.</p>
@@ -828,6 +899,29 @@ function MatchPanel({
               onClick={() => {
                 if (state.clock.running) record({ kind: "clock_stop" });
                 record({ kind: "result" });
+                setFlow(IDLE);
+              }}
+            >
+              Confirm result
+            </button>
+          </Step>
+        )}
+
+        {flow.step === "referee-confirm" && (
+          <Step title="Confirm the referee's decision" tone={flow.winner} onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
+            <p className="text-2xl font-bold">
+              {describeFinish(rules, decideOutcome(rules, { ending: "refereeDecision", winner: flow.winner }, state.score, state.finish), names, corners)}
+            </p>
+            <p className="digits mt-2 text-xl">
+              {corners.red} {state.score.red}, {corners.blue} {state.score.blue}
+            </p>
+            <p className="mt-3 text-lg text-soft">Once confirmed, the result is final on this screen and the next match loads.</p>
+            <button
+              type="button"
+              className="btn btn-primary mt-4 min-h-20 w-full text-2xl sm:w-auto sm:px-12"
+              onClick={() => {
+                if (state.clock.running) record({ kind: "clock_stop" });
+                record({ kind: "result", ending: "refereeDecision", winner: flow.winner });
                 setFlow(IDLE);
               }}
             >

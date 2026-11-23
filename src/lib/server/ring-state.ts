@@ -25,7 +25,7 @@ import {
   type Side,
   type Winner,
 } from "@/lib/scoring/score";
-import { stageLabel } from "@/lib/tournament/stage";
+import { needsWinner, stageLabel } from "@/lib/tournament/stage";
 import type { Tournament } from "@/generated/prisma/client";
 import { getTournament } from "./auth";
 import type { DbOrTx } from "./db";
@@ -268,7 +268,8 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
       id: row.id,
       division: row.event.name,
       stage: stageOf(row),
-      needsWinner: row.stage === "bracket" || row.stage === "bronze",
+      needsWinner: needsWinner(row.stage),
+      suddenDeathOnly: row.suddenDeath,
       ruleSetId: row.ruleSetId,
       recording: recordingLevelFor(row.event.recordingLevel, ruleSets[row.ruleSetId]),
       red: fighter(row.red),
@@ -301,12 +302,14 @@ export function boardMatch(row: QueuedRow, now: number, tournament: Tournament):
   const names = { red: row.red.name, blue: row.blue.name };
   const look = divisionLook(tournament, row.event);
   const corners = namesOf(look);
-  const timeLimitMs = rules.end.timeLimitSeconds === null ? null : rules.end.timeLimitSeconds * 1000;
+  const timeLimitMs = state.clockLimitMs;
+  const suddenDeathFromMs = state.suddenDeath?.fromMs ?? null;
   // Tell both corners when the clock was adjusted, in the same terms the
   // scoreboard's clock uses (time left when there is a limit).
   let clockNotice: { text: string; until: number } | null = null;
   if (state.clockSet && state.clockSet.at !== null && state.clockSet.at + CLOCK_NOTICE_MS > now) {
-    const shown = timeLimitMs === null ? state.clockSet.toMs : Math.max(0, timeLimitMs - state.clockSet.toMs);
+    const shown =
+      timeLimitMs === null ? Math.max(0, state.clockSet.toMs - (suddenDeathFromMs ?? 0)) : Math.max(0, timeLimitMs - state.clockSet.toMs);
     clockNotice = { text: `Clock set to ${formatClock(shown)}`, until: state.clockSet.at + CLOCK_NOTICE_MS };
   }
   return {
@@ -325,6 +328,7 @@ export function boardMatch(row: QueuedRow, now: number, tournament: Tournament):
     },
     clock: state.clock,
     timeLimitMs,
+    suddenDeathFromMs,
     clockNotice,
     lastExchange: state.last ? describeScored(rules, state.last, corners) : null,
     finishText: state.finish ? describeFinish(rules, state.finish, names, corners) : null,

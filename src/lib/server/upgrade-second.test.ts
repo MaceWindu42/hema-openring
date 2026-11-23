@@ -41,6 +41,7 @@ const FIXTURE = path.resolve(import.meta.dirname, "../../test/fixtures/second-sl
 const SECOND_SLICE_LAYOUT = "20261120070908_several_rings";
 const THIS_LAYOUT = "20261120164458_formats_pools_and_brackets";
 const LOOKS_LAYOUT = "20261123100000_looks_and_logos";
+const FOURTH_LAYOUT = "20261124100000_sudden_death_rings_and_screens";
 
 let db: Db;
 
@@ -94,7 +95,7 @@ describe("the second-version data file", () => {
 describe("upgrading it", () => {
   it("applies the new layout once, and keeps a copy of the file from before", () => {
     const report = runMigrations(dbFile(), migrationsDir());
-    expect(report.applied).toEqual([THIS_LAYOUT, LOOKS_LAYOUT]);
+    expect(report.applied).toEqual([THIS_LAYOUT, LOOKS_LAYOUT, FOURTH_LAYOUT]);
     expect(report.backupFile).toBe(path.join(path.dirname(dbFile()), "backups", `before-upgrade-from-${SECOND_SLICE_LAYOUT}.db`));
     const copy = new Database(report.backupFile as string, { readonly: true });
     try {
@@ -201,9 +202,9 @@ describe("upgrading it", () => {
     const rules = await db.ruleSet.findMany({ orderBy: [{ key: "asc" }, { version: "asc" }] });
     expect(rules.map((row) => [row.key, row.version, row.builtIn, row.formatVersion])).toEqual([
       ["club-custom", 4, false, 1],
-      ["fixed-afterblow-longsword", 1, true, 2],
+      ["fixed-afterblow-longsword", 2, true, 3],
       ["priority-targets-longsword", 2, true, 1],
-      ["priority-targets-longsword", 3, true, 2],
+      ["priority-targets-longsword", 4, true, 3],
     ]);
     const versionTwo = rules[2];
     const custom = rules[0];
@@ -259,7 +260,7 @@ describe("upgrading it", () => {
     // The matches that were under way or called are finished first, so
     // nobody is busy.
     await receiveEntries(db, { ringNumber: 1, deviceId: null, sentAt: 0, entries: [{ id: "upgrade-two-0003", matchId: "demo-match-3", kind: "result", clockMs: 6_000, createdAt: 0 }] });
-    const newest = await db.ruleSet.findUniqueOrThrow({ where: { key_version: { key: "priority-targets-longsword", version: 3 } } });
+    const newest = await db.ruleSet.findUniqueOrThrow({ where: { key_version: { key: "priority-targets-longsword", version: 4 } } });
     await setDivisionRuleSet(db, "demo-division", newest.id);
     await setDivisionFormat(db, "demo-division", { advanceCount: 4 });
     const seeds = await runToTheEnd(db, "demo-division", { bracketRing: 2 });

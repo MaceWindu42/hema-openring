@@ -29,6 +29,13 @@ export function stageLabel(match: { stage: string | null; round: number | null; 
   }
 }
 
+// A match that cannot end level: somebody has to go through to the next
+// round, or the tie it was made to break would stay. These go to sudden
+// death when the rule set says so.
+export function needsWinner(stage: string | null | undefined): boolean {
+  return stage === "bracket" || stage === "bronze" || stage === "tiebreak";
+}
+
 // "Open longsword, Pool B", or just the division when there is no stage.
 export function divisionAndStage(division: string, stage: string | null | undefined): string {
   return stage ? `${division}, ${stage}` : division;

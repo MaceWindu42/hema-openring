@@ -318,11 +318,16 @@ export function resultLine(result: PublicResult): string {
 // ---------------------------------------------------------------------------
 
 // What a match clock shows at a moment on the server's clock: the time left
-// when the match has a limit, the time gone when it does not.
-export function clockShown(match: Pick<PublicCurrent, "clock" | "timeLimitMs">, serverNow: number): { ms: number; timeUp: boolean } {
+// when the match has a limit, the time gone when it does not. In sudden
+// death with no limit of its own, the time gone since sudden death began.
+// A picture from an older version has no "suddenDeathFromMs".
+export function clockShown(
+  match: Pick<PublicCurrent, "clock" | "timeLimitMs"> & { suddenDeathFromMs?: number | null },
+  serverNow: number,
+): { ms: number; timeUp: boolean } {
   let reading = match.clock.elapsedMs;
   if (match.clock.running && match.clock.anchorAt !== null) reading += Math.max(0, serverNow - match.clock.anchorAt);
-  if (match.timeLimitMs === null) return { ms: Math.max(0, reading), timeUp: false };
+  if (match.timeLimitMs === null) return { ms: Math.max(0, reading - (match.suddenDeathFromMs ?? 0)), timeUp: false };
   reading = Math.min(reading, match.timeLimitMs);
   return { ms: Math.max(0, match.timeLimitMs - reading), timeUp: reading >= match.timeLimitMs };
 }

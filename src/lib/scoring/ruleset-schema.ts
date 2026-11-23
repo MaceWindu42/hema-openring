@@ -17,7 +17,9 @@ import { LAST_RESORTS, RANKING_CRITERIA, type RankingRules } from "../tournament
 export const RULESET_FORMAT = "hema-scoring-ruleset";
 // Version 2 added "ranking": how pools are ranked. A version 1 file has no
 // ranking of its own and is given the usual one (DEFAULT_RANKING below).
-export const RULESET_FORMAT_VERSION = 2;
+// Version 3 added "suddenDeath": what happens when a match that needs a
+// winner is level when time runs out. An older file has none.
+export const RULESET_FORMAT_VERSION = 3;
 
 // ---------------------------------------------------------------------------
 // The settings catalogue
@@ -286,6 +288,46 @@ const end = z.strictObject({
   overtime: overtime.nullable().default(null),
 });
 
+// Sudden death for a match that needs a winner. An older file has none, so
+// it keeps the old behaviour.
+export const NO_SUDDEN_DEATH = { mode: "none", doublesLimit: null, timeLimitSeconds: null } as const;
+const suddenDeath = z.strictObject({
+  mode: choice(
+    "suddenDeath.mode",
+    "A match that needs a winner is level when time runs out",
+    "Bracket matches, the bronze match and tie-break matches need a winner. Pool matches are not affected: they may end level as the setting above says.",
+    [
+      {
+        value: "suddenDeath",
+        label: "Sudden death",
+        description:
+          "The scorekeeper sends the match to sudden death and the first clean exchange wins: a hit with no afterblow. A double or an afterblow exchange scores nothing and the match goes on. A ring-out or a penalty point decides it too.",
+      },
+      {
+        value: "none",
+        label: "No sudden death",
+        description: "The match cannot be confirmed level. The referee puts time back and the match carries on until one fighter is ahead.",
+      },
+    ],
+  ),
+  doublesLimit: wholeOrOff(
+    "suddenDeath.doublesLimit",
+    "Doubles allowed in sudden death",
+    "When this many doubles have been called in sudden death, it stops and the referee decides the winner. The scorekeeper enters the decision.",
+    1,
+    99,
+    "No limit",
+  ).default(null),
+  timeLimitSeconds: wholeOrOff(
+    "suddenDeath.timeLimitSeconds",
+    "Sudden death time limit (seconds)",
+    "How long sudden death may run. If its time runs out with nobody winning, the referee decides the winner. With no limit the clock simply counts up.",
+    1,
+    3600,
+    "No time limit",
+  ).default(null),
+});
+
 const clock = z.strictObject({
   mode: choice("clock.mode", "Clock", "Whether the clock stops for each call.", [
     { value: "running", label: "Running", description: "The clock runs until the scorekeeper stops it." },
@@ -384,7 +426,7 @@ const ranking = z.strictObject({
 export const ruleSetSchema = z
   .strictObject({
     format: z.literal(RULESET_FORMAT),
-    formatVersion: z.union([z.literal(1), z.literal(RULESET_FORMAT_VERSION)]),
+    formatVersion: z.union([z.literal(1), z.literal(2), z.literal(RULESET_FORMAT_VERSION)]),
     // What kind of event the rule set is for. Only "match" (two fighters)
     // exists today. The field leaves room for judged solo events later.
     kind: z.literal("match").default("match"),
@@ -407,10 +449,16 @@ export const ruleSetSchema = z
     ringOut,
     penalties,
     end,
-    tie: choice("tie", "Level scores when time runs out", "What happens if the scores are level when time runs out.", [
-      { value: "draw", label: "Draw", description: "The match is a draw." },
-      { value: "suddenDeath", label: "Sudden death", description: "The match goes on until the scores differ." },
-    ]),
+    tie: choice(
+      "tie",
+      "Level scores when time runs out",
+      "What happens if the scores are level when time runs out. A match that needs a winner follows the sudden death setting below instead, when it has one.",
+      [
+        { value: "draw", label: "Draw", description: "The match is a draw." },
+        { value: "suddenDeath", label: "Play on", description: "The match goes on until the scores differ: the next point wins." },
+      ],
+    ),
+    suddenDeath: suddenDeath.default(NO_SUDDEN_DEATH),
     clock,
     injury: injury.default({ winner: "refereeChooses" }),
     noShow: noShow.default({ callSeconds: null }),
@@ -489,6 +537,9 @@ export const ruleSetSchema = z
     }
     if (rules.tie === "suddenDeath" && timeLimitSeconds === null) {
       problem("Sudden death needs a time limit: it is what happens when time runs out with the scores level.");
+    }
+    if (rules.suddenDeath.mode === "suddenDeath" && timeLimitSeconds === null) {
+      problem("Sudden death for a match that needs a winner starts when time runs out level, so it needs a time limit. Set one, or choose no sudden death.");
     }
   });
 

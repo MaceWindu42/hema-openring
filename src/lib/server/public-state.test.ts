@@ -237,6 +237,8 @@ describe("private fields", () => {
         "score",
         "serverNow",
         "started",
+        // The clock reading when sudden death began.
+        "suddenDeathFromMs",
         "text",
         "timeLimitMs",
         "tournamentName",

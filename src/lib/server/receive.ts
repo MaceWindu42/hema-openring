@@ -8,7 +8,8 @@ import { wireEntrySchema } from "@/lib/entries-schema";
 import { noCallText } from "@/lib/queue";
 import type { EntryVerdict } from "@/lib/ring-types";
 import type { RuleSet } from "@/lib/scoring/ruleset-schema";
-import { checkEntryAgainstRules, computeMatchState, isCallEntry, type LogEntry } from "@/lib/scoring/score";
+import { checkEntryAgainstRules, computeMatchState, isCallEntry, suddenDeathProblem, type LogEntry } from "@/lib/scoring/score";
+import { needsWinner } from "@/lib/tournament/stage";
 import { makeBracketMatches } from "./bracket-matches";
 import type { Db } from "./db";
 import { busyInMatch, liveClash, rulesFromConfig, toLogEntry } from "./ring-state";
@@ -29,6 +30,8 @@ interface MatchContext {
   eventId: string;
   // "bracket" or "bronze" for a match whose result moves fighters on.
   stage: string | null;
+  // True for a tie-break match the organiser made a sudden death match.
+  suddenDeathOnly: boolean;
   rules: RuleSet;
   redFighterId: string;
   blueFighterId: string;
@@ -74,6 +77,7 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
           id: match.id,
           eventId: match.eventId,
           stage: match.stage,
+          suddenDeathOnly: match.suddenDeath,
           rules: rulesFromConfig(match.ruleSet.config),
           redFighterId: match.redFighterId,
           blueFighterId: match.blueFighterId,
@@ -146,6 +150,28 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
       if (problem) {
         verdicts.push({ status: "rejected", reason: problem });
         continue;
+      }
+      // Sudden death is only for a match that needs a winner, level when
+      // time has run out, or a tie-break made a sudden death match. The
+      // record is the same on the device and here, so this holds for
+      // entries that waited through a dropped connection too.
+      if (entry.kind === "sudden_death_start") {
+        const state = computeMatchState(context.rules, context.entries);
+        const problem = suddenDeathProblem(context.rules, state, {
+          needsWinner: needsWinner(context.stage),
+          fromTheStart: context.suddenDeathOnly,
+        });
+        if (problem) {
+          verdicts.push({ status: "rejected", reason: problem });
+          continue;
+        }
+      }
+      if (entry.kind === "result" && entry.ending === "refereeDecision") {
+        const state = computeMatchState(context.rules, context.entries);
+        if (!state.suddenDeath?.exhausted) {
+          verdicts.push({ status: "rejected", reason: "The referee's decision is only entered when sudden death has run its course with nobody winning." });
+          continue;
+        }
       }
       if (entry.kind === "undo") {
         const state = computeMatchState(context.rules, context.entries);

@@ -568,8 +568,10 @@ describe("who advances", () => {
     const before = await view(db, OPEN);
     expect(before.ties).toHaveLength(2);
     const message = await addTieBreakMatches(db, OPEN);
-    expect(message).toBe("2 tie-break matches were added. The tie is settled when their results are confirmed.");
+    expect(message).toBe("2 sudden death tie-break matches were added. The tie is settled when their results are confirmed.");
     await expect(addTieBreakMatches(db, OPEN)).rejects.toThrow(/already on a ring/);
+    // Sudden death matches unless the organiser asks for full ones.
+    expect((await db.match.findMany({ where: { eventId: OPEN, stage: "tiebreak" } })).every((match) => match.suddenDeath)).toBe(true);
     const waiting = await view(db, OPEN);
     expect(waiting.advance?.waitingFor).toContain("2 tie-break matches have not been fought yet.");
     expect(waiting.tieBreaksOpen).toBe(2);
@@ -588,6 +590,18 @@ describe("who advances", () => {
       [pools.b[0], 3, 3, null],
       [pools.a[0], 3, 3, "Placed by a tie-break match"],
     ]);
+  });
+
+  it("makes full tie-break matches when the organiser asks for them", async () => {
+    const pools = await drawnAndListed();
+    await playPools(pools, 3, 3);
+    await setDivisionFormat(db, OPEN, { advanceMode: "perPool", advanceCount: 2 });
+    expect(await addTieBreakMatches(db, OPEN, { suddenDeath: false })).toBe("2 tie-break matches were added. The tie is settled when their results are confirmed.");
+    const made = await db.match.findMany({ where: { eventId: OPEN, stage: "tiebreak" } });
+    expect(made.map((match) => match.suddenDeath)).toEqual([false, false]);
+    // A tie-break match needs a winner, so a level one goes to sudden death.
+    const snapshot = await loadRingSnapshot(db, (await db.ring.findUniqueOrThrow({ where: { id: made[0].ringId } })).number, NOW);
+    expect(snapshot?.matches.find((match) => match.id === made[0].id)).toMatchObject({ needsWinner: true, suddenDeathOnly: false });
   });
 
   it("can be taken back until a bracket match starts", async () => {
@@ -1049,7 +1063,7 @@ describe("the results file", () => {
       ["Event", "Test event"],
       ["Division", "Try-it longsword"],
       ["Format", "Pools, then elimination"],
-      ["Rule set", "Priority targets longsword (version 3)"],
+      ["Rule set", "Priority targets longsword (version 4)"],
       ["Pool ranking", "Ranked by wins minus losses, then clean exchanges minus dirty ones. If still level: drawing lots."],
       ["Placings", "Provisional: the organiser has not marked this division final"],
     ]);
@@ -1089,7 +1103,7 @@ describe("the results file", () => {
     });
     expect(stopped?.["how it ended"]).toMatch(/could not continue/);
     const final = matches[15];
-    expect(final).toMatchObject({ stage: "Final", "red score": "4", "blue score": "0", result: "red", "ended by": "endedEarly", "rule set": "Priority targets longsword (version 3)", "red hema ratings id": "RATINGS-1001", "red ratings consent": "yes", "blue ratings consent": "" });
+    expect(final).toMatchObject({ stage: "Final", "red score": "4", "blue score": "0", result: "red", "ended by": "endedEarly", "rule set": "Priority targets longsword (version 4)", "red hema ratings id": "RATINGS-1001", "red ratings consent": "yes", "blue ratings consent": "" });
     expect(final.started).toMatch(/^2026-11-/);
     expect(final.finished).toMatch(/^2026-11-/);
     // The organiser's private note is not in the file.

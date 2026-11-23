@@ -123,6 +123,8 @@ export function describeFinish(
       return `${who} wins in overtime`;
     case "suddenDeath":
       return `${who} wins in sudden death`;
+    case "refereeDecision":
+      return `${who} wins on the referee's decision after sudden death`;
     case "disqualified":
       return `${who} wins. ${sideName(otherSide(winner), corners)} was disqualified`;
     default:

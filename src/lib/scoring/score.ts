@@ -125,13 +125,27 @@ export interface CallEndEntry extends EntryBase {
   kind: "call_end";
 }
 
+// Sudden death. In a match that needs a winner (a bracket match or a
+// tie-break match), when the scores are level as time runs out the referee
+// sends the match to sudden death, and the scorekeeper records this entry.
+// A tie-break match fought as sudden death from the start records it before
+// anything else. From here the first clean exchange wins: a hit with no
+// afterblow. A double or an afterblow exchange scores nothing and the match
+// goes on. It can be taken back with an undo, like a scoring entry.
+export interface SuddenDeathEntry extends EntryBase {
+  kind: "sudden_death_start";
+}
+
 // How a match ended when it did not simply run its course.
 //   forfeit:          "side" did not appear, so the opponent wins.
 //   couldNotContinue: "side" could not carry on. The rule set says who wins.
 //   disqualified:     "side" was disqualified, so the opponent wins.
+//   refereeDecision:  sudden death ran its course (its doubles limit or its
+//                     time) with nobody winning, and the referee chose the
+//                     winner, given as "winner".
 // Left out (or "rules"), the result is whatever the rule set gives from the
 // score and the clock.
-export type Ending = "rules" | "forfeit" | "couldNotContinue" | "disqualified";
+export type Ending = "rules" | "forfeit" | "couldNotContinue" | "disqualified" | "refereeDecision";
 
 // The scorekeeper confirmed the result. Nothing after this counts.
 export interface ResultEntry extends EntryBase {
@@ -156,7 +170,8 @@ export type LogEntry =
   | CallStartEntry
   | CallEndEntry
   | ResultEntry
-  | ReopenEntry;
+  | ReopenEntry
+  | SuddenDeathEntry;
 
 export const SCORING_KINDS = ["hit", "double", "no_exchange", "ring_out", "penalty"] as const;
 
@@ -220,7 +235,8 @@ export type FinishReason =
   | "disqualified"
   | "endedEarly"
   | "forfeit"
-  | "couldNotContinue";
+  | "couldNotContinue"
+  | "refereeDecision";
 
 // How a match ended and who won. "side" is the fighter a forfeit, an injury
 // stop or a disqualification applies to.
@@ -228,6 +244,21 @@ export interface Outcome {
   reason: FinishReason;
   winner: Winner;
   side?: Side;
+}
+
+// Sudden death under way. "fromMs" is the clock reading when it began, and
+// "limitMs" the reading at which its own time runs out, or null when the
+// rule set gives sudden death no time limit.
+export interface SuddenDeathState {
+  id: string;
+  fromMs: number;
+  limitMs: number | null;
+  // Doubles called since sudden death began.
+  doubles: number;
+  // Set when sudden death has run its course with nobody winning: its
+  // doubles limit was reached, or its time ran out. The referee then
+  // decides the winner.
+  exhausted: "doubles" | "time" | null;
 }
 
 export interface MatchState {
@@ -242,6 +273,11 @@ export interface MatchState {
   // corners about it. "at" is on the caller's clock.
   clockSet: { id: string; fromMs: number; toMs: number; at: number | null } | null;
   phase: "regular" | "overtime" | "suddenDeath";
+  // Sudden death, once the scorekeeper has started it. Null otherwise.
+  suddenDeath: SuddenDeathState | null;
+  // The clock reading at which the clock stops by itself: the time limit,
+  // or in sudden death its own limit. Null when there is none.
+  clockLimitMs: number | null;
   // Set when the rules say the match is over. The scorekeeper still has to
   // confirm it.
   finish: Outcome | null;
@@ -390,7 +426,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
   const voided = new Set<string>();
   const seenScoring = new Set<string>();
   for (const entry of live) {
-    if (isScoringEntry(entry) || entry.kind === "clock_set") {
+    if (isScoringEntry(entry) || entry.kind === "clock_set" || entry.kind === "sudden_death_start") {
       seenScoring.add(entry.id);
     } else if (entry.kind === "undo") {
       if (!seenScoring.has(entry.undoesId)) {
@@ -424,6 +460,10 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
   let overtimeWinner: Side | null = null;
   // Whether the scores were level at the moment time first ran out.
   let levelAtTimeUp: boolean | null = null;
+  // Sudden death, and who won it, once it has begun.
+  let suddenDeath: SuddenDeathState | null = null;
+  let suddenDeathWinner: Side | null = null;
+  const suddenDeathSeconds = rules.suddenDeath.timeLimitSeconds;
 
   const change = (side: Side, amount: number): number => {
     const before = score[side];
@@ -449,7 +489,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
     started = true;
     // The match is under way, so the fighter who was called has arrived.
     call = null;
-    const skipped = entry.kind === "undo" || (entry.kind === "clock_set" && voided.has(entry.id));
+    const skipped = entry.kind === "undo" || ((entry.kind === "clock_set" || entry.kind === "sudden_death_start") && voided.has(entry.id));
     if (!skipped) readingMs = entry.clockMs;
 
     if (entry.kind === "clock_start") {
@@ -467,6 +507,21 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
         if (clock.running) clock.anchorAt = entry.at ?? null;
         clockSet = { id: entry.id, fromMs: entry.fromMs, toMs: entry.clockMs, at: entry.at ?? null };
         clockSetIds.add(entry.id);
+        undoStack.push(entry.id);
+      }
+    } else if (entry.kind === "sudden_death_start") {
+      if (voided.has(entry.id)) {
+        // Taken back: the match is as it was before.
+      } else if (suddenDeath) {
+        problems.push("Sudden death was started twice. The second start was ignored.");
+      } else {
+        suddenDeath = {
+          id: entry.id,
+          fromMs: entry.clockMs,
+          limitMs: suddenDeathSeconds === null ? null : entry.clockMs + suddenDeathSeconds * 1000,
+          doubles: 0,
+          exhausted: null,
+        };
         undoStack.push(entry.id);
       }
     } else if (entry.kind === "undo") {
@@ -573,8 +628,43 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
           }
         }
 
+        // In sudden death only a clean exchange counts: a hit with no
+        // afterblow wins it. A double or an afterblow exchange scores
+        // nothing. Ring-outs and penalties score as usual, and leave the
+        // fighter ahead the winner. Once sudden death is decided or has run
+        // its course, nothing more scores.
+        let cleanHitBy: Side | null = null;
+        if (suddenDeath) {
+          const deciding = suddenDeathWinner === null && suddenDeath.exhausted === null;
+          if (entry.kind === "double") {
+            suddenDeath.doubles += 1;
+            wanted.red = 0;
+            wanted.blue = 0;
+            const cap = rules.suddenDeath.doublesLimit;
+            if (deciding && cap !== null && suddenDeath.doubles >= cap) suddenDeath.exhausted = "doubles";
+          } else if (entry.kind === "hit") {
+            const hit = resolveRecorded(rules, entry);
+            const answered = Boolean(hit && hit.afterblow && entry.afterblow);
+            wanted.red = 0;
+            wanted.blue = 0;
+            if (hit && !answered && deciding) {
+              cleanHitBy = entry.side;
+              const extra = (entry.modifiers ?? []).reduce((sum, id) => sum + (modifiers.get(id)?.points ?? 0), 0);
+              wanted[entry.side] = Math.max(0, hit.points + extra);
+            }
+          }
+          if (!deciding) {
+            wanted.red = 0;
+            wanted.blue = 0;
+          }
+        }
+
         item.award.red = change("red", wanted.red);
         item.award.blue = change("blue", wanted.blue);
+
+        if (suddenDeath && suddenDeathWinner === null && suddenDeath.exhausted === null) {
+          suddenDeathWinner = cleanHitBy ?? leaderOf(score);
+        }
 
         // Overtime: the fighter who was ahead wins on their next point.
         if (
@@ -600,7 +690,13 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
     }
   }
 
-  const timeUp = timeLimitMs !== null && readingMs >= timeLimitMs;
+  // In sudden death the time limit no longer applies: only sudden death's
+  // own, when the rule set gives one.
+  if (suddenDeath && suddenDeathWinner === null && suddenDeath.exhausted === null) {
+    if (suddenDeath.limitMs !== null && readingMs >= suddenDeath.limitMs) suddenDeath.exhausted = "time";
+  }
+  const clockLimitMs = suddenDeath ? suddenDeath.limitMs : timeLimitMs;
+  const timeUp = clockLimitMs !== null && readingMs >= clockLimitMs;
   const leader = leaderOf(score);
   const lead = Math.abs(score.red - score.blue);
 
@@ -614,6 +710,9 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
     finish = { reason: "disqualified", winner: otherSide(side), side };
   } else if (rules.doubles.limit !== null && doubles >= rules.doubles.limit) {
     finish = { reason: "doubleLimit", winner: "doubleLoss" };
+  } else if (suddenDeath) {
+    // Sudden death decides, or the referee does once it has run its course.
+    if (suddenDeathWinner !== null) finish = { reason: "suddenDeath", winner: suddenDeathWinner };
   } else if (
     rules.end.pointsCap !== null &&
     leader !== null &&
@@ -635,7 +734,8 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
 
   let phase: MatchState["phase"] = "regular";
   if (!finish) {
-    if (timeUp && rules.tie === "suddenDeath") phase = "suddenDeath";
+    if (suddenDeath) phase = "suddenDeath";
+    else if (timeUp && rules.tie === "suddenDeath") phase = "suddenDeath";
     else if (overtimeFromMs !== null && readingMs >= overtimeFromMs) phase = "overtime";
   }
 
@@ -651,6 +751,8 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
     timeUp,
     clockSet,
     phase,
+    suddenDeath,
+    clockLimitMs,
     finish,
     onHold: onHold && !confirmed,
     call: confirmed ? null : call,
@@ -681,6 +783,9 @@ export function decideOutcome(
 ): Outcome {
   const leader = leaderOf(score);
   const { ending, side } = confirmation;
+  if (ending === "refereeDecision" && (confirmation.winner === "red" || confirmation.winner === "blue")) {
+    return { reason: "refereeDecision", winner: confirmation.winner };
+  }
   if (side && ending === "forfeit") return { reason: "forfeit", winner: otherSide(side), side };
   if (side && ending === "disqualified") return { reason: "disqualified", winner: otherSide(side), side };
   if (side && ending === "couldNotContinue") {
@@ -703,16 +808,39 @@ export function callEndsAt(rules: RuleSet, call: CallState): number | null {
 }
 
 // What the clock reads at a given moment. "now" must be on the same clock as
-// the "at" values the entries carried.
-export function clockReadingMs(clock: ClockState, now: number, rules: RuleSet): number {
+// the "at" values the entries carried. The clock stops at "limit": pass the
+// match's clockLimitMs (which knows about sudden death), or a rule set for
+// its ordinary time limit.
+export function clockReadingMs(clock: ClockState, now: number, limit: RuleSet | number | null): number {
   let reading = clock.elapsedMs;
   if (clock.running && clock.anchorAt !== null) {
     reading += Math.max(0, now - clock.anchorAt);
   }
-  if (rules.end.timeLimitSeconds !== null) {
-    reading = Math.min(reading, rules.end.timeLimitSeconds * 1000);
-  }
+  const limitMs =
+    limit === null || typeof limit === "number" ? limit : limit.end.timeLimitSeconds === null ? null : limit.end.timeLimitSeconds * 1000;
+  if (limitMs !== null) reading = Math.min(reading, limitMs);
   return Math.max(0, Math.floor(reading));
+}
+
+// Whether the scorekeeper may send this match to sudden death now, and if
+// not, why not in plain words. "needsWinner" is true for a match that cannot
+// end level (a bracket or tie-break match). "fromTheStart" is true for a
+// tie-break match the organiser made a sudden death match: it may begin
+// sudden death before anything else.
+export function suddenDeathProblem(
+  rules: RuleSet,
+  state: MatchState,
+  match: { needsWinner: boolean; fromTheStart: boolean },
+): string | null {
+  if (state.confirmed) return "This match already has a confirmed result.";
+  if (state.suddenDeath) return "Sudden death has already started.";
+  if (state.score.red !== state.score.blue) return "The scores are not level, so there is no sudden death.";
+  if (match.fromTheStart) return null;
+  if (!match.needsWinner) return "Only a match that needs a winner goes to sudden death. This one may end level.";
+  if (rules.suddenDeath.mode !== "suddenDeath") return "This match's rule set has no sudden death.";
+  if (state.finish && state.finish.winner !== "draw") return "The match is already over under the rules.";
+  if (!state.timeUp) return "Sudden death only starts when time has run out with the scores level.";
+  return null;
 }
 
 // What one more entry would do, for the scorekeeper's preview.
@@ -799,6 +927,10 @@ export function checkEntryAgainstRules(rules: RuleSet, entry: LogEntry): string 
     if (limit !== null && entry.clockMs > limit * 1000) return "The clock cannot be set past the time limit.";
   } else if (entry.kind === "result") {
     const ending = entry.ending ?? "rules";
+    if (ending === "refereeDecision") {
+      if (entry.winner !== "red" && entry.winner !== "blue") return "Enter which fighter the referee gave the match to.";
+      return null;
+    }
     if (ending !== "rules" && !entry.side) {
       return "The result needs to say which fighter it applies to.";
     }

@@ -70,7 +70,7 @@ describe("the first-version data file", () => {
 describe("upgrading it", () => {
   it("applies the new layout once, and keeps a copy of the file from before", () => {
     const report = runMigrations(dbFile(), migrationsDir());
-    expect(report.applied).toEqual(["20261120070908_several_rings", "20261120164458_formats_pools_and_brackets", "20261123100000_looks_and_logos"]);
+    expect(report.applied).toEqual(["20261120070908_several_rings", "20261120164458_formats_pools_and_brackets", "20261123100000_looks_and_logos", "20261124100000_sudden_death_rings_and_screens"]);
     expect(report.backupFile).toBe(path.join(path.dirname(dbFile()), "backups", `before-upgrade-from-${FIRST_SLICE_LAYOUT}.db`));
     expect(fs.existsSync(report.backupFile as string)).toBe(true);
     // The copy is the file as it was: still in the old layout.
@@ -170,9 +170,9 @@ describe("upgrading it", () => {
     db = await getDb();
     const rules = await db.ruleSet.findMany({ orderBy: [{ key: "asc" }, { version: "asc" }] });
     expect(rules.map((row) => [row.key, row.version, row.builtIn]).sort()).toEqual([
-      ["fixed-afterblow-longsword", 1, true],
+      ["fixed-afterblow-longsword", 2, true],
       ["priority-targets-longsword", 1, true],
-      ["priority-targets-longsword", 3, true],
+      ["priority-targets-longsword", 4, true],
     ]);
     const versionOne = rules.find((row) => row.key === "priority-targets-longsword" && row.version === 1);
     const matches = await db.match.findMany();

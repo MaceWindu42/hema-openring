@@ -1,11 +1,11 @@
 {
   "format": "hema-scoring-ruleset",
-  "formatVersion": 2,
+  "formatVersion": 3,
   "kind": "match",
   "id": "priority-targets-longsword",
-  "version": 3,
+  "version": 4,
   "name": "Priority targets longsword",
-  "description": "High and low priority targets, one afterblow compared by priority, a 120 second match that also ends on a 7 point lead. Pools are ranked by wins minus losses, then clean exchanges minus dirty ones. Modelled on the published Battle Born VI (2026) longsword rules. Check the organiser's current rules before relying on it.",
+  "description": "High and low priority targets, one afterblow compared by priority, a 120 second match that also ends on a 7 point lead. A bracket or tie-break match that is level at time goes to sudden death: the first clean hit wins. Pools are ranked by wins minus losses, then clean exchanges minus dirty ones. Modelled on the published Battle Born VI (2026) longsword rules. Check the organiser's current rules before relying on it.",
   "notes": "",
   "categories": [
     { "id": "high", "label": "High", "phrase": "high priority", "points": 3, "priority": 2, "afterblow": true },
@@ -78,6 +78,11 @@
     "overtime": null
   },
   "tie": "draw",
+  "suddenDeath": {
+    "mode": "suddenDeath",
+    "doublesLimit": null,
+    "timeLimitSeconds": null
+  },
   "clock": {
     "mode": "running"
   },
