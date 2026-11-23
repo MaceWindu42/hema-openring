@@ -519,7 +519,7 @@ check("the scorecard time is a setting on the desk", r.json.scorecardSeconds ===
 
 // Anything still on at a ring is finished first, so nobody is busy.
 r = await organiser("/api/desk");
-for (const ringRow of r.json.data.rings) {
+for (const ringRow of r.json.rings) {
   for (const match of ringRow.matches.filter((item) => item.status === "on now")) {
     const sender = ringRow.number === 1 ? device : deviceTwo;
     await sender(`/api/rings/${ringRow.number}/exchanges`, { sentAt: now, entries: [on(match.id)("result", { clockMs: 9000 })] });
@@ -594,7 +594,7 @@ check(
   liveDivision?.format,
 );
 r = await organiser(`${DOUBLE}/results`);
-check("the results file says which part of the bracket each match was in", r.status === 200 && r.text.includes(",bracket part") && r.text.includes(",losers") && r.text.includes(",grand final, second match"));
+check("the results file says which part of the bracket each match was in", r.status === 200 && r.text.includes(",bracket part") && r.text.includes(",losers") && r.text.includes(',"grand final, second match"'));
 r = await organiser("/api/desk", { action: "setOverviewView", deviceId: tvId, view: { show: "section", divisionId: "demo-division-2", section: "losers-whole" } });
 check("an overview screen can be fixed on the losers bracket", r.status === 200 && /losers bracket, all the time/.test(r.json.data.devices.find((item) => item.id === tvId)?.overviewText ?? ""), r.json.data?.devices.find((item) => item.id === tvId)?.overviewText);
 
