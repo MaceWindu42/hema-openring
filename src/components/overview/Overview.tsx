@@ -28,7 +28,11 @@ import {
 import type { PublicCurrent, PublicFighter, PublicResult, PublicRing } from "@/lib/public-types";
 import type { CallInfo } from "@/lib/ring-types";
 import { formatClock } from "@/lib/scoring/describe";
+import { divisionAndStage } from "@/lib/tournament/stage";
 import { FullScreenButton } from "../FullScreenButton";
+import { BracketDiagram } from "../division/Bracket";
+import { placeText } from "../division/Placings";
+import { PoolTable, poolProgress } from "../division/PoolTable";
 import { useNow, usePublicState } from "../use-public-state";
 
 const POLL_MS = 1000;
@@ -107,6 +111,8 @@ export function Overview() {
         )}
         {page?.kind === "rings" && <RingGrid page={page} serverNow={serverNow} lost={lost} />}
         {page?.kind === "upNext" && <UpNextPage rings={page.rings} />}
+        {page?.kind === "pools" && <PoolsPage page={page} />}
+        {page?.kind === "bracket" && <BracketPage page={page} />}
       </main>
 
       {announcement && <AnnouncementBar announcement={announcement} serverNow={serverNow} />}
@@ -154,7 +160,7 @@ function RingPanel({ ring, serverNow, lost }: { ring: PublicRing; serverNow: num
       <div className="ov-inner flex h-full flex-col">
         <div className="flex items-baseline gap-[3cqw]">
           <p className="ov-l shrink-0 font-black leading-none">Ring {ring.number}</p>
-          <p className="ov-s min-w-0 flex-1 truncate text-soft">{current ? current.division : ""}</p>
+          <p className="ov-s min-w-0 flex-1 truncate text-soft">{current ? divisionAndStage(current.division, current.stage) : ""}</p>
         </div>
         {notConnected && current ? (
           <NotConnected match={current} />
@@ -303,7 +309,7 @@ function UpNextPage({ rings }: { rings: UpNextRing[] }) {
                         {match.blue.name}
                       </span>
                       <span className="ov-s block truncate text-soft">
-                        {match.division}
+                        {divisionAndStage(match.division, match.stage)}
                         {"waitingFor" in match && match.waitingFor ? `. ${match.waitingFor}` : ""}
                       </span>
                     </span>
@@ -342,6 +348,74 @@ function AnnouncementBar({ announcement, serverNow }: { announcement: Announceme
       <p className="min-w-0 text-center text-[clamp(1.4rem,min(4.2vw,8vh),6rem)] font-black leading-[1.1]">
         Ring {announcement.ringNumber}: {resultLine(result)}
       </p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Pool tables and brackets
+// ---------------------------------------------------------------------------
+
+function PageTitle({ division, what, part }: { division: string; what: string; part: string | null }) {
+  return (
+    <p className="truncate text-[clamp(1.2rem,min(3.4vw,5.5vh),4rem)] font-black leading-none">
+      <span className="text-accent">{division}</span> <span className="text-soft">{what}</span>
+      {part && <span className="text-soft">, {part}</span>}
+    </p>
+  );
+}
+
+// Some of a division's pool tables, each in its own panel. The type in a
+// panel is as large as the number of rows leaves room for.
+function PoolsPage({ page }: { page: Extract<OverviewPage, { kind: "pools" }> }) {
+  const layout = page.pools.length === 4 ? { columns: 2, rows: 2 } : { columns: page.pools.length, rows: 1 };
+  const rows = Math.max(2, ...page.pools.map((pool) => pool.rows.length));
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-[1vh]">
+      <PageTitle division={page.division} what="pools" part={page.part} />
+      <div
+        className="grid min-h-0 flex-1 gap-[1vw]"
+        style={{ gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))` }}
+      >
+        {page.pools.map((pool) => (
+          <section key={pool.number} className="ov-panel min-h-0 min-w-0 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel" aria-label={pool.name} data-ov-pool={pool.number}>
+            <div className="flex h-full flex-col p-[2.4cqh]" style={{ fontSize: `min(calc(86cqh / (${rows} * 2.25 + 3.4)), 4.4cqw)` }}>
+              <div className="flex items-baseline justify-between gap-[0.6em]">
+                <p className="text-[1.35em] font-black leading-none">{pool.name}</p>
+                <p className="truncate text-[0.8em] text-soft">
+                  Ring {pool.ringNumber}. {poolProgress(pool)}
+                </p>
+              </div>
+              <div className="mt-[0.4em] min-h-0 flex-1">
+                <PoolTable rows={pool.rows} columns={page.columns} caption={`${pool.name} table`} />
+              </div>
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// A division's bracket, or one part of a big one, across the whole screen.
+// A bracket of 16 is one page: eight first-round matches down the left.
+function BracketPage({ page }: { page: Extract<OverviewPage, { kind: "bracket" }> }) {
+  const tallest = Math.max(1, ...page.rounds.map((round) => round.matches.length + (round.round === 2 && page.bronze ? 1.4 : 0)));
+  const columns = Math.max(1, page.rounds.length);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-[1vh]">
+      <PageTitle division={page.division} what="bracket" part={page.part} />
+      {page.podium && page.podium.length > 0 && (
+        <p className="truncate text-[clamp(1rem,min(2.6vw,4.4vh),3rem)] font-bold" data-ov-podium>
+          <span className={page.final ? "text-good" : "text-warn"}>{page.final ? "Final placings: " : "Provisional placings: "}</span>
+          {page.podium.map((placing) => `${placeText(placing)} ${placing.fighter.name}`).join(". ")}
+        </p>
+      )}
+      <section className="ov-panel min-h-0 flex-1 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel" aria-label={`${page.division} bracket`} data-ov-bracket>
+        <div className="h-full p-[2cqh]" style={{ fontSize: `min(calc(90cqh / (${tallest} * 3.9 + 2.2)), calc(96cqw / (${columns} * 12)))` }}>
+          <BracketDiagram rounds={page.rounds} bronze={page.bronze} />
+        </div>
+      </section>
     </div>
   );
 }

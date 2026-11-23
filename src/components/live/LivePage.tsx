@@ -11,9 +11,13 @@
 // No start times are shown anywhere: a waiting match says how many matches
 // are ahead of it, because fights overrun.
 import { useEffect, useState } from "react";
-import { fighterMatches, searchFighters, type FighterMatches } from "@/lib/live-view";
+import { fighterDivisions, fighterMatches, searchFighters, type FighterDivision, type FighterMatches } from "@/lib/live-view";
 import { announcementsAt, clockLabel, clockShown, finalCallText, resultLine } from "@/lib/overview";
-import type { PublicCurrent, PublicFighter, PublicResult, PublicRing, PublicState, PublicWaiting } from "@/lib/public-types";
+import type { PublicCurrent, PublicDivision, PublicFighter, PublicResult, PublicRing, PublicState, PublicWaiting } from "@/lib/public-types";
+import { divisionAndStage } from "@/lib/tournament/stage";
+import { BracketList } from "../division/Bracket";
+import { Placings, placeText } from "../division/Placings";
+import { PoolTable, poolProgress } from "../division/PoolTable";
 import { formatClock } from "@/lib/scoring/describe";
 import { useNow, usePublicState } from "../use-public-state";
 
@@ -68,6 +72,9 @@ export function LivePage() {
   const stale = live.heardAt !== null && now - live.heardAt > STALE_MS;
   const calls = announcementsAt(state, serverNow).filter((item) => item.kind === "finalCall");
   const followed = fighterId ? fighterMatches(state, fighterId) : null;
+  const followedDivisions = fighterId ? fighterDivisions(state, fighterId) : [];
+  // Someone drawn into a pool or a bracket may have no match listed yet.
+  const followedPerson = followed?.fighter ?? followedDivisions.find((item) => item.pool)?.pool?.row.fighter ?? followedDivisions[0]?.placing?.fighter ?? null;
 
   return (
     <Page title={state.tournamentName}>
@@ -83,10 +90,15 @@ export function LivePage() {
         </p>
       ))}
 
-      <FindFighter state={state} query={query} setQuery={setQuery} followed={followed} follow={follow} />
+      <FindFighter state={state} query={query} setQuery={setQuery} followed={followed ? { ...followed, fighter: followedPerson } : null} follow={follow} />
 
-      {followed && followed.fighter ? (
-        <OneFighter matches={followed} serverNow={serverNow} lost={stale} />
+      {followed && followedPerson ? (
+        <>
+          {followedDivisions.map((item) => (
+            <FighterInDivision key={item.id} item={item} fighterId={followedPerson.id} />
+          ))}
+          <OneFighter matches={followed} serverNow={serverNow} lost={stale} hasDivisions={followedDivisions.length > 0} />
+        </>
       ) : (
         <Everything state={state} serverNow={serverNow} lost={stale} />
       )}
@@ -175,11 +187,11 @@ function FindFighter({
   );
 }
 
-function OneFighter({ matches, serverNow, lost }: { matches: FighterMatches; serverNow: number; lost: boolean }) {
+function OneFighter({ matches, serverNow, lost, hasDivisions }: { matches: FighterMatches; serverNow: number; lost: boolean; hasDivisions: boolean }) {
   const nothing = matches.onNow.length === 0 && matches.waiting.length === 0 && matches.finished.length === 0;
   return (
     <>
-      {nothing && <p className="card text-base text-soft">No matches listed for this person.</p>}
+      {nothing && <p className="card text-base text-soft">{hasDivisions ? "No matches listed on the rings for this person just now." : "No matches listed for this person."}</p>}
       {matches.onNow.length > 0 && (
         <Section title="On now">
           {matches.onNow.map((item) => (
@@ -193,7 +205,7 @@ function OneFighter({ matches, serverNow, lost }: { matches: FighterMatches; ser
             <div key={item.match.id} className="rounded-xl border border-line bg-panel p-3">
               <p className="text-lg font-bold text-accent">{item.place}</p>
               <Pair match={item.match} />
-              <p className="text-sm text-soft">{item.match.division}</p>
+              <p className="text-sm text-soft">{divisionAndStage(item.match.division, item.match.stage)}</p>
               {item.finalCall && <p className="mt-2 rounded-lg bg-accent px-3 py-1 font-bold text-black">Final call: go to ring {item.ringNumber} now</p>}
               {item.waitingFor && <p className="mt-1 text-sm text-soft">{item.waitingFor}. This match keeps its place.</p>}
             </div>
@@ -250,7 +262,7 @@ function Everything({ state, serverNow, lost }: { state: PublicState; serverNow:
                       <span className="min-w-0 flex-1">
                         <Pair match={match} />
                         <span className="block text-sm text-soft">
-                          {match.division}
+                          {divisionAndStage(match.division, match.stage)}
                           {"waitingFor" in match && match.waitingFor ? `. ${match.waitingFor}` : ""}
                         </span>
                       </span>
@@ -265,6 +277,14 @@ function Everything({ state, serverNow, lost }: { state: PublicState; serverNow:
               </div>
             );
           })}
+        </Section>
+      )}
+
+      {(state.divisions ?? []).length > 0 && (
+        <Section title="Pools and brackets">
+          {state.divisions.map((division) => (
+            <DivisionCard key={division.id} division={division} />
+          ))}
         </Section>
       )}
 
@@ -310,7 +330,7 @@ function RingNow({ ring, serverNow, lost }: { ring: PublicRing; serverNow: numbe
         <div className="mt-1">
           <p className="text-sm font-bold uppercase tracking-wide text-accent">Next</p>
           <Pair match={current} />
-          <p className="text-sm text-soft">{current.division}</p>
+          <p className="text-sm text-soft">{divisionAndStage(current.division, current.stage)}</p>
         </div>
       ) : (
         <p className="mt-1 text-base text-soft">{blocked?.waitingFor ?? "Between matches."}</p>
@@ -325,7 +345,7 @@ function ScoreCard({ ringNumber, match, serverNow, connected }: { ringNumber: nu
     <div className="rounded-xl border border-line bg-panel p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h3 className="text-lg font-bold">Ring {ringNumber}</h3>
-        <p className="min-w-0 truncate text-sm text-soft">{match.division}</p>
+        <p className="min-w-0 truncate text-sm text-soft">{divisionAndStage(match.division, match.stage)}</p>
       </div>
       {connected ? (
         <>
@@ -383,7 +403,7 @@ function ResultRow({ result, lead }: { result: PublicResult; lead?: string }) {
           {lead && <p className="text-lg font-bold text-accent">{lead}</p>}
           <Pair match={result} />
           <p className="text-sm text-soft">
-            Ring {result.ringNumber}. {result.division}. {result.text}.
+            Ring {result.ringNumber}. {divisionAndStage(result.division, result.stage)}. {result.text}.
           </p>
         </div>
         {!forfeit && (
@@ -401,6 +421,104 @@ function Section({ title, children }: { title: string; children: React.ReactNode
     <section className="flex flex-col gap-2">
       <h2 className="text-2xl font-bold">{title}</h2>
       {children}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Pools and brackets
+// ---------------------------------------------------------------------------
+
+// One division: its placings once known, then its bracket, then its pool
+// tables. Folded away until tapped, so the page stays short.
+function DivisionCard({ division }: { division: PublicDivision }) {
+  const stage = division.placings
+    ? division.final
+      ? "Final placings"
+      : "Placings, provisional"
+    : division.bracket
+      ? "Bracket under way"
+      : division.pools.length > 0
+        ? "Pools under way"
+        : "Not started";
+  return (
+    <details className="rounded-xl border border-line bg-panel p-3" data-live-division={division.id}>
+      <summary className="min-h-12 cursor-pointer py-2">
+        <span className="text-lg font-bold">{division.name}</span>
+        <span className="block text-sm text-soft">
+          {division.format}. {stage}.
+        </span>
+      </summary>
+      <div className="mt-2 flex flex-col gap-4">
+        {division.placings && (
+          <div className="text-base">
+            <Placings placings={division.placings} final={division.final} />
+          </div>
+        )}
+        {division.bracket && (
+          <div>
+            <h3 className="text-lg font-bold">Bracket</h3>
+            <div className="mt-1">
+              <BracketList rounds={division.bracket.rounds} bronze={division.bracket.bronze} />
+            </div>
+          </div>
+        )}
+        {division.pools.map((pool) => (
+          <div key={pool.number}>
+            <h3 className="text-lg font-bold">
+              {pool.name}{" "}
+              <span className="text-sm font-normal text-soft">
+                Ring {pool.ringNumber}. {poolProgress(pool)}.
+              </span>
+            </h3>
+            <div className="mt-1 text-base">
+              <PoolTable rows={pool.rows} columns={division.columns} showClub={false} caption={`${division.name}, ${pool.name}`} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+// The followed person in one division: their placing, their path through
+// the bracket, and their pool standing with their pool's table.
+function FighterInDivision({ item, fighterId }: { item: FighterDivision; fighterId: string }) {
+  const picked = new Set([fighterId]);
+  return (
+    <section className="card flex flex-col gap-3" data-fighter-division={item.id}>
+      <h2 className="text-2xl font-bold">{item.name}</h2>
+      {item.placing && (
+        <p className="text-lg">
+          <span className={`font-black ${item.placing.place <= 3 ? "text-accent" : ""}`}>{placeText(item.placing)}</span>
+          <span className="text-soft">{item.final ? ". Final placing." : ". Provisional until the organiser marks the division final."}</span>
+        </p>
+      )}
+      {item.path.length > 0 && (
+        <div>
+          <h3 className="text-lg font-bold">
+            Bracket{item.seed !== null && <span className="text-base font-normal text-soft"> (seed {item.seed})</span>}
+          </h3>
+          <ol className="mt-1 flex flex-col gap-1">
+            {item.path.map((step) => (
+              <li key={step.name} className={`rounded-lg border px-3 py-2 ${step.status === "on" ? "border-accent" : "border-line"}`}>
+                <span className={step.outcome === "won" ? "font-bold" : step.outcome === "lost" ? "text-soft" : ""}>{step.line}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {item.pool && (
+        <div>
+          <h3 className="text-lg font-bold">
+            {item.pool.standing}
+            <span className="text-sm font-normal text-soft"> {poolProgress(item.pool.pool)}.</span>
+          </h3>
+          <div className="mt-1 text-base">
+            <PoolTable rows={item.pool.pool.rows} columns={[]} highlight={picked} showClub={false} caption={item.pool.pool.name} />
+          </div>
+        </div>
+      )}
     </section>
   );
 }
