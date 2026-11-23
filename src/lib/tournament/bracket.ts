@@ -219,6 +219,31 @@ export function followers(roundOf: RoundOf, index: number, stage: "bracket" | "b
   return next;
 }
 
+// Every place of a bracket with its key, first round first, the bronze
+// match last.
+export function bracketCells(view: BracketView): { key: string; cell: BracketCell }[] {
+  const cells = view.rounds.flat().map((cell) => ({ key: cellKey(cell.roundOf, cell.index), cell }));
+  return view.bronze ? [...cells, { key: BRONZE_KEY, cell: view.bronze }] : cells;
+}
+
+// The matches already made whose place in the bracket no longer holds the
+// same two people. "cells" is the bracket worked out again without a result
+// that is being taken back (a reopened match): every match that took a
+// fighter from it, directly or through a bye, is then out of step and has
+// to be taken off until the result is decided again. Works for single and
+// double elimination alike.
+export function staleMatches(cells: readonly { key: string; cell: Pick<BracketCell, "a" | "b"> }[], made: readonly { key: string; red: string; blue: string }[]): string[] {
+  const byKey = new Map(cells.map((item) => [item.key, item.cell]));
+  return made
+    .filter((match) => {
+      const cell = byKey.get(match.key);
+      if (!cell || cell.a === null || cell.b === null) return true;
+      const now = new Set([cell.a, cell.b]);
+      return !(now.has(match.red) && now.has(match.blue));
+    })
+    .map((match) => match.key);
+}
+
 // How many matches a bracket of this many people has in all.
 export function bracketMatchCount(people: number, bronzeMatch: boolean): number {
   if (people < 2) return 0;

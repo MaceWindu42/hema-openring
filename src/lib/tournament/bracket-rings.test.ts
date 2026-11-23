@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { describeRingPlan, readRingPlan, ringForMatch, sectionOfMatch, sectionPerSlot, sectionsOfFirstRound, type BracketRingPlan } from "./bracket-rings";
+import { describeRingPlan, readRingPlan, ringForMatch, sectionOfLosersMatch, sectionOfMatch, sectionPerSlot, sectionsOfFirstRound, type BracketRingPlan } from "./bracket-rings";
+import { losersMatchCount, losersRoundCount } from "./double-elimination";
 
 const plan = (rings: number[], closingRing = rings[0]): BracketRingPlan => ({ rings, closingRing });
 const match = (roundOf: number, index: number, stage: "bracket" | "bronze" = "bracket") => ({ part: "winners" as const, stage, roundOf, index });
@@ -65,9 +66,8 @@ describe("the ring for each match", () => {
     expect(ringForMatch(plan([2], 1), 8, match(4, 0, "bronze"))).toBe(1);
   });
 
-  it("puts the bronze match on the closing ring, and a later bracket part there too", () => {
+  it("puts the bronze match on the closing ring", () => {
     expect(ringForMatch(plan([1, 2, 3], 3), 16, match(4, 0, "bronze"))).toBe(3);
-    expect(ringForMatch(plan([1, 2, 3], 3), 16, { part: "losers", stage: "bracket", roundOf: 16, index: 0 })).toBe(3);
   });
 
   it("keeps a match on a ring only when both of its feeders came from that ring's section", () => {
@@ -81,6 +81,59 @@ describe("the ring for each match", () => {
         }
       }
     }
+  });
+});
+
+describe("the ring for each match of a double elimination bracket", () => {
+  const losers = (round: number, index: number) => ({ part: "losers" as const, stage: "bracket" as const, roundOf: round, index });
+  // Every losers match of a bracket of this size, round by round, with its ring.
+  function losersRingsOf(p: BracketRingPlan, size: number): Record<number, number[]> {
+    const out: Record<number, number[]> = {};
+    for (let round = 1; round <= losersRoundCount(size); round++) {
+      out[round] = Array.from({ length: losersMatchCount(size, round) }, (_, index) => ringForMatch(p, size, losers(round, index)));
+    }
+    return out;
+  }
+
+  it("splits the early losers rounds of 16 over 2 rings by section, and sends the late rounds to the closing ring", () => {
+    expect(losersRingsOf(plan([1, 2], 3), 16)).toEqual({ 1: [1, 1, 2, 2], 2: [1, 1, 2, 2], 3: [1, 2], 4: [1, 2], 5: [3], 6: [3] });
+  });
+
+  it("keeps losers round 1 on the ring of the first-round matches it takes its people from", () => {
+    for (const rings of [[1, 2], [1, 2, 3], [1, 2, 3, 4]]) {
+      const p = plan(rings, 9);
+      for (let index = 0; index < 8; index++) {
+        const first = [ringForMatch(p, 32, match(32, index * 2)), ringForMatch(p, 32, match(32, index * 2 + 1))];
+        const own = ringForMatch(p, 32, losers(1, index));
+        if (first[0] === first[1]) expect(own).toBe(first[0]);
+      }
+    }
+  });
+
+  it("puts the losers final, the grand final and its second match on the closing ring", () => {
+    const p = plan([1, 2, 3], 4);
+    expect(ringForMatch(p, 8, losers(4, 0))).toBe(4);
+    expect(ringForMatch(p, 8, { part: "grandFinal", stage: "bracket", roundOf: 1, index: 0 })).toBe(4);
+    expect(ringForMatch(p, 8, { part: "reset", stage: "bracket", roundOf: 1, index: 0 })).toBe(4);
+    expect(ringForMatch(p, 8, match(2, 0))).toBe(4);
+  });
+
+  it("keeps the whole of it on one ring when only one ring is chosen", () => {
+    expect(losersRingsOf(plan([2]), 8)).toEqual({ 1: [2, 2], 2: [2, 2], 3: [2], 4: [2] });
+    expect(losersRingsOf(plan([2], 1), 8)).toEqual({ 1: [2, 2], 2: [2, 2], 3: [1], 4: [1] });
+  });
+
+  it("puts a losers match that joins two sections on the closing ring", () => {
+    expect(sectionOfLosersMatch(16, 2, 3, 0)).toBe(0);
+    expect(sectionOfLosersMatch(16, 3, 3, 1)).toBeNull();
+  });
+
+  it("says it in a sentence", () => {
+    expect(describeRingPlan(plan([1, 2], 3), { double: true })).toBe(
+      "Rings 1 and 2 share the early rounds of both brackets, top to bottom. The matches that join their parts, the late losers rounds and the grand final are on ring 3.",
+    );
+    expect(describeRingPlan(plan([2], 1), { double: true })).toBe("The early rounds are on ring 2. The winners final, the late losers rounds and the grand final are on ring 1.");
+    expect(describeRingPlan(plan([2]), { double: true })).toBe("The whole bracket is on ring 2.");
   });
 });
 

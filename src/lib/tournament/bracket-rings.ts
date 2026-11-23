@@ -16,13 +16,23 @@
 // semi-finals, the bronze match and the final.
 //
 // A bracket "part" names which bracket a match belongs to. Single
-// elimination has only the winners bracket. Double elimination will add a
-// losers bracket and a grand final: until it says otherwise, a match from
-// any part other than "winners" goes to the closing ring.
+// elimination has only the winners bracket. Double elimination adds a
+// losers bracket, the grand final and its second match (the reset):
+//   - the losers bracket's early rounds are cut into the same sections, by
+//     the first-round matches its people came from: losers round 1 takes the
+//     losers of two neighbouring first-round matches, so it stays on their
+//     ring, and each later losers match stays on a ring for as long as the
+//     losers matches feeding it came from that ring's section;
+//   - a losers match that joins two sections, the losers rounds with a single
+//     match (the late rounds, the losers final among them), the grand final
+//     and the reset go to the closing ring.
+// A fighter who drops from the winners bracket into the losers bracket may
+// so walk to another ring, as they do when two sections meet.
 //
 // Pure: no database or framework imports.
+import { losersMatchCount, type BracketPart } from "./double-elimination";
 
-export type BracketPart = "winners" | "losers" | "grandFinal";
+export type { BracketPart };
 
 export interface BracketRingPlan {
   // The rings the early rounds are spread over, top section first.
@@ -67,27 +77,50 @@ export interface MatchPlace {
   part: BracketPart;
   // "bronze" for the match for third place.
   stage: "bracket" | "bronze";
+  // For the winners bracket, how many people can still be in the round. For
+  // the losers bracket, the losers round's number, 1 first.
   roundOf: number;
   index: number;
 }
 
+// The section of a losers bracket match, or null when it joins two. The
+// losers bracket of a first round of "size" places is a bracket of its own
+// whose first round (losers round 1) has size / 4 matches, each fed by two
+// neighbouring first-round matches of the winners bracket.
+export function sectionOfLosersMatch(size: number, sections: number, round: number, index: number): number | null {
+  if (size < 4) return null;
+  const count = losersMatchCount(size, round);
+  return sectionOfMatch(size / 2, sections, count * 2, index);
+}
+
 // The ring a bracket match goes on.
 export function ringForMatch(plan: BracketRingPlan, size: number, match: MatchPlace): number {
-  if (match.part !== "winners" || match.stage === "bronze" || match.roundOf <= 2) return plan.closingRing;
+  if (match.part === "grandFinal" || match.part === "reset" || match.stage === "bronze") return plan.closingRing;
   const rings = plan.rings.length > 0 ? plan.rings : [plan.closingRing];
+  if (match.part === "losers") {
+    if (losersMatchCount(size, match.roundOf) <= 1) return plan.closingRing;
+    const section = sectionOfLosersMatch(size, rings.length, match.roundOf, match.index);
+    return section === null ? plan.closingRing : rings[section];
+  }
+  if (match.roundOf <= 2) return plan.closingRing;
   const section = sectionOfMatch(size, rings.length, match.roundOf, match.index);
   return section === null ? plan.closingRing : rings[section];
 }
 
 // The plan as a short sentence for the organiser: "Rings 1, 2 and 3 share
 // the early rounds, top to bottom. The closing matches are on ring 1."
-export function describeRingPlan(plan: BracketRingPlan): string {
+// "double" words it for a double elimination bracket.
+export function describeRingPlan(plan: BracketRingPlan, options: { double?: boolean } = {}): string {
+  const closing = options.double ? "the late losers rounds and the grand final" : "the final and the bronze match";
   if (plan.rings.length <= 1) {
     const only = plan.rings[0] ?? plan.closingRing;
-    return only === plan.closingRing ? `The whole bracket is on ring ${only}.` : `The early rounds are on ring ${only}. The final and the bronze match are on ring ${plan.closingRing}.`;
+    if (only === plan.closingRing) return `The whole bracket is on ring ${only}.`;
+    return options.double
+      ? `The early rounds are on ring ${only}. The winners final, ${closing} are on ring ${plan.closingRing}.`
+      : `The early rounds are on ring ${only}. The final and the bronze match are on ring ${plan.closingRing}.`;
   }
   const list = plan.rings.slice(0, -1).join(", ") + ` and ${plan.rings[plan.rings.length - 1]}`;
-  return `Rings ${list} share the early rounds, top to bottom. The matches that join their parts, the final and the bronze match are on ring ${plan.closingRing}.`;
+  return `Rings ${list} share the early rounds${options.double ? " of both brackets" : ""}, top to bottom. The matches that join their parts, ${closing} are on ring ${plan.closingRing}.`;
 }
 
 // Reads the stored plan: "1,2,3" and the closing ring. An empty list (a
