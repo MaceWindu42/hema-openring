@@ -1,0 +1,243 @@
+// The day planner: every ring's list as a timeline, with a rough start time
+// for each match, and the people entered in several divisions with where and
+// when each is due.
+//
+// The times are a guess, worked out the way the rings really pick their
+// matches (see src/lib/queue.ts): each ring takes its matches in the listed
+// order, passing over one whose fighter is still fighting elsewhere or
+// still resting, and comes back to it when they are free. A match is
+// planned to take its division's usual length (see matchLength).
+//
+// A bracket match only exists once both of its fighters are known. The
+// matches still to come are planned too, as "predicted" placeholders on the
+// ring the bracket would put them on, after the matches they wait for.
+//
+// Pure: no database or framework imports. Times are on the server's clock,
+// in milliseconds; a page writes them in its own time.
+
+export const MINUTE_MS = 60_000;
+// The time to get the next pair on, added to each finished match's length
+// when learning how long a division's matches take.
+export const CHANGEOVER_MS = MINUTE_MS;
+// How many made-up matches of the organiser's starting guess the learned
+// average begins with, so the first finished match does not swing it.
+const GUESS_WEIGHT = 2;
+// Matches due on two rings less than this far apart are flagged.
+export const CLOSE_MS = 10 * MINUTE_MS;
+
+// How long a division's next match is planned to take: its starting guess,
+// learning from its finished matches (each from the clock starting to the
+// result, plus the changeover). A very long match (a long medical hold)
+// counts as three times the guess at most.
+export function matchLength(guessMinutes: number, finished: readonly { startedAt: number; finishedAt: number }[]): number {
+  const guess = Math.max(1, guessMinutes) * MINUTE_MS;
+  const lengths = finished
+    .map((match) => match.finishedAt - match.startedAt)
+    .filter((length) => length >= 0)
+    .map((length) => Math.min(length + CHANGEOVER_MS, guess * 3));
+  return Math.round((guess * GUESS_WEIGHT + lengths.reduce((sum, length) => sum + length, 0)) / (GUESS_WEIGHT + lengths.length));
+}
+
+export interface PlanSide {
+  // Null while it is not known who this is.
+  id: string | null;
+  // The person's name, or where they will come from: "Winner of
+  // semi-final 1".
+  name: string;
+}
+
+export interface PlanMatch {
+  // The match's id, or a made-up key for a predicted one.
+  key: string;
+  // Null for a predicted match, which does not exist yet.
+  matchId: string | null;
+  ringNumber: number;
+  divisionId: string;
+  division: string;
+  stage: string | null;
+  red: PlanSide;
+  blue: PlanSide;
+  // When it started, for a match under way.
+  startedAt: number | null;
+  // The organiser put it on now: rest does not hold it up.
+  restWaived: boolean;
+  predicted: boolean;
+  // The keys of the matches whose results a predicted match waits for.
+  after: string[];
+  // How long it is planned to take.
+  lengthMs: number;
+}
+
+export interface PlannedMatch extends PlanMatch {
+  // Null when no time could be worked out (it waits for a match that
+  // cannot be planned).
+  start: number | null;
+  end: number | null;
+}
+
+export interface PlanInput {
+  now: number;
+  restMs: number;
+  // Each person's last fought match: when its result was confirmed.
+  lastFinished: ReadonlyMap<string, number>;
+  rings: readonly number[];
+  // Every ring's matches in their listed order, started ones included, then
+  // the predicted ones in bracket order.
+  matches: readonly PlanMatch[];
+}
+
+export interface Plan {
+  rings: { number: number; matches: PlannedMatch[]; freeAt: number }[];
+}
+
+export function planDay(input: PlanInput): Plan {
+  const { now, restMs } = input;
+  const busyUntil = new Map<string, number>();
+  const restedAt = new Map<string, number>();
+  for (const [personId, at] of input.lastFinished) restedAt.set(personId, at + restMs);
+  const doneAt = new Map<string, number>();
+  const planned = new Map<string, PlannedMatch>();
+  const ringTime = new Map<number, number>(input.rings.map((number) => [number, now]));
+  const pending = new Map<number, PlanMatch[]>(input.rings.map((number) => [number, []]));
+
+  const finish = (match: PlanMatch, start: number, end: number) => {
+    planned.set(match.key, { ...match, start, end });
+    doneAt.set(match.key, end);
+    ringTime.set(match.ringNumber, end);
+    for (const side of [match.red, match.blue]) {
+      if (!side.id) continue;
+      busyUntil.set(side.id, Math.max(busyUntil.get(side.id) ?? 0, end));
+      restedAt.set(side.id, Math.max(restedAt.get(side.id) ?? 0, end + restMs));
+    }
+  };
+
+  // Matches under way first: each holds its ring until it is expected to end.
+  for (const match of input.matches) {
+    if (!pending.has(match.ringNumber)) {
+      pending.set(match.ringNumber, []);
+      ringTime.set(match.ringNumber, now);
+    }
+    if (match.startedAt !== null) {
+      finish(match, match.startedAt, Math.max(now + MINUTE_MS, match.startedAt + match.lengthMs));
+    } else {
+      pending.get(match.ringNumber)?.push(match);
+    }
+  }
+
+  // When a match could start: both fighters free (and rested, unless the
+  // organiser waived it), and every match it waits for over.
+  const readyAt = (match: PlanMatch): number => {
+    let at = 0;
+    for (const side of [match.red, match.blue]) {
+      if (!side.id) continue;
+      at = Math.max(at, match.restWaived ? (busyUntil.get(side.id) ?? 0) : Math.max(busyUntil.get(side.id) ?? 0, restedAt.get(side.id) ?? 0));
+    }
+    for (const key of match.after) {
+      const end = doneAt.get(key);
+      if (end === undefined) return Infinity;
+      at = Math.max(at, end + restMs);
+    }
+    return at;
+  };
+
+  const blocked = new Set<number>();
+  for (let guard = 0; guard < 100_000; guard++) {
+    let ring: number | null = null;
+    for (const [number, list] of pending) {
+      if (list.length === 0 || blocked.has(number)) continue;
+      if (ring === null || (ringTime.get(number) ?? now) < (ringTime.get(ring) ?? now)) ring = number;
+    }
+    if (ring === null) break;
+    const list = pending.get(ring) as PlanMatch[];
+    const at = ringTime.get(ring) ?? now;
+    const ready = list.map(readyAt);
+    const index = ready.findIndex((time) => time <= at);
+    if (index !== -1) {
+      const [match] = list.splice(index, 1);
+      finish(match, at, at + match.lengthMs);
+      blocked.clear();
+      continue;
+    }
+    const soonest = Math.min(...ready);
+    if (Number.isFinite(soonest)) ringTime.set(ring, soonest);
+    else blocked.add(ring);
+  }
+
+  const rings = [...pending.keys()].sort((a, b) => a - b);
+  return {
+    rings: rings.map((number) => ({
+      number,
+      matches: input.matches.filter((match) => match.ringNumber === number).map((match) => planned.get(match.key) ?? { ...match, start: null, end: null }),
+      freeAt: ringTime.get(number) ?? now,
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The clash table
+// ---------------------------------------------------------------------------
+
+export interface ClashPerson {
+  id: string;
+  name: string;
+  divisions: string[];
+  // Where and when each of their matches is due, soonest first.
+  due: { key: string; ringNumber: number; division: string; stage: string | null; start: number | null; end: number | null; predicted: boolean; underWay: boolean }[];
+  // Two matches on different rings planned close together: the later one's
+  // ring and start, the earlier one's ring, and the minutes between them
+  // (null when the later one is due before the earlier one ends). See
+  // clashWarningText.
+  warnings: ClashWarning[];
+}
+
+export interface ClashWarning {
+  ringNumber: number;
+  start: number;
+  afterRing: number;
+  gapMinutes: number | null;
+}
+
+// "Marit Solberg is due on ring 2 at 10:40, 6 minutes after the match on
+// ring 1." "when" writes a time in the page's own clock.
+export function clashWarningText(name: string, warning: ClashWarning, when: (at: number) => string): string {
+  if (warning.gapMinutes === null) {
+    return `${name} is due on ring ${warning.ringNumber} at ${when(warning.start)}, before the match on ring ${warning.afterRing} is expected to end.`;
+  }
+  const minutes = warning.gapMinutes === 1 ? "1 minute" : `${warning.gapMinutes} minutes`;
+  return `${name} is due on ring ${warning.ringNumber} at ${when(warning.start)}, ${minutes} after the match on ring ${warning.afterRing}.`;
+}
+
+// People entered in more than one division, with their matches from the
+// plan, and a warning wherever two of them on different rings are planned
+// less than CLOSE_MS apart (or on top of each other).
+export function clashTable(plan: Plan, people: readonly { id: string; name: string; divisions: string[] }[]): ClashPerson[] {
+  const all = plan.rings.flatMap((ring) => ring.matches);
+  return people
+    .filter((person) => person.divisions.length > 1)
+    .map((person) => {
+      const due = all
+        .filter((match) => match.red.id === person.id || match.blue.id === person.id)
+        .map((match) => ({
+          key: match.key,
+          ringNumber: match.ringNumber,
+          division: match.division,
+          stage: match.stage,
+          start: match.start,
+          end: match.end,
+          predicted: match.predicted,
+          underWay: match.startedAt !== null,
+        }))
+        .sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
+      const warnings: ClashPerson["warnings"] = [];
+      for (let index = 1; index < due.length; index++) {
+        const before = due[index - 1];
+        const next = due[index];
+        if (before.ringNumber === next.ringNumber || before.end === null || next.start === null) continue;
+        const gap = next.start - before.end;
+        if (gap >= CLOSE_MS) continue;
+        warnings.push({ ringNumber: next.ringNumber, start: next.start, afterRing: before.ringNumber, gapMinutes: gap < 0 ? null : Math.round(gap / MINUTE_MS) });
+      }
+      return { id: person.id, name: person.name, divisions: person.divisions, due, warnings };
+    })
+    .sort((a, b) => b.warnings.length - a.warnings.length || a.name.localeCompare(b.name));
+}

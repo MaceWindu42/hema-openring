@@ -318,7 +318,7 @@ function callUnderWay(match: Pick<QueuedRow, "ruleSet" | "exchanges">): boolean 
 // A match can change its place in the running order, or its ring, while it
 // is still waiting. Once it is on (started, or a final call is out for one
 // of its fighters) it stays where it is.
-function canBeMoved(match: Pick<QueuedRow, "status" | "startedAt" | "ruleSet" | "exchanges">): boolean {
+export function canBeMoved(match: Pick<QueuedRow, "status" | "startedAt" | "ruleSet" | "exchanges">): boolean {
   return match.status === "queued" && match.startedAt === null && !callUnderWay(match);
 }
 
