@@ -319,7 +319,7 @@ function SeedInput({ person, act, busy }: { person: DivisionView["entrants"][num
       </label>
       <input
         id={`seed-${person.id}`}
-        className="field w-20"
+        className="field w-24"
         type="number"
         inputMode="numeric"
         min={1}

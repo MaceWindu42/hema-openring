@@ -132,16 +132,16 @@ export function computeDivision(input: DivisionInput): DivisionComputed {
         .map((entrant) => entrant.id);
       const own = input.matches.filter((match) => match.stage === "pool" && match.poolNumber === number);
       const inPool = new Set(members);
+      const ownFacts = facts.filter((item) => inPool.has(item.red) && inPool.has(item.blue));
+      // A pool is ranked on the matches between its own people. Before any
+      // of them has a result everyone is level, and the table simply lists
+      // the pool in its drawn order.
+      const ranked = rankFighters(members, ownFacts, input.ranking, lots);
+      const rows = ownFacts.length > 0 ? ranked : members.map((id) => ranked.find((row) => row.id === id) as (typeof ranked)[number]);
       return {
         number,
         members,
-        // A pool is ranked on the matches between its own people.
-        rows: rankFighters(
-          members,
-          facts.filter((item) => inPool.has(item.red) && inPool.has(item.blue)),
-          input.ranking,
-          lots,
-        ),
+        rows,
         matchesMade: own.length,
         matchesDone: own.filter((match) => match.status === "finished").length,
         matchesWanted: poolMatchCount(members.length),

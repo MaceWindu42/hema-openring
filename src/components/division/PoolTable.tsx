@@ -20,6 +20,10 @@ export function PoolTable({
   showClub?: boolean;
   caption?: string;
 }) {
+  // Before any match is fought everyone is level, so no place is shown
+  // and the people are listed in their drawn order.
+  const started = rows.some((row) => row.fought > 0);
+  const num = "digits w-[2.3em] py-[0.2em] pl-[0.5em] text-right";
   return (
     <table className="w-full border-collapse text-left">
       {caption && <caption className="sr-only">{caption}</caption>}
@@ -31,13 +35,13 @@ export function PoolTable({
           <th scope="col" className="py-[0.15em] font-semibold">
             Name
           </th>
-          <th scope="col" className="w-[1.9em] py-[0.15em] text-right font-semibold" title="Wins">
+          <th scope="col" className="w-[2.3em] py-[0.15em] pl-[0.5em] text-right font-semibold" title="Wins">
             W
           </th>
-          <th scope="col" className="w-[1.9em] py-[0.15em] text-right font-semibold" title="Losses">
+          <th scope="col" className="w-[2.3em] py-[0.15em] pl-[0.5em] text-right font-semibold" title="Losses">
             L
           </th>
-          <th scope="col" className="w-[1.9em] py-[0.15em] text-right font-semibold" title="Draws">
+          <th scope="col" className="w-[2.3em] py-[0.15em] pl-[0.5em] text-right font-semibold" title="Draws">
             D
           </th>
           {columns.map((column) => (
@@ -53,18 +57,17 @@ export function PoolTable({
           return (
             <tr key={row.fighter.id} className={`border-t border-line ${picked ? "bg-raised" : ""}`} data-picked={picked || undefined}>
               <td className={`digits py-[0.2em] pr-[0.3em] font-bold ${picked ? "text-accent" : ""}`}>
-                {row.rank}
-                {row.tied ? "=" : ""}
+                {started ? `${row.rank}${row.tied ? "=" : ""}` : ""}
               </td>
               <td className="w-full max-w-0 py-[0.2em]">
                 <span className="block truncate font-semibold">{row.fighter.name}</span>
                 {showClub && row.fighter.club && <span className="block truncate text-[0.75em] text-soft">{row.fighter.club}</span>}
                 {row.placedBy && <span className="block truncate text-[0.75em] text-accent">{row.placedBy}</span>}
               </td>
-              <td className="digits py-[0.2em] text-right">{row.wins}</td>
-              <td className="digits py-[0.2em] text-right">{row.losses}</td>
-              <td className="digits py-[0.2em] text-right">{row.draws}</td>
-              {row.values.map((value, index) => (
+              <td className={num}>{row.wins}</td>
+              <td className={num}>{row.losses}</td>
+              <td className={num}>{row.draws}</td>
+              {row.values.slice(0, columns.length).map((value, index) => (
                 <td key={index} className="digits py-[0.2em] pl-[0.6em] text-right">
                   {value}
                 </td>

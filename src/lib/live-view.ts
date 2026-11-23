@@ -208,6 +208,8 @@ export interface FighterDivision {
   path: BracketStep[];
   placing: PublicPlacing | null;
   final: boolean;
+  // Headings for the numbers in a pool table row.
+  columns: { label: string; hint: string }[];
 }
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -265,7 +267,7 @@ export function fighterDivisions(state: PublicState, fighterId: string): Fighter
     }
     const placing = division.placings?.find((item) => item.fighter.id === fighterId) ?? null;
     if (!inPool && path.length === 0 && !placing) continue;
-    found.push({ id: division.id, name: division.name, pool: inPool, seed, path, placing, final: division.final });
+    found.push({ id: division.id, name: division.name, pool: inPool, seed, path, placing, final: division.final, columns: division.columns });
   }
   return found;
 }

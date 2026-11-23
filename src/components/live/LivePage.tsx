@@ -515,7 +515,7 @@ function FighterInDivision({ item, fighterId }: { item: FighterDivision; fighter
             <span className="text-sm font-normal text-soft"> {poolProgress(item.pool.pool)}.</span>
           </h3>
           <div className="mt-1 text-base">
-            <PoolTable rows={item.pool.pool.rows} columns={[]} highlight={picked} showClub={false} caption={item.pool.pool.name} />
+            <PoolTable rows={item.pool.pool.rows} columns={item.columns} highlight={picked} showClub={false} caption={item.pool.pool.name} />
           </div>
         </div>
       )}

@@ -102,6 +102,9 @@ describe("a division in its pools", () => {
     const computed = computeDivision(input({ matches: [] }));
     expect(computed).toMatchObject({ poolsDrawn: true, poolMatchesMade: false, poolsComplete: false });
     expect(computed.pools[0].rows.map((row) => row.tied)).toEqual([true, true, true]);
+    // Before any result the table lists the pool in its drawn order.
+    const drawn = computeDivision(input({ matches: [], entrants: entrants({ a1: { poolPosition: 3 }, a3: { poolPosition: 1 } }) }));
+    expect(drawn.pools[0].rows.map((row) => row.id)).toEqual(["a3", "a2", "a1"]);
   });
 
   it("ranks each pool on its own matches and everyone together for the overall standings", () => {
