@@ -208,6 +208,18 @@ function FormatCard({ view, act, busy }: CardProps) {
                 : "No match for third place: both people who lose the semi-finals are third."}
             </p>
             {view.locks.bronze && <p className="hint">This cannot change now. {view.locks.bronze}</p>}
+            <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
+              <input
+                type="checkbox"
+                className="h-6 w-6 accent-[var(--color-accent)]"
+                checked={view.separatePools}
+                disabled={busy || view.final}
+                onChange={(event) => act({ action: "setFormat", separatePools: event.target.checked })}
+                data-separate-pools
+              />
+              Keep people from the same pool apart in the bracket&apos;s first round
+            </label>
+            <p className="hint">Where the seeding allows. It never stops the bracket being made. A change affects the next bracket, not one already made.</p>
           </div>
         )}
 
@@ -376,9 +388,26 @@ function PoolsCard({
       {showDrawForm && !locked && (
         <>
           <p className="mt-2 text-base text-soft">
-            The draw spreads people from the same club across the pools as evenly as it can, keeps seeded people apart, and is otherwise random. You see
-            the draw before anything is saved.
+            {view.spreadClubs
+              ? "The draw spreads people from the same club across the pools as evenly as it can, keeps seeded people apart, and is otherwise random."
+              : "The draw keeps seeded people apart and is otherwise random. Clubs are not looked at."}{" "}
+            You see the draw before anything is saved.
           </p>
+          <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
+            <input
+              type="checkbox"
+              className="h-6 w-6 accent-[var(--color-accent)]"
+              checked={view.spreadClubs}
+              disabled={busy}
+              onChange={(event) => {
+                clearPreview();
+                void act({ action: "setFormat", spreadClubs: event.target.checked });
+              }}
+              data-spread-clubs
+            />
+            Spread clubmates across pools where possible
+          </label>
+          <p className="hint">It never stops a draw. A change affects the next draw, not pools already accepted.</p>
           <form
             className="mt-3 flex flex-wrap items-end gap-3"
             onSubmit={(event) => {
@@ -448,7 +477,9 @@ function PoolsCard({
                   ))}
                 </ul>
               ) : (
-                <p className="mt-3 text-base text-soft">No pool has two people from the same club.</p>
+                <p className="mt-3 text-base text-soft">
+                  {view.spreadClubs ? "No pool has two people from the same club." : "Clubmates were not spread, as chosen above."}
+                </p>
               )}
               <div className="mt-4 flex flex-wrap gap-3">
                 <button
@@ -728,7 +759,6 @@ function TiesCard({ view, act, busy }: CardProps) {
 
 function AdvanceCard({ view, act, busy, rings }: CardProps & { rings: number[] }) {
   const advance = view.advance;
-  const [ring, setRing] = useState(view.bracketRing ?? 1);
   const [drawNumber, setDrawNumber] = useState("");
   if (!advance) return null;
   const direct = advance.kind === "direct";
@@ -843,28 +873,17 @@ function AdvanceCard({ view, act, busy, rings }: CardProps & { rings: number[] }
             </form>
           )}
 
-          <div className="mt-5 flex flex-wrap items-end gap-3 rounded-xl border border-line p-4">
-            <div>
-              <label className="label" htmlFor="bracketRing">
-                Put the bracket matches on
-              </label>
-              <select id="bracketRing" className="field w-40" value={Math.min(ring, rings.length)} onChange={(event) => setRing(Number(event.target.value))}>
-                {rings.map((number) => (
-                  <option key={number} value={number}>
-                    Ring {number}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="mt-5 flex flex-col gap-4 rounded-xl border border-line p-4">
+            <BracketRingsPicker view={view} act={act} busy={busy} rings={rings} />
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary self-start"
               disabled={busy || !advance.ready}
               onClick={() =>
                 act(
-                  { action: "confirmAdvance", ringNumber: Math.min(ring, rings.length), expect: advance.expect },
+                  { action: "confirmAdvance", expect: advance.expect },
                   {
-                    confirm: `Make the bracket with these ${advance.advancers.length} people, in this seeding order? The first matches go on ring ${Math.min(ring, rings.length)}. You can take the bracket back until one of its matches starts.`,
+                    confirm: `Make the bracket with these ${advance.advancers.length} people, in this seeding order? ${view.bracketRingsText} You can take the bracket back until one of its matches starts.`,
                   },
                 )
               }
@@ -876,6 +895,67 @@ function AdvanceCard({ view, act, busy, rings }: CardProps & { rings: number[] }
         </>
       )}
     </section>
+  );
+}
+
+// The rings for the bracket: one or more for its early rounds, which share
+// them top to bottom, and one for the closing matches. Each change is saved
+// at once. Once the bracket is made, only matches made later follow it.
+function BracketRingsPicker({ view, act, busy, rings, later = false }: CardProps & { rings: number[]; later?: boolean }) {
+  const plan = view.bracketRings;
+  const toggle = (number: number) => {
+    const chosen = plan.rings.includes(number) ? plan.rings.filter((item) => item !== number) : [...plan.rings, number].sort((a, b) => a - b);
+    if (chosen.length === 0) return;
+    // The closing ring follows the first chosen ring unless the organiser
+    // picked another one.
+    const closingRing = plan.closingRing === plan.rings[0] ? chosen[0] : plan.closingRing;
+    void act({ action: "setBracketRings", rings: chosen, closingRing });
+  };
+  return (
+    <div data-bracket-rings>
+      <p className="label">{later ? "Rings for the bracket matches still to be made" : "Rings for the bracket"}</p>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Rings for the bracket">
+        {rings.map((number) => {
+          const on = plan.rings.includes(number);
+          return (
+            <button
+              key={number}
+              type="button"
+              aria-pressed={on}
+              className={`btn min-w-24 ${on ? "btn-primary" : ""}`}
+              disabled={busy || (on && plan.rings.length === 1)}
+              onClick={() => toggle(number)}
+            >
+              Ring {number}
+            </button>
+          );
+        })}
+      </div>
+      <p className="hint">
+        Pick one ring, or several to share the early rounds: each ring runs its own part of the bracket, top to bottom.
+      </p>
+      <div className="mt-3">
+        <label className="label" htmlFor={later ? "laterClosingRing" : "closingRing"}>
+          Ring for the closing matches (where parts meet, the final and the bronze match)
+        </label>
+        <select
+          id={later ? "laterClosingRing" : "closingRing"}
+          className="field w-40"
+          value={plan.closingRing}
+          disabled={busy}
+          onChange={(event) => act({ action: "setBracketRings", rings: plan.rings, closingRing: Number(event.target.value) })}
+        >
+          {rings.map((number) => (
+            <option key={number} value={number}>
+              Ring {number}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="mt-2 text-base" data-bracket-rings-text>
+        {view.bracketRingsText}
+      </p>
+    </div>
   );
 }
 
@@ -907,24 +987,11 @@ function BracketCard({ view, act, busy, rings }: CardProps & { rings: number[] }
       </div>
 
       <div className="mt-5 flex flex-wrap items-end gap-3">
-        <div>
-          <label className="label" htmlFor="laterBracketRing">
-            New bracket matches go on
-          </label>
-          <select
-            id="laterBracketRing"
-            className="field w-40"
-            value={Math.min(view.bracketRing ?? 1, rings.length)}
-            disabled={busy || view.final}
-            onChange={(event) => act({ action: "setBracketRing", ringNumber: Number(event.target.value) })}
-          >
-            {rings.map((number) => (
-              <option key={number} value={number}>
-                Ring {number}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!view.final && (
+          <div className="w-full">
+            <BracketRingsPicker view={view} act={act} busy={busy} rings={rings} later />
+          </div>
+        )}
         {view.canUndoBracket && (
           <button
             type="button"

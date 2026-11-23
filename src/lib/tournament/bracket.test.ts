@@ -127,6 +127,12 @@ describe("keeping people from the same pool apart in the first round", () => {
     expect(layout.notes).toEqual([{ kind: "swapped", a: "a2", b: "b2", poolNumber: 1 }]);
   });
 
+  it("keeps the plain seeding, with no swaps and no notes, when the organiser switches this off", () => {
+    const layout = layoutBracket(twoPools, { separatePools: false });
+    expect(layout.slots).toEqual(["a1", "a2", "b1", "b2"]);
+    expect(layout.notes).toEqual([]);
+  });
+
   it("leaves the seeding alone when nobody from one pool meets", () => {
     const fine = [
       { id: "a1", seed: 1, poolNumber: 1 },

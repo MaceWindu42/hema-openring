@@ -105,6 +105,20 @@ describe("drawing pools", () => {
     }
   });
 
+  it("ignores clubs when the organiser switches spreading off, and still keeps the sizes even and the draw repeatable", () => {
+    const entrants = entrantsFrom([8, 4]);
+    let together = false;
+    for (let seed = 1; seed <= 30; seed++) {
+      const pools = drawPools(entrants, 4, seed, { spreadClubs: false });
+      expect(pools.flat().sort()).toEqual(entrants.map((entrant) => entrant.id).sort());
+      expect(pools.map((pool) => pool.length)).toEqual([3, 3, 3, 3]);
+      expect(drawPools([...entrants].reverse(), 4, seed, { spreadClubs: false })).toEqual(pools);
+      // Spreading would put exactly two of the club of eight in every pool.
+      if (pools.some((pool) => pool.filter((id) => id.startsWith("c0-")).length !== 2)) together = true;
+    }
+    expect(together).toBe(true);
+  });
+
   it("keeps four clubmates out of each other's pools when there are four pools", () => {
     const entrants = entrantsFrom([4, 4, 4, 4]);
     for (let seed = 1; seed <= 25; seed++) {

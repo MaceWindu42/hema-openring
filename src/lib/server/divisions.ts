@@ -14,6 +14,7 @@ import type { FinishReason, Side, Winner } from "@/lib/scoring/score";
 import type { PublicBracket, PublicBracketMatch, PublicBracketSide, PublicDivision, PublicFighter, PublicPlacing, PublicPool, PublicTableRow } from "@/lib/public-types";
 import { seedDirect, type OpenTie } from "@/lib/tournament/advancement";
 import { BRONZE_KEY, bracketSize, cellKey, layoutBracket, roundHeading, type BracketCell, type BracketView } from "@/lib/tournament/bracket";
+import { describeRingPlan, readRingPlan, writeRingPlan, type BracketRingPlan } from "@/lib/tournament/bracket-rings";
 import { ADVANCE_MODES, FORMATS, advanceModeOf, describeAdvance, formatLabel, formatOf, hasBracket, hasPools, isFormat, type AdvanceMode, type FormatId } from "@/lib/tournament/formats";
 import { clubmateNotes, describeSizes, drawPools, drawProblem, poolCountForSize, poolName, type DrawEntrant } from "@/lib/tournament/pools";
 import { criterionInfo, describeRanking, type LastResort } from "@/lib/tournament/ranking";
@@ -74,12 +75,16 @@ const entered = (row: DivisionRow) => row.entries.filter((entry) => entry.status
 export async function setDivisionFormat(
   db: Db,
   eventId: string,
-  input: { format?: string; bronzeMatch?: boolean; advanceMode?: string; advanceCount?: number },
+  input: { format?: string; bronzeMatch?: boolean; advanceMode?: string; advanceCount?: number; spreadClubs?: boolean; separatePools?: boolean },
 ): Promise<void> {
   await db.$transaction(async (tx) => {
     const { row, computed } = await loadDivision(tx, eventId);
     if (row.finalAt) throw new HttpError(409, "This division has been marked final. Take that back first if something needs to change.");
-    const data: { format?: string; bronzeMatch?: boolean; advanceMode?: string; advanceCount?: number } = {};
+    const data: { format?: string; bronzeMatch?: boolean; advanceMode?: string; advanceCount?: number; spreadClubs?: boolean; separatePools?: boolean } = {};
+    // The organiser's switches for keeping people apart. They only affect
+    // the next draw or the next bracket, so they can change at any time.
+    if (input.spreadClubs !== undefined && input.spreadClubs !== row.spreadClubs) data.spreadClubs = input.spreadClubs;
+    if (input.separatePools !== undefined && input.separatePools !== row.separatePools) data.separatePools = input.separatePools;
 
     if (input.format !== undefined && input.format !== row.format) {
       if (!isFormat(input.format)) throw new HttpError(400, "Choose one of the formats listed.");
@@ -150,7 +155,7 @@ function drawFrom(row: DivisionRow, poolCount: number, drawNumber: number): Draw
   if (problem) throw new HttpError(400, problem);
   const entrants: DrawEntrant[] = people.map((entry) => ({ id: entry.personId, club: entry.person.club, seed: entry.seed }));
   const byId = new Map(people.map((entry) => [entry.personId, entry]));
-  const pools = drawPools(entrants, poolCount, drawNumber).map((ids, index) => ({
+  const pools = drawPools(entrants, poolCount, drawNumber, { spreadClubs: row.spreadClubs }).map((ids, index) => ({
     number: index + 1,
     name: poolName(index + 1),
     members: ids.map((id) => {
@@ -163,7 +168,8 @@ function drawFrom(row: DivisionRow, poolCount: number, drawNumber: number): Draw
     poolCount,
     sizes: describeSizes(pools.map((pool) => pool.members.length)),
     pools,
-    notes: clubmateNotes(pools.map((pool) => pool.members)),
+    // With clubmates not spread, nobody is told where they share a pool.
+    notes: row.spreadClubs ? clubmateNotes(pools.map((pool) => pool.members)) : [],
   };
 }
 
@@ -563,7 +569,13 @@ function advanceView(loaded: LoadedDivision): AdvanceView | null {
     if (seeds.length < 2) waitingFor.push("Fewer than two people would advance, which is not enough for a bracket. Raise the number that advance.");
   }
 
-  const layout = seeds.length >= 2 ? layoutBracket(seeds.map((item, index) => ({ id: item.id, seed: index + 1, poolNumber: item.poolNumber }))) : null;
+  const layout =
+    seeds.length >= 2
+      ? layoutBracket(
+          seeds.map((item, index) => ({ id: item.id, seed: index + 1, poolNumber: item.poolNumber })),
+          { separatePools: row.separatePools },
+        )
+      : null;
   const seedOf = new Map(seeds.map((item, index) => [item.id, index + 1]));
   const firstRound: string[] = [];
   let byes = 0;
@@ -617,8 +629,10 @@ export async function redrawSeeding(db: Db, eventId: string, drawNumber?: number
 }
 
 // Makes the bracket, once the organiser has confirmed who advances.
-// "expect" is the advancers the organiser was shown, in seed order.
-export async function confirmAdvancement(db: Db, eventId: string, input: { ringNumber: number; expect: string[] }): Promise<number> {
+// "expect" is the advancers the organiser was shown, in seed order. The
+// bracket goes on the rings chosen for it (setBracketRings), unless
+// "ringNumber" puts the whole of it on one ring.
+export async function confirmAdvancement(db: Db, eventId: string, input: { ringNumber?: number; expect: string[] }): Promise<number> {
   return db.$transaction(async (tx) => {
     const loaded = await loadDivision(tx, eventId);
     const { row, computed } = loaded;
@@ -630,10 +644,13 @@ export async function confirmAdvancement(db: Db, eventId: string, input: { ringN
     if (JSON.stringify(input.expect) !== JSON.stringify(view.expect)) {
       throw new HttpError(409, "The standings have changed since this page was read. Check who advances, then confirm again.");
     }
-    await requireRing(tx, input.ringNumber);
+    if (input.ringNumber !== undefined) await requireRing(tx, input.ringNumber);
     const poolOf = new Map<string, number>();
     for (const pool of computed.pools) for (const id of pool.members) poolOf.set(id, pool.number);
-    const layout = layoutBracket(view.expect.map((id, index) => ({ id, seed: index + 1, poolNumber: poolOf.get(id) ?? null })));
+    const layout = layoutBracket(
+      view.expect.map((id, index) => ({ id, seed: index + 1, poolNumber: poolOf.get(id) ?? null })),
+      { separatePools: row.separatePools },
+    );
     const seedOf = new Map(view.expect.map((id, index) => [id, index + 1]));
     for (const [slot, id] of layout.slots.entries()) {
       if (id === null) continue;
@@ -643,7 +660,7 @@ export async function confirmAdvancement(db: Db, eventId: string, input: { ringN
       where: { id: eventId },
       data: {
         advancedAt: new Date(),
-        bracketRing: input.ringNumber,
+        ...(input.ringNumber !== undefined ? { bracketRing: input.ringNumber, bracketRings: writeRingPlan([input.ringNumber]) } : {}),
         drawSeed: view.drawNumber ?? row.drawSeed,
         advanceNotes: JSON.stringify([...view.cutNotes, ...view.layoutNotes]),
       },
@@ -671,13 +688,26 @@ export async function undoAdvancement(db: Db, eventId: string): Promise<void> {
   });
 }
 
-// Changes the ring new bracket matches are put on. Matches already listed
-// stay where they are, and can be moved from the desk's list of matches.
-export async function setBracketRing(db: Db, eventId: string, ringNumber: number): Promise<void> {
-  await db.$transaction(async (tx) => {
-    await requireRing(tx, ringNumber);
-    await tx.event.update({ where: { id: eventId }, data: { bracketRing: ringNumber } });
+// Chooses the rings for the bracket: the rings its early rounds are spread
+// over, top part first, and the ring for its closing matches (the first of
+// the rings when not given). Before the bracket is made this is where it
+// will go. After, only matches made from then on follow it: matches already
+// listed stay where they are, and can be moved from the desk's list.
+export async function setBracketRings(db: Db, eventId: string, input: { rings: number[]; closingRing?: number }): Promise<BracketRingPlan> {
+  return db.$transaction(async (tx) => {
+    const rings = [...new Set(input.rings)];
+    if (rings.length === 0) throw new HttpError(400, "Choose at least one ring for the bracket.");
+    for (const number of rings) await requireRing(tx, number);
+    const closingRing = input.closingRing ?? rings[0];
+    await requireRing(tx, closingRing);
+    await tx.event.update({ where: { id: eventId }, data: { bracketRings: writeRingPlan(rings), bracketRing: closingRing } });
+    return { rings, closingRing };
   });
+}
+
+// The old way: the whole bracket on one ring.
+export async function setBracketRing(db: Db, eventId: string, ringNumber: number): Promise<void> {
+  await setBracketRings(db, eventId, { rings: [ringNumber], closingRing: ringNumber });
 }
 
 // Marks the division final, or takes that back.
@@ -857,7 +887,15 @@ export interface DivisionView {
   ties: string[];
   tieBreaksOpen: number;
   advanced: boolean;
+  // The ring for the closing matches.
   bracketRing: number | null;
+  // The rings the bracket's early rounds are spread over, and the ring for
+  // its closing matches, with the plan in a sentence.
+  bracketRings: BracketRingPlan;
+  bracketRingsText: string;
+  // The organiser's switches for keeping people apart.
+  spreadClubs: boolean;
+  separatePools: boolean;
   // What the organiser was told when the bracket was made.
   bracketNotes: string[];
   bracket: PublicBracket | null;
@@ -911,6 +949,7 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
     }
   }
 
+  const ringPlan = readRingPlan(row.bracketRings, row.bracketRing, tournament?.ringCount ?? 1);
   const bracketBegun = row.matches.some((match) => (match.stage === "bracket" || match.stage === "bronze") && matchStatus(match) !== "waiting");
   const finalListed = row.matches.some((match) => match.stage === "bronze" || (match.stage === "bracket" && match.round === 2));
   let ties: string[] = [];
@@ -968,6 +1007,10 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
     tieBreaksOpen: computed.tieBreaksOpen,
     advanced: computed.advanced,
     bracketRing: row.bracketRing,
+    bracketRings: ringPlan,
+    bracketRingsText: describeRingPlan(ringPlan),
+    spreadClubs: row.spreadClubs,
+    separatePools: row.separatePools,
     bracketNotes: parseNotes(row.advanceNotes),
     bracket: shown.bracket,
     canUndoBracket: computed.advanced && !bracketBegun && !row.finalAt,

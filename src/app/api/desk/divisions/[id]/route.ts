@@ -21,6 +21,7 @@ import {
   previewDraw,
   redrawSeeding,
   setBracketRing,
+  setBracketRings,
   setDivisionFormat,
   setEntrySeed,
   setPoolRing,
@@ -28,6 +29,7 @@ import {
   type DrawPreview,
 } from "@/lib/server/divisions";
 import { HttpError, assertSameOrigin, ok, readJson, route } from "@/lib/server/http";
+import { describeRingPlan } from "@/lib/tournament/bracket-rings";
 import { forgetPublicBody } from "@/lib/server/public-state";
 
 const id = z.string().min(1).max(64);
@@ -45,6 +47,8 @@ const action = z.discriminatedUnion("action", [
     action: z.literal("setFormat"),
     format: z.string().max(40).optional(),
     bronzeMatch: z.boolean().optional(),
+    spreadClubs: z.boolean().optional(),
+    separatePools: z.boolean().optional(),
     advanceMode: z.enum(["overall", "perPool"]).optional(),
     advanceCount: z
       .number("Enter how many advance.")
@@ -78,7 +82,8 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("drawLots") }),
   z.object({ action: z.literal("addTieBreaks"), suddenDeath: z.boolean().optional() }),
   z.object({ action: z.literal("redrawSeeding"), drawNumber: drawNumber.optional() }),
-  z.object({ action: z.literal("confirmAdvance"), ringNumber, expect: people }),
+  z.object({ action: z.literal("confirmAdvance"), ringNumber: ringNumber.optional(), expect: people }),
+  z.object({ action: z.literal("setBracketRings"), rings: z.array(ringNumber).min(1, "Choose at least one ring for the bracket.").max(12), closingRing: ringNumber.optional() }),
   z.object({ action: z.literal("undoAdvance") }),
   z.object({ action: z.literal("setBracketRing"), ringNumber }),
   z.object({ action: z.literal("markFinal"), final: z.boolean() }),
@@ -146,12 +151,18 @@ export const POST = route(async (request, context: Context) => {
       break;
     case "confirmAdvance":
       const practiceRemoved = await confirmAdvancement(db, eventId, input);
-      message = `The bracket is made. Its first matches are on ring ${input.ringNumber}. Each winner moves on by themselves when the result is confirmed.${practiceRemoved > 0 ? ` This division's made-up practice matches were taken off the rings so they do not hold the bracket up.` : ""}`;
+      message = `The bracket is made and its first matches are on the rings. Each winner moves on by themselves when the result is confirmed.${practiceRemoved > 0 ? ` This division's made-up practice matches were taken off the rings so they do not hold the bracket up.` : ""}`;
       break;
     case "undoAdvance":
       await undoAdvancement(db, eventId);
       message = "The bracket was taken back. Nobody has advanced.";
       break;
+    case "setBracketRings": {
+      const plan = await setBracketRings(db, eventId, input);
+      const made = (await db.event.findUnique({ where: { id: eventId }, select: { advancedAt: true } }))?.advancedAt;
+      message = `${describeRingPlan(plan)}${made ? " Matches already listed stay where they are." : ""}`;
+      break;
+    }
     case "setBracketRing":
       await setBracketRing(db, eventId, input.ringNumber);
       message = `New bracket matches will go to ring ${input.ringNumber}. Matches already listed stay where they are.`;

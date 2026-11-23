@@ -8,6 +8,7 @@
 // advances, and each time a bracket result is confirmed, which is how a
 // winner moves on by themselves.
 import { BRONZE_KEY, cellKey, followers, matchesToMake } from "@/lib/tournament/bracket";
+import { readRingPlan, ringForMatch } from "@/lib/tournament/bracket-rings";
 import { getTournament } from "./auth";
 import type { DbOrTx } from "./db";
 import { loadDivision, matchStatus, type DivisionMatchRow } from "./division-data";
@@ -25,23 +26,33 @@ export async function makeBracketMatches(db: DbOrTx, eventId: string): Promise<n
 
   const tournament = await getTournament(db);
   if (!tournament) return 0;
-  // The ring chosen for the bracket. If that ring has since been taken
-  // away, ring 1.
-  const number = row.bracketRing !== null && row.bracketRing >= 1 && row.bracketRing <= tournament.ringCount ? row.bracketRing : 1;
-  const ring = await db.ring.findUnique({ where: { tournamentId_number: { tournamentId: tournament.id, number } } });
-  if (!ring) return 0;
-  const last = await db.match.findFirst({ where: { ringId: ring.id }, orderBy: { position: "desc" } });
-  let position = last?.position ?? 0;
+  // The rings chosen for the bracket: each match goes to its section's
+  // ring, or to the closing ring (see bracket-rings.ts). Rings since taken
+  // away are dropped, and ring 1 is used if none is left.
+  const plan = readRingPlan(row.bracketRings, row.bracketRing, tournament.ringCount);
+  const size = computed.bracket.size;
+  const places = new Map<number, { ringId: string; position: number }>();
+  let made = 0;
   for (const match of wanted) {
-    position += 1;
+    const number = ringForMatch(plan, size, { part: "winners", stage: match.stage, roundOf: match.roundOf, index: match.index });
+    let place = places.get(number);
+    if (!place) {
+      const ring = await db.ring.findUnique({ where: { tournamentId_number: { tournamentId: tournament.id, number } } });
+      if (!ring) continue;
+      const last = await db.match.findFirst({ where: { ringId: ring.id }, orderBy: { position: "desc" } });
+      place = { ringId: ring.id, position: last?.position ?? 0 };
+      places.set(number, place);
+    }
+    place.position += 1;
+    made += 1;
     await db.match.create({
       data: {
         eventId: row.id,
-        ringId: ring.id,
+        ringId: place.ringId,
         ruleSetId: row.ruleSetId,
         redFighterId: match.red,
         blueFighterId: match.blue,
-        position,
+        position: place.position,
         stage: match.stage,
         round: match.roundOf,
         slot: match.index,
@@ -49,7 +60,7 @@ export async function makeBracketMatches(db: DbOrTx, eventId: string): Promise<n
       },
     });
   }
-  return wanted.length;
+  return made;
 }
 
 // The matches that took a fighter from this one: the next round's match,

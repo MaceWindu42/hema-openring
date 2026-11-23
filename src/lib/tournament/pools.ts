@@ -15,6 +15,10 @@
 //      person goes to one of the smallest pools so far, and among those to
 //      the one with the fewest people from their own club.
 //
+// Spreading clubmates is the organiser's choice ("spreadClubs", on unless
+// switched off). Switched off, step 2 ignores clubs entirely: everyone else
+// goes in in random order, each to one of the smallest pools.
+//
 // Pool sizes never differ by more than one.
 //
 // Pure: no database or framework imports.
@@ -81,7 +85,13 @@ function clubKey(entrant: DrawEntrant): string {
 
 // Returns the pools in order, each a list of person ids in the order they
 // were drawn into it.
-export function drawPools(entrants: readonly DrawEntrant[], poolCount: number, drawSeed: number): string[][] {
+export function drawPools(
+  entrants: readonly DrawEntrant[],
+  poolCount: number,
+  drawSeed: number,
+  options: { spreadClubs?: boolean } = {},
+): string[][] {
+  const spreadClubs = options.spreadClubs ?? true;
   const problem = drawProblem(entrants.length, poolCount);
   if (problem) throw new Error(problem);
   const random = makeRandom(drawSeed);
@@ -116,8 +126,9 @@ export function drawPools(entrants: readonly DrawEntrant[], poolCount: number, d
     random,
   );
 
-  for (const entrant of byClub.flat()) {
-    const key = clubKey(entrant);
+  for (const entrant of spreadClubs ? byClub.flat() : unseeded) {
+    // With clubs not spread, every person counts as a club of their own.
+    const key = spreadClubs ? clubKey(entrant) : `person:${entrant.id}`;
     const smallest = Math.min(...pools.map((pool) => pool.length));
     let best = -1;
     let bestClubmates = Infinity;

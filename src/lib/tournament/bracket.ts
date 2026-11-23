@@ -63,7 +63,12 @@ export interface BracketLayout {
 // two people from one pool. Only people who are already fighting in the
 // first round are moved, so who gets a bye never changes. When no swap
 // works, the meeting is left and reported.
-export function layoutBracket(entrants: readonly BracketEntrant[]): BracketLayout {
+//
+// Keeping people from one pool apart is the organiser's choice
+// ("separatePools", on unless switched off). Switched off, the bracket is the
+// seeding as it is, with no swaps and no notes.
+export function layoutBracket(entrants: readonly BracketEntrant[], options: { separatePools?: boolean } = {}): BracketLayout {
+  const separatePools = options.separatePools ?? true;
   const bySeed = [...entrants].sort((a, b) => a.seed - b.seed);
   const size = bracketSize(bySeed.length);
   const slots: (BracketEntrant | null)[] = seedPositions(size).map((seed) => bySeed[seed - 1] ?? null);
@@ -82,7 +87,7 @@ export function layoutBracket(entrants: readonly BracketEntrant[]): BracketLayou
   const at = (slot: number) => slots[slot] as BracketEntrant;
   const samePool = (a: BracketEntrant, b: BracketEntrant) => a.poolNumber !== null && a.poolNumber === b.poolNumber;
 
-  for (const match of fought) {
+  for (const match of separatePools ? fought : []) {
     const high = at(match.high);
     const low = at(match.low);
     if (!samePool(high, low)) continue;
