@@ -8,6 +8,10 @@
 // advances, and each time a bracket result is confirmed, which is how a
 // winner moves on by themselves, and in double elimination how a loser
 // drops to the losers bracket.
+//
+// A new match for someone who has withdrawn from the division is given to
+// their opponent as a forfeit straight away (see withdrawn-matches.ts), and
+// the matches that result makes are made in turn.
 import { matchesToMake, staleMatches } from "@/lib/tournament/bracket";
 import { readRingPlan, ringForMatch } from "@/lib/tournament/bracket-rings";
 import { computeDivision, matchKey } from "@/lib/tournament/division";
@@ -15,6 +19,7 @@ import { doubleMatchesToMake, type BracketPart } from "@/lib/tournament/double-e
 import { getTournament } from "./auth";
 import type { DbOrTx } from "./db";
 import { loadDivision, matchStatus, type DivisionMatchRow } from "./division-data";
+import { settleWithdrawnMatches } from "./withdrawn-matches";
 
 const isBracketRow = (match: Pick<DivisionMatchRow, "stage">) => match.stage === "bracket" || match.stage === "bronze";
 
@@ -89,6 +94,10 @@ export async function makeBracketMatches(db: DbOrTx, eventId: string): Promise<n
         isDemo: row.isDemo,
       },
     });
+  }
+  if (made > 0) {
+    const settled = await settleWithdrawnMatches(db, eventId);
+    if (settled.bracket > 0) made += await makeBracketMatches(db, eventId);
   }
   return made;
 }

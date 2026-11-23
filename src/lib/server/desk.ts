@@ -407,59 +407,62 @@ export async function putMatchOnNow(db: Db, matchId: string): Promise<string> {
 //     made again when this match's result is confirmed again.
 // Returns a line for the desk saying what was done.
 export async function reopenMatch(db: Db, matchId: string): Promise<string> {
-  return db.$transaction(async (tx) => {
-    const match = await tx.match.findUnique({ where: { id: matchId }, include: { event: true, exchanges: { orderBy: { seq: "asc" } } } });
-    if (!match) throw new HttpError(404, "That match no longer exists.");
-    if (match.status !== "finished") throw new HttpError(409, "That match has no confirmed result to reopen.");
-    let also = "";
-    if (match.stage !== null) {
-      if (match.event.finalAt) {
-        throw new HttpError(409, `${match.event.name} has been marked final, so its results stand. Take "final" back on the division's page first.`);
-      }
-      if ((match.stage === "pool" || match.stage === "tiebreak") && match.event.advancedAt) {
-        throw new HttpError(
-          409,
-          "The bracket has been made from the pool tables, so a pool match cannot be reopened. Take the bracket back on the division's page first, which is possible until a bracket match starts.",
-        );
-      }
-      if (match.stage === "pool" || match.stage === "tiebreak") {
-        // The tables may change, so any lots drawn for a tie no longer stand.
-        const cleared = await tx.entry.updateMany({ where: { eventId: match.eventId, lots: { not: null } }, data: { lots: null } });
-        if (cleared.count > 0) also = " Lots that had been drawn for a tie in this division were set aside, because the tables may change.";
-      }
-      const next = await followingMatches(tx, match);
-      const begun = next.find((item) => item.status !== "waiting");
-      if (begun) {
-        throw new HttpError(
-          409,
-          `The match that follows this one (${begun.row.red.name} against ${begun.row.blue.name}) has already ${begun.status === "finished" ? "finished" : begun.row.startedAt ? "started" : "had a final call"}, so this result stands.`,
-        );
-      }
-      if (next.length > 0) {
-        await tx.match.deleteMany({ where: { id: { in: next.map((item) => item.row.id) } } });
-        also = ` ${next.map((item) => `${item.row.red.name} against ${item.row.blue.name}`).join(" and ")} ${next.length === 1 ? "was" : "were"} taken off the list until this match is decided again.`;
-      }
+  return db.$transaction((tx) => reopenMatchIn(tx, matchId));
+}
+
+// The same, inside a transaction that is already open.
+export async function reopenMatchIn(tx: DbOrTx, matchId: string): Promise<string> {
+  const match = await tx.match.findUnique({ where: { id: matchId }, include: { event: true, exchanges: { orderBy: { seq: "asc" } } } });
+  if (!match) throw new HttpError(404, "That match no longer exists.");
+  if (match.status !== "finished") throw new HttpError(409, "That match has no confirmed result to reopen.");
+  let also = "";
+  if (match.stage !== null) {
+    if (match.event.finalAt) {
+      throw new HttpError(409, `${match.event.name} has been marked final, so its results stand. Take "final" back on the division's page first.`);
     }
-    const last = match.exchanges[match.exchanges.length - 1];
-    const id = `reopen-${match.id}-${(last?.seq ?? 0) + 1}`;
-    const entry = { id, kind: "reopen", clockMs: last?.clockMs ?? 0 };
-    await tx.exchange.create({
-      data: {
-        id,
-        matchId: match.id,
-        seq: (last?.seq ?? 0) + 1,
-        kind: "reopen",
-        data: JSON.stringify(entry),
-        clockMs: entry.clockMs,
-        occurredAt: new Date(),
-      },
-    });
-    await tx.match.update({
-      where: { id: match.id },
-      data: { status: "queued", finishedAt: null, winner: null, endReason: null, endSide: null, endNote: null, redScore: null, blueScore: null },
-    });
-    return `The match is open again. It is back on its ring's scorekeeper screen.${also}`;
+    if ((match.stage === "pool" || match.stage === "tiebreak") && match.event.advancedAt) {
+      throw new HttpError(
+        409,
+        "The bracket has been made from the pool tables, so a pool match cannot be reopened. Take the bracket back on the division's page first, which is possible until a bracket match starts.",
+      );
+    }
+    if (match.stage === "pool" || match.stage === "tiebreak") {
+      // The tables may change, so any lots drawn for a tie no longer stand.
+      const cleared = await tx.entry.updateMany({ where: { eventId: match.eventId, lots: { not: null } }, data: { lots: null } });
+      if (cleared.count > 0) also = " Lots that had been drawn for a tie in this division were set aside, because the tables may change.";
+    }
+    const next = await followingMatches(tx, match);
+    const begun = next.find((item) => item.status !== "waiting");
+    if (begun) {
+      throw new HttpError(
+        409,
+        `The match that follows this one (${begun.row.red.name} against ${begun.row.blue.name}) has already ${begun.status === "finished" ? "finished" : begun.row.startedAt ? "started" : "had a final call"}, so this result stands.`,
+      );
+    }
+    if (next.length > 0) {
+      await tx.match.deleteMany({ where: { id: { in: next.map((item) => item.row.id) } } });
+      also = ` ${next.map((item) => `${item.row.red.name} against ${item.row.blue.name}`).join(" and ")} ${next.length === 1 ? "was" : "were"} taken off the list until this match is decided again.`;
+    }
+  }
+  const last = match.exchanges[match.exchanges.length - 1];
+  const id = `reopen-${match.id}-${(last?.seq ?? 0) + 1}`;
+  const entry = { id, kind: "reopen", clockMs: last?.clockMs ?? 0 };
+  await tx.exchange.create({
+    data: {
+      id,
+      matchId: match.id,
+      seq: (last?.seq ?? 0) + 1,
+      kind: "reopen",
+      data: JSON.stringify(entry),
+      clockMs: entry.clockMs,
+      occurredAt: new Date(),
+    },
   });
+  await tx.match.update({
+    where: { id: match.id },
+    data: { status: "queued", finishedAt: null, winner: null, endReason: null, endSide: null, endNote: null, redScore: null, blueScore: null },
+  });
+  return `The match is open again. It is back on its ring's scorekeeper screen.${also}`;
 }
 
 // ---------------------------------------------------------------------------

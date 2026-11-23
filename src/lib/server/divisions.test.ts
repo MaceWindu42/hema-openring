@@ -12,6 +12,7 @@ import { parseCsv } from "@/lib/csv";
 import type { PublicState } from "@/lib/public-types";
 import { NOW, beats, matchBetween, playMatch, stageMatches, view } from "@/test/division-helpers";
 import { freshThreeRings } from "@/test/helpers";
+import { setCheckedIn, setGear } from "./check-in";
 import { closeDb, type Db } from "./db";
 import { clearDemo, fillPoolWithMadeUpResults, loadDemo } from "./demo";
 import { addDivision, loadDeskData, removeMatch, reopenMatch, setDivisionRuleSet } from "./desk";
@@ -27,6 +28,7 @@ import {
   movePoolMember,
   previewDraw,
   redrawSeeding,
+  setDivisionCheckIn,
   setDivisionFormat,
   setEntrySeed,
   setPoolRing,
@@ -167,8 +169,11 @@ describe("drawing pools", () => {
   it("refuses to save a draw if the list of people changed after it was shown", async () => {
     const preview = await previewDraw(db, OPEN, { poolCount: 2, drawNumber: DRAW });
     await addPerson(db, { name: "Late Entry", club: "Fenbridge Fencers", eventId: OPEN });
+    const late = await db.person.findFirstOrThrow({ where: { name: "Late Entry" } });
+    await setCheckedIn(db, late.id, true);
+    await setGear(db, late.id, OPEN, "passed");
     await expect(acceptDraw(db, OPEN, { poolCount: 2, drawNumber: DRAW, expect: preview.pools.map((pool) => pool.members.map((member) => member.id)) })).rejects.toThrow(
-      /changed after the draw was shown/,
+      /changed after it was shown/,
     );
     expect(await db.pool.count()).toBe(0);
   });
@@ -996,6 +1001,8 @@ describe("made-up results", () => {
     await addDivision(db, { name: "Real division", ruleSetId: rules.id, format: "poolsOnly" });
     const real = await db.event.findFirstOrThrow({ where: { name: "Real division" } });
     for (const name of ["Ann", "Ben", "Cat", "Dee"]) await addPerson(db, { name, club: "", eventId: real.id });
+    // Nobody here has been checked in: this division draws everyone entered.
+    await setDivisionCheckIn(db, real.id, { drawNeedsCheckIn: false });
     await acceptDraw(db, real.id, { poolCount: 1, drawNumber: 1 });
     await makePoolMatches(db, real.id);
     await expect(fillPoolWithMadeUpResults(db, real.id, 1)).rejects.toThrow(/only for the made-up tournament/);

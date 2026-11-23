@@ -13,6 +13,8 @@ import {
   importRuleSet,
   loadDeskData,
   moveMatch,
+  putMatchOnNow,
+  REST_SECONDS,
   removeDevice,
   setOverviewView,
   removeDivision,
@@ -81,6 +83,12 @@ const action = z.discriminatedUnion("action", [
       .min(SCORECARD_SECONDS.min, "Enter 0 for no scorecards.")
       .max(SCORECARD_SECONDS.max, `A scorecard can stay up for at most ${SCORECARD_SECONDS.max} seconds.`)
       .optional(),
+    restSeconds: z
+      .number("Enter the rest time.")
+      .int("Enter a whole number.")
+      .min(REST_SECONDS.min, "Enter 0 for no rest time.")
+      .max(REST_SECONDS.max, `Rest can be at most ${REST_SECONDS.max / 60} minutes.`)
+      .optional(),
   }),
   z.object({
     action: z.literal("addDivision"),
@@ -122,6 +130,7 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("moveMatch"), matchId: id, ringNumber: z.number().int().min(1).max(MAX_RINGS) }),
   z.object({ action: z.literal("shiftMatch"), matchId: id, direction: z.enum(["up", "down"]) }),
   z.object({ action: z.literal("reopenMatch"), matchId: id }),
+  z.object({ action: z.literal("putMatchOnNow"), matchId: id }),
   z.object({
     action: z.literal("importRuleSet"),
     file: z.string("Choose a file to import.").min(1, "The file is empty.").max(200_000, "The file is too large."),
@@ -222,6 +231,9 @@ export const POST = route(async (request) => {
       break;
     case "reopenMatch":
       message = await reopenMatch(db, input.matchId);
+      break;
+    case "putMatchOnNow":
+      message = await putMatchOnNow(db, input.matchId);
       break;
     case "importRuleSet": {
       const result = await importRuleSet(db, input.file);

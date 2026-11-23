@@ -2,13 +2,13 @@
 // advancement, the bracket and the placings fitting together.
 import { describe, expect, it } from "vitest";
 import { layoutBracket } from "./bracket";
-import { computeDivision, type DivisionEntrant, type DivisionInput, type DivisionMatch } from "./division";
+import { computeDivision, withoutRows, type DivisionEntrant, type DivisionInput, type DivisionMatch } from "./division";
 import { FORMATS, advanceModeOf, describeAdvance, formatLabel, formatOf, hasBracket, hasPools, isFormat } from "./formats";
 import type { RankingRules } from "./ranking";
 import { buildResultsCsv, csvText, resultsFileName, type ResultsFile } from "./results-csv";
 import { roundRobin } from "./round-robin";
 import { divisionAndStage, isStage, stageLabel } from "./stage";
-import type { MatchFacts } from "./standings";
+import type { MatchFacts, StandingRow } from "./standings";
 import { bracketNoteSentence, cutSentence, fromText, listNames, placedBy, tieSentence } from "./words";
 
 const RANKING: RankingRules = { criteria: ["wins", "pointsDifference"], matchPoints: { win: 3, draw: 1, loss: 0 }, average: false, lastResort: "lots" };
@@ -377,5 +377,47 @@ describe("the results file", () => {
     expect(resultsFileName("Open Longsword (Tier A)")).toBe("open-longsword-tier-a-results.csv");
     expect(resultsFileName("Épée / Sabre")).toBe("epee-sabre-results.csv");
     expect(resultsFileName("???")).toBe("division-results.csv");
+  });
+});
+
+describe("people who withdrew", () => {
+  it("never advance: the next person in the standings moves up", () => {
+    const before = computeDivision(input({ entrants: entrants(), matches: poolMatches() }));
+    const top = before.plan?.advancers[0].id as string;
+    const after = computeDivision(input({ entrants: entrants({ [top]: { withdrawn: { setAside: false } } }), matches: poolMatches() }));
+    expect(after.plan?.advancers.map((item) => item.id)).toEqual([...(before.plan?.advancers.slice(1).map((item) => item.id) ?? []), before.plan?.staying[0]]);
+    // Their results stay in the tables.
+    expect(after.overall?.map((row) => row.id)).toEqual(before.overall?.map((row) => row.id));
+    expect(after.withdrawn).toEqual([top]);
+  });
+
+  it("with results set aside, are in no table and their matches count for nobody", () => {
+    const shown = computeDivision(input({ entrants: entrants({ a1: { withdrawn: { setAside: true } } }), matches: poolMatches() }));
+    const poolA = shown.pools[0];
+    expect(poolA.members).toEqual(["a2", "a3"]);
+    expect(poolA.setAside).toEqual(["a1"]);
+    expect(poolA.matchesWanted).toBe(1);
+    expect(poolA.matchesMade).toBe(1);
+    // a2 lost to a1: that loss is gone.
+    expect(poolA.rows.find((row) => row.id === "a2")?.stats).toMatchObject({ fought: 1, wins: 1, losses: 0 });
+    expect(shown.overall?.map((row) => row.id)).not.toContain("a1");
+    expect(shown.poolsComplete).toBe(true);
+  });
+
+  it("keep the place their results earn, marked withdrawn, in a division with pools only", () => {
+    const shown = computeDivision(input({ format: "poolsOnly", entrants: entrants({ b1: { withdrawn: { setAside: false } } }), matches: poolMatches() }));
+    const placing = shown.placings?.find((item) => item.id === "b1");
+    expect(placing).toMatchObject({ withdrawn: true });
+    expect(shown.placings?.filter((item) => item.withdrawn)).toHaveLength(1);
+  });
+
+  it("are taken out of a table without losing who is level with whom", () => {
+    const row = (id: string, separatedBy: StandingRow["separatedBy"]) => ({ id, separatedBy }) as StandingRow;
+    const by = { criterion: "wins", index: 0 } as unknown as StandingRow["separatedBy"];
+    // a > b = c > d: take b out, and c is still below a for b's reason.
+    const kept = withoutRows([row("a", null), row("b", by), row("c", null), row("d", by)], new Set(["b"]));
+    expect(kept.map((item) => [item.id, item.separatedBy])).toEqual([["a", null], ["c", by], ["d", by]]);
+    // a = b > c: take a out, and b becomes the top with nothing above it.
+    expect(withoutRows([row("a", null), row("b", null), row("c", by)], new Set(["a"])).map((item) => [item.id, item.separatedBy])).toEqual([["b", null], ["c", by]]);
   });
 });

@@ -227,6 +227,9 @@ export interface PublicPlacing {
   place: number;
   shared: boolean;
   fighter: PublicFighter;
+  // True for a person who withdrew. They keep the place their results
+  // earned. Never with the reason, which is for the organiser only.
+  withdrawn?: boolean;
 }
 
 // A division that has pools or a bracket.
@@ -241,6 +244,11 @@ export interface PublicDivision {
   bracket: PublicBracket | null;
   // Null until the division's last match is confirmed.
   placings: PublicPlacing[] | null;
+  // Everyone who withdrew from the division after the draw: shown as
+  // "Withdrawn", never with the reason. A person whose pool results were set
+  // aside is in no table and has no placing, only this. Missing from a
+  // picture sent by an older version.
+  withdrawn?: PublicFighter[];
   // False while the placings are provisional. "finalAt" is when the
   // organiser marked the division final, on the server's clock.
   final: boolean;

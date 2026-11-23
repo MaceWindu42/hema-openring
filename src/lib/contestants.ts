@@ -4,7 +4,12 @@
 // The layout is one row per person:
 //
 //   name, club, <one column per division>, hema_ratings_id, tier,
-//   ratings_consent, no_photos
+//   ratings_consent, no_photos, checked_in
+//
+// "checked_in" carries check-in at the door, so a list can be checked in
+// from a sign-in sheet. The gear check is not in the file: it is done at the
+// door, for each weapon, by looking at the kit, and a cell in a spreadsheet
+// cannot stand in for that.
 //
 // A division column is marked with anything (x, yes, 1) when the person is
 // entered in it. Only "name" is needed. The same layout is used for the
@@ -20,6 +25,10 @@ export interface ExistingEntry {
   eventId: string;
   tier: string | null;
   status: string;
+  // True once the person has been drawn into a pool or a bracket in that
+  // division. The import then does not withdraw them: the division's page
+  // does, where the organiser chooses what happens to their matches.
+  placed?: boolean;
 }
 
 export interface ExistingPerson {
@@ -29,6 +38,10 @@ export interface ExistingPerson {
   hemaRatingsId: string | null;
   ratingsConsent: boolean | null;
   noPhotos: boolean;
+  // Checked in at the door. Left out by callers that do not know.
+  checkedIn?: boolean;
+  // True once the person has started a match: they then stay checked in.
+  hasFought?: boolean;
   entries: ExistingEntry[];
 }
 
@@ -37,7 +50,7 @@ export interface ExistingEvent {
   name: string;
 }
 
-export type ColumnKind = "name" | "club" | "hema_ratings_id" | "tier" | "ratings_consent" | "no_photos" | "event" | "unknown";
+export type ColumnKind = "name" | "club" | "hema_ratings_id" | "tier" | "ratings_consent" | "no_photos" | "checked_in" | "event" | "unknown";
 
 export interface PlanColumn {
   header: string;
@@ -55,7 +68,7 @@ export interface PlannedPerson {
   name: string;
   club: string;
   // Values to save. A field that is left out is not touched.
-  set: { hemaRatingsId?: string; ratingsConsent?: boolean; noPhotos?: boolean };
+  set: { hemaRatingsId?: string; ratingsConsent?: boolean; noPhotos?: boolean; checkedIn?: boolean };
   // Divisions to enter the person in (or enter again, or change the tier of).
   enter: { event: string; tier: string | null }[];
   // Divisions to withdraw the person from.
@@ -165,6 +178,7 @@ const KNOWN_HEADERS: Record<Exclude<ColumnKind, "event" | "unknown">, string[]> 
   tier: ["tier", "level"],
   ratings_consent: ["ratings consent", "hema ratings consent", "consent"],
   no_photos: ["no photos", "no photo", "no photography"],
+  checked_in: ["checked in", "check in", "checkin", "arrived", "here"],
 };
 
 // Headers are matched without regard to case, spaces, dashes or underscores.
@@ -264,6 +278,7 @@ export function planImport(
   const tierAt = at("tier");
   const consentAt = at("ratings_consent");
   const photosAt = at("no_photos");
+  const checkedInAt = at("checked_in");
   const eventColumns = plan.columns
     .map((column, index) => ({ column, index }))
     .filter(({ column }) => column.kind === "event");
@@ -341,6 +356,23 @@ export function planImport(
       }
     }
 
+    const arrived = cell(checkedInAt).toLowerCase();
+    if (arrived) {
+      if (YES_WORDS.has(arrived) || NO_WORDS.has(arrived)) {
+        const value = YES_WORDS.has(arrived);
+        if (value !== (saved?.checkedIn ?? false)) {
+          if (!value && saved?.hasFought) {
+            plan.problems.push(`Line ${line}: ${saved.name} has already fought, so they stay checked in.`);
+          } else {
+            person.set.checkedIn = value;
+            if (saved) person.changes.push(value ? "checked in" : "no longer checked in");
+          }
+        }
+      } else {
+        plan.problems.push(`Line ${line}: checked_in should be yes or no. "${cell(checkedInAt)}" was ignored.`);
+      }
+    }
+
     // Division columns. A blank cell means not entered.
     const tier = cell(tierAt).slice(0, 40) || null;
     for (const { column, index: position } of eventColumns) {
@@ -359,6 +391,10 @@ export function planImport(
           person.enter.push({ event: eventName, tier });
           person.changes.push(`tier in ${eventName} changed to ${tier}`);
         }
+      } else if (entry && entry.status === "entered" && entry.placed) {
+        plan.problems.push(
+          `Line ${line}: ${person.name} has been drawn into a pool or a bracket in ${eventName}, so the import does not withdraw them. Withdraw them on the division's page, where you choose what happens to their matches.`,
+        );
       } else if (entry && entry.status === "entered") {
         person.withdraw.push(eventName);
         person.changes.push(`withdrawn from ${eventName}`);
@@ -415,7 +451,7 @@ function csvLine(cells: string[]): string {
 }
 
 function headerRow(events: ExistingEvent[]): string[] {
-  return ["name", "club", ...events.map((event) => event.name), "hema_ratings_id", "tier", "ratings_consent", "no_photos"];
+  return ["name", "club", ...events.map((event) => event.name), "hema_ratings_id", "tier", "ratings_consent", "no_photos", "checked_in"];
 }
 
 // An empty sheet with the right columns for this tournament's divisions.
@@ -441,6 +477,7 @@ export function exportPeople(people: ExistingPerson[], events: ExistingEvent[]):
         tier,
         person.ratingsConsent === null ? "" : person.ratingsConsent ? "yes" : "no",
         person.noPhotos ? "yes" : "",
+        person.checkedIn === undefined ? "" : person.checkedIn ? "yes" : "no",
       ]),
     );
   }

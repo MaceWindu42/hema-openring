@@ -215,7 +215,7 @@ describe("importing people", () => {
 
   it("exports the list in the layout it imports, and the template has this tournament's divisions", async () => {
     await applyImport(db, file, ["Sabre"]);
-    expect(await templateCsv(db)).toBe("name,club,Open,Open longsword,Sabre,hema_ratings_id,tier,ratings_consent,no_photos\r\n");
+    expect(await templateCsv(db)).toBe("name,club,Open,Open longsword,Sabre,hema_ratings_id,tier,ratings_consent,no_photos,checked_in\r\n");
     const exported = await exportCsv(db);
     const plan = await previewImport(db, exported, []);
     expect(plan.problems).toEqual([]);

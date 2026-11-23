@@ -22,7 +22,7 @@ async function loadExisting(db: DbOrTx): Promise<{ people: ExistingPerson[]; eve
     db.person.findMany({
       where: { tournamentId: TOURNAMENT_ID },
       orderBy: [{ name: "asc" }, { createdAt: "asc" }],
-      include: { entries: true },
+      include: { entries: true, _count: { select: { redMatches: { where: { startedAt: { not: null } } }, blueMatches: { where: { startedAt: { not: null } } } } } },
     }),
     db.event.findMany({ where: { tournamentId: TOURNAMENT_ID }, orderBy: { createdAt: "asc" } }),
   ]);
@@ -34,7 +34,14 @@ async function loadExisting(db: DbOrTx): Promise<{ people: ExistingPerson[]; eve
       hemaRatingsId: person.hemaRatingsId,
       ratingsConsent: person.ratingsConsent,
       noPhotos: person.noPhotos,
-      entries: person.entries.map((entry) => ({ eventId: entry.eventId, tier: entry.tier, status: entry.status })),
+      checkedIn: person.checkedIn,
+      hasFought: person._count.redMatches + person._count.blueMatches > 0,
+      entries: person.entries.map((entry) => ({
+        eventId: entry.eventId,
+        tier: entry.tier,
+        status: entry.status,
+        placed: entry.poolId !== null || entry.bracketSlot !== null,
+      })),
     })),
     events: events.map((event) => ({ id: event.id, name: event.name })),
   };
@@ -104,11 +111,19 @@ export async function applyImport(db: Db, text: string, createEvents: string[]):
           // Someone added from this version on starts not checked in,
           // unless the file says they are.
           const created = await tx.person.create({
-            data: { tournamentId: TOURNAMENT_ID, name: person.name, club: person.club, checkedIn: false, ...person.set },
+            data: {
+              tournamentId: TOURNAMENT_ID,
+              name: person.name,
+              club: person.club,
+              checkedIn: false,
+              ...person.set,
+              checkedInAt: person.set.checkedIn ? new Date() : null,
+            },
           });
           personId = created.id;
         } else if (Object.keys(person.set).length > 0) {
-          await tx.person.update({ where: { id: personId }, data: person.set });
+          const arrived = person.set.checkedIn === undefined ? {} : { checkedInAt: person.set.checkedIn ? new Date() : null };
+          await tx.person.update({ where: { id: personId }, data: { ...person.set, ...arrived } });
         }
         for (const entry of person.enter) {
           const eventId = eventIdByName.get(entry.event);

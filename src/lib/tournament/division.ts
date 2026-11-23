@@ -39,6 +39,13 @@ export interface DivisionEntrant {
   // Set once the organiser has confirmed who advances.
   bracketSeed: number | null;
   bracketSlot: number | null;
+  // Set when the person withdrew after the draw. "setAside" is true when
+  // the organiser chose to set their pool results aside: their matches are
+  // then left out of every table, as if they had never been in the pool.
+  // Otherwise their results stay where they are (the matches they had not
+  // fought are forfeits), and they keep the place those results earn.
+  // Either way they never advance from the pools.
+  withdrawn?: { setAside: boolean } | null;
 }
 
 export interface DivisionMatch {
@@ -83,8 +90,12 @@ export interface DivisionInput {
 
 export interface PoolComputed {
   number: number;
-  // The people in the pool in their drawn order.
+  // The people in the pool in their drawn order, apart from anyone whose
+  // pool results were set aside.
   members: string[];
+  // People drawn into the pool whose results were set aside when they
+  // withdrew. They are in no table.
+  setAside: string[];
   rows: StandingRow[];
   matchesMade: number;
   matchesDone: number;
@@ -125,8 +136,11 @@ export interface DivisionComputed {
   cells: { key: string; cell: BracketCell & { part?: BracketPart } }[];
   // A bracket match confirmed with no winner. Nobody can move on from it.
   stalled: { round: number; slot: number; stage: "bracket" | "bronze"; part: BracketPart | null }[];
-  // Null until the division's last match is confirmed.
+  // Null until the division's last match is confirmed. A person who
+  // withdrew keeps the place their results earned, marked "withdrawn".
   placings: Placing[] | null;
+  // Everyone who withdrew after the draw, in the order they were listed.
+  withdrawn: string[];
 }
 
 const isPoolStage = (match: DivisionMatch) => match.stage === "pool" || match.stage === "tiebreak";
@@ -147,23 +161,50 @@ function cellResult(match: DivisionMatch): CellResult {
   return facts.winner === "red" ? { winner: match.red, loser: match.blue } : { winner: match.blue, loser: match.red };
 }
 
+// Rows of a table with some people taken out. The person below someone who
+// is taken out keeps the reason they were placed below them, or takes the
+// taken-out person's own reason when the two were level, so that ties are
+// still read correctly.
+export function withoutRows(rows: readonly StandingRow[], out: ReadonlySet<string>): StandingRow[] {
+  const kept: StandingRow[] = [];
+  let carried: StandingRow["separatedBy"] | undefined;
+  for (const row of rows) {
+    if (out.has(row.id)) {
+      if (carried === undefined || row.separatedBy !== null) carried = row.separatedBy;
+      continue;
+    }
+    if (carried !== undefined && kept.length > 0) {
+      kept.push({ ...row, separatedBy: row.separatedBy ?? carried });
+    } else {
+      kept.push(kept.length === 0 ? { ...row, separatedBy: null } : row);
+    }
+    carried = undefined;
+  }
+  return kept;
+}
+
 export function computeDivision(input: DivisionInput): DivisionComputed {
   const pooled = hasPools(input.format);
   const knockout = hasBracket(input.format);
   const lots = new Map<string, number>();
   for (const entrant of input.entrants) if (entrant.lots !== null) lots.set(entrant.id, entrant.lots);
+  const withdrawn = input.entrants.filter((entrant) => entrant.withdrawn).map((entrant) => entrant.id);
+  const setAside = new Set(input.entrants.filter((entrant) => entrant.withdrawn?.setAside).map((entrant) => entrant.id));
 
   // ---- Pools ---------------------------------------------------------------
+  // Matches of anyone whose pool results were set aside count for nothing.
   const poolMatches = input.matches.filter(isPoolStage);
-  const facts = poolMatches.filter((match) => match.status === "finished" && match.facts).map((match) => match.facts as MatchFacts);
+  const counted = poolMatches.filter((match) => !setAside.has(match.red) && !setAside.has(match.blue));
+  const facts = counted.filter((match) => match.status === "finished" && match.facts).map((match) => match.facts as MatchFacts);
   const pools: PoolComputed[] = [...input.poolNumbers]
     .sort((a, b) => a - b)
     .map((number) => {
-      const members = input.entrants
+      const drawn = input.entrants
         .filter((entrant) => entrant.poolNumber === number)
         .sort((a, b) => (a.poolPosition ?? 0) - (b.poolPosition ?? 0) || (a.id < b.id ? -1 : 1))
         .map((entrant) => entrant.id);
-      const own = input.matches.filter((match) => match.stage === "pool" && match.poolNumber === number);
+      const members = drawn.filter((id) => !setAside.has(id));
+      const own = counted.filter((match) => match.stage === "pool" && match.poolNumber === number);
       const inPool = new Set(members);
       const ownFacts = facts.filter((item) => inPool.has(item.red) && inPool.has(item.blue));
       // A pool is ranked on the matches between its own people. Before any
@@ -174,6 +215,7 @@ export function computeDivision(input: DivisionInput): DivisionComputed {
       return {
         number,
         members,
+        setAside: drawn.filter((id) => setAside.has(id)),
         rows,
         matchesMade: own.length,
         matchesDone: own.filter((match) => match.status === "finished").length,
@@ -183,15 +225,23 @@ export function computeDivision(input: DivisionInput): DivisionComputed {
   const poolsDrawn = pools.length > 0;
   const poolMatchesMade = input.matches.some((match) => match.stage === "pool");
   const poolsLocked = poolMatches.some((match) => match.status !== "waiting");
-  const tieBreaksOpen = input.matches.filter((match) => match.stage === "tiebreak" && match.status !== "finished").length;
+  const tieBreaksOpen = counted.filter((match) => match.stage === "tiebreak" && match.status !== "finished").length;
   const poolsComplete =
     poolsDrawn && poolMatchesMade && pools.every((pool) => pool.matchesMade >= pool.matchesWanted && pool.matchesDone === pool.matchesMade) && tieBreaksOpen === 0;
 
   const everyone = pools.flatMap((pool) => pool.members);
   const overall = poolsDrawn ? rankFighters(everyone, facts, input.ranking, lots) : null;
+  // Nobody who withdrew goes through: the next person in the standings
+  // moves up in their place.
+  const out = new Set(withdrawn);
   const plan =
     pooled && knockout && overall
-      ? planAdvancement({ pools: pools.map((pool) => ({ number: pool.number, rows: pool.rows })), overall, mode: input.advanceMode, count: input.advanceCount })
+      ? planAdvancement({
+          pools: pools.map((pool) => ({ number: pool.number, rows: withoutRows(pool.rows, out) })),
+          overall: withoutRows(overall, out),
+          mode: input.advanceMode,
+          count: input.advanceCount,
+        })
       : null;
   const levelGroups = pooled && !knockout && overall ? tiedGroups(overall) : [];
 
@@ -236,6 +286,7 @@ export function computeDivision(input: DivisionInput): DivisionComputed {
   } else if (overall && poolsComplete) {
     placings = standingsPlacings(overall);
   }
+  if (placings && out.size > 0) placings = placings.map((item) => (out.has(item.id) ? { ...item, withdrawn: true } : item));
 
   return {
     pools,
@@ -253,5 +304,6 @@ export function computeDivision(input: DivisionInput): DivisionComputed {
     cells,
     stalled,
     placings,
+    withdrawn,
   };
 }

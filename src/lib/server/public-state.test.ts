@@ -215,7 +215,31 @@ describe("private fields", () => {
       }
     };
     walk(state);
-    for (const banned of ["endNote", "note", "reason_text", "entries", "exchanges", "penalties", "hemaRatingsId", "ratingsConsent", "noPhotos", "eventCode", "passwordHash", "deviceId", "lots", "drawSeed", "advanceNotes", "tier"]) {
+    for (const banned of [
+      "endNote",
+      "note",
+      "reason_text",
+      "entries",
+      "exchanges",
+      "penalties",
+      "hemaRatingsId",
+      "ratingsConsent",
+      "noPhotos",
+      "eventCode",
+      "passwordHash",
+      "deviceId",
+      "lots",
+      "drawSeed",
+      "advanceNotes",
+      "tier",
+      "withdrawReason",
+      "withdrawNote",
+      "withdrawChanges",
+      "gearStatus",
+      "gearNote",
+      "checkedIn",
+      "restWaived",
+    ]) {
       expect(keys.has(banned), `the public picture has a "${banned}" field`).toBe(false);
     }
     // The whole list, so that a new field has to be added here on purpose.
@@ -256,6 +280,7 @@ describe("private fields", () => {
         "waiting",
         "waitingFor",
         "winner",
+        "withdrawn",
         // Which pool or bracket round a match belongs to.
         "stage",
         // Corner names and colours and logos: the event's, and each

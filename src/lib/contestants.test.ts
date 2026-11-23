@@ -291,7 +291,7 @@ describe("importing again over a saved list", () => {
 
 describe("the template and the export", () => {
   it("builds a template with one column per division", () => {
-    expect(buildTemplate(EVENTS)).toBe("name,club,Open longsword,Rapier and dagger,hema_ratings_id,tier,ratings_consent,no_photos\r\n");
+    expect(buildTemplate(EVENTS)).toBe("name,club,Open longsword,Rapier and dagger,hema_ratings_id,tier,ratings_consent,no_photos,checked_in\r\n");
   });
 
   it("builds a template that the import reads as having no people and no problems", () => {
@@ -328,6 +328,6 @@ describe("the template and the export", () => {
     expect(plan.problems).toEqual([]);
     expect(plan.summary).toMatchObject({ people: 3, add: 0, change: 0, same: 3 });
     // A withdrawn entry is exported as not entered.
-    expect(parseCsv(text)[2]).toEqual(["Marit Solberg", "Harbour Lane", "", "", "", "", "", ""]);
+    expect(parseCsv(text)[2]).toEqual(["Marit Solberg", "Harbour Lane", "", "", "", "", "", "", ""]);
   });
 });

@@ -29,6 +29,9 @@ import {
   type DrawPreview,
 } from "@/lib/server/divisions";
 import { HttpError, assertSameOrigin, ok, readJson, route } from "@/lib/server/http";
+import { GEAR_LINE_MAX, GEAR_LINES_MAX } from "@/lib/check-in";
+import { MATCH_MINUTES, setDivisionCheckIn } from "@/lib/server/divisions";
+import { WITHDRAW_NOTE_MAX, undoWithdrawal, withdrawFromDivision } from "@/lib/server/withdrawals";
 import { describeRingPlan } from "@/lib/tournament/bracket-rings";
 import { forgetPublicBody } from "@/lib/server/public-state";
 
@@ -97,6 +100,26 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("setBracketRing"), ringNumber }),
   z.object({ action: z.literal("markFinal"), final: z.boolean() }),
   z.object({ action: z.literal("reopenMatch"), matchId: id }),
+  z.object({
+    action: z.literal("setCheckIn"),
+    drawNeedsCheckIn: z.boolean().optional(),
+    gearChecklist: z.array(z.string().max(GEAR_LINE_MAX * 2)).max(GEAR_LINES_MAX * 2).optional(),
+    matchMinutes: z
+      .number("Enter the minutes per match.")
+      .int("Enter a whole number of minutes.")
+      .min(MATCH_MINUTES.min, `At least ${MATCH_MINUTES.min} minute per match.`)
+      .max(MATCH_MINUTES.max, `At most ${MATCH_MINUTES.max} minutes per match.`)
+      .optional(),
+  }),
+  z.object({
+    action: z.literal("withdraw"),
+    personId: id,
+    reason: z.enum(["injury", "left", "disqualified", "other"], "Choose why they are withdrawing."),
+    note: z.string().max(WITHDRAW_NOTE_MAX * 2).optional(),
+    pools: z.enum(["forfeit", "setAside"]).optional(),
+    bracket: z.enum(["remake", "forfeit"]).optional(),
+  }),
+  z.object({ action: z.literal("undoWithdraw"), personId: id }),
 ]);
 
 type Context = { params: Promise<{ id: string }> };
@@ -182,6 +205,15 @@ export const POST = route(async (request, context: Context) => {
       break;
     case "reopenMatch":
       message = await reopenMatch(db, input.matchId);
+      break;
+    case "setCheckIn":
+      await setDivisionCheckIn(db, eventId, input);
+      break;
+    case "withdraw":
+      message = await withdrawFromDivision(db, eventId, input);
+      break;
+    case "undoWithdraw":
+      message = await undoWithdrawal(db, eventId, input.personId);
       break;
   }
   // The overview and the live page should see the change the next time

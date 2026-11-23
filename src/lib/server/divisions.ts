@@ -6,6 +6,7 @@
 // a step is allowed, saves what it changes, and puts together what the
 // division page shows.
 import crypto from "node:crypto";
+import { GEAR_LINE_MAX, GEAR_LINES_MAX, gearStatusOf, leftOutReason, readGearChecklist, withdrawReasonLabel, writeGearChecklist, type GearStatus } from "@/lib/check-in";
 import { describeFinish } from "@/lib/scoring/describe";
 import type { Look } from "@/lib/look";
 import { divisionLook, namesOf } from "./looks";
@@ -53,8 +54,11 @@ import { keyOfRow, makeBracketMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
 import { computeRow, divisionInclude, labelOf, loadDivision, matchStatus, talliesFor, type DivisionMatchRow, type DivisionRow, type LoadedDivision } from "./division-data";
 import { HttpError } from "./http";
+import { readChanges, settleWithdrawnMatches } from "./withdrawn-matches";
 
 export const ADVANCE_COUNT = { min: 1, max: 128 };
+// Minutes a match is planned to take, before any has finished.
+export const MATCH_MINUTES = { min: 1, max: 30 };
 // The highest ring number any event can have, for reading a stored plan
 // where the event's own ring count is not to hand.
 const MAX_RING_NUMBER = 99;
@@ -96,6 +100,25 @@ async function requireRing(db: DbOrTx, ringNumber: number) {
 }
 
 const entered = (row: DivisionRow) => row.entries.filter((entry) => entry.status === "entered");
+
+// Why each person entered in the division is left out of the draw, when the
+// division wants people checked in with their gear passed. Empty when it
+// does not.
+function leftOutOf(row: DivisionRow): { id: string; name: string; reason: string }[] {
+  if (!row.drawNeedsCheckIn) return [];
+  return entered(row)
+    .map((entry) => ({ id: entry.personId, name: entry.person.name, reason: leftOutReason(entry.person, entry) }))
+    .filter((item): item is { id: string; name: string; reason: string } => item.reason !== null)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// The people who go into the draw (or the bracket, with no pools): everyone
+// entered, or only those checked in with their gear passed for this
+// division, as the division's switch says.
+function drawable(row: DivisionRow) {
+  const out = new Set(leftOutOf(row).map((item) => item.id));
+  return entered(row).filter((entry) => !out.has(entry.personId));
+}
 
 // ---------------------------------------------------------------------------
 // Format and seeds
@@ -174,6 +197,33 @@ export async function setDivisionFormat(
   });
 }
 
+// The division's check-in settings: whether the draw takes only people who
+// are checked in with their gear passed, the gear checklist (one line each,
+// empty for the standard list), and the minutes a match is planned to take.
+// They can change at any time: the draw switch only affects the next draw.
+export async function setDivisionCheckIn(
+  db: Db,
+  eventId: string,
+  input: { drawNeedsCheckIn?: boolean; gearChecklist?: string[]; matchMinutes?: number },
+): Promise<void> {
+  const row = await db.event.findUnique({ where: { id: eventId } });
+  if (!row) throw new HttpError(404, "That division no longer exists.");
+  const data: { drawNeedsCheckIn?: boolean; gearChecklist?: string; matchMinutes?: number } = {};
+  if (input.drawNeedsCheckIn !== undefined) data.drawNeedsCheckIn = input.drawNeedsCheckIn;
+  if (input.gearChecklist !== undefined) {
+    if (input.gearChecklist.length > GEAR_LINES_MAX) throw new HttpError(400, `A checklist can have up to ${GEAR_LINES_MAX} lines.`);
+    if (input.gearChecklist.some((line) => line.trim().length > GEAR_LINE_MAX)) throw new HttpError(400, `Keep each line of the checklist to ${GEAR_LINE_MAX} letters or fewer.`);
+    data.gearChecklist = writeGearChecklist(input.gearChecklist);
+  }
+  if (input.matchMinutes !== undefined) {
+    if (!Number.isInteger(input.matchMinutes) || input.matchMinutes < MATCH_MINUTES.min || input.matchMinutes > MATCH_MINUTES.max) {
+      throw new HttpError(400, `Minutes per match must be a whole number from ${MATCH_MINUTES.min} to ${MATCH_MINUTES.max}.`);
+    }
+    data.matchMinutes = input.matchMinutes;
+  }
+  if (Object.keys(data).length > 0) await db.event.update({ where: { id: eventId }, data });
+}
+
 // Gives a person a seed number in this division, or takes it away (null).
 export async function setEntrySeed(db: Db, eventId: string, personId: string, seed: number | null): Promise<void> {
   await db.$transaction(async (tx) => {
@@ -205,10 +255,13 @@ export interface DrawPreview {
   pools: { number: number; name: string; members: { id: string; name: string; club: string; seed: number | null }[] }[];
   // Where clubmates had to share a pool.
   notes: string[];
+  // People entered in the division who are not in this draw, and why: not
+  // checked in, or their gear has not passed.
+  leftOut: { id: string; name: string; reason: string }[];
 }
 
 function drawFrom(row: DivisionRow, poolCount: number, drawNumber: number): DrawPreview {
-  const people = entered(row);
+  const people = drawable(row);
   const problem = drawProblem(people.length, poolCount);
   if (problem) throw new HttpError(400, problem);
   const entrants: DrawEntrant[] = people.map((entry) => ({ id: entry.personId, club: entry.person.club, seed: entry.seed }));
@@ -228,6 +281,7 @@ function drawFrom(row: DivisionRow, poolCount: number, drawNumber: number): Draw
     pools,
     // With clubmates not spread, nobody is told where they share a pool.
     notes: row.spreadClubs ? clubmateNotes(pools.map((pool) => pool.members)) : [],
+    leftOut: leftOutOf(row),
   };
 }
 
@@ -248,7 +302,7 @@ export async function previewDraw(
 ): Promise<DrawPreview> {
   const loaded = await loadDivision(db, eventId);
   checkCanDraw(loaded);
-  const people = entered(loaded.row).length;
+  const people = drawable(loaded.row).length;
   const poolCount = input.poolCount ?? (input.poolSize !== undefined ? poolCountForSize(people, input.poolSize) : 0);
   return drawFrom(loaded.row, poolCount, input.drawNumber ?? newDrawNumber());
 }
@@ -262,7 +316,7 @@ export async function acceptDraw(db: Db, eventId: string, input: { poolCount: nu
     const { row, computed } = loaded;
     const draw = drawFrom(row, input.poolCount, input.drawNumber);
     if (input.expect && JSON.stringify(input.expect) !== JSON.stringify(draw.pools.map((pool) => pool.members.map((member) => member.id)))) {
-      throw new HttpError(409, "The list of people in this division changed after the draw was shown. Look at the draw again before accepting it.");
+      throw new HttpError(409, "The list of people in this draw changed after it was shown (someone was entered, withdrawn or checked in). Look at the draw again before accepting it.");
     }
     const tournament = await requireTournament(tx);
     const oldRings = new Map(row.pools.map((pool) => [pool.number, pool.ringNumber]));
@@ -408,6 +462,9 @@ async function putPoolMatchesOnRings(tx: DbOrTx, eventId: string): Promise<numbe
       },
     });
   }
+  // Someone who withdrew after the draw: their matches are settled as the
+  // organiser chose (forfeits, or taken off for results set aside).
+  await settleWithdrawnMatches(tx, eventId);
   return wanted.length;
 }
 
@@ -591,13 +648,19 @@ function advanceView(loaded: LoadedDivision): AdvanceView | null {
   let drawNumber: number | null = null;
 
   if (format === "eliminationOnly") {
-    const people = entered(row);
+    const people = drawable(row);
     drawNumber = row.drawSeed ?? steadyNumber(row.id);
     seeds = seedDirect(
       people.map((entry) => ({ id: entry.personId, seed: entry.seed })),
       drawNumber,
     ).map((id) => ({ id, poolNumber: null, from: null }));
-    if (people.length < 2) waitingFor.push("A bracket needs at least two people. Enter more people in this division first.");
+    if (people.length < 2) {
+      waitingFor.push(
+        row.drawNeedsCheckIn && entered(row).length >= 2
+          ? "A bracket needs at least two people who are checked in with their gear passed. Check people in on the check-in page first."
+          : "A bracket needs at least two people. Enter more people in this division first.",
+      );
+    }
   } else {
     if (!computed.poolsDrawn) return null;
     const plan = computed.plan;
@@ -963,7 +1026,10 @@ export function publicDivision(loaded: LoadedDivision): PublicDivision {
     total: Math.max(pool.matchesMade, pool.matchesWanted),
     rows: tableRows(pool.rows, columns, fighterOf),
   }));
-  const placings: PublicPlacing[] | null = computed.placings ? computed.placings.map((item) => ({ place: item.place, shared: item.shared, fighter: fighterOf(item.id) })) : null;
+  // A person who withdrew is shown as withdrawn, never with the reason.
+  const placings: PublicPlacing[] | null = computed.placings
+    ? computed.placings.map((item) => ({ place: item.place, shared: item.shared, fighter: fighterOf(item.id), ...(item.withdrawn ? { withdrawn: true } : {}) }))
+    : null;
   return {
     id: row.id,
     name: row.name,
@@ -972,8 +1038,87 @@ export function publicDivision(loaded: LoadedDivision): PublicDivision {
     pools,
     bracket: bracketFor(computed, row, fighterOf),
     placings,
+    withdrawn: computed.withdrawn.map(fighterOf),
     final: row.finalAt !== null,
     finalAt: row.finalAt?.getTime() ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Withdrawing: what happens, by how far the division has got
+// ---------------------------------------------------------------------------
+
+export interface WithdrawOptions {
+  //   beforeDraw  not drawn yet: they are simply left out
+  //   pools       in a pool with matches still to fight: forfeit them or
+  //               set all their pool results aside
+  //   afterPools  their pool matches are all done: results stay, and the
+  //               next person in the standings moves up
+  //   bracket     in the bracket: their matches are forfeited as they come
+  //               up, or (before any bracket match starts) the bracket is
+  //               taken back so the next person moves up
+  //   out         not in the bracket that was made: they keep their place
+  stage: "beforeDraw" | "pools" | "afterPools" | "bracket" | "out";
+  // Whether the organiser chooses between forfeit and set aside.
+  choosePools: boolean;
+  // Whether the bracket can still be taken back to let the next person in.
+  canRemakeBracket: boolean;
+  // What will happen, in plain words.
+  text: string;
+  // Set when they are in a match that has started: it is finished at the
+  // ring first.
+  blocked: string | null;
+}
+
+export function withdrawOptions(loaded: LoadedDivision, personId: string): WithdrawOptions | null {
+  const { row, computed } = loaded;
+  const entry = row.entries.find((item) => item.personId === personId);
+  if (!entry || entry.status !== "entered") return null;
+  const format = formatOf(row.format);
+  const theirs = row.matches.filter((match) => match.redFighterId === personId || match.blueFighterId === personId);
+  const live = theirs.find((match) => match.status === "queued" && match.startedAt !== null);
+  const blocked = row.finalAt
+    ? "This division has been marked final. Take that back first."
+    : live
+      ? `${entry.person.name} is in a match on ring ${live.ring.number} that has started. Finish it there first (a medical hold, then "could not continue"), then withdraw them here.`
+      : null;
+  const base = { choosePools: false, canRemakeBracket: false, blocked };
+  if (entry.bracketSlot !== null) {
+    const begun = row.matches.some((match) => (match.stage === "bracket" || match.stage === "bronze") && matchStatus(match) !== "waiting");
+    return {
+      ...base,
+      stage: "bracket",
+      canRemakeBracket: !begun,
+      text: begun
+        ? "Every bracket match they would still fight is given to their opponent as a forfeit as it comes up, so the opponent goes through. They keep the place their results earn, marked withdrawn."
+        : "No bracket match has started, so you can take the bracket back: the next person in the standings moves up, and you confirm the bracket again. Or keep the bracket, and their opponent goes through.",
+    };
+  }
+  if (computed.advanced) {
+    return { ...base, stage: "out", text: "They are not in the bracket. They keep their place from the pool tables, marked withdrawn." };
+  }
+  if (entry.poolId !== null) {
+    const left = !computed.poolMatchesMade || theirs.some((match) => (match.stage === "pool" || match.stage === "tiebreak") && match.status !== "finished");
+    if (left) {
+      return {
+        ...base,
+        stage: "pools",
+        choosePools: true,
+        text: "Choose what happens to their pool matches. Forfeiting is the usual choice.",
+      };
+    }
+    return {
+      ...base,
+      stage: "afterPools",
+      text: hasBracket(format)
+        ? "Their pool matches are all done, so their results stay. They do not go through to the bracket: the next person in the standings moves up."
+        : "Their pool matches are all done, so their results stay and they keep their place, marked withdrawn.",
+    };
+  }
+  return {
+    ...base,
+    stage: "beforeDraw",
+    text: hasPools(format) ? "The pools have not been drawn with them in, so they are simply not drawn." : "The bracket has not been made, so they are simply left out of it.",
   };
 }
 
@@ -1020,13 +1165,47 @@ export interface DivisionView {
   };
   // People entered in the division, in name order.
   entrants: { id: string; name: string; club: string; seed: number | null }[];
+  // Check-in for this division: whether the draw takes only people who are
+  // checked in with their gear passed, the gear checklist, and who is left
+  // out of the next draw and why.
+  checkIn: {
+    drawNeedsCheckIn: boolean;
+    checklist: string[];
+    matchMinutes: number;
+    leftOut: { id: string; name: string; reason: string }[];
+  };
+  // Everyone with an entry in the division, withdrawn people too, in name
+  // order, with their check-in and any withdrawal. The withdrawal's reason
+  // and note are for the organiser only.
+  people: {
+    id: string;
+    name: string;
+    club: string;
+    status: "entered" | "withdrawn";
+    checkedIn: boolean;
+    gear: GearStatus;
+    gearNote: string;
+    // What withdrawing them would do. Null once withdrawn.
+    withdraw: WithdrawOptions | null;
+    withdrawal: {
+      reason: string;
+      note: string;
+      at: number | null;
+      // "Forfeit", "Set aside", or "" when it changed no pool match.
+      pools: "forfeit" | "setAside" | "";
+      // How many matches it changed.
+      changed: number;
+      // Why it cannot be taken back, or null when it can.
+      undoBlocked: string | null;
+    } | null;
+  }[];
   // The draw number of the pool draw that was accepted.
   drawNumber: number | null;
   poolsDrawn: boolean;
   poolMatchesMade: boolean;
   poolsComplete: boolean;
   // Each pool: who is in it (in drawn order) and its table.
-  pools: (PublicPool & { members: { id: string; name: string; club: string; seed: number | null }[] })[];
+  pools: (PublicPool & { members: { id: string; name: string; club: string; seed: number | null }[]; setAside: string[] })[];
   columns: { label: string; hint: string }[];
   // Everyone in a pool, ranked together.
   overall: PublicTableRow[] | null;
@@ -1163,11 +1342,40 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
     entrants: entered(row)
       .map((entry) => ({ id: entry.personId, name: entry.person.name, club: entry.person.club, seed: entry.seed }))
       .sort((a, b) => a.name.localeCompare(b.name)),
+    checkIn: {
+      drawNeedsCheckIn: row.drawNeedsCheckIn,
+      checklist: readGearChecklist(row.gearChecklist),
+      matchMinutes: row.matchMinutes,
+      leftOut: leftOutOf(row),
+    },
+    people: row.entries
+      .map((entry) => ({
+        id: entry.personId,
+        name: entry.person.name,
+        club: entry.person.club,
+        status: entry.status === "withdrawn" ? ("withdrawn" as const) : ("entered" as const),
+        checkedIn: entry.person.checkedIn,
+        gear: gearStatusOf(entry.gearStatus),
+        gearNote: entry.gearNote,
+        withdraw: withdrawOptions(loaded, entry.personId),
+        withdrawal:
+          entry.status === "withdrawn"
+            ? {
+                reason: withdrawReasonLabel(entry.withdrawReason),
+                note: entry.withdrawNote,
+                at: entry.withdrawnAt?.getTime() ?? null,
+                pools: entry.withdrawPools === "forfeit" ? ("forfeit" as const) : entry.withdrawPools === "setAside" ? ("setAside" as const) : ("" as const),
+                changed: readChanges(entry.withdrawChanges).length,
+                undoBlocked: undoBlocked(row, entry),
+              }
+            : null,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
     drawNumber: row.drawSeed,
     poolsDrawn: computed.poolsDrawn,
     poolMatchesMade: computed.poolMatchesMade,
     poolsComplete: computed.poolsComplete,
-    pools: shown.pools.map((pool, index) => ({ ...pool, members: computed.pools[index].members.map(member) })),
+    pools: shown.pools.map((pool, index) => ({ ...pool, members: computed.pools[index].members.map(member), setAside: computed.pools[index].setAside.map(nameOf) })),
     columns: shown.columns,
     overall: computed.overall ? tableRows(computed.overall, columns, fighterOf) : null,
     notes,
@@ -1210,6 +1418,22 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
       };
     }),
   };
+}
+
+// Why a withdrawal cannot be taken back, or null when it can (as far as can
+// be told without trying: a bracket match that rested on one of its
+// forfeits may since have started, which taking it back then reports).
+export function undoBlocked(row: DivisionRow, entry: DivisionRow["entries"][number]): string | null {
+  if (row.finalAt) return "This division has been marked final. Take that back first.";
+  if (entry.withdrawnAt === null) {
+    return entry.poolId !== null || entry.bracketSlot !== null
+      ? "This withdrawal was made by an earlier version of the app, after the draw, so it cannot be taken back here."
+      : null;
+  }
+  if (row.advancedAt && row.advancedAt > entry.withdrawnAt && entry.bracketSlot === null && entry.poolId !== null) {
+    return "The bracket was made after this withdrawal, without them. Take the bracket back first (possible until a bracket match starts).";
+  }
+  return null;
 }
 
 // The ring or rings whose queue is shortest just now: fewest matches that

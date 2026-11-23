@@ -285,6 +285,9 @@ export interface Placing {
   // 1 for the winner. People who share a place have the same number.
   place: number;
   shared: boolean;
+  // True for a person who withdrew from the division. They keep the place
+  // their results earned.
+  withdrawn?: boolean;
 }
 
 // The placings of a finished bracket: first, second, third (two thirds

@@ -169,6 +169,9 @@ export async function computeRow(db: DbOrTx, row: DivisionRow): Promise<LoadedDi
         lots: entry.lots,
         bracketSeed: entry.bracketSeed,
         bracketSlot: entry.bracketSlot,
+        // Only a withdrawal made by the organiser from this version on
+        // changes anything. One made by an earlier version stays as it was.
+        withdrawn: entry.status === "withdrawn" && entry.withdrawnAt !== null ? { setAside: entry.withdrawPools === "setAside" } : null,
       })),
     poolNumbers: row.pools.map((pool) => pool.number),
     matches: row.matches
