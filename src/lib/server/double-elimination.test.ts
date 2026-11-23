@@ -70,7 +70,7 @@ describe("a double elimination division of 7", () => {
     expect(made.bracket?.rounds.map((round) => round.name)).toEqual(["Winners quarter-finals", "Winners semi-finals", "Winners final"]);
     expect(made.bracket?.losers.map((round) => round.name)).toEqual(["Losers round 1", "Losers round 2", "Losers round 3", "Losers final"]);
     // Seed 1 has a bye, so the first place of losers round 1 is a bye too.
-    expect(made.bracket?.losers[0].matches[0]).toMatchObject({ part: "losers", status: "bye", red: { from: "Bye" }, blue: { from: "Loser of winners quarter-final 2" } });
+    expect(made.bracket?.losers[0].matches[0]).toMatchObject({ part: "losers", status: "bye", red: { from: "Bye" }, blue: { from: "Loser of quarter-final 2" } });
     expect(made.bracket?.grandFinal).toMatchObject({ part: "grandFinal", red: { from: "Winner of the winners final" }, blue: { from: "Winner of the losers final" } });
     expect(made.bracket?.reset).toMatchObject({ part: "reset", status: "waiting", red: { from: "If needed" } });
     expect(made.format).toBe("eliminationOnly");

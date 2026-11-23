@@ -67,20 +67,23 @@ export function fromText(round: number, slot: number, what: "Winner" | "Loser" =
   return `${what} of ${roundName(round).toLowerCase()} ${slot + 1}`;
 }
 
-// Where a fighter in a double elimination bracket comes from, while that is
-// not known yet. "Loser of winners quarter-final 2", "Loser of the winners
-// final", "Loser of winners round of 16, match 3".
+// Where a fighter in a double elimination bracket's losers bracket comes
+// from, while that is not known yet. Short, because a bracket column is
+// narrow, and the losers bracket has no quarter-finals of its own, so the
+// round names the winners bracket: "Loser of quarter-final 2", "Loser of the
+// winners final", "Loser of round of 16, match 3".
 export function dropText(roundOf: number, slot: number): string {
   if (roundOf === 2) return "Loser of the winners final";
-  if (roundOf > 8) return `Loser of winners round of ${roundOf}, match ${slot + 1}`;
-  return `Loser of winners ${roundName(roundOf).toLowerCase()} ${slot + 1}`;
+  if (roundOf > 8) return `Loser of round of ${roundOf}, match ${slot + 1}`;
+  return `Loser of ${roundName(roundOf).toLowerCase()} ${slot + 1}`;
 }
 
 // "Winner of losers round 3", or with several matches in the round,
-// "Winner of losers round 3, match 2". The last round is the losers final.
+// "Winner of round 3, match 2" (the column is in the losers bracket). The
+// last round is the losers final.
 export function losersFromText(round: number, slot: number, matches: number, lastRound: number): string {
   if (round === lastRound) return "Winner of the losers final";
-  return matches <= 1 ? `Winner of losers round ${round}` : `Winner of losers round ${round}, match ${slot + 1}`;
+  return matches <= 1 ? `Winner of losers round ${round}` : `Winner of round ${round}, match ${slot + 1}`;
 }
 
 // A place in a double elimination bracket that nobody will ever reach,

@@ -532,6 +532,12 @@ function BracketPage({ page, look }: { page: Extract<OverviewPage, { kind: "brac
   // losers bracket, ring 2" rather than "Open longsword bracket, losers
   // bracket, ring 2".
   const own = page.part ? /^(winners bracket|losers bracket|grand final)(?:, (.*))?$/.exec(page.part) : null;
+  // The losers bracket and the grand final have longer "where from" lines
+  // ("Winner of the losers final"), so their type is a little smaller, and
+  // the grand final's two matches are not drawn wider than three columns'.
+  const wordy = own !== null && own[1] !== "winners bracket";
+  const perColumn = wordy ? 14 : 12;
+  const across = own?.[1] === "grand final" ? Math.max(3, columns) : columns;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[1vh]" style={lookStyle(look)}>
       <PageTitle division={page.division} what={own ? own[1] : "bracket"} part={own ? (own[2] ?? null) : page.part} />
@@ -542,7 +548,7 @@ function BracketPage({ page, look }: { page: Extract<OverviewPage, { kind: "brac
         </p>
       )}
       <section className="ov-panel min-h-0 flex-1 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel" aria-label={`${page.division} bracket`} data-ov-bracket>
-        <div className="h-full p-[2cqh]" style={{ fontSize: `min(calc(90cqh / (${tallest} * 3.9 + 3.5)), calc(96cqw / (${columns} * 12)))` }}>
+        <div className="h-full p-[2cqh]" style={{ fontSize: `min(calc(90cqh / (${tallest} * 3.9 + 3.5)), calc(96cqw / (${across} * ${perColumn})))` }}>
           <BracketDiagram rounds={page.rounds} bronze={page.bronze} showStatus={false} />
         </div>
       </section>
