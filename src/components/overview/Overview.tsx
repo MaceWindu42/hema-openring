@@ -412,8 +412,8 @@ function BracketPage({ page }: { page: Extract<OverviewPage, { kind: "bracket" }
         </p>
       )}
       <section className="ov-panel min-h-0 flex-1 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel" aria-label={`${page.division} bracket`} data-ov-bracket>
-        <div className="h-full p-[2cqh]" style={{ fontSize: `min(calc(90cqh / (${tallest} * 3.9 + 2.2)), calc(96cqw / (${columns} * 12)))` }}>
-          <BracketDiagram rounds={page.rounds} bronze={page.bronze} />
+        <div className="h-full p-[2cqh]" style={{ fontSize: `min(calc(90cqh / (${tallest} * 3.9 + 3.5)), calc(96cqw / (${columns} * 12)))` }}>
+          <BracketDiagram rounds={page.rounds} bronze={page.bronze} showStatus={false} />
         </div>
       </section>
     </div>

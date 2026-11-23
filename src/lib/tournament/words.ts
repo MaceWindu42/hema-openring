@@ -62,6 +62,7 @@ export function bracketNoteSentence(note: BracketNote, nameOf: NameOf): string {
 // "Winner of quarter-final 2".
 export function fromText(round: number, slot: number, what: "Winner" | "Loser" = "Winner"): string {
   if (round === 2) return `${what} of the final`;
-  if (round > 8) return `${what} of match ${slot + 1} in the round of ${round}`;
+  // The round of 16 and earlier are long names: the column says which round.
+  if (round > 8) return `${what} of match ${slot + 1}`;
   return `${what} of ${roundName(round).toLowerCase()} ${slot + 1}`;
 }

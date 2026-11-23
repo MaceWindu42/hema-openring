@@ -331,7 +331,7 @@ describe("sentences for the organiser", () => {
   it("say where an unknown fighter will come from", () => {
     expect(fromText(8, 1)).toBe("Winner of quarter-final 2");
     expect(fromText(4, 0, "Loser")).toBe("Loser of semi-final 1");
-    expect(fromText(16, 4)).toBe("Winner of match 5 in the round of 16");
+    expect(fromText(16, 4)).toBe("Winner of match 5");
   });
 
   it("mark a place that came from the last resort, and no other", () => {

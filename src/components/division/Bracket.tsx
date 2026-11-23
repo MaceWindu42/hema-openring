@@ -51,7 +51,7 @@ export function MatchBox({ match, highlight, showStatus = true }: { match: Publi
   if (match.status === "bye") {
     const through = match.red.fighter ? match.red : match.blue;
     return (
-      <div className="overflow-hidden rounded-[0.4em] border border-dashed border-line" data-bracket-match={`${match.round}-${match.slot}`}>
+      <div className="shrink-0 overflow-hidden rounded-[0.4em] border border-dashed border-line" data-bracket-match={`${match.round}-${match.slot}`}>
         <SideRow side={through} score={null} won={false} lost={false} colour="red" picked={highlight !== undefined && highlight !== null && through.fighter?.id === highlight} />
         <p className="px-[0.5em] pb-[0.12em] text-[0.7em] text-soft">Bye: straight to the next round</p>
       </div>
@@ -59,7 +59,7 @@ export function MatchBox({ match, highlight, showStatus = true }: { match: Publi
   }
   return (
     <div
-      className={`overflow-hidden rounded-[0.4em] border bg-panel ${match.status === "on" ? "border-accent" : "border-line"}`}
+      className={`shrink-0 overflow-hidden rounded-[0.4em] border bg-panel ${match.status === "on" ? "border-accent" : "border-line"}`}
       data-bracket-match={`${match.round}-${match.slot}`}
     >
       <SideRow
