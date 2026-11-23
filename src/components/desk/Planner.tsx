@@ -270,7 +270,7 @@ function MatchCard({ match, ringNumber, rings, busy, act }: { match: PlannerMatc
               </label>
               <select
                 id={`plan-move-${match.key}`}
-                className="field w-36"
+                className="field w-auto min-w-36"
                 value=""
                 disabled={busy}
                 onChange={(event) => {

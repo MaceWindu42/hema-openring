@@ -14,6 +14,12 @@
 // that a second grand final is played. Then the look: corner names and
 // colours, a logo, and a saved look put on a division.
 //
+// Along the way: check-in at the door with a gear check that fails and then
+// passes, the draw leaving out people who are not ready, a withdrawal in the
+// middle of the pools (forfeits, and the reason kept private), rest time
+// holding a match back until the organiser puts it on now, and the day
+// planner's data with its clash table and predicted bracket matches.
+//
 // Run it only against a freshly started server with an EMPTY data folder:
 // it sets the event up and then changes the event code. Never point it at a
 // real event.
@@ -81,6 +87,68 @@ check("the made-up tournament is spread over three rings", r.json.data.tournamen
 check("loading the made-up tournament twice adds nothing", r.json.data.fighters.length === 12 && perRing.reduce((a, b) => a + b, 0) === 11, `${r.json.data.fighters.length} fighters`);
 const inTwo = r.json.data.fighters.filter((fighter) => fighter.divisions.length === 2).map((fighter) => fighter.name);
 check("at least one invented fighter is entered in two divisions", inTwo.length >= 1, inTwo.join(", "));
+check("a new event rests people 5 minutes between fights", r.json.data.tournament.restSeconds === 300, `${r.json.data.tournament.restSeconds}`);
+// Rest is tried on its own further down. Until then it is off, so the
+// rings take their matches strictly in order.
+r = await organiser("/api/desk", { action: "updateSettings", restSeconds: 0 });
+check("rest can be switched off on the desk", r.status === 200 && r.json.data.tournament.restSeconds === 0);
+
+// ---------------------------------------------------------------------------
+// Check-in at the door, and the day planner
+// ---------------------------------------------------------------------------
+
+r = await organiser("/api/desk/check-in");
+const atTheDoor = r.json;
+const countsOf = (data, name) => data.divisions.find((division) => division.name === name);
+check(
+  "the check-in page counts entered, checked in and gear passed per division",
+  r.status === 200 && JSON.stringify(countsOf(atTheDoor, "Try-it longsword")) .includes('"entered":8,"checkedIn":7,"gearPassed":6'),
+  JSON.stringify(countsOf(atTheDoor, "Try-it longsword")),
+);
+check("some made-up people have not arrived yet", atTheDoor.people.filter((person) => !person.checkedIn).map((person) => person.name).sort().join(", ") === "Oscar Whitlow, Yuki Tanabe");
+r = await stranger("/api/desk/check-in");
+check("the check-in page needs the organiser sign-in", r.status === 401);
+r = await organiser("/api/desk/divisions/demo-division");
+check("the draw leaves out people who are not ready, and says why", r.json.checkIn.leftOut.map((item) => `${item.name}: ${item.reason}`).join("; ") === "Oscar Whitlow: Not checked in; Rowan Pike: Gear needs fixing: Mask back strap worn through", JSON.stringify(r.json.checkIn.leftOut));
+r = await organiser("/api/desk/check-in", { action: "checkIn", personId: "demo-fighter-8", checkedIn: true });
+check("one tap checks a person in", r.status === 200 && r.json.message === "Oscar Whitlow is checked in." && r.json.data.people.find((person) => person.id === "demo-fighter-8").checkedIn === true, r.json.message);
+r = await organiser("/api/desk/check-in", { action: "gear", personId: "demo-fighter-8", divisionId: "demo-division", status: "needsFixing", note: "Gorget missing" });
+check("a gear check can fail, with a short note", r.status === 200 && r.json.data.people.find((person) => person.id === "demo-fighter-8").entries[0].gear === "needsFixing", r.json.message);
+r = await organiser("/api/desk/divisions/demo-division");
+check("and the draw says so", r.json.checkIn.leftOut.some((item) => item.name === "Oscar Whitlow" && item.reason === "Gear needs fixing: Gorget missing"));
+for (const [personId, divisionId] of [["demo-fighter-8", "demo-division"], ["demo-fighter-5", "demo-division"]]) {
+  r = await organiser("/api/desk/check-in", { action: "gear", personId, divisionId, status: "passed" });
+}
+r = await organiser("/api/desk/check-in", { action: "checkIn", personId: "demo-fighter-12", checkedIn: true });
+r = await organiser("/api/desk/check-in", { action: "gear", personId: "demo-fighter-12", divisionId: "demo-division-2", status: "passed" });
+check("then passes once it is fixed", r.status === 200 && countsOf(r.json.data, "Try-it longsword").gearPassed === 8 && countsOf(r.json.data, "Try-it women's longsword").gearPassed === 7, JSON.stringify(countsOf(r.json.data, "Try-it longsword")));
+r = await organiser("/api/desk/divisions/demo-division");
+check("so nobody is left out of the longsword draw now", r.json.checkIn.leftOut.length === 0);
+r = await organiser("/api/desk");
+check("the desk shows the same counts", r.json.divisions.find((division) => division.name === "Try-it longsword").checkIn.checkedIn === 8);
+r = await organiser("/api/desk/check-in", { action: "checkIn", personId: "demo-fighter-1", checkedIn: false });
+r = await organiser("/api/desk/check-in", { action: "checkIn", personId: "demo-fighter-1", checkedIn: true });
+check("a check-in can be undone before the person's first match", r.status === 200 && r.json.message === "Aldous Venn is checked in.");
+
+r = await organiser("/api/desk/planner");
+const planner = r.json;
+check(
+  "the day planner lists every ring's matches with expected start times",
+  r.status === 200 && planner.rings.map((ring) => ring.matches.length).join(",") === "4,4,3" && planner.rings.every((ring) => ring.matches.every((match) => typeof match.start === "number")),
+  planner.rings?.map((ring) => ring.matches.length).join(","),
+);
+check(
+  "and the people entered in both divisions, with where and when each is due",
+  planner.clashes.map((person) => person.name).sort().join(", ") === "Ines Carvalho, Linnea Storm, Marit Solberg" && planner.clashes.every((person) => person.due.length >= 2),
+  planner.clashes?.map((person) => person.name).join(", "),
+);
+check("with a warning when one is due on two rings close together", planner.clashes.find((person) => person.name === "Marit Solberg").warnings.length > 0, JSON.stringify(planner.clashes.find((person) => person.name === "Marit Solberg")?.warnings));
+r = await stranger("/api/desk/planner");
+check("the planner needs the organiser sign-in", r.status === 401);
+for (const page of ["/desk/check-in", "/desk/planner"]) {
+  r = await organiser(page);
+  check(`${page} opens for the organiser`, r.status === 200 && r.text.includes("<html"), `${r.status}`);
+}
 
 r = await stranger("/api/desk");
 check("the desk needs the organiser sign-in", r.status === 401);
@@ -378,6 +446,29 @@ check("a pool match is scored at the ring", r.json.results.every((v) => v.status
 r = await organiser(OPEN, { action: "movePerson", personId: expectPools[0][0], poolNumber: 2 });
 check("once a pool match has been fought the pools are locked, with the reason", r.status === 409 && /locked because a pool match has started/.test(r.json.error), r.json.error);
 
+// A withdrawal in the middle of the pools: the last person drawn into
+// pool B leaves injured. Their pool matches go to their opponents.
+const PRIVATE_WITHDRAW = "smoke-private-withdraw-note";
+const leaving = expectPools[1][3];
+r = await organiser(OPEN);
+const leavingOptions = r.json.people.find((person) => person.id === leaving)?.withdraw;
+check("withdrawing in the pools offers forfeit or set aside", leavingOptions?.stage === "pools" && leavingOptions.choosePools === true, JSON.stringify(leavingOptions));
+r = await organiser(OPEN, { action: "withdraw", personId: leaving, reason: "injury", note: PRIVATE_WITHDRAW, pools: "forfeit" });
+check("a withdrawal mid-pool forfeits their remaining pool matches", r.status === 200 && /given to their opponents as forfeits\. 3 matches were changed/.test(r.json.message ?? ""), r.json.message ?? r.json.error);
+check(
+  "the organiser sees the reason and the note",
+  r.json.view.people.find((person) => person.id === leaving)?.withdrawal?.reason === "Injury" && r.json.view.people.find((person) => person.id === leaving)?.withdrawal?.note === PRIVATE_WITHDRAW,
+);
+r = await stranger("/api/live");
+const withdrawnFrom = r.json.divisions.find((item) => item.id === "demo-division");
+check("the public picture says Withdrawn", withdrawnFrom?.withdrawn?.some((fighter) => fighter.id === leaving) === true && r.text.includes('"withdrawn":'));
+check(
+  "and never why",
+  !r.text.includes(PRIVATE_WITHDRAW) && !r.text.includes('"withdrawReason":') && !r.text.includes('"withdrawNote":') && !r.text.includes('"gearNote":') && !r.text.includes('"checkedIn":'),
+);
+r = await stranger("/api/live/match/" + (await organiser(OPEN)).json.matches.find((match) => match.status === "finished" && (match.red === withdrawnFrom.withdrawn[0].name || match.blue === withdrawnFrom.withdrawn[0].name))?.id);
+check("a forfeited match's scorecard says forfeit, and nothing private", r.status === 200 && r.json.ending === "Forfeit" && !r.text.includes(PRIVATE_WITHDRAW), r.json.ending);
+
 r = await stranger("/api/live");
 let liveDivision = r.json.divisions.find((item) => item.id === "demo-division");
 check("the public picture has the pool tables", liveDivision?.pools.length === 2 && liveDivision.pools[0].done === 1 && liveDivision.pools[0].rows[0].values.length === 2, JSON.stringify(liveDivision?.pools.map((pool) => pool.done)));
@@ -476,10 +567,16 @@ check(
   "the public picture has the bracket and the final placings",
   liveDivision?.final === true && liveDivision.placings.length === 8 && liveDivision.bracket.bronze.status === "finished" && liveDivision.bracket.rounds[1].matches[0].status === "finished",
 );
-check("and still nothing private", !r.text.includes(PRIVATE_REASON) && !r.text.includes('"lots":') && !r.text.includes("hemaRatingsId"));
+check("and still nothing private", !r.text.includes(PRIVATE_REASON) && !r.text.includes('"lots":') && !r.text.includes("hemaRatingsId") && !r.text.includes(PRIVATE_WITHDRAW));
+check(
+  "the person who withdrew keeps the place their results earned, marked withdrawn",
+  liveDivision.placings.some((item) => item.fighter.id === leaving && item.withdrawn === true),
+  JSON.stringify(liveDivision.placings.find((item) => item.fighter.id === leaving)),
+);
 
 r = await organiser(`${OPEN}/results`);
 const csv = r.text;
+check("the results file marks the withdrawal and keeps its reason private", csv.includes("place,shared,name,club,withdrawn") && !csv.includes(PRIVATE_WITHDRAW));
 check(
   "the results download as a .csv file with placings, pool tables and every match",
   r.status === 200 && /attachment; filename="try-it-longsword-results.csv"/.test(r.headers.get("content-disposition") ?? "") && csv.includes("Placings,Final") && csv.includes("\r\nPool tables") && csv.includes("Bronze match,") && csv.includes("Final,"),
@@ -512,6 +609,42 @@ check("or to show one part of a bracket all the time", r.json.device?.overviewVi
 r = await organiser("/api/desk", { action: "updateSettings", scorecardSeconds: 10 });
 r = await stranger("/api/live");
 check("the scorecard time is a setting on the desk", r.json.scorecardSeconds === 10, `${r.json.scorecardSeconds}`);
+
+// ---------------------------------------------------------------------------
+// Rest between fights
+// ---------------------------------------------------------------------------
+
+r = await organiser("/api/desk", { action: "updateSettings", restSeconds: 300 });
+check("rest is switched back on: 5 minutes", r.status === 200 && r.json.data.tournament.restSeconds === 300);
+// The two finalists have just fought. A match between them added to ring 1
+// is held back while they rest.
+r = await organiser(OPEN);
+const champion = r.json.placings[0].fighter;
+const runnerUp = r.json.placings[1].fighter;
+r = await organiser("/api/desk", { action: "addMatch", ringNumber: 1, eventId: "demo-division", redFighterId: champion.id, blueFighterId: runnerUp.id });
+const restMatch = r.json.data.rings[0].matches.find((match) => match.status !== "finished" && match.red === champion.name);
+check(
+  "a match whose fighter has just fought is held back, with the reason on the desk",
+  restMatch?.status === "waiting" && /resting between fights/.test(restMatch.waitingFor ?? "") && restMatch.restingUntil > Date.now() && restMatch.canPutOnNow === true,
+  JSON.stringify(restMatch?.waitingFor),
+);
+r = await stranger("/api/rings/1/board");
+check("the ring's scoreboard says who it is waiting for", r.json.current === null && /resting between fights/.test(r.json.waitingFor ?? ""), r.json.waitingFor);
+r = await device("/api/rings/1/score");
+const restingMatch = r.json.matches?.find((match) => match.id === restMatch.id);
+check("the scorekeeper is told until when, to work it out by itself", typeof restingMatch?.rest?.until === "number" && restingMatch.rest.until > Date.now(), JSON.stringify(restingMatch?.rest));
+r = await organiser("/api/desk/planner");
+check(
+  "the planner plans it after the rest",
+  r.json.rings[0].matches.find((match) => match.matchId === restMatch.id)?.start >= restingMatch.rest.until - 1000,
+  JSON.stringify(r.json.rings[0].matches.find((match) => match.matchId === restMatch.id)?.start),
+);
+r = await organiser("/api/desk", { action: "putMatchOnNow", matchId: restMatch.id });
+check("the organiser can put it on now anyway", r.status === 200 && /is next on ring 1/.test(r.json.message ?? ""), r.json.message ?? r.json.error);
+r = await stranger("/api/rings/1/board");
+check("and the ring takes it straight away", r.json.current?.id === restMatch.id && r.json.waitingFor === null, r.json.current?.id);
+r = await organiser("/api/desk", { action: "removeMatch", matchId: restMatch.id });
+r = await organiser("/api/desk", { action: "updateSettings", restSeconds: 0 });
 
 // ---------------------------------------------------------------------------
 // A double elimination division, with a second grand final
@@ -549,6 +682,13 @@ check(
 );
 r = await organiser(DOUBLE, { action: "setFormat", bracketType: "single" });
 check("once made, the kind of bracket stays", r.status === 409, r.json.error);
+r = await organiser("/api/desk/planner");
+const predicted = r.json.rings.flatMap((ring) => ring.matches).filter((match) => match.predicted);
+check(
+  "the planner shows the bracket matches still to come as predicted, on their rings",
+  predicted.length === 10 && predicted.every((match) => match.status === "predicted" && match.matchId === null) && predicted.some((match) => match.stage === "Grand final" && match.ringNumber === 3),
+  `${predicted.length} predicted`,
+);
 
 // Plays one match at its ring, the given side winning by three clean hits.
 async function playFor(matchId, ringNumber, side) {
