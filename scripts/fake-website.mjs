@@ -466,7 +466,9 @@ export function createFakeWebsite(options = {}) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.argv[2] ?? FAKE_PORT);
   const fake = createFakeWebsite();
-  fake.listen(port, "127.0.0.1").then((address) => {
+  // FAKE_HOST=0.0.0.0 lets OpenRing running in Docker reach it through
+  // host.docker.internal. Only ever on a test machine.
+  fake.listen(port, process.env.FAKE_HOST ?? "127.0.0.1").then((address) => {
     console.log(`Fake club website (made up, for tests) at ${address}`);
     console.log(`Access code: ${FAKE_CODE}`);
     console.log("Press Ctrl+C to stop.");

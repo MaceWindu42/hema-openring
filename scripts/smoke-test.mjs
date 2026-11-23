@@ -791,6 +791,10 @@ check("and can be put on a division", r.json.divisionLooks.find((item) => item.d
 
 const LINK = "/api/desk/website-link";
 const FAKE = process.env.FAKE_WEBSITE ?? "http://127.0.0.1:3401";
+// The address the OpenRing server itself uses to reach the made-up website.
+// When OpenRing runs in Docker, set it to http://host.docker.internal:3401
+// and start the made-up website with FAKE_HOST=0.0.0.0.
+const FAKE_FROM_SERVER = process.env.FAKE_WEBSITE_FROM_SERVER ?? FAKE;
 let fakeUp = false;
 try {
   fakeUp = (await fetch(`${FAKE}/__fake/state`, { signal: AbortSignal.timeout(2000) })).ok;
@@ -803,13 +807,13 @@ r = await organiser(LINK);
 check("the website link starts off and not set up", r.status === 200 && r.json.status.enabled === false && /^Not set up/.test(r.json.status.headline), r.json.status?.headline);
 if (!fakeUp) {
   console.log(`SKIP  the website link against a made-up website: nothing answers at ${FAKE}. Start one with "node scripts/fake-website.mjs" and run this again to include it.`);
-  r = await organiser(LINK, { action: "saveSettings", baseUrl: `${FAKE}/api/scoring/v1`, accessCode: "hsl_smoke-test-no-website-here" });
+  r = await organiser(LINK, { action: "saveSettings", baseUrl: `${FAKE_FROM_SERVER}/api/scoring/v1`, accessCode: "hsl_smoke-test-no-website-here" });
   r = await organiser(LINK, { action: "test" });
   check("with no website there, Test the link says it cannot be reached", /Could not reach the website/.test(r.json.message ?? ""), r.json.message);
   r = await organiser("/api/desk");
   check("and the desk carries on as normal", r.status === 200 && r.json.rings.length === 3);
 } else {
-  r = await organiser(LINK, { action: "saveSettings", baseUrl: `${FAKE}/api/scoring/v1`, accessCode: FAKE_CODE, enabled: true, sendSeconds: 5 });
+  r = await organiser(LINK, { action: "saveSettings", baseUrl: `${FAKE_FROM_SERVER}/api/scoring/v1`, accessCode: FAKE_CODE, enabled: true, sendSeconds: 5 });
   check("the link's settings are saved, and the code is never sent back", r.status === 200 && r.json.status.hasCode === true && !r.text.includes(FAKE_CODE), r.json.message);
   r = await organiser(LINK, { action: "test" });
   check("Test the link says which tournament it reached", /^Connected to Example Autumn Open/.test(r.json.message ?? ""), r.json.message);
@@ -834,7 +838,7 @@ if (!fakeUp) {
   });
   check("a match is played at a ring", r.json.results?.every((verdict) => verdict.status === "accepted"), JSON.stringify(r.json.results?.map((verdict) => verdict.reason ?? verdict.status)));
   r = await organiser(LINK, { action: "sendNow" });
-  check("Send now sends to the website", /^Sent\. The website took \d+ changes/.test(r.json.message ?? ""), r.json.message);
+  check("Send now sends to the website", /^Sent\. The website took \d+ changes?\b/.test(r.json.message ?? ""), r.json.message);
   const arrived = await (await fetch(`${FAKE}/__fake/state`)).json();
   const sentMatch = arrived.objects.find((item) => item.kind === "match" && item.id === linkMatch.id);
   check(
