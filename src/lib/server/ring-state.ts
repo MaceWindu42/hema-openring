@@ -1,7 +1,7 @@
 // Reads a ring's matches from the data file and works out what its screens
 // should show. Scores are always worked out here from the stored exchanges.
 import type { Exchange, Prisma } from "@/generated/prisma/client";
-import { busyFighter, pickCurrent, pickOnDeck, waitingForText, type Busy } from "@/lib/queue";
+import { busyFighter, pickCurrent, pickOnDeck, restingFighter, waitingForText, type Busy, type Rest } from "@/lib/queue";
 import {
   CLOCK_NOTICE_MS,
   DEVICE_ONLINE_MS,
@@ -77,6 +77,41 @@ export async function loadLiveFighters(db: DbOrTx): Promise<Map<string, number[]
   return live;
 }
 
+// Who is resting: each person's last fought match (one that started) and
+// when its result was confirmed, and the event's rest time. Only results
+// recent enough to matter are read.
+export interface RestInfo {
+  restMs: number;
+  lastFinished: Map<string, number>;
+  // The time on the server's clock that rest is measured at.
+  now: number;
+}
+
+export async function loadRestInfo(db: DbOrTx, restSeconds: number, now: number): Promise<RestInfo> {
+  const restMs = Math.max(0, restSeconds) * 1000;
+  const lastFinished = new Map<string, number>();
+  if (restMs > 0) {
+    const rows = await db.match.findMany({
+      where: { status: "finished", startedAt: { not: null }, finishedAt: { gt: new Date(now - restMs) } },
+      select: { redFighterId: true, blueFighterId: true, finishedAt: true },
+    });
+    for (const row of rows) {
+      const at = row.finishedAt?.getTime() ?? 0;
+      for (const personId of [row.redFighterId, row.blueFighterId]) {
+        if ((lastFinished.get(personId) ?? 0) < at) lastFinished.set(personId, at);
+      }
+    }
+  }
+  return { restMs, lastFinished, now };
+}
+
+// The fighter of a match who is still resting, unless the match has
+// started or the organiser put it on now.
+export function restInMatch(row: Pick<QueuedRow, "red" | "blue" | "startedAt" | "restWaived">, rest: RestInfo | undefined): Rest | null {
+  if (!rest || row.startedAt !== null || row.restWaived) return null;
+  return restingFighter(row, rest.lastFinished, rest.restMs, rest.now);
+}
+
 // The fighter of a match who is in a live match on another ring, if either
 // is. "only" limits the check to one of the two fighters.
 export async function busyInMatch(db: DbOrTx, matchId: string, only?: Side): Promise<Busy | null> {
@@ -128,8 +163,8 @@ export function stageOf(row: {
 // The next matches the ring could start after the one it is on. See
 // pickOnDeck in src/lib/queue.ts.
 export function onDeckRows(queue: RingQueue, count = 2): QueuedRow[] {
-  const entries = queue.rows.map((row) => ({ id: row.id, started: row.startedAt !== null, busy: queue.busy.get(row.id) ?? null }));
-  return pickOnDeck(entries, queue.current?.id ?? null, count)
+  const entries = queue.rows.map((row) => ({ id: row.id, started: row.startedAt !== null, busy: queue.busy.get(row.id) ?? null, rest: queue.rest.get(row.id) ?? null }));
+  return pickOnDeck(entries, queue.current?.id ?? null, count, queue.now)
     .map((entry) => queue.rows.find((row) => row.id === entry.id))
     .filter((row): row is QueuedRow => row !== undefined);
 }
@@ -144,6 +179,10 @@ export interface RingQueue {
   rows: QueuedRow[];
   // The fighter keeping a match from starting, by match id.
   busy: Map<string, Busy>;
+  // The fighter still resting, by match id, and the time rest was measured
+  // at (undefined when rest was not looked at).
+  rest: Map<string, Rest>;
+  now: number | undefined;
   // The match the ring is on or should start next. See src/lib/queue.ts.
   current: QueuedRow | null;
   // Every other undecided match, in order.
@@ -152,18 +191,28 @@ export interface RingQueue {
   skippedIds: Set<string>;
 }
 
-export function arrangeQueue(ringNumber: number, rows: QueuedRow[], live: ReadonlyMap<string, readonly number[]>): RingQueue {
+// "rest" is who is resting (see loadRestInfo). Left out, rest is not
+// looked at.
+export function arrangeQueue(ringNumber: number, rows: QueuedRow[], live: ReadonlyMap<string, readonly number[]>, restInfo?: RestInfo): RingQueue {
   const busy = new Map<string, Busy>();
+  const rest = new Map<string, Rest>();
   for (const row of rows) {
     if (row.startedAt !== null) continue;
     const found = busyFighter(row, ringNumber, live);
     if (found) busy.set(row.id, found);
+    const resting = restInMatch(row, restInfo);
+    if (resting) rest.set(row.id, resting);
   }
-  const pick = pickCurrent(rows.map((row) => ({ id: row.id, started: row.startedAt !== null, busy: busy.get(row.id) ?? null })));
+  const pick = pickCurrent(
+    rows.map((row) => ({ id: row.id, started: row.startedAt !== null, busy: busy.get(row.id) ?? null, rest: rest.get(row.id) ?? null })),
+    { now: restInfo?.now },
+  );
   return {
     ringNumber,
     rows,
     busy,
+    rest,
+    now: restInfo?.now,
     current: rows.find((row) => row.id === pick.currentId) ?? null,
     waiting: rows.filter((row) => row.id !== pick.currentId),
     skippedIds: new Set(pick.skippedIds),
@@ -171,10 +220,20 @@ export function arrangeQueue(ringNumber: number, rows: QueuedRow[], live: Readon
 }
 
 // What to say when the first match in a ring's list had to be passed over.
+// A fighter who is resting is named without the time: the screens that show
+// this line write the time themselves, in their own clock.
 export function waitingForLine(queue: RingQueue): string | null {
   const first = queue.rows.find((row) => queue.skippedIds.has(row.id));
-  const busy = first ? queue.busy.get(first.id) : undefined;
-  return busy ? waitingForText(busy) : null;
+  if (!first) return null;
+  const busy = queue.busy.get(first.id);
+  if (busy) return waitingForText(busy);
+  const rest = queue.rest.get(first.id);
+  return rest ? restWaitText(rest) : null;
+}
+
+// "Waiting for Rowan Pike, resting between fights".
+export function restWaitText(rest: Pick<Rest, "name">): string {
+  return `Waiting for ${rest.name}, resting between fights`;
 }
 
 // The final call under way in a match, with the times on the server's clock.
@@ -234,14 +293,14 @@ function lastResultFrom(
   };
 }
 
-async function loadRing(db: DbOrTx, ringNumber: number) {
+async function loadRing(db: DbOrTx, ringNumber: number, now = Date.now()) {
   const tournament = await getTournament(db);
   if (!tournament || ringNumber < 1 || ringNumber > tournament.ringCount) return null;
   const ring = await db.ring.findUnique({
     where: { tournamentId_number: { tournamentId: tournament.id, number: ringNumber } },
   });
   if (!ring) return null;
-  const [rows, finished, live] = await Promise.all([
+  const [rows, finished, live, rest] = await Promise.all([
     db.match.findMany({ where: { ringId: ring.id, status: "queued" }, orderBy: queuedOrder, include: queuedInclude }),
     db.match.findFirst({
       where: { ringId: ring.id, status: "finished" },
@@ -251,8 +310,9 @@ async function loadRing(db: DbOrTx, ringNumber: number) {
       include: { red: true, blue: true, ruleSet: true, event: true },
     }),
     loadLiveFighters(db),
+    loadRestInfo(db, tournament.restSeconds, now),
   ]);
-  return { tournament, queue: arrangeQueue(ringNumber, rows, live), lastResult: lastResultFrom(tournament, finished) };
+  return { tournament, queue: arrangeQueue(ringNumber, rows, live, rest), lastResult: lastResultFrom(tournament, finished) };
 }
 
 // ---------------------------------------------------------------------------
@@ -260,7 +320,7 @@ async function loadRing(db: DbOrTx, ringNumber: number) {
 // ---------------------------------------------------------------------------
 
 export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Date.now()): Promise<RingSnapshot | null> {
-  const loaded = await loadRing(db, ringNumber);
+  const loaded = await loadRing(db, ringNumber, now);
   if (!loaded) return null;
   const { tournament, queue, lastResult } = loaded;
 
@@ -283,6 +343,7 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
       blue: fighter(row.blue),
       entries: row.exchanges.map(toLogEntry),
       busy: queue.busy.get(row.id) ?? null,
+      rest: queue.rest.get(row.id) ?? null,
       look: divisionLook(tournament, row.event),
     };
   });
@@ -346,7 +407,7 @@ export function boardMatch(row: QueuedRow, now: number, tournament: Tournament):
 }
 
 export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.now()): Promise<BoardState | null> {
-  const loaded = await loadRing(db, ringNumber);
+  const loaded = await loadRing(db, ringNumber, now);
   if (!loaded) return null;
   const { tournament, queue, lastResult } = loaded;
   const link = (await loadRingLinks(db, tournament.codeEpoch, now)).get(ringNumber) ?? { connected: null, splashUntil: null };

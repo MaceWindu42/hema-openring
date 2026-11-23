@@ -9,6 +9,12 @@
 // own first match (it needs Marit Solberg, who is fighting on ring 1) and
 // offers the next one instead.
 //
+// Not everyone has arrived. Oscar Whitlow and Yuki Tanabe are not checked in
+// yet, and Rowan Pike's mask needs fixing before his longsword gear passes,
+// so the check-in page and the draw (which leaves them out until they are
+// ready) have something to show. Everyone else is checked in with their
+// gear passed.
+//
 // Each of the two divisions has a format, so a whole division can be tried
 // from the draw to the final. The eleven matches listed below were added by
 // hand, for scoring straight away: they count towards no pool and no bracket.
@@ -78,7 +84,7 @@ const DEMO_DIVISIONS = [
   },
 ];
 
-const DEMO_FIGHTERS: { id: string; name: string; club: string; divisions: string[] }[] = [
+const DEMO_FIGHTERS: { id: string; name: string; club: string; divisions: string[]; away?: boolean }[] = [
   { id: "demo-fighter-1", name: "Aldous Venn", club: "Ironwood Fencing Guild", divisions: [OPEN] },
   { id: "demo-fighter-2", name: "Marit Solberg", club: "Harbour Lane Historical Fencing", divisions: [OPEN, WOMENS] },
   { id: "demo-fighter-3", name: "Tobias Achterberg", club: "Three Rivers Sword School", divisions: [OPEN] },
@@ -86,11 +92,16 @@ const DEMO_FIGHTERS: { id: string; name: string; club: string; divisions: string
   { id: "demo-fighter-5", name: "Rowan Pike", club: "Ironwood Fencing Guild", divisions: [OPEN] },
   { id: "demo-fighter-6", name: "Kaveh Darzi", club: "Harbour Lane Historical Fencing", divisions: [OPEN] },
   { id: "demo-fighter-7", name: "Linnea Storm", club: "Three Rivers Sword School", divisions: [OPEN, WOMENS] },
-  { id: "demo-fighter-8", name: "Oscar Whitlow", club: "Greywater Fencing Society", divisions: [OPEN] },
+  { id: "demo-fighter-8", name: "Oscar Whitlow", club: "Greywater Fencing Society", divisions: [OPEN], away: true },
   { id: "demo-fighter-9", name: "Freya Lindqvist", club: "Ironwood Fencing Guild", divisions: [WOMENS] },
   { id: "demo-fighter-10", name: "Noor Haddad", club: "Harbour Lane Historical Fencing", divisions: [WOMENS] },
   { id: "demo-fighter-11", name: "Beatrix Thorne", club: "Three Rivers Sword School", divisions: [WOMENS] },
-  { id: "demo-fighter-12", name: "Yuki Tanabe", club: "Greywater Fencing Society", divisions: [WOMENS] },
+  { id: "demo-fighter-12", name: "Yuki Tanabe", club: "Greywater Fencing Society", divisions: [WOMENS], away: true },
+];
+
+// Gear that failed its check, by person and division.
+const DEMO_GEAR_TO_FIX: { personId: string; eventId: string; note: string }[] = [
+  { personId: "demo-fighter-5", eventId: OPEN, note: "Mask back strap worn through" },
 ];
 
 // Each match: its id, ring, division, then the red and blue fighter.
@@ -146,16 +157,24 @@ export async function loadDemo(db: Db): Promise<void> {
       });
     }
 
-    for (const { divisions, ...fighter } of DEMO_FIGHTERS) {
+    const arrived = new Date();
+    for (const { divisions, away, ...fighter } of DEMO_FIGHTERS) {
       await tx.person.upsert({
         where: { id: fighter.id },
-        create: { ...fighter, tournamentId: TOURNAMENT_ID, isDemo: true },
+        create: { ...fighter, tournamentId: TOURNAMENT_ID, isDemo: true, checkedIn: !away, checkedInAt: away ? null : arrived },
         update: {},
       });
       for (const eventId of divisions) {
+        const toFix = DEMO_GEAR_TO_FIX.find((item) => item.personId === fighter.id && item.eventId === eventId);
         await tx.entry.upsert({
           where: { eventId_personId: { eventId, personId: fighter.id } },
-          create: { eventId, personId: fighter.id },
+          create: {
+            eventId,
+            personId: fighter.id,
+            gearStatus: away ? "notYet" : toFix ? "needsFixing" : "passed",
+            gearNote: toFix?.note ?? "",
+            gearCheckedAt: away ? null : arrived,
+          },
           update: {},
         });
       }

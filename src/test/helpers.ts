@@ -16,7 +16,21 @@ export async function freshDb(): Promise<Db> {
 
 // A set-up event with the whole made-up tournament loaded: twelve fighters
 // in two divisions and eleven matches over three rings.
+//
+// Everyone is checked in with their gear passed, and rest time is off, as
+// before those existed: most tests are about other rules. Tests of check-in
+// and rest use freshDemo, which leaves the made-up tournament as it loads.
 export async function freshThreeRings(): Promise<Db> {
+  const db = await freshDemo();
+  await db.person.updateMany({ data: { checkedIn: true } });
+  await db.entry.updateMany({ data: { gearStatus: "passed", gearNote: "" } });
+  await db.tournament.update({ where: { id: "main" }, data: { restSeconds: 0 } });
+  return db;
+}
+
+// The made-up tournament exactly as it loads in a new event: two people not
+// checked in, one with gear to fix, and 5 minutes' rest between fights.
+export async function freshDemo(): Promise<Db> {
   const db = await freshDb();
   await setUpTournament(db, {
     eventName: "Test event",

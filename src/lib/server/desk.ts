@@ -20,6 +20,8 @@ import { hashPassword } from "./password";
 import {
   arrangeQueue,
   loadLiveFighters,
+  loadRestInfo,
+  restWaitText,
   queuedInclude,
   queuedOrder,
   recordingLevelFor,
@@ -36,6 +38,10 @@ export const SCORECARD_SECONDS = { min: 0, max: 30 };
 // How long a page of the overview screen may stay up, in seconds.
 export const PAGE_SECONDS = { min: 5, max: 120, standard: 12 };
 export const TOURNAMENT_ID = "main";
+// Rest between a person's fights, in seconds: what a new event starts with,
+// and the most it can be set to. 0 is off.
+export const DEFAULT_REST_SECONDS = 300;
+export const REST_SECONDS = { min: 0, max: 60 * 60 };
 
 // Event codes are compared without regard to case or spaces.
 export function normaliseCode(code: string): string {
@@ -96,7 +102,9 @@ export async function setUpTournament(db: Db, input: SetupInput): Promise<{ staf
   return db.$transaction(async (tx) => {
     if (await getTournament(tx)) throw new HttpError(409, "This server has already been set up. Sign in instead.");
     await tx.tournament.create({
-      data: { id: TOURNAMENT_ID, name: input.eventName, eventCode, ringCount: 1 },
+      // A new event rests people 5 minutes between fights. An event from an
+      // earlier version has no rest until the organiser sets it.
+      data: { id: TOURNAMENT_ID, name: input.eventName, eventCode, ringCount: 1, restSeconds: DEFAULT_REST_SECONDS },
     });
     await ensureRings(tx, 1);
     const rules = await defaultRuleSetRow(tx);
@@ -114,12 +122,27 @@ export async function setUpTournament(db: Db, input: SetupInput): Promise<{ staf
 
 export async function updateSettings(
   db: Db,
-  input: { name?: string; eventCode?: string; ringCount?: number; overviewPageSeconds?: number; scorecardSeconds?: number },
+  input: { name?: string; eventCode?: string; ringCount?: number; overviewPageSeconds?: number; scorecardSeconds?: number; restSeconds?: number },
 ): Promise<void> {
   await db.$transaction(async (tx) => {
     const tournament = await requireTournament(tx);
-    const data: { name?: string; eventCode?: string; codeEpoch?: number; ringCount?: number; overviewPageSeconds?: number; scorecardSeconds?: number } = {};
+    const data: {
+      name?: string;
+      eventCode?: string;
+      codeEpoch?: number;
+      ringCount?: number;
+      overviewPageSeconds?: number;
+      scorecardSeconds?: number;
+      restSeconds?: number;
+    } = {};
     if (input.name !== undefined) data.name = input.name;
+    if (input.restSeconds !== undefined) {
+      const seconds = input.restSeconds;
+      if (!Number.isInteger(seconds) || seconds < REST_SECONDS.min || seconds > REST_SECONDS.max) {
+        throw new HttpError(400, `Rest between fights can be from 0 (off) to ${REST_SECONDS.max / 60} minutes.`);
+      }
+      data.restSeconds = seconds;
+    }
     if (input.scorecardSeconds !== undefined) {
       const seconds = input.scorecardSeconds;
       if (!Number.isInteger(seconds) || seconds < SCORECARD_SECONDS.min || seconds > SCORECARD_SECONDS.max) {
@@ -349,6 +372,27 @@ export async function shiftMatch(db: Db, matchId: string, direction: "up" | "dow
   });
 }
 
+// Puts a waiting match on now: first in its ring's list of waiting
+// matches, and a fighter who is still resting does not hold it up. It is
+// the organiser's decision, so rest never refuses it. A fighter who is in a
+// match on another ring still does: nobody can fight in two places at once.
+export async function putMatchOnNow(db: Db, matchId: string): Promise<string> {
+  return db.$transaction(async (tx) => {
+    const match = await tx.match.findUnique({ where: { id: matchId }, include: queuedInclude });
+    if (!match) throw new HttpError(404, "That match no longer exists.");
+    if (!canBeMoved(match)) refuseMove(match);
+    const all = await tx.match.findMany({ where: { ringId: match.ringId }, orderBy: queuedOrder, include: queuedInclude });
+    const movable = all.filter(canBeMoved);
+    // Number the list again with this match first among those waiting.
+    const order = [...all.filter((row) => !canBeMoved(row)), match, ...movable.filter((row) => row.id !== match.id)];
+    for (const [index, row] of order.entries()) {
+      if (row.position !== index + 1) await tx.match.update({ where: { id: row.id }, data: { position: index + 1 } });
+    }
+    await tx.match.update({ where: { id: match.id }, data: { restWaived: true } });
+    return `${match.red.name} against ${match.blue.name} is next on ring ${match.ring.number}, rested or not. If a match is on there now, it comes straight after.`;
+  });
+}
+
 // Reopens a match whose result was confirmed, so that it can carry on (the
 // clock put back, a call corrected). Only the organiser can do this. The
 // match record keeps the earlier result and gains a "reopen" entry after it.
@@ -510,7 +554,16 @@ export async function removeDevice(db: Db, deviceId: string): Promise<void> {
 export interface DeskData {
   serverNow: number;
   organiser: string;
-  tournament: { name: string; eventCode: string; ringCount: number; overviewPageSeconds: number; scorecardSeconds: number; logo: string | null };
+  tournament: {
+    name: string;
+    eventCode: string;
+    ringCount: number;
+    overviewPageSeconds: number;
+    scorecardSeconds: number;
+    // Rest between a person's fights, in seconds. 0 is off.
+    restSeconds: number;
+    logo: string | null;
+  };
   // The event's and each division's corners and logo, and the saved looks.
   looks: DeskLooks;
   demoLoaded: boolean;
@@ -546,6 +599,9 @@ export interface DeskData {
     // False when the rule set lists no targets, so full detail is not on offer.
     hasTargets: boolean;
     fighters: number;
+    // How far check-in has got: people entered (not withdrawn), checked in,
+    // and checked in with their gear passed for this division.
+    checkIn: { entered: number; checkedIn: number; gearPassed: number };
     matches: number;
     isDemo: boolean;
   }[];
@@ -587,8 +643,12 @@ export interface DeskData {
       // "on now" has started. "next" is the one the ring will start next.
       status: "waiting" | "next" | "on now" | "finished";
       // Set when the match is being passed over because a fighter is busy
-      // on another ring.
+      // on another ring, or resting. "restingUntil" is when the rest is
+      // over, on the server's clock, for the page to write in its own time.
       waitingFor: string | null;
+      restingUntil: number | null;
+      // Whether the organiser can put it on now, ignoring rest.
+      canPutOnNow: boolean;
       // Set while a final call is out, as "Final call for Rowan Pike".
       call: string | null;
       score: { red: number; blue: number } | null;
@@ -608,7 +668,7 @@ export interface DeskData {
 
 export async function loadDeskData(db: Db, organiser: string, now = Date.now()): Promise<DeskData> {
   const tournament = await requireTournament(db);
-  const [devices, events, ruleSets, fighters, matches, live, looks] = await Promise.all([
+  const [devices, events, ruleSets, fighters, matches, live, looks, rest, entries] = await Promise.all([
     db.device.findMany({ where: { codeEpoch: tournament.codeEpoch }, orderBy: { createdAt: "asc" }, include: { rings: true } }),
     db.event.findMany({
       where: { tournamentId: TOURNAMENT_ID },
@@ -631,6 +691,8 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     }),
     loadLiveFighters(db),
     loadDeskLooks(db, tournament),
+    loadRestInfo(db, tournament.restSeconds, now),
+    db.entry.findMany({ where: { status: "entered" }, select: { eventId: true, gearStatus: true, person: { select: { checkedIn: true } } } }),
   ]);
 
   const publicDivisions = await loadPublicDivisions(db);
@@ -690,6 +752,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       number,
       onRing.filter((match) => match.status === "queued"),
       live,
+      rest,
     );
     const movable = onRing.filter(canBeMoved).map((match) => match.id);
     const against = (match: QueuedRow | null) => (match ? `${match.red.name} against ${match.blue.name}` : null);
@@ -708,6 +771,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
           if (state.call) call = `Final call for ${state.call.side === "red" ? match.red.name : match.blue.name}`;
         }
         const busy = queue.busy.get(match.id);
+        const resting = queue.rest.get(match.id);
         const place = movable.indexOf(match.id);
         const corners = namesOf(divisionLook(tournament, match.event));
         return {
@@ -718,7 +782,9 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
           blue: match.blue.name,
           corners,
           status,
-          waitingFor: busy ? waitingForText(busy) : null,
+          waitingFor: busy ? waitingForText(busy) : resting ? restWaitText(resting) : null,
+          restingUntil: !busy && resting ? resting.until : null,
+          canPutOnNow: place !== -1 && (place > 0 || resting !== undefined),
           call,
           score,
           winner: match.winner,
@@ -762,6 +828,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       ringCount: tournament.ringCount,
       overviewPageSeconds: tournament.overviewPageSeconds,
       scorecardSeconds: tournament.scorecardSeconds,
+      restSeconds: tournament.restSeconds,
       logo: eventLook(tournament).logo,
     },
     bracketSections: sectionList,
@@ -782,6 +849,11 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       progress: event.finalAt ? "Final" : event.advancedAt ? "Bracket made" : event._count.pools > 0 ? "Pools drawn" : "Not started",
       hasTargets: rulesFromConfig(event.ruleSet.config).targets.length > 0,
       fighters: event._count.entries,
+      checkIn: {
+        entered: entries.filter((entry) => entry.eventId === event.id).length,
+        checkedIn: entries.filter((entry) => entry.eventId === event.id && entry.person.checkedIn).length,
+        gearPassed: entries.filter((entry) => entry.eventId === event.id && entry.person.checkedIn && entry.gearStatus === "passed").length,
+      },
       matches: event._count.matches,
       isDemo: event.isDemo,
     })),

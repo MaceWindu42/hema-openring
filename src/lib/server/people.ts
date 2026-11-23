@@ -47,14 +47,15 @@ export async function addPerson(db: Db, input: { name: string; club: string; eve
   let person = all.find((row) => personKey(row.name, row.club) === key);
   if (person && !input.eventId) throw new HttpError(409, "That person is already on the list.");
   if (!person) {
-    person = await db.person.create({ data: { tournamentId: TOURNAMENT_ID, name: input.name, club: input.club } });
+    // Someone added from this version on starts not checked in.
+    person = await db.person.create({ data: { tournamentId: TOURNAMENT_ID, name: input.name, club: input.club, checkedIn: false } });
   }
   if (input.eventId) {
     const event = await db.event.findUnique({ where: { id: input.eventId } });
     if (!event) throw new HttpError(400, "That division no longer exists.");
     await db.entry.upsert({
       where: { eventId_personId: { eventId: event.id, personId: person.id } },
-      create: { eventId: event.id, personId: person.id },
+      create: { eventId: event.id, personId: person.id, gearStatus: "notYet" },
       update: { status: "entered" },
     });
   }
@@ -100,8 +101,10 @@ export async function applyImport(db: Db, text: string, createEvents: string[]):
         if (person.action === "same") continue;
         let personId = person.personId;
         if (personId === null) {
+          // Someone added from this version on starts not checked in,
+          // unless the file says they are.
           const created = await tx.person.create({
-            data: { tournamentId: TOURNAMENT_ID, name: person.name, club: person.club, ...person.set },
+            data: { tournamentId: TOURNAMENT_ID, name: person.name, club: person.club, checkedIn: false, ...person.set },
           });
           personId = created.id;
         } else if (Object.keys(person.set).length > 0) {
@@ -112,7 +115,7 @@ export async function applyImport(db: Db, text: string, createEvents: string[]):
           if (!eventId) continue;
           await tx.entry.upsert({
             where: { eventId_personId: { eventId, personId } },
-            create: { eventId, personId, tier: entry.tier },
+            create: { eventId, personId, tier: entry.tier, gearStatus: "notYet" },
             update: { status: "entered", tier: entry.tier },
           });
         }

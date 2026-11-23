@@ -25,6 +25,12 @@ model Tournament {
   // How long an overview screen shows a match's scorecard when its result
   // is confirmed, in seconds. 0 means scorecards are off.
   scorecardSeconds    Int      @default(8)
+  // The least time between the end of one of a person's matches and the
+  // start of their next, in seconds. A ring passes over a match whose
+  // fighter is still resting, as it passes over one whose fighter is busy.
+  // 0 is off. A new event is set up with 300 (5 minutes). An event from an
+  // earlier version has 0, so it carries on exactly as before.
+  restSeconds         Int      @default(0)
   // The look of the event: what the two corners are called and their
   // colours on every screen. The scoring record always says "red" and
   // "blue" for the two sides: only what the screens show changes.
@@ -134,6 +140,17 @@ model Event {
   //                   first round where the seeding allows
   spreadClubs    Boolean   @default(true)
   separatePools  Boolean   @default(true)
+  // Only people who are checked in with their gear passed for this
+  // division go into the pool draw (or the bracket, with no pools). Off,
+  // everyone entered does, as in earlier versions.
+  drawNeedsCheckIn Boolean @default(true)
+  // The gear checklist for this division, as a JSON list of short lines.
+  // Empty means the standard list (see src/lib/check-in.ts).
+  gearChecklist  String    @default("")
+  // How long a match is planned to take before any has finished, in
+  // minutes, including getting the next pair on. The day planner then
+  // learns from the division's finished matches.
+  matchMinutes   Int       @default(4)
   // When the organiser confirmed who advances and the bracket was made.
   advancedAt     DateTime?
   // What the organiser was shown when confirming: how ties at the cut
@@ -177,6 +194,11 @@ model Person {
   ratingsConsent Boolean?
   // True when they asked not to be photographed.
   noPhotos       Boolean  @default(false)
+  // Checked in at the door. True for everyone saved by a version from
+  // before check-in existed, so an event under way is not held up by an
+  // upgrade. Every person added from this version on is saved with false.
+  checkedIn      Boolean  @default(true)
+  checkedInAt    DateTime?
   isDemo         Boolean  @default(false)
   createdAt      DateTime @default(now())
 
@@ -211,6 +233,26 @@ model Entry {
   // counting from 0 at the top.
   bracketSeed  Int?
   bracketSlot  Int?
+  // The gear check for this division: "notYet", "passed" or "needsFixing"
+  // with a short note. "passed" for every entry saved by a version from
+  // before gear checks existed. Every entry made from this version on is
+  // saved with "notYet".
+  gearStatus   String   @default("passed")
+  gearNote     String   @default("")
+  gearCheckedAt DateTime?
+  // A withdrawal made by the organiser: why ("injury", "left",
+  // "disqualified" or "other", with a private note), when, and what was done
+  // with their pool matches: "forfeit" (their opponents are given the win)
+  // or "setAside" (their pool results are left out of every table). The
+  // reason and the note are for the organiser only. "withdrawChanges" is a
+  // JSON list of the matches the withdrawal changed, so that it can be taken
+  // back. An entry withdrawn by an earlier version, or by the import, has no
+  // "withdrawnAt" and changes no match.
+  withdrawReason  String?
+  withdrawNote    String   @default("")
+  withdrawnAt     DateTime?
+  withdrawPools   String   @default("")
+  withdrawChanges String   @default("")
   createdAt    DateTime @default(now())
 
   event  Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
@@ -304,6 +346,9 @@ model Match {
   // True for a tie-break match the organiser made a sudden death match:
   // the first clean exchange wins, with no ordinary time first.
   suddenDeath   Boolean   @default(false)
+  // True when the organiser put this match on now from the desk: a fighter
+  // who is still resting does not hold it up.
+  restWaived    Boolean   @default(false)
   isDemo        Boolean   @default(false)
   createdAt     DateTime  @default(now())
 

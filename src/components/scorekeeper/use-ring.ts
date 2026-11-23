@@ -71,7 +71,11 @@ export function useRing(ringNumber: number) {
 
   const queueRef = useRef<OfflineQueue | null>(null);
   const kickRef = useRef<() => void>(() => {});
-  const viewRef = useRef<RingView>({ current: null, upcoming: [], skipped: [], onDeck: null, afterThat: null, finishedHere: 0 });
+  const viewRef = useRef<RingView>({ current: null, upcoming: [], skipped: [], resting: [], onDeck: null, afterThat: null, finishedHere: 0 });
+  // This device's time, moved on every few seconds while a fighter is
+  // resting, so that a match comes back by itself when the rest is over,
+  // with or without a connection.
+  const [restNow, setRestNow] = useState(0);
   // True while the server cannot be reached (or will not answer this screen).
   // The view then stops waiting to hear that a busy fighter is free.
   const offline = link === "offline" || link === "refused";
@@ -223,9 +227,17 @@ export function useRing(ringNumber: number) {
     };
   }, [ringNumber]);
 
+  const anyResting = saved?.snapshot.matches.some((match) => match.rest) ?? false;
+  useEffect(() => {
+    if (!anyResting) return;
+    const timer = setInterval(() => setRestNow(Date.now()), 2000);
+    return () => clearInterval(timer);
+  }, [anyResting]);
+  // Until the first tick, buildRingView reads the time itself.
+  const restClock = anyResting && restNow > 0 ? restNow : undefined;
   const view = useMemo(
-    () => buildRingView(saved?.snapshot ?? null, pending, saved?.offsetMs ?? 0, { offline }),
-    [saved, pending, offline],
+    () => buildRingView(saved?.snapshot ?? null, pending, saved?.offsetMs ?? 0, { offline, now: restClock }),
+    [saved, pending, offline, restClock],
   );
   useEffect(() => {
     viewRef.current = view;

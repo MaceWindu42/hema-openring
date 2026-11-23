@@ -36,7 +36,7 @@ const waiting = (matchId: string, entry: Record<string, unknown>): WireEntry =>
 
 describe("the scorekeeper's view of the ring", () => {
   it("shows nothing before the first picture arrives", () => {
-    expect(buildRingView(null, [], 0)).toEqual({ current: null, upcoming: [], skipped: [], onDeck: null, afterThat: null, finishedHere: 0 });
+    expect(buildRingView(null, [], 0)).toEqual({ current: null, upcoming: [], skipped: [], resting: [], onDeck: null, afterThat: null, finishedHere: 0 });
   });
 
   it("shows the first match and the ones after it", () => {

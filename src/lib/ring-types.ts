@@ -2,7 +2,7 @@
 // No server-only imports: used by pages in the browser as well.
 import type { Look } from "./look";
 import type { OverviewView } from "./overview-view";
-import type { Busy } from "./queue";
+import type { Busy, Rest } from "./queue";
 import type { RecordingLevel, RuleSet } from "./scoring/ruleset-schema";
 import type { FinishReason, LogEntry, Points, Side, Winner } from "./scoring/score";
 
@@ -41,6 +41,10 @@ export interface SnapshotMatch {
   // live match on another ring. A picture saved on a device by an older
   // version does not have this.
   busy?: Busy | null;
+  // Set while one of the fighters is resting after their last fight, until
+  // a time on the server's clock. Missing from a picture saved by an older
+  // version, and never set for a match the organiser put on now.
+  rest?: Rest | null;
   // The division's corner names, colours and logo. A picture saved on a
   // device by an older version does not have this: it is then red and blue.
   look?: Look;

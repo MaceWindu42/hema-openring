@@ -1,7 +1,7 @@
 // Which match a ring works on: the listed order, except that a match is
 // passed over while one of its fighters is in a live match on another ring.
 import { describe, expect, it } from "vitest";
-import { busyFighter, noCallText, pickCurrent, pickOnDeck, waitingForText, type Busy, type QueueEntry } from "./queue";
+import { busyFighter, clockTime, noCallText, pickCurrent, pickOnDeck, restingFighter, restingText, waitingForText, type Busy, type QueueEntry, type Rest } from "./queue";
 
 const busy = (name = "Rowan Pike", ringNumber = 2): Busy => ({ side: "red", name, ringNumber });
 const waiting = (id: string, blocked: Busy | null = null): QueueEntry => ({ id, started: false, busy: blocked });
@@ -121,5 +121,54 @@ describe("who is on deck", () => {
 
   it("leaves out a second match that has somehow started", () => {
     expect(ids(pickOnDeck([underWay("a"), underWay("b"), waiting("c")], "a"))).toEqual(["c"]);
+  });
+});
+
+describe("rest between fights", () => {
+  const T = 1_000_000;
+  const rest = (until: number, name = "Rowan Pike"): Rest => ({ side: "blue", name, until });
+  const resting = (id: string, until: number): QueueEntry => ({ id, started: false, busy: null, rest: rest(until) });
+
+  it("passes over a match whose fighter is still resting, the same way as a busy one", () => {
+    const queue = [resting("a", T + 60_000), waiting("b"), waiting("c")];
+    expect(pickCurrent(queue, { now: T })).toEqual({ currentId: "b", skippedIds: ["a"] });
+    expect(pickOnDeck(queue, "b", 2, T).map((match) => match.id)).toEqual(["c"]);
+  });
+
+  it("brings it back by itself when the rest is over", () => {
+    const queue = [resting("a", T + 60_000), waiting("b")];
+    expect(pickCurrent(queue, { now: T + 60_000 })).toEqual({ currentId: "a", skippedIds: [] });
+    expect(pickCurrent(queue, { now: T + 59_999 }).currentId).toBe("b");
+  });
+
+  it("never holds a match that has started", () => {
+    expect(pickCurrent([{ id: "a", started: true, busy: null, rest: rest(T + 60_000) }, waiting("b")], { now: T }).currentId).toBe("a");
+  });
+
+  it("offers nothing when everyone waiting is resting", () => {
+    expect(pickCurrent([resting("a", T + 1), resting("b", T + 2)], { now: T })).toEqual({ currentId: null, skippedIds: ["a", "b"] });
+  });
+
+  it("still counts rest on a screen that is offline, because it ends at a known time", () => {
+    expect(pickCurrent([resting("a", T + 60_000), waiting("b", busy())], { offline: true, now: T })).toEqual({ currentId: "b", skippedIds: ["a"] });
+    expect(pickCurrent([resting("a", T + 60_000)], { offline: true, now: T })).toEqual({ currentId: null, skippedIds: ["a"] });
+  });
+
+  it("is not looked at when no time is given", () => {
+    expect(pickCurrent([resting("a", T + 60_000), waiting("b")]).currentId).toBe("a");
+  });
+
+  it("finds the fighter who rests longest, and nobody when rest is off", () => {
+    const match = { red: { id: "p1", name: "Aldous Venn" }, blue: { id: "p2", name: "Marit Solberg" } };
+    const last = new Map([["p1", T - 100_000], ["p2", T - 30_000]]);
+    expect(restingFighter(match, last, 300_000, T)).toEqual({ side: "blue", name: "Marit Solberg", until: T + 270_000 });
+    expect(restingFighter(match, last, 0, T)).toBeNull();
+    expect(restingFighter(match, last, 20_000, T)).toBeNull();
+  });
+
+  it("says so in plain words, in the device's own time", () => {
+    const at = new Date(2026, 10, 21, 10, 42, 0).getTime();
+    expect(restingText({ name: "Rowan Pike", until: at })).toBe("Rowan Pike is resting until 10:42");
+    expect(clockTime(new Date(2026, 10, 21, 9, 5).getTime())).toBe("09:05");
   });
 });
