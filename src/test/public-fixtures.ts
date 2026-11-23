@@ -108,6 +108,7 @@ export function pool(number: number, fighters: PublicFighter[], extra: Partial<P
 
 export function bracketMatch(round: number, slot: number, red: PublicFighter | null, blue: PublicFighter | null, extra: Partial<PublicBracketMatch> = {}): PublicBracketMatch {
   return {
+    part: "winners",
     round,
     slot,
     red: { fighter: red, seed: null, from: red ? null : fromText(round * 2, slot * 2) },
@@ -145,7 +146,7 @@ export function bracketOf(
     red: { fighter: null, seed: null, from: fromText(4, 0, "Loser") },
     blue: { fighter: null, seed: null, from: fromText(4, 1, "Loser") },
   };
-  return { size, ringPlan, rounds, bronze: bronze && size >= 4 ? (replace.bronze ?? third) : null };
+  return { size, ringPlan, kind: "single", rounds, bronze: bronze && size >= 4 ? (replace.bronze ?? third) : null, losers: [], grandFinal: null, reset: null };
 }
 
 export function division(id: string, extra: Partial<PublicDivision> = {}): PublicDivision {

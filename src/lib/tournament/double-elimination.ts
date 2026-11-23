@@ -101,6 +101,8 @@ export interface DoubleCell extends BracketCell {
   // True when nobody will ever be in this place: both its feeders were byes
   // or empty. Such a place is also a "bye".
   empty: boolean;
+  // For a bye: the side nobody will ever come from ("both" when empty).
+  never: "a" | "b" | "both" | null;
   // Who leaves the bracket part through this match's defeat: the loser of a
   // winners match drops to the losers bracket. Null until known, and for a
   // bye.
@@ -150,17 +152,17 @@ function resultFor(results: ReadonlyMap<string, CellResult>, key: string, a: str
 function resolve(part: BracketPart, round: number, index: number, a: Who, b: Who, results: ReadonlyMap<string, CellResult>): Resolved {
   const base = { part, roundOf: round, index, a: a.id, b: b.id };
   if (a.never && b.never) {
-    return { cell: { ...base, bye: true, empty: true, through: null, result: null, loser: null }, through: NEVER, loser: NEVER };
+    return { cell: { ...base, bye: true, empty: true, never: "both", through: null, result: null, loser: null }, through: NEVER, loser: NEVER };
   }
   if (a.never || b.never) {
     const other = a.never ? b : a;
-    return { cell: { ...base, bye: true, empty: false, through: other.id, result: null, loser: null }, through: other, loser: NEVER };
+    return { cell: { ...base, bye: true, empty: false, never: a.never ? "a" : "b", through: other.id, result: null, loser: null }, through: other, loser: NEVER };
   }
   const result = a.id !== null && b.id !== null ? resultFor(results, partKey(part, round, index), a.id, b.id) : null;
   const winner = result?.winner ?? null;
   const loser = winner === null ? null : (result?.loser ?? null);
   return {
-    cell: { ...base, bye: false, empty: false, through: winner, result, loser },
+    cell: { ...base, bye: false, empty: false, never: null, through: winner, result, loser },
     through: person(winner),
     loser: person(loser),
   };

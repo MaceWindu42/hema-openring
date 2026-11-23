@@ -4,6 +4,7 @@
 //
 // Pure: no database or framework imports.
 import { BRONZE_NAME, roundName } from "./bracket";
+import { isBracketPart, losersRoundCount, partMatchName } from "./double-elimination";
 import { poolName } from "./pools";
 
 export const MATCH_STAGES = ["pool", "tiebreak", "bracket", "bronze"] as const;
@@ -14,7 +15,21 @@ export function isStage(value: string | null | undefined): value is MatchStage {
 }
 
 // Null for a match that was added by hand and belongs to no pool or bracket.
-export function stageLabel(match: { stage: string | null; round: number | null; poolNumber: number | null }): string | null {
+// "part" is the part of a double elimination bracket ("winners", "losers",
+// "grandFinal", "reset"), empty or left out for a single elimination one.
+// "bracketSize" is the bracket's first round, which says which losers round
+// is the losers final.
+export function stageLabel(match: {
+  stage: string | null;
+  round: number | null;
+  poolNumber: number | null;
+  part?: string | null;
+  bracketSize?: number | null;
+}): string | null {
+  if (match.stage === "bracket" && isBracketPart(match.part)) {
+    const losersRounds = match.bracketSize ? losersRoundCount(match.bracketSize) : null;
+    return partMatchName(match.part, match.round ?? 1, losersRounds);
+  }
   switch (match.stage) {
     case "pool":
       return match.poolNumber === null ? "Pool match" : poolName(match.poolNumber);
@@ -31,8 +46,11 @@ export function stageLabel(match: { stage: string | null; round: number | null; 
 
 // A match that cannot end level: somebody has to go through to the next
 // round, or the tie it was made to break would stay. These go to sudden
-// death when the rule set says so.
-export function needsWinner(stage: string | null | undefined): boolean {
+// death when the rule set says so. Every match of a double elimination
+// bracket is one, whatever its part: the winners and losers brackets, the
+// grand final and its second match all send somebody on or out.
+export function needsWinner(stage: string | null | undefined, part?: string | null): boolean {
+  if (stage === "bracket" && isBracketPart(part)) return true;
   return stage === "bracket" || stage === "bronze" || stage === "tiebreak";
 }
 

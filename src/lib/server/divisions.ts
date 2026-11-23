@@ -13,17 +13,43 @@ import type { RuleSet } from "@/lib/scoring/ruleset-schema";
 import type { FinishReason, Side, Winner } from "@/lib/scoring/score";
 import type { PublicBracket, PublicBracketMatch, PublicBracketSide, PublicDivision, PublicFighter, PublicPlacing, PublicPool, PublicTableRow } from "@/lib/public-types";
 import { seedDirect, type OpenTie } from "@/lib/tournament/advancement";
-import { BRONZE_KEY, bracketSize, cellKey, layoutBracket, roundHeading, type BracketCell, type BracketView } from "@/lib/tournament/bracket";
+import { BRONZE_KEY, bracketSize, layoutBracket, roundHeading, type BracketCell, type BracketView } from "@/lib/tournament/bracket";
 import { describeRingPlan, readRingPlan, writeRingPlan, type BracketRingPlan } from "@/lib/tournament/bracket-rings";
-import { ADVANCE_MODES, FORMATS, advanceModeOf, describeAdvance, formatLabel, formatOf, hasBracket, hasPools, isFormat, type AdvanceMode, type FormatId } from "@/lib/tournament/formats";
+import { bracketTypeOf, type BracketType } from "@/lib/tournament/division";
+import {
+  GRAND_FINAL_KEY,
+  RESET_KEY,
+  droppingRoundOf,
+  dropOrder,
+  losersMatchCount,
+  losersRoundCount,
+  partKey,
+  partRoundHeading,
+  type DoubleCell,
+  type DoubleView,
+} from "@/lib/tournament/double-elimination";
+import {
+  ADVANCE_MODES,
+  BRACKET_TYPES,
+  FORMATS,
+  advanceModeOf,
+  describeAdvance,
+  formatLabel,
+  formatOf,
+  hasBracket,
+  hasPools,
+  isFormat,
+  type AdvanceMode,
+  type FormatId,
+} from "@/lib/tournament/formats";
 import { clubmateNotes, describeSizes, drawPools, drawProblem, poolCountForSize, poolName, type DrawEntrant } from "@/lib/tournament/pools";
 import { criterionInfo, describeRanking, type LastResort } from "@/lib/tournament/ranking";
 import { buildResultsCsv, resultsFileName, type ResultsFile } from "@/lib/tournament/results-csv";
 import { roundRobin } from "@/lib/tournament/round-robin";
 import { formatValue, type StandingRow } from "@/lib/tournament/standings";
-import { bracketNoteSentence, cutSentence, fromText, listNames, placedBy, tieSentence } from "@/lib/tournament/words";
+import { bracketNoteSentence, cutSentence, dropText, fromText, listNames, losersFromText, placedBy, tieSentence } from "@/lib/tournament/words";
 import { getTournament } from "./auth";
-import { makeBracketMatches } from "./bracket-matches";
+import { keyOfRow, makeBracketMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
 import { computeRow, divisionInclude, labelOf, loadDivision, matchStatus, talliesFor, type DivisionMatchRow, type DivisionRow, type LoadedDivision } from "./division-data";
 import { HttpError } from "./http";
@@ -78,12 +104,30 @@ const entered = (row: DivisionRow) => row.entries.filter((entry) => entry.status
 export async function setDivisionFormat(
   db: Db,
   eventId: string,
-  input: { format?: string; bronzeMatch?: boolean; advanceMode?: string; advanceCount?: number; spreadClubs?: boolean; separatePools?: boolean },
+  input: {
+    format?: string;
+    bracketType?: string;
+    bracketReset?: boolean;
+    bronzeMatch?: boolean;
+    advanceMode?: string;
+    advanceCount?: number;
+    spreadClubs?: boolean;
+    separatePools?: boolean;
+  },
 ): Promise<void> {
   await db.$transaction(async (tx) => {
     const { row, computed } = await loadDivision(tx, eventId);
     if (row.finalAt) throw new HttpError(409, "This division has been marked final. Take that back first if something needs to change.");
-    const data: { format?: string; bronzeMatch?: boolean; advanceMode?: string; advanceCount?: number; spreadClubs?: boolean; separatePools?: boolean } = {};
+    const data: {
+      format?: string;
+      bracketType?: string;
+      bracketReset?: boolean;
+      bronzeMatch?: boolean;
+      advanceMode?: string;
+      advanceCount?: number;
+      spreadClubs?: boolean;
+      separatePools?: boolean;
+    } = {};
     // The organiser's switches for keeping people apart. They only affect
     // the next draw or the next bracket, so they can change at any time.
     if (input.spreadClubs !== undefined && input.spreadClubs !== row.spreadClubs) data.spreadClubs = input.spreadClubs;
@@ -107,6 +151,17 @@ export async function setDivisionFormat(
         data.advanceMode = mode;
         data.advanceCount = count;
       }
+    }
+    if (input.bracketType !== undefined && input.bracketType !== row.bracketType) {
+      if (input.bracketType !== "single" && input.bracketType !== "double") throw new HttpError(400, "Choose single or double elimination.");
+      if (computed.advanced) throw new HttpError(409, "The bracket has been made, so its kind cannot change. Take the bracket back first.");
+      data.bracketType = input.bracketType;
+    }
+    if (input.bracketReset !== undefined && input.bracketReset !== row.bracketReset) {
+      if (row.matches.some((match) => match.bracketPart === "grandFinal")) {
+        throw new HttpError(409, "The grand final has already been listed, so the second grand final can no longer be switched on or off.");
+      }
+      data.bracketReset = input.bracketReset;
     }
     if (input.bronzeMatch !== undefined && input.bronzeMatch !== row.bronzeMatch) {
       const decided = row.matches.some((match) => match.stage === "bronze" || (match.stage === "bracket" && match.round === 2));
@@ -595,7 +650,16 @@ function advanceView(loaded: LoadedDivision): AdvanceView | null {
     }
   }
   const size = layout?.size ?? bracketSize(seeds.length);
-  const bronze = row.bronzeMatch && seeds.length >= 4 ? " There is a bronze match." : seeds.length >= 4 ? " There is no bronze match: both beaten semi-finalists are third." : "";
+  const double = bracketTypeOf(row.bracketType) === "double";
+  const bronze = double
+    ? ` A first loss sends a fighter to the losers bracket, a second puts them out. The two bracket champions meet in the grand final.${
+        row.bracketReset ? " If the losers bracket champion wins it, a second match decides it." : " The grand final decides it."
+      }${seeds.length >= 3 ? " Third is the loser of the losers final." : ""}`
+    : row.bronzeMatch && seeds.length >= 4
+      ? " There is a bronze match."
+      : seeds.length >= 4
+        ? " There is no bronze match: both beaten semi-finalists are third."
+        : "";
   return {
     kind: format === "eliminationOnly" ? "direct" : "fromPools",
     ready: waitingFor.length === 0,
@@ -613,7 +677,7 @@ function advanceView(loaded: LoadedDivision): AdvanceView | null {
     bracketSummary:
       seeds.length < 2
         ? ""
-        : `${seeds.length} people in a bracket of ${size}.${byes > 0 ? ` The top ${byes === 1 ? "seed has" : `${byes} seeds have`} a bye in the first round.` : ""}${bronze}`,
+        : `${seeds.length} people in a ${double ? "double elimination " : ""}bracket of ${size}.${byes > 0 ? ` The top ${byes === 1 ? "seed has" : `${byes} seeds have`} a bye in the first round.` : ""}${bronze}`,
     firstRound,
     layoutNotes: (layout?.notes ?? []).map((note) => bracketNoteSentence(note, nameOf)),
     drawNumber,
@@ -635,7 +699,16 @@ export async function redrawSeeding(db: Db, eventId: string, drawNumber?: number
 // "expect" is the advancers the organiser was shown, in seed order. The
 // bracket goes on the rings chosen for it (setBracketRings), unless
 // "ringNumber" puts the whole of it on one ring.
-export async function confirmAdvancement(db: Db, eventId: string, input: { ringNumber?: number; expect: string[] }): Promise<number> {
+//
+// "rings" and "closingRing" are the plan the organiser was shown, which may
+// be the suggestion made when they have not chosen (the rings with the
+// shortest queue). It is saved with the bracket, so the bracket goes where
+// the page said it would.
+export async function confirmAdvancement(
+  db: Db,
+  eventId: string,
+  input: { ringNumber?: number; rings?: number[]; closingRing?: number; expect: string[] },
+): Promise<number> {
   return db.$transaction(async (tx) => {
     const loaded = await loadDivision(tx, eventId);
     const { row, computed } = loaded;
@@ -648,6 +721,8 @@ export async function confirmAdvancement(db: Db, eventId: string, input: { ringN
       throw new HttpError(409, "The standings have changed since this page was read. Check who advances, then confirm again.");
     }
     if (input.ringNumber !== undefined) await requireRing(tx, input.ringNumber);
+    const rings = input.ringNumber === undefined && input.rings && input.rings.length > 0 ? [...new Set(input.rings)] : null;
+    if (rings) for (const number of [...rings, input.closingRing ?? rings[0]]) await requireRing(tx, number);
     const poolOf = new Map<string, number>();
     for (const pool of computed.pools) for (const id of pool.members) poolOf.set(id, pool.number);
     const layout = layoutBracket(
@@ -663,7 +738,9 @@ export async function confirmAdvancement(db: Db, eventId: string, input: { ringN
       where: { id: eventId },
       data: {
         advancedAt: new Date(),
+        bracketSize: layout.size,
         ...(input.ringNumber !== undefined ? { bracketRing: input.ringNumber, bracketRings: writeRingPlan([input.ringNumber]) } : {}),
+        ...(rings ? { bracketRing: input.closingRing ?? rings[0], bracketRings: writeRingPlan(rings) } : {}),
         drawSeed: view.drawNumber ?? row.drawSeed,
         advanceNotes: JSON.stringify([...view.cutNotes, ...view.layoutNotes]),
       },
@@ -687,7 +764,7 @@ export async function undoAdvancement(db: Db, eventId: string): Promise<void> {
     }
     await tx.match.deleteMany({ where: { eventId, stage: { in: ["bracket", "bronze"] } } });
     await tx.entry.updateMany({ where: { eventId }, data: { bracketSeed: null, bracketSlot: null } });
-    await tx.event.update({ where: { id: eventId }, data: { advancedAt: null, advanceNotes: null } });
+    await tx.event.update({ where: { id: eventId }, data: { advancedAt: null, advanceNotes: null, bracketSize: null } });
   });
 }
 
@@ -757,19 +834,18 @@ function tableRows(rows: readonly StandingRow[], columns: { index: number }[], f
   }));
 }
 
-function bracketFor(view: BracketView, row: DivisionRow, fighterOf: (id: string) => PublicFighter): PublicBracket {
+type AnyCell = BracketCell & { never?: DoubleCell["never"] };
+
+function bracketFor(computed: { bracket: BracketView | null; double: DoubleView | null }, row: DivisionRow, fighterOf: (id: string) => PublicFighter): PublicBracket | null {
   const seedOf = new Map(row.entries.map((entry) => [entry.personId, entry.bracketSeed]));
   const byKey = new Map<string, DivisionMatchRow>();
-  for (const match of row.matches) {
-    if (match.stage === "bracket") byKey.set(cellKey(match.round ?? 0, match.slot ?? 0), match);
-    else if (match.stage === "bronze") byKey.set(BRONZE_KEY, match);
-  }
+  for (const match of row.matches) if (match.stage === "bracket" || match.stage === "bronze") byKey.set(keyOfRow(match), match);
   const side = (id: string | null, from: string | null): PublicBracketSide => ({
     fighter: id === null ? null : fighterOf(id),
     seed: id === null ? null : (seedOf.get(id) ?? null),
     from: id === null ? from : null,
   });
-  const build = (cell: BracketCell, key: string, fromA: string | null, fromB: string | null): PublicBracketMatch => {
+  const build = (cell: AnyCell, key: string, part: PublicBracketMatch["part"], fromA: string | null, fromB: string | null): PublicBracketMatch => {
     const match = byKey.get(key) ?? null;
     let status: PublicBracketMatch["status"] = cell.bye ? "bye" : cell.a === null || cell.b === null ? "waiting" : "ready";
     let score: PublicBracketMatch["score"] = null;
@@ -786,11 +862,17 @@ function bracketFor(view: BracketView, row: DivisionRow, fighterOf: (id: string)
         status = "on";
       }
     }
+    // A bye says which side nobody comes from. In a single elimination
+    // bracket that is the empty first-round place.
+    const nobodyA = cell.bye && (cell.never === undefined ? cell.a === null : cell.never !== "b");
+    const nobodyB = cell.bye && (cell.never === undefined ? cell.b === null : cell.never !== "a");
+    const emptyText = cell.never === "both" ? "No match here" : "Bye";
     return {
+      part,
       round: cell.roundOf,
       slot: cell.index,
-      red: side(cell.a, cell.bye ? "Bye" : fromA),
-      blue: side(cell.b, cell.bye ? "Bye" : fromB),
+      red: side(cell.a, nobodyA ? emptyText : fromA),
+      blue: side(cell.b, nobodyB ? emptyText : fromB),
       status,
       matchId: match?.id ?? null,
       ringNumber: match && status !== "finished" ? match.ring.number : null,
@@ -799,17 +881,67 @@ function bracketFor(view: BracketView, row: DivisionRow, fighterOf: (id: string)
     };
   };
   const plan = readRingPlan(row.bracketRings, row.bracketRing, MAX_RING_NUMBER);
+  const ringPlan = { rings: plan.rings, closingRing: plan.closingRing };
+
+  if (computed.double) {
+    const view = computed.double;
+    const size = view.size;
+    const last = losersRoundCount(size);
+    const winners = view.winners.map((cells) => ({
+      round: cells[0].roundOf,
+      name: partRoundHeading("winners", cells[0].roundOf, last),
+      matches: cells.map((cell) =>
+        build(cell, partKey("winners", cell.roundOf, cell.index), "winners", fromText(cell.roundOf * 2, cell.index * 2), fromText(cell.roundOf * 2, cell.index * 2 + 1)),
+      ),
+    }));
+    const losers = view.losers.map((cells, depth) => {
+      const round = depth + 1;
+      const before = round - 1;
+      const beforeCount = before >= 1 ? losersMatchCount(size, before) : 0;
+      const drop = droppingRoundOf(size, round);
+      const order = round % 2 === 0 ? dropOrder(round, cells.length) : [];
+      return {
+        round,
+        name: partRoundHeading("losers", round, last),
+        matches: cells.map((cell) => {
+          let fromA: string;
+          let fromB: string;
+          if (round === 1) {
+            fromA = dropText(size, cell.index * 2);
+            fromB = dropText(size, cell.index * 2 + 1);
+          } else if (round % 2 === 0) {
+            fromA = losersFromText(before, cell.index, beforeCount, last);
+            fromB = dropText(drop as number, order[cell.index]);
+          } else {
+            fromA = losersFromText(before, cell.index * 2, beforeCount, last);
+            fromB = losersFromText(before, cell.index * 2 + 1, beforeCount, last);
+          }
+          return build(cell, partKey("losers", round, cell.index), "losers", fromA, fromB);
+        }),
+      };
+    });
+    const grandFinal = build(view.grandFinal, GRAND_FINAL_KEY, "grandFinal", "Winner of the winners final", last === 0 ? "Loser of the winners final" : "Winner of the losers final");
+    const reset = view.reset ? build(view.reset, RESET_KEY, "reset", "If needed", "If needed") : null;
+    return { size, ringPlan, kind: "double", rounds: winners, bronze: null, losers, grandFinal, reset };
+  }
+
+  const view = computed.bracket;
+  if (!view) return null;
   return {
     size: view.size,
-    ringPlan: { rings: plan.rings, closingRing: plan.closingRing },
+    ringPlan,
+    kind: "single",
     rounds: view.rounds.map((cells) => ({
       round: cells[0].roundOf,
       name: roundHeading(cells[0].roundOf),
       matches: cells.map((cell) =>
-        build(cell, cellKey(cell.roundOf, cell.index), fromText(cell.roundOf * 2, cell.index * 2), fromText(cell.roundOf * 2, cell.index * 2 + 1)),
+        build(cell, partKey("winners", cell.roundOf, cell.index), "winners", fromText(cell.roundOf * 2, cell.index * 2), fromText(cell.roundOf * 2, cell.index * 2 + 1)),
       ),
     })),
-    bronze: view.bronze ? build(view.bronze, BRONZE_KEY, fromText(4, 0, "Loser"), fromText(4, 1, "Loser")) : null,
+    bronze: view.bronze ? build(view.bronze, BRONZE_KEY, "winners", fromText(4, 0, "Loser"), fromText(4, 1, "Loser")) : null,
+    losers: [],
+    grandFinal: null,
+    reset: null,
   };
 }
 
@@ -835,10 +967,10 @@ export function publicDivision(loaded: LoadedDivision): PublicDivision {
   return {
     id: row.id,
     name: row.name,
-    format: formatLabel(row.format),
+    format: formatLabel(row.format, row.bracketType),
     columns: columns.map((column) => ({ label: column.label, hint: column.hint })),
     pools,
-    bracket: computed.bracket ? bracketFor(computed.bracket, row, fighterOf) : null,
+    bracket: bracketFor(computed, row, fighterOf),
     placings,
     final: row.finalAt !== null,
     finalAt: row.finalAt?.getTime() ?? null,
@@ -865,13 +997,27 @@ export interface DivisionView {
   lastResort: LastResort;
   format: FormatId;
   formats: { id: string; label: string; description: string }[];
+  // "single" or "double" elimination, for a format with a bracket.
+  bracketType: BracketType;
+  bracketTypes: { id: string; label: string; description: string }[];
+  // Double elimination: a second grand final when the losers bracket
+  // champion wins the first.
+  bracketReset: boolean;
   bronzeMatch: boolean;
   advanceMode: AdvanceMode;
   advanceCount: number;
   // "The best 4 overall go on to the bracket".
   advanceText: string;
   // What can still be changed. A null "why" means it can.
-  locks: { format: string | null; advance: string | null; bronze: string | null; seeds: string | null; pools: string | null };
+  locks: {
+    format: string | null;
+    bracketType: string | null;
+    reset: string | null;
+    advance: string | null;
+    bronze: string | null;
+    seeds: string | null;
+    pools: string | null;
+  };
   // People entered in the division, in name order.
   entrants: { id: string; name: string; club: string; seed: number | null }[];
   // The draw number of the pool draw that was accepted.
@@ -895,9 +1041,12 @@ export interface DivisionView {
   // The ring for the closing matches.
   bracketRing: number | null;
   // The rings the bracket's early rounds are spread over, and the ring for
-  // its closing matches, with the plan in a sentence.
+  // its closing matches, with the plan in a sentence. Before the bracket is
+  // made and before the organiser has chosen, it is a suggestion: the ring
+  // or rings with the shortest queue just now ("bracketRingsSuggested").
   bracketRings: BracketRingPlan;
   bracketRingsText: string;
+  bracketRingsSuggested: boolean;
   // The organiser's switches for keeping people apart.
   spreadClubs: boolean;
   separatePools: boolean;
@@ -946,17 +1095,27 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
     );
   }
   for (const stuck of computed.stalled) {
-    const match = row.matches.find((item) => item.stage === stuck.stage && (stuck.stage === "bronze" || (item.round === stuck.round && item.slot === stuck.slot)));
+    const match = row.matches.find(
+      (item) =>
+        item.stage === stuck.stage &&
+        (item.bracketPart || null) === (stuck.part ?? null) &&
+        (stuck.stage === "bronze" || (item.round === stuck.round && item.slot === stuck.slot)),
+    );
     if (match) {
       notes.push(
-        `${labelOf(match)}: ${match.red.name} against ${match.blue.name} was confirmed with no winner. Nobody moves on from it. Reopen it below and carry on until one fighter is ahead.`,
+        `${labelOf(match, row.bracketSize)}: ${match.red.name} against ${match.blue.name} was confirmed with no winner. Nobody moves on from it. Reopen it below and carry on until one fighter is ahead.`,
       );
     }
   }
 
-  const ringPlan = readRingPlan(row.bracketRings, row.bracketRing, tournament?.ringCount ?? 1);
+  const double = bracketTypeOf(row.bracketType) === "double";
+  // Until the organiser chooses, the bracket is offered to the ring or rings
+  // with the shortest queue just now, rather than always ring 1.
+  const chosen = row.bracketRings !== "" || row.bracketRing !== null;
+  const ringPlan = chosen || computed.advanced ? readRingPlan(row.bracketRings, row.bracketRing, tournament?.ringCount ?? 1) : await quietestRings(db, tournament.ringCount);
   const bracketBegun = row.matches.some((match) => (match.stage === "bracket" || match.stage === "bronze") && matchStatus(match) !== "waiting");
-  const finalListed = row.matches.some((match) => match.stage === "bronze" || (match.stage === "bracket" && match.round === 2));
+  const finalListed = row.matches.some((match) => match.stage === "bronze" || (match.stage === "bracket" && match.round === 2 && match.bracketPart === ""));
+  const grandFinalListed = row.matches.some((match) => match.bracketPart === "grandFinal");
   let ties: string[] = [];
   const poolMatchesLeft = computed.pools.reduce((sum, pool) => sum + (pool.matchesMade - pool.matchesDone), 0);
   if (!computed.advanced && !row.finalAt && computed.poolMatchesMade && poolMatchesLeft === 0) {
@@ -979,6 +1138,9 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
     lastResort: rules.ranking.lastResort,
     format,
     formats: FORMATS.map((item) => ({ ...item })),
+    bracketType: bracketTypeOf(row.bracketType),
+    bracketTypes: BRACKET_TYPES.map((item) => ({ ...item })),
+    bracketReset: row.bracketReset,
     bronzeMatch: row.bronzeMatch,
     advanceMode: advanceModeOf(row.advanceMode),
     advanceCount: row.advanceCount,
@@ -991,6 +1153,8 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
           : computed.poolsDrawn
             ? "The pools have been drawn. Discard them to change the format."
             : null,
+      bracketType: row.finalAt ? "This division has been marked final." : computed.advanced ? "The bracket has been made. Take it back to change its kind." : null,
+      reset: row.finalAt ? "This division has been marked final." : grandFinalListed ? "The grand final has already been listed." : null,
       advance: row.finalAt ? "This division has been marked final." : computed.advanced ? "The bracket has been made. Take it back to change who advances." : null,
       bronze: row.finalAt ? "This division has been marked final." : finalListed ? "The final has already been listed." : null,
       seeds: computed.advanced ? "The bracket has been made." : computed.poolsDrawn ? "The pools have been drawn." : null,
@@ -1013,7 +1177,8 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
     advanced: computed.advanced,
     bracketRing: row.bracketRing,
     bracketRings: ringPlan,
-    bracketRingsText: describeRingPlan(ringPlan),
+    bracketRingsText: describeRingPlan(ringPlan, { double }),
+    bracketRingsSuggested: !chosen && !computed.advanced,
     spreadClubs: row.spreadClubs,
     separatePools: row.separatePools,
     bracketNotes: parseNotes(row.advanceNotes),
@@ -1026,7 +1191,7 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
       const finished = state === "finished";
       return {
         id: match.id,
-        stage: labelOf(match) ?? "",
+        stage: labelOf(match, row.bracketSize) ?? "",
         ringNumber: match.ring.number,
         red: match.red.name,
         blue: match.blue.name,
@@ -1046,6 +1211,24 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
     }),
   };
 }
+
+// The ring or rings whose queue is shortest just now: fewest matches that
+// have no confirmed result. Offered for a new bracket until the organiser
+// chooses. The first of them takes the closing matches.
+async function quietestRings(db: Db, ringCount: number): Promise<BracketRingPlan> {
+  const rings = await db.ring.findMany({
+    where: { number: { lte: ringCount } },
+    select: { number: true, _count: { select: { matches: { where: { status: "queued" } } } } },
+    orderBy: { number: "asc" },
+  });
+  if (rings.length === 0) return { rings: [1], closingRing: 1 };
+  const fewest = Math.min(...rings.map((ring) => ring._count.matches));
+  const chosen = rings.filter((ring) => ring._count.matches === fewest).map((ring) => ring.number);
+  return { rings: chosen, closingRing: chosen[0] };
+}
+
+// The part of a double elimination bracket, for the results file.
+const PART_WORDS: Record<string, string> = { winners: "winners", losers: "losers", grandFinal: "grand final", reset: "grand final, second match" };
 
 function parseNotes(text: string | null): string[] {
   if (!text) return [];
@@ -1098,7 +1281,7 @@ export async function divisionResultsCsv(db: Db, eventId: string): Promise<{ fil
     tournament: tournament.name,
     division: row.name,
     corners,
-    format: formatLabel(row.format),
+    format: formatLabel(row.format, row.bracketType),
     ruleSet: `${row.ruleSet.name} (version ${row.ruleSet.version})`,
     ranking: describeRanking(rules.ranking),
     final: row.finalAt !== null,
@@ -1131,7 +1314,7 @@ export async function divisionResultsCsv(db: Db, eventId: string): Promise<{ fil
       const used = ruleSets.get(match.ruleSetId);
       const winner = match.winner as Winner | null;
       return {
-        stage: labelOf(match) ?? "",
+        stage: labelOf(match, row.bracketSize) ?? "",
         round: match.stage === "pool" ? match.round : null,
         ringNumber: match.ring.number,
         red: match.red.name,
@@ -1164,6 +1347,7 @@ export async function divisionResultsCsv(db: Db, eventId: string): Promise<{ fil
         blueRatingsId: match.blue.hemaRatingsId ?? "",
         redRatingsConsent: consent(match.red.ratingsConsent),
         blueRatingsConsent: consent(match.blue.ratingsConsent),
+        bracketPart: PART_WORDS[match.bracketPart] ?? "",
       };
     }),
   };

@@ -94,9 +94,21 @@ model Event {
   recordingLevel String    @default("priority")
   // The shape of the division: "poolsOnly", "poolsThenElimination" or
   // "eliminationOnly" (see src/lib/tournament/formats.ts). Plain text, so
-  // that double elimination and Swiss can be added later as further values.
+  // that Swiss can be added later as a further value.
   format         String    @default("poolsThenElimination")
-  // Whether the two beaten semi-finalists fight for third place.
+  // The kind of bracket, when the format has one: "single" (lose once and
+  // you are out) or "double" (a losers bracket and a grand final, see
+  // src/lib/tournament/double-elimination.ts).
+  bracketType    String    @default("single")
+  // Double elimination only: when the losers bracket champion wins the
+  // grand final, a second match decides it. Off, the grand final decides it.
+  bracketReset   Boolean   @default(true)
+  // The number of places in the bracket's first round (2, 4, 8, 16, ...),
+  // set when the bracket is made, so a match can be named without reading
+  // the whole bracket ("Losers final").
+  bracketSize    Int?
+  // Whether the two beaten semi-finalists fight for third place. Single
+  // elimination only.
   bronzeMatch    Boolean   @default(true)
   // Who goes from the pools to the bracket: "overall" (the best
   // advanceCount across every pool) or "perPool" (the best advanceCount
@@ -281,6 +293,11 @@ model Match {
   //               its place in the round, counting from 0 at the top.
   //   "bronze"    the match for third place.
   stage         String?
+  // For a bracket match of a double elimination bracket, which part of it:
+  // "winners", "losers" (then "round" is the losers round, 1 first),
+  // "grandFinal" or "reset" (the second grand final; both have round 1 and
+  // slot 0). Empty for a single elimination bracket and every other match.
+  bracketPart   String    @default("")
   poolId        String?
   round         Int?
   slot          Int?

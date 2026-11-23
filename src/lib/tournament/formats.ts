@@ -1,9 +1,11 @@
 // The shapes a division can take, in plain words. The format is stored on
 // the division as one of the ids below.
 //
-// Double elimination and Swiss are not built. The stored value is plain
-// text so they can be added here later as further ids without changing the
-// data file's layout.
+// A format with a bracket can have a single or a double elimination
+// bracket: that is a separate choice on the division (BRACKET_TYPES), so the
+// list of formats stays short. Swiss is not built. The stored value is
+// plain text so it can be added here later as a further id without changing
+// the data file's layout.
 //
 // Pure data: no imports.
 
@@ -39,9 +41,24 @@ export function formatOf(value: string): FormatId {
   return isFormat(value) ? value : DEFAULT_FORMAT;
 }
 
-export function formatLabel(value: string): string {
-  return FORMATS.find((format) => format.id === formatOf(value))?.label ?? "";
+// "Pools, then elimination". With a double elimination bracket: "Pools,
+// then double elimination" and "Double elimination only".
+export function formatLabel(value: string, bracketType: string = "single"): string {
+  const format = formatOf(value);
+  if (bracketType === "double" && format === "poolsThenElimination") return "Pools, then double elimination";
+  if (bracketType === "double" && format === "eliminationOnly") return "Double elimination only";
+  return FORMATS.find((item) => item.id === format)?.label ?? "";
 }
+
+// The kinds of bracket a format with a bracket can have.
+export const BRACKET_TYPES = [
+  { id: "single", label: "Single elimination", description: "Lose once and you are out." },
+  {
+    id: "double",
+    label: "Double elimination",
+    description: "A first loss sends a fighter to the losers bracket, a second puts them out. The two bracket champions meet in a grand final.",
+  },
+] as const;
 
 export const hasPools = (format: FormatId) => format !== "eliminationOnly";
 export const hasBracket = (format: FormatId) => format !== "poolsOnly";

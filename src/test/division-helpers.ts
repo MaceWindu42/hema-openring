@@ -134,3 +134,45 @@ export async function runToTheEnd(db: Db, eventId: string, options: { bracketRin
   }
   return seeds;
 }
+
+// Runs an elimination-only division as a double elimination bracket from
+// the seeding to the last match. "pick" chooses each winner (the better
+// seed unless given). Returns the people in seed order and every bracket
+// match in the order it was fought.
+export async function runDoubleToTheEnd(
+  db: Db,
+  eventId: string,
+  options: {
+    reset?: boolean;
+    rings?: number[];
+    closingRing?: number;
+    pick?: (match: { red: string; blue: string; part: string; seedOf: (id: string) => number }) => "red" | "blue";
+  } = {},
+): Promise<{ seeds: string[]; fought: { id: string; part: string; round: number | null; red: string; blue: string; winner: string; ring: number }[] }> {
+  const { confirmAdvancement, setDivisionFormat } = await import("@/lib/server/divisions");
+  await setDivisionFormat(db, eventId, { bracketType: "double", ...(options.reset === undefined ? {} : { bracketReset: options.reset }) });
+  const seeds = (await view(db, eventId)).advance?.expect ?? [];
+  await confirmAdvancement(db, eventId, { expect: seeds, rings: options.rings ?? [1], closingRing: options.closingRing });
+  const seedOf = (id: string) => seeds.indexOf(id) + 1 || 999;
+  const pick = options.pick ?? (({ red, blue }) => (seedOf(red) < seedOf(blue) ? "red" : "blue"));
+  const fought: { id: string; part: string; round: number | null; red: string; blue: string; winner: string; ring: number }[] = [];
+  for (let turn = 0; turn < 200; turn++) {
+    const open = (await stageMatches(db, eventId, "bracket")).filter((match) => match.status === "queued");
+    if (open.length === 0) break;
+    const match = open[0];
+    const side = pick({ red: match.redFighterId, blue: match.blueFighterId, part: match.bracketPart, seedOf });
+    const verdicts = await playMatch(db, match.id, { [side]: 3 });
+    const refused = verdicts.find((verdict) => verdict.status !== "accepted");
+    if (refused) throw new Error(`An entry was not accepted: ${JSON.stringify(refused)}`);
+    fought.push({
+      id: match.id,
+      part: match.bracketPart,
+      round: match.round,
+      red: match.redFighterId,
+      blue: match.blueFighterId,
+      winner: side === "red" ? match.redFighterId : match.blueFighterId,
+      ring: match.ring.number,
+    });
+  }
+  return { seeds, fought };
+}

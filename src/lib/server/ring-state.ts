@@ -113,9 +113,16 @@ export const queuedInclude = {
   exchanges: { orderBy: { seq: "asc" } },
 } satisfies Prisma.MatchInclude;
 
-// "Pool B", "Quarter-final", or null for a match added by hand.
-export function stageOf(row: { stage: string | null; round: number | null; pool: { number: number } | null }): string | null {
-  return stageLabel({ stage: row.stage, round: row.round, poolNumber: row.pool?.number ?? null });
+// "Pool B", "Quarter-final", "Losers final", or null for a match added by
+// hand.
+export function stageOf(row: {
+  stage: string | null;
+  round: number | null;
+  pool: { number: number } | null;
+  bracketPart?: string | null;
+  event?: { bracketSize: number | null } | null;
+}): string | null {
+  return stageLabel({ stage: row.stage, round: row.round, poolNumber: row.pool?.number ?? null, part: row.bracketPart ?? null, bracketSize: row.event?.bracketSize ?? null });
 }
 
 // The next matches the ring could start after the one it is on. See
@@ -268,7 +275,7 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
       id: row.id,
       division: row.event.name,
       stage: stageOf(row),
-      needsWinner: needsWinner(row.stage),
+      needsWinner: needsWinner(row.stage, row.bracketPart),
       suddenDeathOnly: row.suddenDeath,
       ruleSetId: row.ruleSetId,
       recording: recordingLevelFor(row.event.recordingLevel, ruleSets[row.ruleSetId]),

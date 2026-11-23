@@ -8,6 +8,7 @@
 import { planAdvancement, type AdvancePlan } from "./advancement";
 import {
   BRONZE_KEY,
+  bracketCells,
   bracketComplete,
   bracketPlacings,
   bracketSize,
@@ -16,10 +17,12 @@ import {
   standingsGroups,
   standingsPlacings,
   viewBracket,
+  type BracketCell,
   type BracketView,
   type CellResult,
   type Placing,
 } from "./bracket";
+import { doubleCells, doublePlacings, isBracketPart, partKey, viewDouble, type BracketPart, type DoubleView } from "./double-elimination";
 import { hasBracket, hasPools, type AdvanceMode, type FormatId } from "./formats";
 import type { RankingRules } from "./ranking";
 import { poolMatchCount } from "./round-robin";
@@ -41,6 +44,9 @@ export interface DivisionEntrant {
 export interface DivisionMatch {
   id: string;
   stage: MatchStage;
+  // The part of a double elimination bracket. Null for a single elimination
+  // bracket and every other match.
+  part?: BracketPart | null;
   poolNumber: number | null;
   round: number | null;
   slot: number | null;
@@ -53,8 +59,19 @@ export interface DivisionMatch {
   facts: MatchFacts | null;
 }
 
+export type BracketType = "single" | "double";
+
+export function bracketTypeOf(value: string | null | undefined): BracketType {
+  return value === "double" ? "double" : "single";
+}
+
 export interface DivisionInput {
   format: FormatId;
+  // "single" when left out.
+  bracketType?: BracketType;
+  // Double elimination only: a second grand final when the losers bracket
+  // champion wins the first. On when left out.
+  bracketReset?: boolean;
   bronzeMatch: boolean;
   advanceMode: AdvanceMode;
   advanceCount: number;
@@ -97,15 +114,31 @@ export interface DivisionComputed {
   levelGroups: string[][];
   // True once the organiser has confirmed who advances.
   advanced: boolean;
-  // The bracket as it stands. Null until it has been made.
+  // A single elimination bracket as it stands. Null until it has been made,
+  // and for double elimination.
   bracket: BracketView | null;
+  // A double elimination bracket as it stands. Null until it has been made,
+  // and for single elimination.
+  double: DoubleView | null;
+  // Every place of whichever bracket there is, by its key (see matchKey), in
+  // the order matches are made. Empty until the bracket is made.
+  cells: { key: string; cell: BracketCell & { part?: BracketPart } }[];
   // A bracket match confirmed with no winner. Nobody can move on from it.
-  stalled: { round: number; slot: number; stage: "bracket" | "bronze" }[];
+  stalled: { round: number; slot: number; stage: "bracket" | "bronze"; part: BracketPart | null }[];
   // Null until the division's last match is confirmed.
   placings: Placing[] | null;
 }
 
 const isPoolStage = (match: DivisionMatch) => match.stage === "pool" || match.stage === "tiebreak";
+
+// How a bracket match is found in its bracket: "8:0" for the winners
+// bracket (and a single elimination bracket), "bronze", "losers:2:1",
+// "grandFinal:1:0", "reset:1:0".
+export function matchKey(match: { stage: string | null; round: number | null; slot: number | null; part?: string | null }): string {
+  if (match.stage === "bronze") return BRONZE_KEY;
+  if (isBracketPart(match.part) && match.part !== "winners") return partKey(match.part, match.round ?? 1, match.slot ?? 0);
+  return cellKey(match.round ?? 0, match.slot ?? 0);
+}
 
 // The result of a bracket match as person ids.
 function cellResult(match: DivisionMatch): CellResult {
@@ -165,7 +198,10 @@ export function computeDivision(input: DivisionInput): DivisionComputed {
   // ---- Bracket -------------------------------------------------------------
   const seeded = input.entrants.filter((entrant) => entrant.bracketSlot !== null);
   const advanced = seeded.length > 0;
+  const double = (input.bracketType ?? "single") === "double";
   let bracket: BracketView | null = null;
+  let doubleView: DoubleView | null = null;
+  let cells: DivisionComputed["cells"] = [];
   const stalled: DivisionComputed["stalled"] = [];
   if (advanced) {
     const size = Math.max(bracketSize(seeded.length), ...seeded.map((entrant) => bracketSize((entrant.bracketSlot as number) + 1)));
@@ -175,18 +211,24 @@ export function computeDivision(input: DivisionInput): DivisionComputed {
     for (const match of input.matches) {
       if ((match.stage !== "bracket" && match.stage !== "bronze") || match.status !== "finished") continue;
       const result = cellResult(match);
-      if (result.winner === null) stalled.push({ round: match.round ?? 0, slot: match.slot ?? 0, stage: match.stage });
-      results.set(match.stage === "bronze" ? BRONZE_KEY : cellKey(match.round ?? 0, match.slot ?? 0), result);
+      if (result.winner === null) stalled.push({ round: match.round ?? 0, slot: match.slot ?? 0, stage: match.stage, part: match.part ?? null });
+      results.set(matchKey(match), result);
     }
-    bracket = viewBracket(slots, results, input.bronzeMatch);
+    if (double) {
+      doubleView = viewDouble(slots, results, { reset: input.bracketReset ?? true });
+      cells = doubleCells(doubleView);
+    } else {
+      bracket = viewBracket(slots, results, input.bronzeMatch);
+      cells = bracketCells(bracket);
+    }
   }
 
   // ---- Placings ------------------------------------------------------------
   let placings: Placing[] | null = null;
   if (knockout) {
-    if (bracket && bracketComplete(bracket)) {
-      const seedOf = new Map(seeded.map((entrant) => [entrant.id, entrant.bracketSeed ?? Number.MAX_SAFE_INTEGER]));
-      const top = bracketPlacings(bracket, seedOf) ?? [];
+    const seedOf = new Map(seeded.map((entrant) => [entrant.id, entrant.bracketSeed ?? Number.MAX_SAFE_INTEGER]));
+    const top = doubleView ? doublePlacings(doubleView, seedOf) : bracket && bracketComplete(bracket) ? bracketPlacings(bracket, seedOf) : null;
+    if (top) {
       const inBracket = new Set(seeded.map((entrant) => entrant.id));
       const rest = overall ? standingsGroups(overall.filter((row) => !inBracket.has(row.id))) : [];
       placings = placeTheRest(top, rest);
@@ -195,5 +237,21 @@ export function computeDivision(input: DivisionInput): DivisionComputed {
     placings = standingsPlacings(overall);
   }
 
-  return { pools, poolsDrawn, poolMatchesMade, poolsLocked, poolsComplete, tieBreaksOpen, overall, plan, levelGroups, advanced, bracket, stalled, placings };
+  return {
+    pools,
+    poolsDrawn,
+    poolMatchesMade,
+    poolsLocked,
+    poolsComplete,
+    tieBreaksOpen,
+    overall,
+    plan,
+    levelGroups,
+    advanced,
+    bracket,
+    double: doubleView,
+    cells,
+    stalled,
+    placings,
+  };
 }

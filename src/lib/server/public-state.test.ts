@@ -6,10 +6,10 @@ import { GET } from "@/app/api/live/route";
 import { announcementsAt, buildPages } from "@/lib/overview";
 import { fighterMatches, searchFighters } from "@/lib/live-view";
 import type { PublicState } from "@/lib/public-types";
-import { runToTheEnd } from "@/test/division-helpers";
+import { runDoubleToTheEnd, runToTheEnd } from "@/test/division-helpers";
 import { freshDb, freshThreeRings, ringDevice } from "@/test/helpers";
 import { closeDb, type Db } from "./db";
-import { loadDeskData, updateSettings } from "./desk";
+import { addMatch, loadDeskData, updateSettings } from "./desk";
 import { markDivisionFinal } from "./divisions";
 import { PUBLIC_CACHE_MS, forgetPublicBody, loadPublicState, publicBody } from "./public-state";
 import { receiveEntries } from "./receive";
@@ -187,10 +187,21 @@ describe("private fields", () => {
     await send(2, [entry("demo-match-5", "result", { clockMs: 9_000 })]);
     await runToTheEnd(db, "demo-division", { bracketRing: 3 });
     await markDivisionFinal(db, "demo-division", true);
+    // And the other division as a double elimination bracket.
+    await runDoubleToTheEnd(db, "demo-division-2", { rings: [2] });
+    // A match under way again, so the live fields are in the picture too.
+    await addMatch(db, { ringNumber: 1, eventId: "demo-division", redFighterId: "demo-fighter-1", blueFighterId: "demo-fighter-3" });
+    const added = await db.match.findFirstOrThrow({ where: { stage: null, status: "queued", ring: { number: 1 } }, orderBy: { createdAt: "desc" } });
+    await send(1, [entry(added.id, "clock_start")]);
+    await addMatch(db, { ringNumber: 1, eventId: "demo-division", redFighterId: "demo-fighter-5", blueFighterId: "demo-fighter-6" });
     const state = (await loadPublicState(db, NOW)) as PublicState;
     expect(state.divisions[0].pools).toHaveLength(2);
     expect(state.divisions[0].bracket?.bronze?.status).toBe("finished");
     expect(state.divisions[0].placings).toHaveLength(8);
+    expect(state.divisions[1].bracket?.kind).toBe("double");
+    expect(state.divisions[1].bracket?.losers.length).toBeGreaterThan(0);
+    expect(state.divisions[1].bracket?.grandFinal?.status).toBe("finished");
+    expect(state.divisions[1].placings).toHaveLength(7);
     expect(JSON.stringify(state)).not.toContain("PRIVATE");
     // Every key anywhere in the picture.
     const keys = new Set<string>();
@@ -287,6 +298,14 @@ describe("private fields", () => {
         "status",
         "matchId",
         "bronze",
+        // Double elimination: single or double, the part of the bracket a
+        // match is in, the losers bracket, the grand final and its second
+        // match.
+        "kind",
+        "part",
+        "losers",
+        "grandFinal",
+        "reset",
         "placings",
         "place",
         "shared",

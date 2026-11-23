@@ -9,7 +9,8 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { RuleSet } from "@/lib/scoring/ruleset-schema";
 import { computeMatchState } from "@/lib/scoring/score";
-import { computeDivision, type DivisionComputed, type DivisionInput, type DivisionMatch } from "@/lib/tournament/division";
+import { isBracketPart } from "@/lib/tournament/double-elimination";
+import { bracketTypeOf, computeDivision, type DivisionComputed, type DivisionInput, type DivisionMatch } from "@/lib/tournament/division";
 import { advanceModeOf, formatOf } from "@/lib/tournament/formats";
 import { exchangeTally, type ExchangeTally } from "@/lib/tournament/match-facts";
 import { isStage, stageLabel } from "@/lib/tournament/stage";
@@ -132,8 +133,13 @@ export function factsOf(match: DivisionMatchRow, tally: ExchangeTally | undefine
   };
 }
 
-export function labelOf(match: { stage: string | null; round: number | null; pool: { number: number } | null }): string | null {
-  return stageLabel({ stage: match.stage, round: match.round, poolNumber: match.pool?.number ?? null });
+// "Pool B", "Quarter-final", "Losers round 2". "bracketSize" is the
+// division's (Event.bracketSize), which names the losers final.
+export function labelOf(
+  match: { stage: string | null; round: number | null; pool: { number: number } | null; bracketPart?: string | null },
+  bracketSize: number | null = null,
+): string | null {
+  return stageLabel({ stage: match.stage, round: match.round, poolNumber: match.pool?.number ?? null, part: match.bracketPart ?? null, bracketSize });
 }
 
 export interface LoadedDivision {
@@ -148,6 +154,8 @@ export async function computeRow(db: DbOrTx, row: DivisionRow): Promise<LoadedDi
   const tallies = await talliesFor(db, row.matches);
   const input: DivisionInput = {
     format: formatOf(row.format),
+    bracketType: bracketTypeOf(row.bracketType),
+    bracketReset: row.bracketReset,
     bronzeMatch: row.bronzeMatch,
     advanceMode: advanceModeOf(row.advanceMode),
     advanceCount: row.advanceCount,
@@ -168,6 +176,7 @@ export async function computeRow(db: DbOrTx, row: DivisionRow): Promise<LoadedDi
       .map((match) => ({
         id: match.id,
         stage: match.stage as DivisionMatch["stage"],
+        part: isBracketPart(match.bracketPart) ? match.bracketPart : null,
         poolNumber: match.pool?.number ?? null,
         round: match.round,
         slot: match.slot,

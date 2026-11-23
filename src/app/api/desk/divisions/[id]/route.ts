@@ -46,6 +46,8 @@ const action = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("setFormat"),
     format: z.string().max(40).optional(),
+    bracketType: z.enum(["single", "double"]).optional(),
+    bracketReset: z.boolean().optional(),
     bronzeMatch: z.boolean().optional(),
     spreadClubs: z.boolean().optional(),
     separatePools: z.boolean().optional(),
@@ -82,7 +84,14 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("drawLots") }),
   z.object({ action: z.literal("addTieBreaks"), suddenDeath: z.boolean().optional() }),
   z.object({ action: z.literal("redrawSeeding"), drawNumber: drawNumber.optional() }),
-  z.object({ action: z.literal("confirmAdvance"), ringNumber: ringNumber.optional(), expect: people }),
+  z.object({
+    action: z.literal("confirmAdvance"),
+    ringNumber: ringNumber.optional(),
+    // The rings the page showed for the bracket, which may be its suggestion.
+    rings: z.array(ringNumber).max(12).optional(),
+    closingRing: ringNumber.optional(),
+    expect: people,
+  }),
   z.object({ action: z.literal("setBracketRings"), rings: z.array(ringNumber).min(1, "Choose at least one ring for the bracket.").max(12), closingRing: ringNumber.optional() }),
   z.object({ action: z.literal("undoAdvance") }),
   z.object({ action: z.literal("setBracketRing"), ringNumber }),

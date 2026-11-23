@@ -30,6 +30,7 @@ const FIXTURE = path.resolve(import.meta.dirname, "../../test/fixtures/third-sli
 const THIRD_SLICE_LAYOUT = "20261120164458_formats_pools_and_brackets";
 const THIS_LAYOUT = "20261123100000_looks_and_logos";
 const FOURTH_LAYOUT = "20261124100000_sudden_death_rings_and_screens";
+const FIFTH_LAYOUT = "20261125100000_double_elimination";
 
 let db: Db;
 
@@ -68,7 +69,7 @@ describe("the third-version data file", () => {
 describe("upgrading it", () => {
   it("applies the new layout once, and keeps a copy of the file from before", () => {
     const report = runMigrations(dbFile(), migrationsDir());
-    expect(report.applied).toEqual([THIS_LAYOUT, FOURTH_LAYOUT]);
+    expect(report.applied).toEqual([THIS_LAYOUT, FOURTH_LAYOUT, FIFTH_LAYOUT]);
     expect(report.backupFile).toBe(path.join(path.dirname(dbFile()), "backups", `before-upgrade-from-${THIRD_SLICE_LAYOUT}.db`));
     expect(runMigrations(dbFile(), migrationsDir())).toEqual({ applied: [], backupFile: null });
   });

@@ -166,8 +166,13 @@ export interface PublicBracketSide {
 }
 
 export interface PublicBracketMatch {
+  // Which part of the bracket: "winners" for a single elimination bracket,
+  // its bronze match and the winners bracket of a double elimination one;
+  // "losers", "grandFinal" or "reset" (the second grand final).
+  part: "winners" | "losers" | "grandFinal" | "reset";
   // How many people can still be in this round: 2 is the final, 4 a
-  // semi-final, 8 a quarter-final.
+  // semi-final, 8 a quarter-final. In the losers bracket, the losers round's
+  // number, 1 first. 1 for the grand final and its second match.
   round: number;
   // Its place in the round, counting from 0 at the top.
   slot: number;
@@ -198,9 +203,23 @@ export interface PublicBracket {
   // the closing matches (see src/lib/tournament/bracket-rings.ts). The
   // overview shows each ring's part of a big bracket as a page of its own.
   ringPlan: { rings: number[]; closingRing: number };
+  // "single": lose once and you are out. "double": a first loss sends a
+  // fighter to the losers bracket, a second puts them out.
+  kind: "single" | "double";
+  // The winners bracket (the whole bracket, for single elimination).
   rounds: PublicBracketRound[];
   // The match for third place, when the division has one.
   bronze: PublicBracketMatch | null;
+  // Double elimination: the losers bracket's rounds, first round first.
+  // Empty for single elimination.
+  losers: PublicBracketRound[];
+  // Double elimination: the winners bracket champion against the losers
+  // bracket champion. Null for single elimination.
+  grandFinal: PublicBracketMatch | null;
+  // The second grand final, played when the losers bracket champion wins
+  // the first. There while it may still be needed, null once it is not, or
+  // when the organiser switched it off.
+  reset: PublicBracketMatch | null;
 }
 
 export interface PublicPlacing {

@@ -200,7 +200,7 @@ describe("a division in its bracket", () => {
   it("reports a bracket match that was confirmed with no winner", () => {
     const drawn = finished("bracket", "a1", "b2", 2, 2, { round: 4, slot: 0 });
     const computed = computeDivision(input({ entrants: seeded(), matches: [...poolMatches(), drawn, semis[1]] }));
-    expect(computed.stalled).toEqual([{ round: 4, slot: 0, stage: "bracket" }]);
+    expect(computed.stalled).toEqual([{ round: 4, slot: 0, stage: "bracket", part: null }]);
     expect(computed.bracket?.rounds[1][0]).toMatchObject({ a: null, b: "a2" });
   });
 

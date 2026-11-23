@@ -30,6 +30,8 @@ interface MatchContext {
   eventId: string;
   // "bracket" or "bronze" for a match whose result moves fighters on.
   stage: string | null;
+  // The part of a double elimination bracket, or "".
+  bracketPart: string;
   // True for a tie-break match the organiser made a sudden death match.
   suddenDeathOnly: boolean;
   rules: RuleSet;
@@ -77,6 +79,7 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
           id: match.id,
           eventId: match.eventId,
           stage: match.stage,
+          bracketPart: match.bracketPart,
           suddenDeathOnly: match.suddenDeath,
           rules: rulesFromConfig(match.ruleSet.config),
           redFighterId: match.redFighterId,
@@ -158,7 +161,7 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
       if (entry.kind === "sudden_death_start") {
         const state = computeMatchState(context.rules, context.entries);
         const problem = suddenDeathProblem(context.rules, state, {
-          needsWinner: needsWinner(context.stage),
+          needsWinner: needsWinner(context.stage, context.bracketPart),
           fromTheStart: context.suddenDeathOnly,
         });
         if (problem) {
@@ -314,7 +317,8 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
           },
         });
         context.finished = true;
-        // A bracket result sends the winner on: the next match is made as
+        // A bracket result sends the winner on, and in double elimination
+        // the loser down to the losers bracket: each next match is made as
         // soon as both of its fighters are known.
         if (context.stage === "bracket" || context.stage === "bronze") await makeBracketMatches(tx, context.eventId);
       }

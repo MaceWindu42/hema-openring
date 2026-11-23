@@ -66,6 +66,9 @@ export interface ResultsMatch {
   // "yes", "no" or blank when nobody has said.
   redRatingsConsent: string;
   blueRatingsConsent: string;
+  // The part of a double elimination bracket: "winners", "losers", "grand
+  // final" or "grand final, second match". Blank for every other match.
+  bracketPart?: string;
 }
 
 export interface ResultsFile {
@@ -182,6 +185,7 @@ export function buildResultsCsv(file: ResultsFile): string {
       csvText(`${blue} hema ratings id`),
       csvText(`${red} ratings consent`),
       csvText(`${blue} ratings consent`),
+      "bracket part",
     ]),
   );
   for (const match of file.matches) {
@@ -212,6 +216,7 @@ export function buildResultsCsv(file: ResultsFile): string {
         csvText(match.blueRatingsId),
         match.redRatingsConsent,
         match.blueRatingsConsent,
+        match.bracketPart ?? "",
       ]),
     );
   }
