@@ -163,6 +163,9 @@ export async function loadDemo(db: Db): Promise<void> {
 
     for (const [id, ringNumber, eventId, redFighterId, blueFighterId] of DEMO_MATCHES) {
       if (await tx.match.findUnique({ where: { id } })) continue;
+      // Practice matches are taken off once a division's pools or bracket
+      // are on the rings; loading again must not put them back.
+      if (await tx.match.count({ where: { eventId, stage: { not: null } } })) continue;
       const ring = await tx.ring.findUniqueOrThrow({
         where: { tournamentId_number: { tournamentId: TOURNAMENT_ID, number: ringNumber } },
       });

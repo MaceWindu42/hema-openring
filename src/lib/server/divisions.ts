@@ -347,12 +347,27 @@ async function putPoolMatchesOnRings(tx: DbOrTx, eventId: string): Promise<numbe
   return wanted.length;
 }
 
-export async function makePoolMatches(db: Db, eventId: string): Promise<number> {
+// The made-up tournament starts with a few loose practice matches per
+// division, so scoring can be tried before any pool exists. Once that
+// division's pools or bracket go on the rings they would only stand in the
+// way, so the ones nobody has touched are taken off. Real divisions are
+// never touched by this.
+async function takeOffPracticeMatches(tx: DbOrTx, eventId: string, isDemo: boolean): Promise<number> {
+  if (!isDemo) return 0;
+  const result = await tx.match.deleteMany({
+    where: { eventId, isDemo: true, stage: null, status: "queued", startedAt: null, exchanges: { none: {} }, penalties: { none: {} } },
+  });
+  return result.count;
+}
+
+export async function makePoolMatches(db: Db, eventId: string): Promise<{ made: number; practiceRemoved: number }> {
   return db.$transaction(async (tx) => {
-    const { computed } = await loadDivision(tx, eventId);
+    const { row, computed } = await loadDivision(tx, eventId);
     if (!computed.poolsDrawn) throw new HttpError(409, "Draw the pools first.");
     if (computed.poolMatchesMade) throw new HttpError(409, "The pool matches are already on the rings.");
-    return putPoolMatchesOnRings(tx, eventId);
+    const practiceRemoved = await takeOffPracticeMatches(tx, eventId, row.isDemo);
+    const made = await putPoolMatchesOnRings(tx, eventId);
+    return { made, practiceRemoved };
   }, { timeout: 60_000 });
 }
 
@@ -596,8 +611,8 @@ export async function redrawSeeding(db: Db, eventId: string, drawNumber?: number
 
 // Makes the bracket, once the organiser has confirmed who advances.
 // "expect" is the advancers the organiser was shown, in seed order.
-export async function confirmAdvancement(db: Db, eventId: string, input: { ringNumber: number; expect: string[] }): Promise<void> {
-  await db.$transaction(async (tx) => {
+export async function confirmAdvancement(db: Db, eventId: string, input: { ringNumber: number; expect: string[] }): Promise<number> {
+  return db.$transaction(async (tx) => {
     const loaded = await loadDivision(tx, eventId);
     const { row, computed } = loaded;
     if (!hasBracket(formatOf(row.format))) throw new HttpError(409, "This division has pools only, so it has no bracket.");
@@ -626,7 +641,9 @@ export async function confirmAdvancement(db: Db, eventId: string, input: { ringN
         advanceNotes: JSON.stringify([...view.cutNotes, ...view.layoutNotes]),
       },
     });
+    const practiceRemoved = await takeOffPracticeMatches(tx, eventId, row.isDemo);
     await makeBracketMatches(tx, eventId);
+    return practiceRemoved;
   }, { timeout: 60_000 });
 }
 

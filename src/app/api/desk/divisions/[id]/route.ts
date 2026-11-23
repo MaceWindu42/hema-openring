@@ -128,8 +128,8 @@ export const POST = route(async (request, context: Context) => {
       await setPoolRing(db, eventId, input.poolNumber, input.ringNumber);
       break;
     case "makePoolMatches": {
-      const made = await makePoolMatches(db, eventId);
-      message = `${made === 1 ? "1 pool match is" : `${made} pool matches are`} now on the rings, at the end of each ring's list, in round order.`;
+      const { made, practiceRemoved } = await makePoolMatches(db, eventId);
+      message = `${made === 1 ? "1 pool match is" : `${made} pool matches are`} now on the rings, at the end of each ring's list, in round order.${practiceRemoved > 0 ? ` This division's made-up practice matches were taken off the rings so they do not hold the pools up.` : ""}`;
       break;
     }
     case "fillPool":
@@ -145,8 +145,8 @@ export const POST = route(async (request, context: Context) => {
       await redrawSeeding(db, eventId, input.drawNumber);
       break;
     case "confirmAdvance":
-      await confirmAdvancement(db, eventId, input);
-      message = `The bracket is made. Its first matches are on ring ${input.ringNumber}. Each winner moves on by themselves when the result is confirmed.`;
+      const practiceRemoved = await confirmAdvancement(db, eventId, input);
+      message = `The bracket is made. Its first matches are on ring ${input.ringNumber}. Each winner moves on by themselves when the result is confirmed.${practiceRemoved > 0 ? ` This division's made-up practice matches were taken off the rings so they do not hold the bracket up.` : ""}`;
       break;
     case "undoAdvance":
       await undoAdvancement(db, eventId);

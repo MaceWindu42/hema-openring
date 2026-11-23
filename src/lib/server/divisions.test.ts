@@ -274,8 +274,9 @@ describe("changing the pools before the first pool match", () => {
     await discardPools(db, OPEN);
     expect(await db.match.count({ where: { eventId: OPEN, stage: "pool" } })).toBe(0);
     expect(await db.pool.count({ where: { eventId: OPEN } })).toBe(0);
-    // The matches that were added by hand are untouched.
-    expect(await db.match.count({ where: { eventId: OPEN } })).toBe(7);
+    // The made-up practice matches went when the pools went on the rings
+    // (a real division's hand-added matches are kept: tested further down).
+    expect(await db.match.count({ where: { eventId: OPEN } })).toBe(0);
     await setDivisionFormat(db, OPEN, { format: "eliminationOnly" });
   });
 });
@@ -286,7 +287,9 @@ describe("pool matches", () => {
     const matches = await stageMatches(db, OPEN, "pool");
     expect(matches).toHaveLength(12);
     for (const [number, members, ring, already] of [
-      [1, pools.a, 1, 4],
+      // Ring 1's practice matches were taken off; ring 2 still has the other
+      // division's four.
+      [1, pools.a, 1, 0],
       [2, pools.b, 2, 4],
     ] as const) {
       const own = matches.filter((match) => match.pool?.number === number);
@@ -1007,7 +1010,7 @@ describe("the made-up tournament", () => {
       matches: await db.match.count(),
     });
     const before = await count();
-    expect(before).toMatchObject({ events: 3, people: 12, pools: 2, matches: 11 + 12 + 2 });
+    expect(before).toMatchObject({ events: 3, people: 12, pools: 2, matches: 4 + 12 + 2 });
     await loadDemo(db);
     await loadDemo(db);
     expect(await count()).toEqual(before);
@@ -1153,5 +1156,42 @@ describe("what the public is sent about a division", () => {
     expect(state.divisions[0].bracket?.rounds[0].matches[0]).toMatchObject({ status: "finished", winner: "red", score: { red: 2, blue: 0 } });
     // It is on the desk, where the organiser can read it.
     expect(JSON.stringify(await loadDeskData(db, "desk"))).toContain("PRIVATE-NOTE seen by the medic");
+  });
+});
+
+describe("the made-up practice matches", () => {
+  it("are taken off when the pools go on the rings, and only the untouched ones of that division", async () => {
+    const before = await db.match.findMany({ where: { stage: null } });
+    const openPractice = before.filter((match) => match.eventId === OPEN);
+    const womensPractice = before.filter((match) => match.eventId === WOMENS);
+    expect(openPractice.length).toBeGreaterThan(1);
+    expect(womensPractice.length).toBeGreaterThan(0);
+    const touched = openPractice[0];
+    await db.match.update({ where: { id: touched.id }, data: { startedAt: new Date(NOW) } });
+
+    await acceptDraw(db, OPEN, { poolCount: 2, drawNumber: DRAW });
+    const result = await makePoolMatches(db, OPEN);
+    expect(result.practiceRemoved).toBe(openPractice.length - 1);
+
+    const after = await db.match.findMany({ where: { stage: null } });
+    expect(after.filter((match) => match.eventId === OPEN).map((match) => match.id)).toEqual([touched.id]);
+    expect(after.filter((match) => match.eventId === WOMENS)).toHaveLength(womensPractice.length);
+  });
+
+  it("are taken off when an elimination-only bracket is made", async () => {
+    const shown = await view(db, WOMENS);
+    const removed = await confirmAdvancement(db, WOMENS, { ringNumber: 2, expect: shown.advance?.expect ?? [] });
+    expect(removed).toBeGreaterThan(0);
+    expect(await db.match.count({ where: { eventId: WOMENS, stage: null } })).toBe(0);
+  });
+
+  it("are never touched in a real division", async () => {
+    await db.event.update({ where: { id: OPEN }, data: { isDemo: false } });
+    await db.match.updateMany({ where: { eventId: OPEN }, data: { isDemo: false } });
+    const count = await db.match.count({ where: { eventId: OPEN, stage: null } });
+    await acceptDraw(db, OPEN, { poolCount: 2, drawNumber: DRAW });
+    const result = await makePoolMatches(db, OPEN);
+    expect(result.practiceRemoved).toBe(0);
+    expect(await db.match.count({ where: { eventId: OPEN, stage: null } })).toBe(count);
   });
 });

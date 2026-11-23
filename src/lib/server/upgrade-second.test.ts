@@ -272,9 +272,15 @@ describe("upgrading it", () => {
     expect(state.divisions).toHaveLength(1);
     expect(state.divisions[0]).toMatchObject({ name: "Try-it longsword", final: true });
     expect(state.divisions[0].bracket?.size).toBe(4);
-    // The old matches are all still there, with the scores they had.
+    // Every old match that had been started is still there, with the scores
+    // it had. Only this made-up division's untouched practice matches were
+    // taken off when its pools went on the rings.
     expect(await db.match.findUniqueOrThrow({ where: { id: "demo-match-1" } })).toMatchObject({ status: "finished", redScore: 8, blueScore: 0, stage: null });
-    expect(await db.match.count({ where: { stage: null } })).toBe(12);
+    const loose = await db.match.findMany({ where: { stage: null } });
+    expect(loose).toHaveLength(10);
+    // demo-match-10 has entries recorded against it, so it counts as touched
+    // and stays.
+    expect(loose.map((match) => match.id)).toContain("demo-match-10");
   });
 
   it("loads the made-up tournament again without doubling it or changing the old divisions", async () => {
