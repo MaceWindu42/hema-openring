@@ -13,7 +13,9 @@
 - Reading the website's **scoring app CSV** file. The link reads the same data over the internet; with no connection, the people file is the way in.
 - A **rule set editor** in the browser, a "try an exchange" panel and a printable rule sheet.
 - **Judged solo events** such as cutting.
-- The **Raspberry Pi ring-station image**, the server install script, and the `openring.local` name.
+- **Trying the ready-made images on real hardware.** The server stick has run only in virtual PCs, and the ring station image has never run on a real Raspberry Pi 5 or the real touchscreen (see [Ready-made images](setup/0-easy-install.md)).
+- **An on-screen keyboard** on the ring station, so the event code can be typed on the touchscreen without plugging in a keyboard.
+- **A package registry** for the app image, so a server with internet can update itself without a file from the release page.
 - Opening the scorekeeper page with **no connection at all** (see above).
 - Changing or resetting the organiser password, and more than one organiser.
 - Dragging matches into order within a ring. There are up and down buttons; dragging works between rings on the planner.

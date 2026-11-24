@@ -5,6 +5,8 @@ A ring station shows two pages:
 - **The scorekeeper page** on the screen at the table, where the scorekeeper taps what the referee calls.
 - **The scoreboard** on a TV facing the fighters and the crowd.
 
+**The easy way:** write the ready-made ring station image to the Pi's SD card. See [Ready-made images](0-easy-install.md). The Pi steps on this page are the manual way, and the fallback.
+
 There are two ways to build one: a laptop (works today, nothing to buy) or a Raspberry Pi 5 with a touchscreen (the neater kit, **not tested yet**).
 
 ## Option A: a laptop and a TV

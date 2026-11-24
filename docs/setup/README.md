@@ -28,6 +28,10 @@ How to use the app on the day is in the [user guide](../USER-GUIDE.md). This gui
 - **Spectators** join a separate guest Wi-Fi and open the live page on their phones.
 - **Internet is optional.** It is only needed for the link to a club website.
 
+## The easy way
+
+**[Ready-made images](0-easy-install.md)**: write one file to a USB stick for the server and one to an SD card for each Raspberry Pi ring station, start them, and you are done. No commands to type. Start there. The pages below are the manual way, and the fallback if the images do not suit your hardware.
+
 ## Do it in this order
 
 | Step | Page | You need |

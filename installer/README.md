@@ -1,0 +1,154 @@
+# Building the ready-made images
+
+This folder builds the two images that let a club set up OpenRing by writing one file to a USB stick or an SD card:
+
+| Image | File | Built on |
+|---|---|---|
+| HEMA OpenRing server (built on Debian) | `installer/out/openring-server-VERSION.img.xz` | Debian 13 (trixie), amd64 |
+| HEMA OpenRing ring station (built on Raspberry Pi OS) | `installer/out/openring-ring-station-VERSION.img.xz` | Raspberry Pi OS Lite (64-bit), trixie |
+
+VERSION is the `version` in `package.json`. Both images carry it, and the organiser desk shows it at the bottom of the page.
+
+How people use the images is in [the easy install guide](../docs/setup/0-easy-install.md). This page is for whoever builds them.
+
+## What you need
+
+Docker, and nothing else: Docker Desktop on Windows or macOS, Docker Engine on Linux. About 40 GB of free disk space and a good internet connection for the first build. On Windows, run the commands in Git Bash.
+
+## Build
+
+From the repository folder:
+
+```
+sh installer/build.sh pc      # the PC server stick image
+sh installer/build.sh pi      # the Raspberry Pi ring station image
+sh installer/build.sh all     # both
+```
+
+Everything runs in containers named `openring-...`. The build containers are privileged (they need loop devices) and run with a filter, `installer/no-global-sync.json`, that turns the whole-machine `sync()` call into a no-op: some tools in the builds (debootstrap, sgdisk) call it, and inside Docker Desktop it can wait forever on Docker Desktop's own file sharing. To work on the PC scripts without rebuilding the Debian system each time, set `OPENRING_REUSE_SYSTEM=1`. Download caches are kept in the Docker volumes `openring-pc-cache` and `openring-pi-cache`, so later builds are quicker. To start completely fresh: `docker volume rm openring-pc-cache openring-pi-cache`.
+
+Times and sizes measured on a 12-core Windows 11 PC with Docker Desktop are in [What was tested](#what-was-tested) below.
+
+Nothing in `installer/out/` is ever committed (it is git-ignored).
+
+## The PC server image
+
+`installer/pc/build.sh` runs in the `openring-pc-builder` container. It:
+
+1. builds the OpenRing app image for `linux/amd64` from this repository (`openring-server:VERSION`) and saves it with `docker save`, because there is no registry yet;
+2. builds a complete Debian 13 system with `mmdebstrap` from Debian's own archive and Docker's official Debian repository (`packages.txt`). apt checks every package against the Debian archive keys, and the script checks Docker's key fingerprint;
+3. adds the OpenRing files from `installer/pc/rootfs`;
+4. makes a GPT disk image (BIOS boot, EFI, and the system), installs GRUB for UEFI (with Secure Boot, through Debian's signed shim and GRUB) and for older BIOS computers, and compresses it with xz.
+
+### Why a disk image and not an installer ISO
+
+The stick has to do two jobs: **run OpenRing straight from the stick**, keeping event data on it, and **install OpenRing on a computer's drive**. A disk image does both with one system:
+
+- Running from the stick is simply a normal Debian system on an ext4 partition, with journaling, so it survives power cuts like an installed one. On first start it grows to fill the stick.
+- Installing to a drive copies that same system to the drive and makes the drive start by itself. It needs no network, because everything is already on the stick.
+- "Copy everything on this stick to this computer's drive" is the same copy with the event data and Docker's images included, so a club can start on the stick and move to a drive later.
+
+An ISO with the Debian installer could only install; running from it would have needed a second, live system with its own way of keeping data.
+
+### The start menu
+
+```
+Run OpenRing from this USB stick (nothing on this computer is changed)    <- chosen after 15 seconds
+Install the OpenRing server on this computer's drive (erases it)
+Copy everything on this stick to this computer's drive (erases it)
+```
+
+Leaving the menu alone runs from the stick, which changes nothing on the computer. Choosing an install entry is the one confirmation. The installer then shows which drive it will erase (its make, size and name) and counts down 20 seconds, so it can still be stopped by switching off. It never installs to the stick it started from or to any USB device, and if the computer has no other drive of 16 GB or more it says so in plain words and changes nothing.
+
+After installing, it asks for the stick to be taken out and restarts by itself when it is (or after two minutes). On UEFI computers the drive is also put first in the start order.
+
+### What is on the server
+
+| What | Where |
+|---|---|
+| OpenRing's Compose file and version | `/opt/openring/compose.yaml`, `/opt/openring/.env`, `/opt/openring/VERSION` |
+| Event data, logos, the sign-in secret | `/opt/openring/data` |
+| App images that can be loaded | `/opt/openring/images` |
+| Scripts | `/usr/local/sbin/openring-*`, `/usr/local/lib/openring/common.sh` |
+
+- **Name**: `openring`, announced by avahi as `openring.local`. Wired network cards ask for an address (systemd-networkd) and fall back to a 169.254 address when there is no router.
+- **Start-up**: `openring-setup.service` loads the app image into Docker the first time (and grows the stick), then `openring.service` runs `docker compose up -d`. The Compose file also says `restart: unless-stopped`, so Docker restarts the app if it ever stops. Both together: systemd makes sure it starts at boot even after someone ran `docker compose stop`, and Docker looks after crashes.
+- **Port**: 3400.
+- **Screen**: `openring-console` writes `/etc/issue` every 10 seconds: whether OpenRing answers, `http://openring.local:3400` and `http://<address>:3400`.
+- **Admin user**: `openring`, in the `sudo` and `docker` groups. Each server makes its own random password on first start, shows it on the server's own screen, and requires it to be changed at the first sign-in; after that the screen stops showing it. There is no shared default password. SSH keys and the machine identity are also made on first start, never baked into the image.
+- **Offline**: nothing waits for the internet at start-up, and nothing needs it.
+- **Updates**: `sudo openring-update` loads a newer app image from a USB stick (the release's `openring-server-VERSION-amd64.tar.gz`), or `sudo openring-update URL` downloads it. Only the image changes; `/opt/openring/data` is never touched, and the app copies its data file before upgrading it. `sudo openring-update --back` returns to the previous version.
+
+### Testing it in virtual PCs
+
+```
+sh installer/pc/test/run-vm-tests.sh                   # all of them
+sh installer/pc/test/run-vm-tests.sh stick install     # some
+```
+
+QEMU runs in the `openring-qemu-test` container, with KVM when Docker offers it. OpenRing inside the virtual PC is forwarded to `http://localhost:18401` on this computer while a test runs. Screenshots of each virtual screen go to `installer/out/vm-*.png`. The virtual disks are deleted afterwards. See `installer/pc/test/vm-test.sh` for what each test checks.
+
+## The Raspberry Pi ring station image
+
+`installer/pi/build.sh` runs [pi-gen](https://github.com/RPi-Distro/pi-gen), the tool that builds Raspberry Pi OS itself, at the release tag of the current Raspberry Pi OS (64-bit) (`PI_GEN_REF` in the script), in the `openring-pi-builder` container. Arm64 programs run through the binfmt emulation that Docker Desktop provides (on Linux, install `qemu-user-binfmt`, or let the GitHub workflow's `docker/setup-qemu-action` do it). It builds stages 0 to 2 (Raspberry Pi OS Lite, with cloud-init so Raspberry Pi Imager's settings work), then `installer/pi/stage-openring`.
+
+pi-gen rather than rpi-image-gen: pi-gen is what builds the official image, so the result is Raspberry Pi OS with the same first-start behaviour, cloud-init set-up and Imager support. rpi-image-gen is newer and aimed at custom products, wants a Raspberry Pi as the build computer, and is not formally supported in containers.
+
+### What the stage adds
+
+- A minimal X11 stack (no desktop): Xorg, openbox, Chromium, `unclutter-xfixes`, `xdotool`, `wmctrl`, `xinput`.
+- A system user `openring-kiosk` that signs in by itself on the first screen (`getty@tty1` autologin) and runs `startx` with `openring-kiosk-session`. No sign-in prompt, no desktop, no panels, no update pop-ups, screen blanking off, pointer hidden until a mouse moves.
+- `openring-kiosk`, the script that puts each page on its screen (below).
+- `openring-kiosk-boot.service`, which reads `openring.txt` from the card's FAT partition at every start.
+- The Waveshare 10.1-DSI-TOUCH-A overlay in `config.txt`: `dtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a` (Waveshare's line for the Pi 5's DSI port 1).
+- The system log kept in memory (`Storage=volatile`).
+
+### Why X11 and not Wayland
+
+Raspberry Pi OS now uses the labwc Wayland desktop. Under Wayland a program cannot place its own windows; only the compositor can, through window rules that match a window's title or app id when it first appears. Chromium's windows share one app id, and a page's title is not known when the window appears, so telling "the scorekeeper window" from "the scoreboard window" would be guesswork. With X11 the kiosk script asks for each window by number, moves it to the right screen and makes it full screen there, and `xrandr` and `xinput map-to-output` turn the touchscreen to landscape and keep touches on the touchscreen. All of that can also be tested on an ordinary Linux computer, which a Pi 5 cannot be.
+
+### How the screens are chosen
+
+Every 3 seconds `openring-kiosk` reads `xrandr --current`:
+
+| Screens connected | Touchscreen shows | TV shows |
+|---|---|---|
+| DSI screen with a touch device, and HDMI TV | `/start` (the scorekeeper page) | `/board` (follows the ring chosen on the touchscreen) |
+| Touchscreen only | `/start` | |
+| TV only (an overview station) | | `/start` (choose "Overview screen" once with a mouse) |
+
+Both windows are windows of one Chromium with one profile (`/var/lib/openring-kiosk/browser`), so `/board` shares the touchscreen's sign-in and follows its ring. Until a ring is chosen, `/board` says it is waiting for the station to choose its ring, and to enter the code and tap the ring on the touchscreen.
+
+When a TV is plugged in later, the scoreboard opens on it. When it is unplugged, the scoreboard window closes, so it cannot land on top of the scorekeeper page. The scorekeeper window is never closed by the script, so nothing typed into it is lost. A window that stops being full screen is put back. While the server cannot be reached, each window shows a local "Looking for the OpenRing server" page that opens the real page as soon as the server answers.
+
+### openring.txt
+
+On the card's FAT partition (`bootfs`), readable from any computer. It holds the server address (default `http://openring.local:3400`), optional Wi-Fi name, password and country (for when Imager's settings were not used; the password is moved into NetworkManager at the next start and replaced by `(saved)`), an optional station name, and the touchscreen settings. Each setting is explained by a comment inside the file.
+
+### Raspberry Pi Imager
+
+Imager 2 only offers its settings (Wi-Fi, station name, user, SSH) for an image when an OS list says how the image is customised. For a file chosen with "Use custom" it assumes the image cannot be customised. So the build also writes `openring-ring-station-VERSION.rpi-imager-manifest`, a one-entry OS list with `"init_format": "cloudinit-rpi"` (what current Raspberry Pi OS trixie images use) and the image's download address on the GitHub release. Opening it in Imager offers the image with the settings. That download address only works for a public release; while the repository is private, use "Use custom" and put the Wi-Fi in `openring.txt` instead.
+
+### Power cuts and SD card wear
+
+The scorekeeper page keeps entries that have not reached the server in the browser profile, so the root file system stays an ordinary read-write ext4 (with its journal), never a read-only overlay. To spare the card: the system log is kept in memory, the browser cache is in `/tmp` (a RAM disk on trixie), `noatime` is set by Raspberry Pi OS, and the kiosk writes one small log file per start. After a power cut the kiosk tells Chromium its last run ended normally, so no "restore pages" bubble appears. Use a good A2-rated card of a known brand.
+
+### Testing it
+
+```
+sh installer/pi/test/run-tests.sh
+```
+
+runs shellcheck on every installer script and the window placement test: Xvfb with a virtual screen split into a 1280x800 "touchscreen" and a 1920x1080 "TV", with openbox and Chromium as on the Pi and a stand-in server. It checks that each page lands on its screen, that a TV unplugged and plugged back in is handled, that a window taken out of full screen is put back, the TV-only and touch-only cases, and the waiting page. A screenshot goes to `installer/out/test-two-screens.png`.
+
+`sh installer/pi/test/run-qemu-test.sh` starts the built image's own system in a generic arm64 virtual machine (QEMU `virt`, with Debian's arm64 kernel, since a Pi 5 cannot be emulated) to check that cloud-init applies Imager-style settings and that the kiosk starts and opens the right pages.
+
+**The ring station image has never run on a real Raspberry Pi 5 or on the real Waveshare touchscreen.**
+
+## Releases
+
+`.github/workflows/installers.yml` builds both images when a tag like `v0.2.0` is pushed (it must match `package.json`), and attaches them to a GitHub Release, along with the app image for `openring-update` and the Imager manifest. It can also be run by hand from the Actions tab, which leaves a draft release named "Test build ..." to inspect and then delete.
+
+## What was tested
+
+See [docs/TESTING.md](../docs/TESTING.md#ready-made-images).

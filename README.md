@@ -36,11 +36,13 @@ Then try [three rings and the overview](docs/USER-GUIDE.md#try-three-rings-and-t
 
 | I want to | Read |
 |---|---|
+| Set up the server and ring stations by writing one file to a USB stick or an SD card | [The easy way: ready-made images](docs/setup/0-easy-install.md) |
 | Build the kit for real events: what to buy, the server, the network, ring stations, packing, the day itself | [Setup guide](docs/setup/README.md) |
 | Run an event: rings, pools, brackets, check-in, withdrawals, the website link | [User guide](docs/USER-GUIDE.md) |
 | Know what has been tried and what has not | [What was tested](docs/TESTING.md) |
 | See what is missing | [What is not built yet](docs/ROADMAP.md) |
 | Run it without Docker, or change the code | [Running and changing the code](docs/DEVELOPING.md) |
+| Build the ready-made images yourself | [Building the images](installer/README.md) |
 | Connect a club website | [The website link specification](docs/website-link/SCORING-LINK-v1.md) |
 
 ## Licence

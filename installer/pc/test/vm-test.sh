@@ -70,7 +70,7 @@ start_vm() {
   esac
   case $network in
     none) args+=(-nic none) ;;
-    user) args+=(-netdev "user,id=n0,restrict=on,hostfwd=tcp::$port-:3400,hostfwd=tcp::18422-:22" -device virtio-net-pci,netdev=n0,romfile=) ;;
+    user) args+=(-netdev "user,id=n0,restrict=on,hostfwd=tcp:0.0.0.0:$port-:3400,hostfwd=tcp::18422-:22" -device virtio-net-pci,netdev=n0,romfile=) ;;
   esac
   rm -f "/vm/$name.sock"
   qemu-system-x86_64 "${args[@]}" "$@" > "/vm/$name-qemu.log" 2>&1 &

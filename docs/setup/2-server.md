@@ -1,5 +1,7 @@
 # 2. The server
 
+**The easy way:** write the ready-made server image to a USB stick and start the PC from it. See [Ready-made images](0-easy-install.md). This page is the manual way, and the fallback.
+
 The server runs OpenRing in Docker on Ubuntu Server. Once set up, it starts OpenRing by itself whenever it is switched on, so on event day you only plug it in.
 
 This page uses a small office PC. A Raspberry Pi 5 can also be the server (see the end of this page), but that has not been tried yet.
