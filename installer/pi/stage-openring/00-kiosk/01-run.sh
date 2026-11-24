@@ -28,6 +28,8 @@ if ! id openring-kiosk >/dev/null 2>&1; then
 fi
 usermod -aG video,render,input,audio openring-kiosk
 systemctl enable openring-kiosk-boot.service
+# The built-in account has a random password from the build; lock it.
+passwd -l pi >/dev/null 2>&1 || true
 EOF
 
 install -m 644 files/kiosk-profile "${ROOTFS_DIR}/var/lib/openring-kiosk/.profile"
