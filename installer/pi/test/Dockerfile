@@ -1,0 +1,10 @@
+# A Linux desktop in a box for testing the ring station kiosk script: a
+# virtual X screen split into two pretend monitors, the same window manager
+# and browser as the Pi, and shellcheck.
+FROM debian:trixie
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    xvfb x11-xserver-utils x11-utils xinput xdotool wmctrl openbox \
+    chromium fonts-dejavu-core python3 shellcheck procps imagemagick ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home tester

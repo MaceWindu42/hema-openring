@@ -1,0 +1,192 @@
+#!/bin/bash
+# Tests the ring station kiosk script (openring-kiosk) on a virtual X
+# screen split into two pretend monitors: a 1280x800 touchscreen on the
+# left and a 1920x1080 TV on the right. Uses the same window manager and
+# browser as the Pi, and a stand-in server.
+#
+# Run inside the openring-kiosk-test container (see run-tests.sh), as an
+# ordinary user. Prints PASS or FAIL for each check and exits non-zero on
+# any failure.
+# pass always succeeds, so "check && pass || fail" is safe.
+# shellcheck disable=SC2015
+set -u
+
+KIOSK=/work/installer/pi/stage-openring/00-kiosk/files/openring-kiosk
+FILES=/work/installer/pi/stage-openring/00-kiosk/files
+T=$(mktemp -d)
+export DISPLAY=:99
+failures=0
+port=18431
+address=$(hostname -i | awk '{ print $1 }')
+
+pass() { echo "PASS: $*"; }
+fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
+
+Xvfb :99 -screen 0 3200x1080x24 -nolisten tcp >/dev/null 2>&1 &
+sleep 2
+openbox --config-file "$FILES/openbox-rc.xml" >/dev/null 2>&1 &
+sleep 1
+
+# The browser, as on the Pi, but able to run inside a container.
+cat > "$T/chromium" <<'EOF'
+#!/bin/sh
+exec chromium --no-sandbox --disable-dev-shm-usage --disable-gpu "$@"
+EOF
+chmod +x "$T/chromium"
+
+# The virtual screen is a fixed 3200x1080. On the Pi, xrandr shrinks the
+# screen to fit the screens that are on, so a full-screen window fills its
+# screen. Here, the part not used by a pretend screen is marked as a
+# "SPARE" area that the kiosk never hears about, to the same effect.
+monitors() {
+  for name in $(xrandr --listmonitors | awk 'NR > 1 { name = $2; gsub(/[+*]/, "", name); print name }'); do
+    xrandr --delmonitor "$name" >/dev/null 2>&1
+  done
+  for spec in "$@"; do
+    xrandr --setmonitor "${spec%%=*}" "${spec#*=}" none 2>/dev/null
+  done
+}
+
+# What "xrandr --current" would print on the Pi.
+screens() {
+  {
+    echo "Screen 0: minimum 320 x 200, current 3200 x 1080, maximum 8192 x 8192"
+    for line in "$@"; do echo "$line"; done
+  } > "$T/screens"
+}
+
+# The window showing a page whose title contains $1, as "X Y W H".
+where() {
+  for win in $(xdotool search --onlyvisible --name "$1" 2>/dev/null); do
+    eval "$(xdotool getwindowgeometry --shell "$win")"
+    echo "$X $Y $WIDTH $HEIGHT"
+    return 0
+  done
+  return 1
+}
+
+wait_for() {
+  # wait_for SECONDS COMMAND...: true once the command succeeds.
+  local limit=$1; shift
+  for _ in $(seq 1 "$limit"); do
+    if "$@" >/dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+expect_at() {
+  # expect_at TITLE "X Y W H" WHAT
+  local got=""
+  for _ in $(seq 1 60); do
+    got=$(where "$1" || echo nowhere)
+    if [ "$got" = "$2" ]; then
+      pass "$3 ($2)"
+      return
+    fi
+    sleep 1
+  done
+  fail "$3: wanted $2, got $got"
+}
+
+start_kiosk() {
+  cat > "$T/conf" <<EOF
+server=http://$address:$port
+touchscreen=auto
+touchscreen_rotation=right
+EOF
+  OPENRING_KIOSK_CONF=$T/conf \
+  OPENRING_KIOSK_HOME=$T/home \
+  OPENRING_KIOSK_WAITING=$FILES/waiting.html \
+  OPENRING_KIOSK_SCREENS_COMMAND="cat $T/screens" \
+  OPENRING_KIOSK_SET_UP_SCREENS=0 \
+  OPENRING_KIOSK_TOUCH_DEVICES=${1:-7} \
+  OPENRING_KIOSK_BROWSER=$T/chromium \
+  OPENRING_KIOSK_INTERVAL=2 \
+    "$KIOSK" &
+  kiosk_pid=$!
+}
+
+stop_kiosk() {
+  kill "$kiosk_pid" 2>/dev/null
+  pkill -f chromium 2>/dev/null
+  sleep 3
+}
+
+mkdir -p "$T/home"
+
+echo "== 1. Touchscreen and TV, server not answering yet"
+monitors "DSI-1=1280/217x800/136+0+0" "HDMI-A-1=1920/510x1080/290+1280+0"
+screens "DSI-1 connected primary 1280x800+0+0 right (normal left inverted right x axis y axis) 217mm x 136mm" \
+        "HDMI-A-1 connected 1920x1080+1280+0 (normal left inverted right x axis y axis) 510mm x 290mm" \
+        "HDMI-A-2 disconnected (normal left inverted right x axis y axis)"
+start_kiosk
+if wait_for 90 where "looking for the server"; then
+  pass "a waiting page shows while the server is away"
+else
+  fail "no waiting page"
+fi
+
+echo "== 2. The server starts: each page goes to its own screen"
+python3 /work/installer/pi/test/fake-server.py "$port" &
+server_pid=$!
+expect_at "fake start page" "0 0 1280 800" "the scorekeeper page fills the touchscreen"
+expect_at "fake board page" "1280 0 1920 1080" "the scoreboard fills the TV"
+grep -q "Opened http://$address:$port/start" "$T/home/kiosk.log" && pass "the log names /start" || fail "the log does not name /start"
+grep -q "Opened http://$address:$port/board" "$T/home/kiosk.log" && pass "the log names /board" || fail "the log does not name /board"
+import -window root "$T/two-screens.png" 2>/dev/null && cp "$T/two-screens.png" /work/installer/out/test-two-screens.png
+
+echo "== 3. The TV is unplugged: the scoreboard goes, the scorekeeper stays"
+monitors "DSI-1=1280/217x800/136+0+0" "SPARE=1920/510x1080/290+1280+0"
+screens "DSI-1 connected primary 1280x800+0+0 right (normal left inverted right x axis y axis) 217mm x 136mm" \
+        "HDMI-A-1 disconnected (normal left inverted right x axis y axis)"
+if wait_for 30 sh -c "! xdotool search --onlyvisible --name 'fake board page'"; then
+  pass "the scoreboard window closed"
+else
+  fail "the scoreboard window is still open"
+fi
+expect_at "fake start page" "0 0 1280 800" "the scorekeeper page is still on the touchscreen"
+
+echo "== 4. The TV is plugged back in: the scoreboard comes back"
+monitors "DSI-1=1280/217x800/136+0+0" "HDMI-A-1=1920/510x1080/290+1280+0"
+screens "DSI-1 connected primary 1280x800+0+0 right (normal left inverted right x axis y axis) 217mm x 136mm" \
+        "HDMI-A-1 connected 1920x1080+1280+0 (normal left inverted right x axis y axis) 510mm x 290mm"
+expect_at "fake board page" "1280 0 1920 1080" "the scoreboard is back on the TV"
+expect_at "fake start page" "0 0 1280 800" "the scorekeeper page did not move"
+
+echo "== 5. Someone takes a window out of full screen: it is put back"
+win=$(xdotool search --onlyvisible --name "fake start page" | head -n 1)
+wmctrl -i -r "$win" -b remove,fullscreen
+xdotool windowmove "$win" 300 300
+expect_at "fake start page" "0 0 1280 800" "the scorekeeper page went back to full screen"
+stop_kiosk
+
+echo "== 6. A TV and no touchscreen (an overview screen)"
+monitors "HDMI-A-1=1920/510x1080/290+0+0" "SPARE=1280/217x1080/290+1920+0"
+screens "HDMI-A-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 510mm x 290mm" \
+        "DSI-1 disconnected (normal left inverted right x axis y axis)"
+start_kiosk ""
+expect_at "fake start page" "0 0 1920 1080" "/start fills the TV"
+if xdotool search --onlyvisible --name "fake board page" >/dev/null 2>&1; then
+  fail "a scoreboard window opened with no touchscreen"
+else
+  pass "no scoreboard window without a touchscreen"
+fi
+stop_kiosk
+
+echo "== 7. A DSI screen with no touch device counts as a plain screen"
+monitors "DSI-1=1280/217x800/136+0+0" "SPARE=1920/510x1080/290+1280+0"
+screens "DSI-1 connected primary 1280x800+0+0 right (normal left inverted right x axis y axis) 217mm x 136mm"
+start_kiosk ""
+expect_at "fake start page" "0 0 1280 800" "/start fills the only screen"
+stop_kiosk
+
+kill "$server_pid" 2>/dev/null
+echo
+if [ "$failures" = 0 ]; then
+  echo "All placement checks passed."
+else
+  echo "$failures placement check(s) failed. Kiosk log:"
+  cat "$T/home/kiosk.log"
+fi
+exit "$failures"

@@ -1,0 +1,269 @@
+#!/bin/sh
+# OpenRing ring station kiosk. Puts each page on the right screen and keeps
+# it there:
+#
+#   touchscreen and TV   the scorekeeper page (/start) on the touchscreen,
+#                        the scoreboard (/board) on the TV
+#   touchscreen only     the scorekeeper page on the touchscreen
+#   TV only              /start on the TV (choose a ring or "Overview
+#                        screen" once with a mouse)
+#
+# Every few seconds it looks at the screens again, so a TV plugged in later
+# gets the scoreboard, and a TV unplugged takes its window with it. Both
+# windows belong to one browser with one profile, so the scoreboard shares
+# the touchscreen's sign-in and follows the ring chosen there.
+#
+# Settings come from /run/openring-kiosk.conf, written at start-up from
+# openring.txt on the SD card. The OPENRING_KIOSK_* variables exist for the
+# tests in installer/pi/test.
+set -u
+
+CONF=${OPENRING_KIOSK_CONF:-/run/openring-kiosk.conf}
+STATE=${OPENRING_KIOSK_HOME:-$HOME}
+PROFILE=$STATE/browser
+LOG=${OPENRING_KIOSK_LOG:-$STATE/kiosk.log}
+WAITING=${OPENRING_KIOSK_WAITING:-/usr/local/share/openring-kiosk/waiting.html}
+INTERVAL=${OPENRING_KIOSK_INTERVAL:-3}
+# A command that prints the screens the way "xrandr --current" does.
+SCREENS_COMMAND=${OPENRING_KIOSK_SCREENS_COMMAND:-xrandr --current}
+# 0 in tests, where the screens are pretend ones that cannot be changed.
+SET_UP_SCREENS=${OPENRING_KIOSK_SET_UP_SCREENS:-1}
+BROWSER=${OPENRING_KIOSK_BROWSER:-$(command -v chromium || command -v chromium-browser || echo chromium)}
+
+MAIN_WIN=""
+BOARD_WIN=""
+
+log() {
+  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG"
+}
+
+setting() {
+  sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tail -n 1
+}
+
+SERVER=$(setting server)
+SERVER=${SERVER:-http://openring.local:3400}
+SERVER=${SERVER%/}
+TOUCH_SETTING=$(setting touchscreen)
+TOUCH_SETTING=${TOUCH_SETTING:-auto}
+ROTATION=$(setting touchscreen_rotation)
+ROTATION=${ROTATION:-right}
+
+# ---- Screens -------------------------------------------------------------
+
+connected() {
+  $SCREENS_COMMAND 2>/dev/null | awk '$2 == "connected" { print $1 }'
+}
+
+all_outputs() {
+  $SCREENS_COMMAND 2>/dev/null | awk '$2 == "connected" || $2 == "disconnected" { print $1 }'
+}
+
+# Where a screen sits, as WIDTHxHEIGHT+X+Y.
+geometry() {
+  $SCREENS_COMMAND 2>/dev/null | awk -v name="$1" '
+    $1 == name && $2 == "connected" {
+      for (i = 3; i <= NF; i++) if ($i ~ /^[0-9]+x[0-9]+\+[0-9]+\+[0-9]+$/) { print $i; exit }
+    }'
+}
+
+touch_devices() {
+  if [ -n "${OPENRING_KIOSK_TOUCH_DEVICES:-}" ]; then
+    echo "$OPENRING_KIOSK_TOUCH_DEVICES"
+    return
+  fi
+  xinput list 2>/dev/null | grep -i 'touch' | sed -n 's/.*id=\([0-9]*\).*/\1/p'
+}
+
+# The touchscreen: a DSI screen with a touch device, or the screen named in
+# openring.txt.
+pick_touch() {
+  case $TOUCH_SETTING in
+    none) ;;
+    auto)
+      dsi=$(connected | grep '^DSI' | head -n 1)
+      if [ -n "$dsi" ] && [ -n "$(touch_devices)" ]; then
+        echo "$dsi"
+      fi
+      ;;
+    *) connected | grep -x "$TOUCH_SETTING" | head -n 1 ;;
+  esac
+}
+
+# The TV: the first other screen, an HDMI one if there is one.
+pick_tv() {
+  others=$(connected | grep -vx "${1:-//none//}")
+  printf '%s\n' "$others" | grep -v '^DSI' | grep . | head -n 1 && return
+  printf '%s\n' "$others" | grep . | head -n 1
+}
+
+set_up_screens() {
+  touch=$1
+  tv=$2
+  [ "$SET_UP_SCREENS" = 1 ] || return 0
+  args=""
+  for name in $(all_outputs); do
+    if [ "$name" != "$touch" ] && [ "$name" != "$tv" ]; then
+      args="$args --output $name --off"
+    fi
+  done
+  if [ -n "$touch" ]; then
+    args="$args --output $touch --auto --rotate $ROTATION --pos 0x0 --primary"
+    [ -n "$tv" ] && args="$args --output $tv --auto --rotate normal --right-of $touch"
+  elif [ -n "$tv" ]; then
+    args="$args --output $tv --auto --rotate normal --pos 0x0 --primary"
+  fi
+  # shellcheck disable=SC2086 # the words are separate arguments on purpose
+  xrandr $args || log "xrandr could not set up the screens: $args"
+  if [ -n "$touch" ]; then
+    for id in $(touch_devices); do
+      xinput map-to-output "$id" "$touch" 2>/dev/null || log "Could not tie touch device $id to $touch"
+    done
+  fi
+}
+
+# ---- Windows -------------------------------------------------------------
+
+browser_windows() {
+  xdotool search --onlyvisible --class '^[Cc]hromium' 2>/dev/null | sort
+}
+
+alive() {
+  [ -n "$1" ] && xdotool getwindowname "$1" >/dev/null 2>&1
+}
+
+is_fullscreen() {
+  xprop -id "$1" _NET_WM_STATE 2>/dev/null | grep -q _NET_WM_STATE_FULLSCREEN
+}
+
+waiting_url() {
+  # Only the characters a page address can carry need care here, and the
+  # server address has been checked at start-up.
+  echo "file://$WAITING?next=$1"
+}
+
+# Opens a page in a new window of the one browser and prints the window's
+# number once it appears.
+open_window() {
+  before_file="${TMPDIR:-/tmp}/openring-kiosk-windows.$$"
+  browser_windows > "$before_file"
+  "$BROWSER" \
+    --user-data-dir="$PROFILE" \
+    --no-first-run \
+    --no-default-browser-check \
+    --noerrdialogs \
+    --disable-infobars \
+    --disable-session-crashed-bubble \
+    --hide-crash-restore-bubble \
+    --disable-features=Translate,TranslateUI,MediaRouter \
+    --check-for-update-interval=31536000 \
+    --password-store=basic \
+    --disk-cache-dir=/tmp/openring-browser-cache \
+    --overscroll-history-navigation=0 \
+    --disable-pinch \
+    --ozone-platform=x11 \
+    --autoplay-policy=no-user-gesture-required \
+    --app="$(waiting_url "$1")" >/dev/null 2>&1 &
+  tries=0
+  while [ $tries -lt 120 ]; do
+    sleep 0.5
+    new=$(browser_windows | comm -13 "$before_file" - | head -n 1)
+    if [ -n "$new" ]; then
+      echo "$new"
+      return 0
+    fi
+    tries=$((tries + 1))
+  done
+  return 1
+}
+
+# Moves a window onto a screen and makes it fill that screen.
+place() {
+  win=$1
+  geo=$2
+  [ -n "$win" ] && [ -n "$geo" ] || return 0
+  size=${geo%%+*}
+  width=${size%x*}
+  height=${size#*x}
+  pos=${geo#*+}
+  x=${pos%+*}
+  y=${pos#*+}
+  wmctrl -i -r "$win" -b remove,fullscreen 2>/dev/null
+  xdotool windowmove "$win" "$x" "$y" 2>/dev/null
+  xdotool windowsize "$win" "$width" "$height" 2>/dev/null
+  wmctrl -i -r "$win" -b add,fullscreen 2>/dev/null
+}
+
+close_window() {
+  [ -n "$1" ] && wmctrl -i -c "$1" 2>/dev/null
+}
+
+# After a power cut the browser thinks it crashed and offers to restore
+# pages. Tell it the last run ended normally.
+calm_browser() {
+  prefs=$PROFILE/Default/Preferences
+  if [ -f "$prefs" ]; then
+    sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"[A-Za-z]*"/"exit_type":"Normal"/' "$prefs"
+  fi
+}
+
+# ---- Main loop -----------------------------------------------------------
+
+main() {
+  mkdir -p "$PROFILE"
+  if [ -f "$LOG" ]; then mv -f "$LOG" "$LOG.old"; fi
+  log "OpenRing kiosk $(cat /usr/local/share/openring-kiosk/VERSION 2>/dev/null) starting. Server: $SERVER"
+  calm_browser
+  last=""
+  while true; do
+    touch=$(pick_touch)
+    tv=$(pick_tv "$touch")
+    layout="$touch|$tv"
+    replace=0
+    if [ "$layout" != "$last" ]; then
+      log "Screens: touchscreen=${touch:-none} tv=${tv:-none}"
+      if [ -n "$touch$tv" ]; then
+        set_up_screens "$touch" "$tv"
+        sleep 1
+      fi
+      last=$layout
+      replace=1
+    fi
+    main_screen=${touch:-$tv}
+
+    # The main window: the scorekeeper page, or /start on a TV-only station.
+    # It is never closed by this script, so nothing typed into it is lost.
+    if [ -n "$main_screen" ] && ! alive "$MAIN_WIN"; then
+      MAIN_WIN=$(open_window "$SERVER/start") || MAIN_WIN=""
+      log "Opened $SERVER/start for ${main_screen} (window ${MAIN_WIN:-none})"
+      replace=1
+    fi
+
+    # The scoreboard, only while there is both a touchscreen and a TV.
+    if [ -n "$touch" ] && [ -n "$tv" ]; then
+      if ! alive "$BOARD_WIN"; then
+        BOARD_WIN=$(open_window "$SERVER/board") || BOARD_WIN=""
+        log "Opened $SERVER/board for $tv (window ${BOARD_WIN:-none})"
+        replace=1
+      fi
+    elif [ -n "$BOARD_WIN" ]; then
+      close_window "$BOARD_WIN"
+      log "Closed the scoreboard: there is no TV now"
+      BOARD_WIN=""
+    fi
+
+    # Put the windows back if the screens changed, or if one has stopped
+    # being full screen.
+    if alive "$MAIN_WIN" && ! is_fullscreen "$MAIN_WIN"; then replace=1; fi
+    if alive "$BOARD_WIN" && ! is_fullscreen "$BOARD_WIN"; then replace=1; fi
+    if [ "$replace" = 1 ]; then
+      [ -n "$main_screen" ] && place "$MAIN_WIN" "$(geometry "$main_screen")"
+      [ -n "$touch" ] && [ -n "$tv" ] && place "$BOARD_WIN" "$(geometry "$tv")"
+      alive "$MAIN_WIN" && xdotool windowactivate "$MAIN_WIN" 2>/dev/null
+      log "Placed: main=${MAIN_WIN:-none} on ${main_screen:-nothing} $(geometry "${main_screen:-none}"), board=${BOARD_WIN:-none} on ${tv:-nothing}"
+    fi
+    sleep "$INTERVAL"
+  done
+}
+
+main "$@"

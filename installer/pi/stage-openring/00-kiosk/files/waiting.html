@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenRing: looking for the server</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f14; color: #f2f4f7; font-family: "DejaVu Sans", sans-serif; }
+  main { min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 4vh 6vw; box-sizing: border-box; }
+  h1 { font-size: clamp(28px, 5vw, 72px); margin: 0 0 3vh; }
+  p { font-size: clamp(18px, 2.6vw, 36px); color: #b8c0cc; max-width: 60em; margin: 1vh 0; }
+  #help { display: none; }
+  code { color: #f2f4f7; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Looking for the OpenRing server</h1>
+  <p>at <code id="server"></code></p>
+  <p>This screen opens by itself when it finds it.</p>
+  <div id="help">
+    <p>Taking a while? Check that the server is switched on, and that this station is on the scoring Wi-Fi.</p>
+    <p>If the server has no name on this network, put its number in the file openring.txt on this station's SD card.</p>
+  </div>
+</main>
+<script>
+  // Shown while the server cannot be reached. It asks for a small picture
+  // from the server every few seconds, and opens the real page as soon as
+  // one arrives. Opened as waiting.html?next=<the page to open>.
+  var next = new URLSearchParams(location.search).get("next") || "";
+  var origin = "";
+  try { origin = new URL(next).origin; } catch (e) { origin = ""; }
+  document.getElementById("server").textContent = origin.replace(/^https?:\/\//, "") || "(no address set)";
+  var started = Date.now();
+  function check() {
+    if (!origin) return;
+    var probe = new Image();
+    probe.onload = function () { location.replace(next); };
+    probe.onerror = function () {
+      if (Date.now() - started > 30000) document.getElementById("help").style.display = "block";
+      setTimeout(check, 3000);
+    };
+    probe.src = origin + "/favicon.ico?openring-kiosk=" + Date.now();
+  }
+  check();
+</script>
+</body>
+</html>

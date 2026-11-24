@@ -1,0 +1,7 @@
+# Starts the OpenRing kiosk on the first screen. If it ever stops, this
+# account signs in again by itself and starts it again.
+if [ "$(tty)" = /dev/tty1 ] && [ -z "${DISPLAY:-}" ]; then
+  startx /usr/local/bin/openring-kiosk-session -- :0 vt1 -keeptty -nolisten tcp -s 0 -dpms >/tmp/openring-xorg.log 2>&1
+  sleep 3
+  exit
+fi

@@ -1,0 +1,13 @@
+[Unit]
+Description=Read the OpenRing settings from openring.txt
+After=local-fs.target NetworkManager.service cloud-config.service
+Wants=NetworkManager.service
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/openring-kiosk-boot
+
+[Install]
+WantedBy=multi-user.target

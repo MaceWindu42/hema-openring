@@ -50,3 +50,6 @@ next-env.d.ts
 
 # throwaway database used by the Prisma command line tool
 /prisma/.scratch/
+
+# installer build output and download caches
+/installer/out/

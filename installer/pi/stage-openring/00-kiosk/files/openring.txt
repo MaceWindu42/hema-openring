@@ -1,0 +1,31 @@
+# HEMA OpenRing ring station settings
+#
+# You can change this file on any Windows, Mac or Linux computer: put the
+# SD card in, open the drive called "bootfs", and open this file in
+# Notepad or TextEdit. Save it, put the card back in the Pi and switch the
+# Pi on. Lines that start with # are notes and are ignored.
+
+# The OpenRing server. Leave this alone unless the stations cannot find the
+# server by its name. Then put the server's number here instead, for
+# example:  server=http://192.168.1.10:3400
+server=http://openring.local:3400
+
+# The scoring Wi-Fi. Only needed if you did not set the Wi-Fi in Raspberry
+# Pi Imager. Put the network's name, its password and your country's
+# two-letter code (for example GB, US, DE, AU). At the next start the
+# password is saved inside the Pi and replaced here by the word (saved).
+wifi_name=
+wifi_password=
+wifi_country=
+
+# This station's name on the network, for example ring1. Only needed if
+# you did not set it in Raspberry Pi Imager.
+hostname=
+
+# The touchscreen. "auto" finds it by itself. "none" ignores it, so the TV
+# shows the scorekeeper page or the overview instead.
+touchscreen=auto
+
+# Which way round the touchscreen picture is: right, left, normal or
+# inverted. Change it if the picture is upside down or on its side.
+touchscreen_rotation=right

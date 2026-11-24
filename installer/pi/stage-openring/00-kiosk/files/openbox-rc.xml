@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The window manager for the OpenRing kiosk: no title bars, no menus,
+     no keyboard shortcuts. It only puts windows full screen on the screen
+     the kiosk script asks for, and lets a tap or click choose a window. -->
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <resistance><strength>0</strength><screen_edge_strength>0</screen_edge_strength></resistance>
+  <focus><focusNew>yes</focusNew><followMouse>no</followMouse></focus>
+  <placement><policy>Smart</policy><center>yes</center><monitor>Mouse</monitor></placement>
+  <theme><name>Clearlooks</name><titleLayout></titleLayout></theme>
+  <desktops><number>1</number><firstdesk>1</firstdesk></desktops>
+  <keyboard></keyboard>
+  <mouse>
+    <context name="Client">
+      <mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+    </context>
+  </mouse>
+  <menu></menu>
+  <applications>
+    <application class="*">
+      <decor>no</decor>
+      <maximized>no</maximized>
+    </application>
+  </applications>
+</openbox_config>
