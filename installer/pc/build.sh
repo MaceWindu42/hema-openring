@@ -150,7 +150,7 @@ loop=$(losetup --find --show --partscan "$disk")
 # In a container the partition device files do not appear by themselves.
 for part in /sys/block/"$(basename "$loop")"/"$(basename "$loop")"p*; do
   name=$(basename "$part")
-  [ -b "/dev/$name" ] || mknod "/dev/$name" b "$(cut -d: -f1 "$part/dev")" "$(cut -d: -f2 "$part/dev")"
+  rm -f "/dev/$name"; mknod "/dev/$name" b "$(cut -d: -f1 "$part/dev")" "$(cut -d: -f2 "$part/dev")"
 done
 mkfs.vfat -F 32 -n OPENRINGEFI "${loop}p2" >/dev/null
 root_uuid=$(cat /proc/sys/kernel/random/uuid)

@@ -29,6 +29,6 @@ docker build -q -t openring-pi-qemu-test -f "$repo_for_docker/installer/pi/test/
 status=0
 docker run --rm --privileged --name openring-pi-qemu-test --security-opt "seccomp=$repo_for_docker/installer/no-global-sync.json" \
   -v "$repo_for_docker:/work" -v openring-pi-qemu-kernel:/k -v openring-pi-vm:/vm \
-  openring-pi-qemu-test bash /work/installer/pi/test/qemu-test.sh || status=$?
+  openring-pi-qemu-test sh -c "cp /work/installer/pi/test/qemu-test.sh /tmp/qemu-test.sh && exec bash /tmp/qemu-test.sh" || status=$?
 docker volume rm openring-pi-vm >/dev/null
 exit "$status"

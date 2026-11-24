@@ -29,7 +29,7 @@ attach() {
   loop=$(losetup --find --show --partscan /vm/pi.img)
   for part in /sys/block/"$(basename "$loop")"/"$(basename "$loop")"p*; do
     name=$(basename "$part")
-    [ -b "/dev/$name" ] || mknod "/dev/$name" b "$(cut -d: -f1 "$part/dev")" "$(cut -d: -f2 "$part/dev")"
+    rm -f "/dev/$name"; mknod "/dev/$name" b "$(cut -d: -f1 "$part/dev")" "$(cut -d: -f2 "$part/dev")"
   done
   mkdir -p /vm/root /vm/boot
   mount "${loop}p2" /vm/root
@@ -47,7 +47,7 @@ truncate -s +3G /vm/pi.img
 echo ", +" | sfdisk --quiet -N 2 /vm/pi.img
 loop=$(losetup --find --show --partscan /vm/pi.img)
 part=/sys/block/$(basename "$loop")/$(basename "$loop")p2
-[ -b "${loop}p2" ] || mknod "${loop}p2" b "$(cut -d: -f1 "$part/dev")" "$(cut -d: -f2 "$part/dev")"
+rm -f "${loop}p2"; mknod "${loop}p2" b "$(cut -d: -f1 "$part/dev")" "$(cut -d: -f2 "$part/dev")"
 e2fsck -fy "${loop}p2" >/dev/null
 resize2fs "${loop}p2" >/dev/null
 losetup -d "$loop"
