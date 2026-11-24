@@ -27,7 +27,7 @@ sh installer/build.sh all     # both
 
 Everything runs in containers named `openring-...`. The build containers are privileged (they need loop devices) and run with a filter, `installer/no-global-sync.json`, that turns the whole-machine `sync()` call into a no-op: some tools in the builds (debootstrap, sgdisk) call it, and inside Docker Desktop it can wait forever on Docker Desktop's own file sharing. To work on the PC scripts without rebuilding the Debian system each time, set `OPENRING_REUSE_SYSTEM=1`. Download caches are kept in the Docker volumes `openring-pc-cache` and `openring-pi-cache`, so later builds are quicker. To start completely fresh: `docker volume rm openring-pc-cache openring-pi-cache`.
 
-Times and sizes measured on a 12-core Windows 11 PC with Docker Desktop are in [What was tested](#what-was-tested) below.
+Times and sizes are in [Sizes and build times](#sizes-and-build-times) below.
 
 Nothing in `installer/out/` is ever committed (it is git-ignored).
 
