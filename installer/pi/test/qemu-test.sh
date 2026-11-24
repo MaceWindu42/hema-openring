@@ -77,6 +77,14 @@ sed -i \
   -e 's|^touchscreen=.*|touchscreen=Virtual-1|' \
   /vm/boot/openring.txt
 grep -E '^(server|wifi_|touchscreen)' /vm/boot/openring.txt
+# For this test copy only: keep Chromium's own messages, to see what it
+# did, and give the kiosk this logging browser instead of the plain one.
+cat > /vm/root/usr/local/bin/chromium-test-logged <<'EOF'
+#!/bin/sh
+exec chromium --enable-logging=stderr "$@" >> /var/lib/openring-kiosk/chromium-test.log 2>&1
+EOF
+chmod 755 /vm/root/usr/local/bin/chromium-test-logged
+sed -i '1i export OPENRING_KIOSK_BROWSER=/usr/local/bin/chromium-test-logged' /vm/root/var/lib/openring-kiosk/.profile
 detach
 
 rm -f /vm/requests.log
@@ -86,7 +94,7 @@ server_pid=$!
 note "Starting the virtual machine (everything is emulated: this is slow)"
 qemu-system-aarch64 -M virt -cpu max -smp 4 -m 3072 \
   -kernel /k/vmlinuz -initrd /k/initrd.img \
-  -append "root=/dev/vda2 rootfstype=ext4 rw console=ttyAMA0 console=tty1 consoleblank=0" \
+  -append "root=/dev/vda2 rootfstype=ext4 rw console=tty1 console=ttyAMA0 consoleblank=0 systemd.default_device_timeout_sec=900" \
   -drive file=/vm/pi.img,if=virtio,format=raw \
   -device virtio-gpu-pci,id=gpu,max_outputs=2 \
   -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile= \
@@ -127,6 +135,8 @@ kill "$server_pid" 2>/dev/null
 
 attach
 cp /vm/root/var/lib/openring-kiosk/kiosk.log "$out/pi-qemu-kiosk.log" 2>/dev/null
+cp /vm/root/var/lib/openring-kiosk/chromium-test.log "$out/pi-qemu-chromium.log" 2>/dev/null
+cp /vm/root/var/lib/openring-kiosk/.local/share/xorg/Xorg.0.log "$out/pi-qemu-xorg.log" 2>/dev/null
 cp /vm/serial.log "$out/pi-qemu-serial.log"
 grep -q 'Screens: touchscreen=Virtual-1 tv=Virtual-2' /vm/root/var/lib/openring-kiosk/kiosk.log 2>/dev/null \
   && pass "the kiosk took Virtual-1 as the touchscreen and Virtual-2 as the TV" \
