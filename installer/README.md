@@ -149,6 +149,17 @@ runs shellcheck on every installer script and the window placement test: Xvfb wi
 
 `.github/workflows/installers.yml` builds both images when a tag like `v0.2.0` is pushed (it must match `package.json`), and attaches them to a GitHub Release, along with the app image for `openring-update` and the Imager manifest. It can also be run by hand from the Actions tab, which leaves a draft release named "Test build ..." to inspect and then delete.
 
+## Sizes and build times
+
+Measured on a 12-core Windows 11 PC with 16 GB of memory and Docker Desktop:
+
+| Image | Download (.img.xz) | Written | Build time |
+|---|---|---|---|
+| PC server stick | 427 MB | 2.2 GB, grows to fill the stick on first start | About 8 minutes with the download caches filled, about 20 the first time |
+| Raspberry Pi ring station | PI-SIZE | PI-WRITTEN | PI-TIME, almost all of it arm64 emulation |
+
+The PC tests take about 30 minutes with KVM. The ring station placement test takes about 10 minutes.
+
 ## What was tested
 
 See [docs/TESTING.md](../docs/TESTING.md#ready-made-images).
