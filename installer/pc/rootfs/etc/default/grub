@@ -2,6 +2,7 @@
 GRUB_DEFAULT=0
 GRUB_TIMEOUT=2
 GRUB_DISTRIBUTOR="OpenRing server"
-GRUB_CMDLINE_LINUX_DEFAULT="quiet"
+# loglevel=3: see /etc/grub.d/05_openring_stick on the stick (installer/pc/grub-stick-menu).
+GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3"
 GRUB_CMDLINE_LINUX=""
 GRUB_DISABLE_OS_PROBER=true

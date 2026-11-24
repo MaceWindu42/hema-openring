@@ -3,6 +3,10 @@
 # /boot/grub/grub.cfg by update-grub. The installer removes this file from
 # a computer's drive, where Debian's usual menu is used instead.
 set -e
+# loglevel=3 keeps the kernel's harmless firmware warnings (such as "DMAR:
+# [Firmware Bug]" or "SGX disabled") off the screen; they stay in the
+# journal. Critical errors still show. Disk errors are hidden here too,
+# but openring-console looks for them and says so in plain words.
 root_uuid=${GRUB_DEVICE_UUID:?}
 
 entry() {
@@ -12,7 +16,7 @@ menuentry "$1" {
   insmod ext2
   search --no-floppy --fs-uuid --set=root $root_uuid
   echo "Starting. This takes a minute."
-  linux /vmlinuz root=UUID=$root_uuid ro quiet $2
+  linux /vmlinuz root=UUID=$root_uuid ro quiet loglevel=3 $2
   initrd /initrd.img
 }
 EOF
