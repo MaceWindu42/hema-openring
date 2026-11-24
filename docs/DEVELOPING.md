@@ -1,0 +1,78 @@
+# Running and changing the code
+
+For people who want to run OpenRing without Docker, on a Raspberry Pi, or change the code.
+
+## Without Docker
+
+If you would rather not use Docker, install [Node.js 22](https://nodejs.org/) and run:
+
+```
+npm install
+npm run build
+npm start
+```
+
+Then open http://localhost:3400. The data goes in a `data` folder inside the project.
+
+## What you need to run it
+
+The server is light. A spare PC is plenty, and a Raspberry Pi 5 is the intended small option.
+
+Measured on a Windows 11 laptop running the Docker image (amd64), with one scorekeeper and one scoreboard open:
+
+- **Memory:** about 100 MB just after starting, and about 145 MB after a scripted match and a minute of two screens asking for updates. It was not watched for longer than that.
+- **Disk:** the image is about 440 MB. The data file was under 200 KB with the made-up tournament loaded and one match scored.
+- **Processor:** about 5% of one processor core while two screens asked for updates (one every second, one every two seconds).
+
+Those figures are from the first version, with one ring. They have not been taken again with several rings. Two figures from this version: the container used about 175 MB of memory just after the scripted pass described under [What was tested](TESTING.md#what-was-tested), and after a try-out with three rings scored by hand, ten rings set up and about thirty matches listed, the data file was 190 KB.
+
+Not measured: memory and processor use with several rings, a full day of matches, a hall full of phones on the live page, or a Raspberry Pi. The reference server for this project is a small office PC with 8 GB of memory, which is far more than the figures above.
+
+**Browsers:** current Chrome (including Chromium on a Raspberry Pi) and Firefox, on a computer. Tablets, phones used as scorekeepers, and the browsers built into TVs are not supported or tested. The pages do fit a phone screen for reading.
+
+## Raspberry Pi 5 as the server
+
+The Docker image builds on a Pi 5 itself. On the Pi, with Docker installed:
+
+```
+docker compose up -d
+```
+
+The first build takes a good while on a Pi. Nothing in the image is specific to one kind of processor. See [What was tested](TESTING.md#what-was-tested) for how far this has been checked.
+
+To build an arm64 image on a PC instead: `docker buildx build --platform linux/arm64 -t hema-openring:local .`
+
+## For people changing the code
+
+```
+npm install        # also generates the database client
+npm run dev        # development server on http://localhost:3400
+npm test           # unit tests
+npm run typecheck
+npm run lint
+```
+
+- Built with Next.js, TypeScript, Prisma on SQLite, Tailwind and vitest.
+- **The project's name** is in one place: [`src/lib/app.ts`](../src/lib/app.ts). Screens, page titles and banners read it from there.
+- **Scoring** is a pure function: [`src/lib/scoring/score.ts`](../src/lib/scoring/score.ts). It runs on the server and in the browser.
+- **The rule set format**, with a label and description for every setting, is in [`src/lib/scoring/ruleset-schema.ts`](../src/lib/scoring/ruleset-schema.ts).
+- **The offline queue** is [`src/lib/offline-queue.ts`](../src/lib/offline-queue.ts), and the server side that receives it is [`src/lib/server/receive.ts`](../src/lib/server/receive.ts).
+- **Which match a ring is on**, including passing over a match whose fighter is busy, is one small function used by the server and the scorekeeper page alike: [`src/lib/queue.ts`](../src/lib/queue.ts).
+- **Colours and logos:** the colour sums, warnings and ready-made pairs are [`src/lib/look.ts`](../src/lib/look.ts) (it also gives the CSS settings a page uses to colour a match). Saving corners, logos and saved looks is [`src/lib/server/looks.ts`](../src/lib/server/looks.ts), and checking an uploaded logo is [`src/lib/server/logo-file.ts`](../src/lib/server/logo-file.ts). Screens colour the two corners with the classes `corner-red`, `corner-blue`, `dot-red`, `dot-blue`, `btn-red` and `btn-blue`, which read the colours from the element around them, so "red" and "blue" in the code always mean the first and second corner.
+- **What the public may see** is decided in one place, field by field: [`src/lib/server/public-state.ts`](../src/lib/server/public-state.ts), served at `/api/live`. Its shape is in [`src/lib/public-types.ts`](../src/lib/public-types.ts). Add nothing private there.
+- **The tournament engine** is plain functions with no database in [`src/lib/tournament`](../src/lib/tournament): the pool draw (`pools.ts`), the round-robin order (`round-robin.ts`), the ranking choices (`ranking.ts`), the tables and tie-breaks (`standings.ts`), who advances and seeding (`advancement.ts`), the bracket's shape, byes, winners moving on and placings (`bracket.ts`), the losers bracket, the grand final and its second match (`double-elimination.ts`), a whole division from plain facts (`division.ts`), and the results file (`results-csv.ts`). The server side that reads the data file for them and saves what changes is [`src/lib/server/divisions.ts`](../src/lib/server/divisions.ts), with [`division-data.ts`](../src/lib/server/division-data.ts) and [`bracket-matches.ts`](../src/lib/server/bracket-matches.ts).
+- **Which match is on deck** is `pickOnDeck` in [`src/lib/queue.ts`](../src/lib/queue.ts), worded in [`src/lib/on-deck.ts`](../src/lib/on-deck.ts). Rest between fights is part of the same rule: `restingFighter` there, fed from `loadRestInfo` in [`src/lib/server/ring-state.ts`](../src/lib/server/ring-state.ts).
+- **Check-in and the gear checklist** are words and lists in [`src/lib/check-in.ts`](../src/lib/check-in.ts) and saving in [`src/lib/server/check-in.ts`](../src/lib/server/check-in.ts). **Withdrawals** are [`src/lib/server/withdrawals.ts`](../src/lib/server/withdrawals.ts), and the matches they settle (forfeits, or taken off) are [`withdrawn-matches.ts`](../src/lib/server/withdrawn-matches.ts), called whenever pool or bracket matches are made. Set-aside results are filtered out in `computeDivision`.
+- **The website link** follows [`docs/website-link/SCORING-LINK-v1.md`](website-link/SCORING-LINK-v1.md). The plain parts are in [`src/lib/website-link`](../src/lib/website-link): the agreement's limits and shapes (`contract.ts`), the outbox with its sequence numbers, tombstones, batches and catching up (`outbox.ts`), and what fetching entrants would do (`entrants.ts`). The server side is [`src/lib/server/website-link`](../src/lib/server/website-link): the requests (`client.ts`), the settings and status (`settings.ts`), entrants in (`entrants.ts`), the objects sent, built field by field like the public picture (`build.ts`), and the background sender (`sender.ts`), started from [`src/instrumentation.ts`](../src/instrumentation.ts). Its tests run against the made-up website in [`scripts/fake-website.mjs`](../scripts/fake-website.mjs). Add nothing private to `build.ts`: its allowed field names are listed in a test.
+- **The day planner** is plain functions in [`src/lib/planner.ts`](../src/lib/planner.ts) (`planDay`, `clashTable`, `matchLength`), fed by [`src/lib/server/planner.ts`](../src/lib/server/planner.ts).
+- **Which ring each bracket match goes on** is [`src/lib/tournament/bracket-rings.ts`](../src/lib/tournament/bracket-rings.ts). **What one overview screen shows** is [`src/lib/overview-view.ts`](../src/lib/overview-view.ts), stored per screen on its Device row.
+- **The overview's layout, page rotation, bracket sections, announcements and scorecard queue** are plain functions in [`src/lib/overview.ts`](../src/lib/overview.ts). A kind of page is an entry in `PAGE_MAKERS` there and a way to draw it in [`src/components/overview/Overview.tsx`](../src/components/overview/Overview.tsx). Pool tables and brackets are two such kinds.
+- **Find a fighter**, including a person's pool standing and bracket path, is [`src/lib/live-view.ts`](../src/lib/live-view.ts).
+- **The data model** is [`prisma/schema.prisma`](../prisma/schema.prisma). The app applies the files in `prisma/migrations` itself when it starts. After changing the schema, run `npx prisma migrate dev --name what_changed` to write a new one.
+
+If the development server ever reloads a page over and over, stop it, delete the `.next/dev` folder and start it again. This was seen after the development server was killed while it was running, and went away with a fresh `.next/dev`. The built app (`npm start` or Docker) is not affected.
+
+`npm run smoke` runs a scripted pass against a running copy. Only point it at a freshly started copy with an empty data folder: it sets the event up.
+
+The folder this project lives in may have a different name from the project. That is fine.
+

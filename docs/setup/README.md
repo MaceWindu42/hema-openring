@@ -2,7 +2,7 @@
 
 This guide takes you from nothing to a hall full of working scoreboards: what to buy, how to set up the server, the network, the ring stations, the overview screens and the spectator page, how to pack it all for a borrowed venue, and how to run the day.
 
-The app itself is described in the main [README](../../README.md). This guide is about the hardware and the setup around it.
+How to use the app on the day is in the [user guide](../USER-GUIDE.md). This guide is about the hardware and the setup around it.
 
 ## The pieces
 

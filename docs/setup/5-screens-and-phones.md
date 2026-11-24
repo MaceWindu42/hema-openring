@@ -54,7 +54,7 @@ Make the QR codes with any QR code maker before the event, and test them with tw
 
 ### If you have no spectator Wi-Fi
 
-With the link to a club website turned on and an internet connection in the hall, spectators can follow on the club's website over their own mobile data instead, and so can people at home. See [Connecting to a club website](../../README.md#connecting-to-a-club-website).
+With the link to a club website turned on and an internet connection in the hall, spectators can follow on the club's website over their own mobile data instead, and so can people at home. See [Connecting to a club website](../USER-GUIDE.md#connecting-to-a-club-website).
 
 ## The organiser's desk and check-in
 

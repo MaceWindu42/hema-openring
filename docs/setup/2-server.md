@@ -133,4 +133,4 @@ Not tried yet. The same steps should work on **Raspberry Pi OS Lite (64-bit)**, 
 
 ## Without Docker
 
-To run OpenRing straight from the source instead, see [Without Docker](../../README.md#without-docker) in the main README. Docker is the recommended way, because it is the way that is tested.
+To run OpenRing straight from the source instead, see [Without Docker](../DEVELOPING.md#without-docker). Docker is the recommended way, because it is the way that is tested.
