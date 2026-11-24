@@ -141,7 +141,7 @@ sh installer/pi/test/run-tests.sh
 
 runs shellcheck on every installer script and the window placement test: Xvfb with a virtual screen split into a 1280x800 "touchscreen" and a 1920x1080 "TV", with openbox and Chromium as on the Pi and a stand-in server. It checks that each page lands on its screen, that a TV unplugged and plugged back in is handled, that a window taken out of full screen is put back, the TV-only and touch-only cases, and the waiting page. A screenshot goes to `installer/out/test-two-screens.png`.
 
-`sh installer/pi/test/run-qemu-test.sh` starts the built image's own system in a generic arm64 virtual machine (QEMU `virt`, with Debian's arm64 kernel, since a Pi 5 cannot be emulated) to check that cloud-init applies Imager-style settings and that the kiosk starts and opens the right pages.
+`sh installer/pi/test/run-qemu-test.sh` starts the built image's own system in a generic arm64 virtual machine (QEMU `virt`, with Debian's arm64 kernel, since a Pi 5 cannot be emulated) to check that cloud-init applies Imager-style settings, that `openring.txt`'s Wi-Fi is saved and its password removed, and that the kiosk starts by itself, shows the waiting page and opens `/start` on the screen named as the touchscreen. It takes about 30 minutes, almost all of it emulation. In the test copy only, Chromium runs as one process without its sandbox or the graphics card, because under emulation its helper processes start too slowly to connect in time. QEMU shows no second screen without a display window, so the TV side is left to the placement test.
 
 **The ring station image has never run on a real Raspberry Pi 5 or on the real Waveshare touchscreen.**
 
