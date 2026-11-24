@@ -8,17 +8,38 @@ export class ApiError extends Error {
     public status: number,
     // True when there was no answer at all (no network, or the server is off).
     public offline: boolean,
+    // True when a heavy action gave up waiting: the server may well finish it.
+    public timedOut = false,
   ) {
     super(message);
   }
 }
 
+// How long an ordinary request waits. The frequent ones (keeping a page
+// fresh, the scorekeeper's sends, which have their own offline queue) want
+// to give up quickly.
+export const DEFAULT_TIMEOUT_MS = 10_000;
+// How long a heavy one-off action waits: setup, the made-up tournament, the
+// people import, drawing pools, making brackets, the website link. On a
+// server running from a slow USB stick these can take well over 10 seconds.
+export const HEAVY_TIMEOUT_MS = 120_000;
+
+export const NO_ANSWER = "The server did not answer. Check the connection and try again.";
+export const TAKING_LONGER = "The server is taking longer than usual. Wait a moment, then reload the page to see whether it finished.";
+
 export async function api<T>(
   path: string,
-  options: { method?: "GET" | "POST"; body?: unknown; timeoutMs?: number } = {},
+  options: { method?: "GET" | "POST"; body?: unknown; timeoutMs?: number; heavy?: boolean } = {},
 ): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 10_000);
+  let gaveUp = false;
+  const timer = setTimeout(
+    () => {
+      gaveUp = true;
+      controller.abort();
+    },
+    options.timeoutMs ?? (options.heavy ? HEAVY_TIMEOUT_MS : DEFAULT_TIMEOUT_MS),
+  );
   let response: Response;
   try {
     response = await fetch(path, {
@@ -30,7 +51,10 @@ export async function api<T>(
       signal: controller.signal,
     });
   } catch {
-    throw new ApiError("The server did not answer. Check the connection and try again.", 0, true);
+    // A heavy action that ran out of time has probably reached the server,
+    // which is still working on it: saying it "did not answer" would be wrong.
+    if (gaveUp && options.heavy) throw new ApiError(TAKING_LONGER, 0, true, true);
+    throw new ApiError(NO_ANSWER, 0, true);
   } finally {
     clearTimeout(timer);
   }

@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
+import { StillWorking } from "@/lib/client/still-working";
 import type { DivisionView, DrawPreview } from "@/lib/server/divisions";
 import { ADVANCE_MODES } from "@/lib/tournament/formats";
 import { lookStyle } from "@/lib/look";
@@ -70,7 +71,7 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
       busyRef.current = true;
       setBusy(true);
       try {
-        const answer = await api<Answer>(address, { body, timeoutMs: 60_000 });
+        const answer = await api<Answer>(address, { body, heavy: true });
         setView(answer.view);
         if (body.action === "previewDraw") setPreview(answer.preview);
         else if (body.action === "acceptDraw" || body.action === "discardPools") setPreview(null);
@@ -119,6 +120,8 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
         <span className="font-bold text-accent">Next: </span>
         {nextStep(view)}
       </p>
+
+      <StillWorking busy={busy} />
 
       {message && (
         <div

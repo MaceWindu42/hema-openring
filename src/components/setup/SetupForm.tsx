@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
+import { STILL_WORKING, useStillWorking } from "@/lib/client/still-working";
 
 export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
   const [eventName, setEventName] = useState("");
@@ -16,6 +17,8 @@ export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
   const [loadDemo, setLoadDemo] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const slow = useStillWorking(busy);
   const router = useRouter();
 
   const submit = async (event: React.FormEvent) => {
@@ -23,10 +26,23 @@ export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
     setBusy(true);
     setError(null);
     try {
-      await api("/api/setup", { body: { eventName, organiserName, password, eventCode, loadDemo } });
+      const answer = await api<{ alreadySetUp?: boolean }>("/api/setup", {
+        body: { eventName, organiserName, password, eventCode, loadDemo },
+        heavy: true,
+      });
+      if (answer?.alreadySetUp) {
+        // The first try worked after all, while the page had given up on it.
+        setDone("Your event was already set up by the first try. Opening the desk.");
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
       router.replace("/desk");
       router.refresh();
     } catch (problem) {
+      if (problem instanceof ApiError && problem.status === 409) {
+        // Set up already, with another name or password: sign in instead.
+        router.replace("/sign-in?already=1");
+        return;
+      }
       setError(problem instanceof ApiError ? problem.message : "That did not work. Try again.");
       setBusy(false);
     }
@@ -128,6 +144,12 @@ export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
           </span>
         </label>
 
+        {done && (
+          <p className="notice notice-good" role="status">
+            {done}
+          </p>
+        )}
+
         {error && (
           <p className="notice notice-warn" role="alert">
             {error}
@@ -136,7 +158,7 @@ export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
 
         <div>
           <button type="submit" className="btn btn-primary min-h-14 px-8 text-lg" disabled={busy}>
-            {busy ? "Setting up" : "Set up and open the desk"}
+            {busy ? (slow ? STILL_WORKING : "Setting up") : "Set up and open the desk"}
           </button>
         </div>
       </form>

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { APP_NAME, APP_VERSION } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
+import { StillWorking } from "@/lib/client/still-working";
 import type { OverviewView } from "@/lib/overview-view";
 import { clockTime } from "@/lib/queue";
 import type { DeskData } from "@/lib/server/desk";
@@ -51,7 +52,7 @@ export function Desk({ initial }: { initial: DeskData }) {
     busyRef.current = true;
     setBusy(true);
     try {
-      const result = await api<{ message: string | null; data: DeskData }>("/api/desk", { body, timeoutMs: 60_000 });
+      const result = await api<{ message: string | null; data: DeskData }>("/api/desk", { body, heavy: true });
       setData(result.data);
       setMessage(result.message ? { tone: "good", text: result.message } : null);
       return true;
@@ -92,6 +93,8 @@ export function Desk({ initial }: { initial: DeskData }) {
           </button>
         </div>
       </header>
+
+      <StillWorking busy={busy} />
 
       {message && (
         <div

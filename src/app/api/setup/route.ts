@@ -1,10 +1,12 @@
 // First-run setup: names the event, creates the organiser sign-in and sets
-// the event code. Works once. After that the organiser signs in instead.
+// the event code. Works once. After that the organiser signs in instead,
+// except that sending the same setup again (when the page gave up waiting
+// on a slow computer, but the first try worked) opens the desk.
 import { z } from "zod";
 import { organiserCookie } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
 import { loadDemo } from "@/lib/server/demo";
-import { setUpTournament } from "@/lib/server/desk";
+import { earlierSetup, setUpTournament } from "@/lib/server/desk";
 import { assertSameOrigin, ok, readJson, route } from "@/lib/server/http";
 
 const schema = z.object({
@@ -30,6 +32,8 @@ export const POST = route(async (request) => {
   assertSameOrigin(request);
   const input = await readJson(request, schema);
   const db = await getDb();
+  const earlier = await earlierSetup(db, input);
+  if (earlier) return ok({ ok: true, alreadySetUp: true }, { headers: { "Set-Cookie": organiserCookie(earlier) } });
   const { staffId } = await setUpTournament(db, input);
   if (input.loadDemo) await loadDemo(db);
   return ok({ ok: true }, { headers: { "Set-Cookie": organiserCookie(staffId) } });

@@ -9,6 +9,7 @@
 // only says whether one is saved.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
+import { StillWorking } from "@/lib/client/still-working";
 import type { EntrantsPreview } from "@/lib/server/website-link/entrants";
 import type { LinkStatus } from "@/lib/server/website-link/settings";
 import { SEND_SECONDS } from "@/lib/website-link/contract";
@@ -85,7 +86,7 @@ export function WebsiteLink({ onSaved }: { onSaved?: () => void }) {
     workingRef.current = true;
     setWorking(true);
     try {
-      const answer = await api<Answer>(ADDRESS, { body, timeoutMs: 90_000 });
+      const answer = await api<Answer>(ADDRESS, { body, heavy: true });
       take(answer.status);
       setMessage(answer.message ? { tone: answer.tone, text: answer.message } : null);
       return answer;
@@ -183,6 +184,8 @@ export function WebsiteLink({ onSaved }: { onSaved?: () => void }) {
           The website&apos;s entrant list has changed since it was last saved here. Press Fetch entrants to see what changed.
         </p>
       )}
+
+      <StillWorking busy={working} className="notice mt-3" />
 
       {message && (
         <div className={`notice mt-3 flex items-start justify-between gap-3 ${message.tone === "good" ? "notice-good" : "notice-warn"}`} role={message.tone === "warn" ? "alert" : "status"}>

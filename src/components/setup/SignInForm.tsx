@@ -6,7 +6,7 @@ import { useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
 
-export function SignInForm() {
+export function SignInForm({ notice = null }: { notice?: string | null }) {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +31,11 @@ export function SignInForm() {
     <main className="mx-auto w-full max-w-md p-4 sm:p-8">
       <p className="text-lg font-semibold text-soft">{APP_NAME}</p>
       <h1 className="mt-1 text-4xl font-bold">Organiser sign-in</h1>
+      {notice && (
+        <p className="notice notice-good mt-6" role="status">
+          {notice}
+        </p>
+      )}
       <form className="card mt-6 flex flex-col gap-5" onSubmit={submit}>
         <div>
           <label className="label" htmlFor="name">

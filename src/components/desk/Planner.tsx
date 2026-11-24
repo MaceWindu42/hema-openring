@@ -10,6 +10,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
+import { StillWorking } from "@/lib/client/still-working";
 import { MINUTE_MS, clashWarningText } from "@/lib/planner";
 import { clockTime } from "@/lib/queue";
 import type { PlannerData, PlannerMatch } from "@/lib/server/planner";
@@ -50,7 +51,7 @@ export function Planner({ initial }: { initial: PlannerData }) {
       busyRef.current = true;
       setBusy(true);
       try {
-        const result = await api<{ message: string | null }>("/api/desk", { body, timeoutMs: 30_000 });
+        const result = await api<{ message: string | null }>("/api/desk", { body, heavy: true });
         setMessage(result.message ? { tone: "good", text: result.message } : null);
         await reload();
       } catch (problem) {
@@ -81,6 +82,8 @@ export function Planner({ initial }: { initial: PlannerData }) {
           Back to the desk
         </a>
       </header>
+
+      <StillWorking busy={busy} />
 
       {message && (
         <div

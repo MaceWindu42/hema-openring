@@ -7,6 +7,7 @@
 // Nothing is saved until the organiser presses the save button.
 import { useRef, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
+import { StillWorking } from "@/lib/client/still-working";
 import type { ImportPlan } from "@/lib/contestants";
 import type { DeskData } from "@/lib/server/desk";
 
@@ -54,7 +55,7 @@ export function People({
     try {
       const result = await api<{ plan: ImportPlan | null }>("/api/desk", {
         body: { action: "checkImport", text: source, createEvents },
-        timeoutMs: 60_000,
+        heavy: true,
       });
       setText(source);
       setCreate(createEvents);
@@ -81,7 +82,7 @@ export function People({
     try {
       const result = await api<{ message: string | null; data: DeskData }>("/api/desk", {
         body: { action: "saveImport", text, createEvents: create },
-        timeoutMs: 60_000,
+        heavy: true,
       });
       onSaved(result.data, result.message ?? "Saved.");
       setPasted("");
@@ -113,6 +114,8 @@ export function People({
           Download the current list
         </a>
       </div>
+
+      <StillWorking busy={checking} className="notice mt-3" />
 
       {plan === null && (
         <div className="mt-4 grid gap-4 md:grid-cols-2">

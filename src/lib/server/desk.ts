@@ -16,7 +16,7 @@ import { followingMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
 import { HttpError } from "./http";
 import { divisionLook, eventLook, loadDeskLooks, namesOf, type DeskLooks } from "./looks";
-import { hashPassword } from "./password";
+import { hashPassword, verifyPassword } from "./password";
 import {
   arrangeQueue,
   loadLiveFighters,
@@ -94,6 +94,19 @@ export interface SetupInput {
   organiserName: string;
   password: string;
   eventCode: string;
+}
+
+// When setup is sent a second time after the first try worked (on a slow
+// computer the page can give up waiting before the server has finished),
+// the same sign-in name and password simply open the desk: answers the
+// organiser's ID. Answers null when nothing is set up yet. Anyone else is
+// told to sign in.
+export async function earlierSetup(db: Db, input: Pick<SetupInput, "organiserName" | "password">): Promise<string | null> {
+  if (!(await getTournament(db))) return null;
+  const name = input.organiserName.trim().toLowerCase();
+  const staff = (await db.staff.findMany()).find((row) => row.name.toLowerCase() === name);
+  if (staff && (await verifyPassword(input.password, staff.passwordHash))) return staff.id;
+  throw new HttpError(409, "This server has already been set up. Sign in instead.");
 }
 
 export async function setUpTournament(db: Db, input: SetupInput): Promise<{ staffId: string }> {
