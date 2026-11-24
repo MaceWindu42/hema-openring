@@ -70,7 +70,7 @@ start_vm() {
   esac
   case $network in
     none) args+=(-nic none) ;;
-    user) args+=(-netdev "user,id=n0,restrict=on,hostfwd=tcp:0.0.0.0:$port-:3400,hostfwd=tcp::18422-:22" -device virtio-net-pci,netdev=n0,romfile=) ;;
+    user) args+=(-netdev "user,id=n0,restrict=on,hostfwd=tcp::$port-:3400,hostfwd=tcp::18422-:22" -device virtio-net-pci,netdev=n0,romfile=) ;;
   esac
   rm -f "/vm/$name.sock"
   qemu-system-x86_64 "${args[@]}" "$@" > "/vm/$name-qemu.log" 2>&1 &
@@ -162,7 +162,14 @@ test_stick() {
   if wait_http 1800; then pass "OpenRing answers from the stick, with no menu choice"; else fail "OpenRing did not answer from the stick"; shot stick stick-failed; stop_vm stick; return; fi
   check_setup_page
   ssh_answers && pass "SSH answers, for looking after the server" || fail "SSH does not answer"
-  sleep 15
+  # The relay must answer from outside this container too, which is how
+  # http://localhost:18401 on the computer running Docker reaches it.
+  outside=$(hostname -i | cut -d' ' -f1)
+  [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://$outside:18500/setup")" = 200 ] \
+    && pass "the setup page answers from outside the test container" || fail "the forwarded port only answers inside the test container"
+  # OPENRING_VM_HOLD=SECONDS keeps the virtual PC up here, to look at it
+  # from a browser on this computer.
+  sleep "${OPENRING_VM_HOLD:-15}"
   shot stick stick-console
   local code
   code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
@@ -277,6 +284,10 @@ test_secureboot() {
 }
 
 [ -s "$image" ] || { echo "No image at $image: build it first" >&2; exit 1; }
+# QEMU's isolated network ("restrict=on", so the virtual PC has no
+# internet) only accepts forwarded connections from inside this container.
+# This relay passes port 18500, published by run-vm-tests.sh, on to it.
+socat TCP-LISTEN:18500,fork,reuseaddr "TCP:127.0.0.1:$port" &
 for what in "$@"; do
   echo "== $what"
   "test_$what"

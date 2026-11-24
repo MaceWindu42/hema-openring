@@ -23,7 +23,7 @@ fi
 docker build -q -t openring-qemu-test "$repo_for_docker/installer/pc/test" >/dev/null
 status=0
 # shellcheck disable=SC2086 # $kvm and $tests are lists of words
-docker run --rm --name openring-qemu-test $kvm -p 127.0.0.1:18401:18400 \
+docker run --rm --name openring-qemu-test $kvm -p 127.0.0.1:18401:18500 -e OPENRING_VM_HOLD \
   -v "$repo_for_docker:/work" -v openring-vm:/vm \
   openring-qemu-test sh -c 'cp /work/installer/pc/test/vm-test.sh /tmp/vm-test.sh && exec bash /tmp/vm-test.sh "$@"' vm-test $tests || status=$?
 docker volume rm openring-vm >/dev/null
