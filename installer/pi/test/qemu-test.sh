@@ -54,7 +54,7 @@ losetup -d "$loop"
 
 attach
 note "Adding Debian's arm64 drivers, for the virtual machine only"
-tar -xf /k/modules.tar -C /vm/root
+tar --keep-directory-symlink -xf /k/modules.tar -C /vm/root
 
 note "Adding settings the way Raspberry Pi Imager does"
 hash=$(openssl passwd -6 'qemu-test-only-password')

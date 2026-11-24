@@ -30,6 +30,10 @@ usermod -aG video,render,input,audio openring-kiosk
 systemctl enable openring-kiosk-boot.service
 # The built-in account has a random password from the build; lock it.
 passwd -l pi >/dev/null 2>&1 || true
+# A kiosk shows no package change notes, and filling their database at the
+# end of the build fetches changelogs one by one, which takes a very long
+# time under arm64 emulation.
+apt-get purge -y apt-listchanges >/dev/null 2>&1 || true
 EOF
 
 install -m 644 files/kiosk-profile "${ROOTFS_DIR}/var/lib/openring-kiosk/.profile"
