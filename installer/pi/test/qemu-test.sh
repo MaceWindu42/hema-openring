@@ -89,14 +89,14 @@ qemu-system-aarch64 -M virt -cpu max -smp 4 -m 3072 \
   -append "root=/dev/vda2 rootfstype=ext4 rw console=ttyAMA0 console=tty1 consoleblank=0" \
   -drive file=/vm/pi.img,if=virtio,format=raw \
   -device virtio-gpu-pci,id=gpu,max_outputs=2 \
-  -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+  -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile= \
   -device qemu-xhci -device usb-kbd \
   -serial file:/vm/serial.log -display none \
   -monitor unix:/vm/mon.sock,server,nowait > /vm/qemu.log 2>&1 &
 qemu_pid=$!
 monitor() { echo "$1" | socat - UNIX-CONNECT:/vm/mon.sock >/dev/null 2>&1; }
 shot() {
-  monitor "screendump /vm/shot.ppm -d gpu -h $1"
+  monitor "screendump /vm/shot.ppm gpu $1"
   sleep 2
   convert /vm/shot.ppm "$out/pi-qemu-$2.png" 2>/dev/null && note "Screenshot: installer/out/pi-qemu-$2.png"
 }

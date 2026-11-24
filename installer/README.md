@@ -156,7 +156,7 @@ Measured on a 12-core Windows 11 PC with 16 GB of memory and Docker Desktop:
 | Image | Download (.img.xz) | Written | Build time |
 |---|---|---|---|
 | PC server stick | 427 MB | 2.2 GB, grows to fill the stick on first start | About 8 minutes with the download caches filled, about 20 the first time |
-| Raspberry Pi ring station | PI-SIZE | PI-WRITTEN | PI-TIME, almost all of it arm64 emulation |
+| Raspberry Pi ring station | 838 MB | 4.5 GB, grows to fill the card on first start | About 2 hours 50 minutes, almost all of it arm64 emulation (about 45 minutes of that was a changelog step the stage now removes, so expect a little over 2 hours) |
 
 The PC tests take about 30 minutes with KVM. The ring station placement test takes about 10 minutes.
 
