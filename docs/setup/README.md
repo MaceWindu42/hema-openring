@@ -58,6 +58,8 @@ Be honest with yourself about this before an event depends on it.
 | Firefox | Not tested yet |
 | A Raspberry Pi as a ring station (touchscreen plus TV) | **Not tested yet.** The steps in [Ring stations](4-ring-stations.md) are a starting point, not a proven recipe |
 | A Raspberry Pi as the server | Not tested yet |
+| The ready-made server stick | Tested only in virtual PCs: running from the stick, installing, copying, updating, power cuts, BIOS and Secure Boot |
+| The ready-made ring station card | **Never run on a real Raspberry Pi 5 or the real touchscreen.** Its window placement was tested on a Linux desktop with two pretend screens, and its start-up in an emulated arm64 computer |
 | The UniFi network steps | **Not tested yet.** Written from how UniFi works; menu names change between versions |
 | Real Wi-Fi in a full hall | Not tested yet |
 | The link to a club website | Tested only against a made-up website built from the specification |
