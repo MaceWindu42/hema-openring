@@ -13,6 +13,7 @@
 - Which match a ring is on is decided by `pickCurrent` in `src/lib/queue.ts`, for the server and the scorekeeper page alike. Do not work it out anywhere else.
 - A bundled rule set is never edited in place: change the file and raise its `version`.
 - Bash heredocs with apostrophes fail in Git Bash on Windows. Write files with an editor tool or a small script file.
+- The ready-made server stick and ring station images are built from `installer/` (see `installer/README.md`). Shell scripts there must pass `sh installer/pi/test/run-tests.sh` (shellcheck and the window placement test); the server stick is tested with `sh installer/pc/test/run-vm-tests.sh`. Never commit anything from `installer/out/`.
 - Keep `README.md` short: what OpenRing is, the quick start and the table of guides. Detail goes in `docs/`: how to use a feature in `docs/USER-GUIDE.md`, what was checked in `docs/TESTING.md`, what is missing in `docs/ROADMAP.md`, code notes in `docs/DEVELOPING.md`, hardware and setup in `docs/setup/`.
 
 ## Next.js
