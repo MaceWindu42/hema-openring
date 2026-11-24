@@ -1,0 +1,45 @@
+#!/bin/sh
+# Started by systemd when Docker will not start (see
+# /etc/systemd/system/docker.service.d/openring-repair.conf), at most once
+# each time the computer starts.
+#
+# A power cut while Docker writes can leave one of its small record files
+# damaged, and then dockerd stops at once every time (seen in testing: a
+# damaged build cache file after the power was pulled during a load). The
+# records cleared here are all rebuilt by Docker or by Compose: the build
+# cache, the networks, the volume list (OpenRing uses none) and the
+# containers, whose only contents are the running app's scratch files. The
+# app images and the event data (/opt/openring/data) are not touched.
+set -u
+# shellcheck source=SCRIPTDIR/../lib/openring/common.sh
+. /usr/local/lib/openring/common.sh
+
+mkdir -p "$OPENRING_RUN"
+if [ -e "$OPENRING_RUN/docker-repaired" ]; then
+  echo "Docker was already repaired once since the computer started; not trying again"
+  exit 1
+fi
+touch "$OPENRING_RUN/docker-repaired"
+
+docker_dir=/var/lib/docker
+echo "Docker did not start: clearing its build cache, networks, volume list and containers, then starting it again"
+systemctl stop docker.socket docker.service
+rm -rf "$docker_dir/buildkit" "$docker_dir/network" "$docker_dir/volumes/metadata.db" "$docker_dir/containers"
+# The removed containers' own layers.
+for mount in "$docker_dir"/image/overlay2/layerdb/mounts/*; do
+  [ -d "$mount" ] || continue
+  for file in mount-id init-id; do
+    layer=$(cat "$mount/$file" 2>/dev/null) || continue
+    [ -n "$layer" ] && rm -rf "${docker_dir:?}/overlay2/$layer"
+  done
+  rm -rf "$mount"
+done
+systemctl reset-failed docker.service docker.socket openring-setup.service openring.service
+if systemctl start docker.service; then
+  echo "Docker started again"
+  # This also starts openring-setup first, which checks the app image.
+  systemctl start --no-block openring.service
+else
+  echo "Docker still does not start" >&2
+  exit 1
+fi

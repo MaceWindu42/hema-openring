@@ -6,6 +6,9 @@
 OPENRING_DIR=/opt/openring
 # shellcheck disable=SC2034
 OPENRING_STATE=/var/lib/openring
+# Notes that last until the computer is switched off (a RAM disk).
+# shellcheck disable=SC2034
+OPENRING_RUN=/run/openring
 OPENRING_PORT=3400
 
 # How this computer was started:
@@ -48,4 +51,28 @@ openring_boot_disk() {
 # Answers 0 when OpenRing replies on its port.
 openring_answers() {
   curl -fs -o /dev/null --max-time 5 "http://127.0.0.1:$OPENRING_PORT/api/device/me"
+}
+
+# Whole seconds since the computer started.
+openring_uptime() {
+  cut -d. -f1 /proc/uptime
+}
+
+# Docker's ID for an image, or nothing when Docker does not have it.
+openring_image_id() {
+  docker image inspect --format '{{.Id}}' "$1" 2>/dev/null
+}
+
+# Checks that an app image is complete, by starting a throwaway container
+# from it: the app's user must exist and the app must be there. Answers
+# 0 when it is, 1 when it is damaged, and 2 when Docker could not start
+# the check at all (which says nothing about the image).
+openring_check_image() {
+  docker run --rm --network none --entrypoint /bin/sh "$1" \
+    -c 'id node >/dev/null && test -f /app/server.js' >/dev/null 2>&1
+  case $? in
+    0) return 0 ;;
+    125) return 2 ;;
+    *) return 1 ;;
+  esac
 }

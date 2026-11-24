@@ -101,18 +101,25 @@ install_to() {
   uuid_efi=$(blkid -s UUID -o value "$efi")
 
   step "2 of 5: Copying the system (a few minutes)"
-  if [ "$mode" = copy ]; then
-    # Nothing may write to the data while it is copied.
-    systemctl stop openring.service docker.service docker.socket containerd.service 2>/dev/null || true
+  # Docker's data folder comes too, with the OpenRing app already in it, so
+  # the drive starts OpenRing straight away without loading anything. A
+  # fresh install takes no containers from the stick: Compose makes a new
+  # one on the drive (and on the stick, the next time it runs OpenRing).
+  if [ "$mode" = install ]; then
+    systemctl start docker.service >/dev/null 2>&1 \
+      && docker ps -aq | xargs -r docker rm -f >/dev/null 2>&1
   fi
+  # Nothing may write to the data while it is copied.
+  systemctl stop openring.service docker.service docker.socket containerd.service 2>/dev/null || true
   mkdir -p "$target"
   mount "$root" "$target"
   local excludes=(--exclude=/dev/ --exclude=/proc/ --exclude=/sys/ --exclude=/run/ --exclude=/tmp/
     --exclude=/mnt/ --exclude=/media/ --exclude=/boot/efi/ --exclude=/lost+found/
-    --exclude=/var/log/journal/ --exclude=/var/tmp/ --exclude=/etc/ssh/ssh_host_*)
+    --exclude=/var/log/journal/ --exclude=/var/tmp/ --exclude=/etc/ssh/ssh_host_*
+    --exclude=/var/lib/docker/engine-id)
   if [ "$mode" = install ]; then
-    excludes+=(--exclude=/opt/openring/data/ --exclude=/var/lib/docker/ --exclude=/var/lib/containerd/
-      --exclude=/var/lib/openring/)
+    excludes+=(--exclude=/opt/openring/data/ --exclude=/var/lib/docker/network/
+      --exclude=/var/lib/containerd/ --exclude=/var/lib/openring/)
   fi
   rsync -aHAX --one-file-system "${excludes[@]}" / "$target/"
   mkdir -p "$target"/{dev,proc,sys,run,tmp,mnt,media,boot/efi,var/tmp,var/log/journal,opt/openring/data}

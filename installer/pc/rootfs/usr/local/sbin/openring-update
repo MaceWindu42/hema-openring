@@ -39,22 +39,45 @@ switch_to() {
   say "Done. OpenRing is running $image. Your event data was kept."
 }
 
-load_file() {
-  file=$1
-  [ -r "$file" ] || fail "Cannot read $file"
-  say "Loading $(basename "$file") (this takes a minute or two)"
+load_once() {
+  say "Loading $(basename "$file"). This takes a few minutes, and up to 20 on a slow USB stick."
   loaded=$(docker load -i "$file" | sed -n 's/^Loaded image: //p' | tail -n 1)
   [ -n "$loaded" ] || fail "That file did not contain an OpenRing image."
   case $loaded in
     openring-server:*) ;;
     *) fail "That file holds $loaded, which is not an OpenRing server image." ;;
   esac
-  # Keep a copy, so a later "install on this computer's drive" has it too.
-  mkdir -p "$OPENRING_DIR/images" "$OPENRING_STATE/loaded"
-  if [ "$(dirname "$(readlink -f "$file")")" != "$OPENRING_DIR/images" ]; then
-    cp "$file" "$OPENRING_DIR/images/"
+}
+
+# Checks the loaded image with a throwaway container before switching to
+# it. A damaged one is removed and loaded once more.
+check_loaded() {
+  say "Checking it"
+  status=0
+  openring_check_image "$loaded" || status=$?
+  case $status in
+    0) return 0 ;;
+    2) say "Docker could not check it, so carrying on."; return 0 ;;
+  esac
+  docker rmi -f "$loaded" >/dev/null 2>&1 || true
+  docker image prune -f >/dev/null 2>&1 || true
+  return 1
+}
+
+load_file() {
+  file=$1
+  [ -r "$file" ] || fail "Cannot read $file"
+  load_once
+  if ! check_loaded; then
+    say "It did not load properly. Trying once more."
+    load_once
+    check_loaded || fail "The file did not load properly, so nothing was changed: OpenRing still runs $(openring_image). Copy the file onto the USB stick again and try again."
   fi
-  touch "$OPENRING_STATE/loaded/$(basename "$file")"
+  # Remembered as checked, so the next start does not check it again.
+  mkdir -p "$OPENRING_STATE"
+  openring_image_id "$loaded" > "$OPENRING_STATE/image-checked" || true
+  # No copy of the file is kept: "install" and "copy" on the stick's menu
+  # take Docker's data folder, with this image in it, to the drive.
   switch_to "$loaded"
 }
 

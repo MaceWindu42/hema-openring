@@ -1,0 +1,9 @@
+[Unit]
+Description=Clear Docker's rebuildable records when Docker will not start
+ConditionKernelCommandLine=!openring.mode=install
+ConditionKernelCommandLine=!openring.mode=copy
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/openring-docker-repair
+TimeoutStartSec=30min

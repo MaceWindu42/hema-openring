@@ -10,7 +10,7 @@ ConditionKernelCommandLine=!openring.mode=copy
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/openring-setup
-TimeoutStartSec=30min
+TimeoutStartSec=45min
 
 [Install]
 WantedBy=multi-user.target

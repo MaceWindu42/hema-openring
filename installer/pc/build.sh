@@ -7,6 +7,7 @@
 # root and privileged (it needs loop devices). Expects:
 #   /work                          the repository
 #   /work/installer/out/cache/openring-server-$OPENRING_VERSION-amd64.tar.gz
+#                                  (loaded into the stick's Docker data folder)
 #   /cache                         a Docker volume kept between builds
 #
 # Output: /work/installer/out/openring-server-$OPENRING_VERSION.img.xz
@@ -30,12 +31,14 @@ log() { printf '\n== %s\n' "$*"; }
 
 cleanup() {
   set +e
+  if [ -n "${dockerd_pid:-}" ]; then kill "$dockerd_pid"; wait "$dockerd_pid"; fi
   for dir in "$rootfs" "$mnt"; do
     for fs in sys/firmware/efi/efivars dev/pts dev proc sys run boot/efi; do
       mountpoint -q "$dir/$fs" 2>/dev/null && umount -l "$dir/$fs"
     done
   done
   mountpoint -q "$mnt" && umount -l "$mnt"
+  mountpoint -q "$rootfs" && umount -l "$rootfs"
   [ -n "${loop:-}" ] && losetup -d "$loop"
 }
 trap cleanup EXIT
@@ -93,9 +96,10 @@ chown -R root:root "$rootfs/opt/openring" "$rootfs/usr/local"
 chmod 755 "$rootfs"/usr/local/sbin/openring-*
 printf '%s\n' "$version" > "$rootfs/opt/openring/VERSION"
 printf 'OPENRING_IMAGE=openring-server:%s\n' "$version" > "$rootfs/opt/openring/.env"
+# The app image goes straight into Docker's data folder (below), so the
+# stick needs no copy of the file.
 mkdir -p "$rootfs/opt/openring/images" "$rootfs/opt/openring/data"
 rm -f "$rootfs"/opt/openring/images/*
-cp "$app_image_file" "$rootfs/opt/openring/images/"
 echo openring > "$rootfs/etc/hostname"
 cat > "$rootfs/etc/hosts" <<'EOF'
 127.0.0.1	localhost
@@ -117,6 +121,14 @@ passwd -l openring >/dev/null
 passwd -l root >/dev/null
 systemctl enable systemd-networkd systemd-resolved avahi-daemon ssh docker containerd \
   openring-setup openring openring-console.timer openring-installer >/dev/null
+# Changing the admin password: at least 8 characters (Debian's pam_unix
+# alone asks for 6, and its "obscure" checks only refuse the same password
+# again), with a plain explanation before the prompts and another when the
+# current password was not right, which otherwise only says "Authentication
+# token manipulation error". The texts are in /usr/local/lib/openring.
+sed -i -E 's|^password\s+\[success=1 default=ignore\]\s+pam_unix\.so obscure yescrypt$|password\toptional\t\t\tpam_echo.so file=/usr/local/lib/openring/password-help.txt\npassword\t[success=2 default=ignore]\tpam_unix.so obscure yescrypt minlen=8\npassword\toptional\t\t\tpam_echo.so file=/usr/local/lib/openring/password-not-changed.txt|' /etc/pam.d/common-password
+grep -q 'pam_unix.so obscure yescrypt minlen=8' /etc/pam.d/common-password
+grep -q 'password-not-changed.txt' /etc/pam.d/common-password
 # Offline first: nothing waits for the internet at start-up.
 systemctl mask systemd-networkd-wait-online.service apt-daily.timer apt-daily-upgrade.timer >/dev/null
 # The image carries no SSH keys and no machine identity: each copy makes its own.
@@ -130,6 +142,58 @@ apt-get clean
 rm -rf /var/lib/apt/lists/*
 EOF
 for fs in run sys proc dev/pts dev; do umount -l "$rootfs/$fs"; done
+
+# ---- The app, already in Docker ------------------------------------------------
+# Loading the app image on a slow USB stick took over ten minutes, so it is
+# loaded here instead, into the stick's own Docker data folder. This uses
+# the stick's own dockerd with the stick's own settings
+# (/etc/docker/daemon.json: overlay2 on ext4, as on the stick), so the
+# folder is laid out exactly as the stick's Docker expects. No network and
+# no firewall rules: it only loads an image.
+log "Putting the OpenRing app into the stick's Docker data folder"
+rm -rf "$rootfs/var/lib/docker"
+# docker load unpacks layers in a private copy of the mounts, which needs
+# the system's / to be a mount point of its own.
+mount --bind "$rootfs" "$rootfs"
+for fs in dev dev/pts proc; do mount --bind "/$fs" "$rootfs/$fs"; done
+mount --rbind /sys "$rootfs/sys"
+mount -t tmpfs tmpfs "$rootfs/run"
+build_sock=unix:///run/openring-build-docker.sock
+chroot "$rootfs" /usr/bin/dockerd --host "$build_sock" \
+  --bridge=none --iptables=false --ip6tables=false --ip-forward=false \
+  > "$build/dockerd.log" 2>&1 &
+dockerd_pid=$!
+build_docker() { chroot "$rootfs" /usr/bin/docker --host "$build_sock" "$@"; }
+for _ in $(seq 1 60); do build_docker version >/dev/null 2>&1 && break; sleep 1; done
+build_docker version --format 'Docker {{.Server.Version}} on the stick'
+driver=$(build_docker info --format '{{.Driver}} {{.DriverStatus}}')
+echo "Storage: $driver"
+case $driver in
+  "overlay2 "*) ;;
+  *) echo "The stick's Docker did not use overlay2: $driver" >&2; tail -n 20 "$build/dockerd.log" >&2; exit 1 ;;
+esac
+build_docker load < "$app_image_file"
+build_docker image inspect --format 'Loaded {{index .RepoTags 0}}, {{.Size}} bytes' "openring-server:$version"
+# The same check as openring_check_image in common.sh: a throwaway
+# container must find the app's user and the app. Its ID is kept, so the
+# stick does not check it again on its first start.
+build_docker run --rm --network none --entrypoint /bin/sh "openring-server:$version" \
+  -c 'id node && test -f /app/server.js'
+mkdir -p "$rootfs/var/lib/openring"
+build_docker image inspect --format '{{.Id}}' "openring-server:$version" > "$rootfs/var/lib/openring/image-checked"
+echo "The app image works: $(cat "$rootfs/var/lib/openring/image-checked")"
+kill "$dockerd_pid"
+wait "$dockerd_pid" || true
+dockerd_pid=
+for fs in run sys proc dev/pts dev; do umount -l "$rootfs/$fs"; done
+umount -l "$rootfs"
+# Things each server makes for itself: Docker's identity, its networks,
+# and the state of the containerd that dockerd started for this load (the
+# stick uses the system's own containerd).
+rm -rf "$rootfs/var/lib/docker/engine-id" "$rootfs/var/lib/docker/network" \
+  "$rootfs/var/lib/docker/containerd" "$rootfs/var/lib/docker/buildkit" \
+  "$rootfs/var/lib/docker/runtimes" "$rootfs/var/lib/docker/tmp"
+du -sh "$rootfs/var/lib/docker"
 
 # ---- The disk image ------------------------------------------------------------
 used_mb=$(du -sm "$rootfs" | cut -f1)
@@ -159,7 +223,11 @@ efi_uuid=$(blkid -s UUID -o value "${loop}p2")
 
 mount "${loop}p3" "$mnt"
 log "Copying the system into the image"
-(cd "$rootfs" && tar --numeric-owner --xattrs --acls -cf - .) | (cd "$mnt" && tar --numeric-owner --xattrs --acls -xf -)
+# Every extended attribute, not only tar's default user.* ones: Docker's
+# overlay2 layers need trusted.overlay.*, and some programs their
+# security.capability.
+(cd "$rootfs" && tar --numeric-owner --xattrs --xattrs-include='*' --acls -cf - .) \
+  | (cd "$mnt" && tar --numeric-owner --xattrs --xattrs-include='*' --acls -xf -)
 mkdir -p "$mnt/boot/efi"
 mount "${loop}p2" "$mnt/boot/efi"
 cat > "$mnt/etc/fstab" <<EOF

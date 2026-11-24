@@ -4,14 +4,32 @@
 #
 #  1. On the USB stick: let the system use the whole stick.
 #  2. The first time: make the admin password for this server.
-#  3. The first time, and after an update from a stick: load the OpenRing
-#     app image into Docker from /opt/openring/images.
+#  3. Check that Docker has the OpenRing app image named in .env. The image
+#     is built into the stick's Docker data folder, so normally there is
+#     nothing to do. Only if it is missing, load it from any file in
+#     /opt/openring/images.
+#
+# What it is doing is written to /run/openring/setup-step, which
+# openring-console shows on the screen.
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/openring/common.sh
 . /usr/local/lib/openring/common.sh
 
 mode=$(openring_mode)
-mkdir -p "$OPENRING_STATE" "$OPENRING_DIR/data"
+mkdir -p "$OPENRING_STATE" "$OPENRING_DIR/data" "$OPENRING_RUN"
+
+# step TEXT: say what is happening now, in the journal and on the screen.
+# The file holds the seconds since the computer started (which, unlike the
+# clock, never jumps), then the text.
+step() {
+  echo "$*"
+  printf '%s %s\n' "$(openring_uptime)" "$*" > "$OPENRING_RUN/setup-step.new"
+  mv "$OPENRING_RUN/setup-step.new" "$OPENRING_RUN/setup-step"
+}
+finished() { rm -f "$OPENRING_RUN/setup-step" "$OPENRING_RUN/setup-step.new"; }
+trap finished EXIT
+trap 'exit 1' INT TERM
+step "Checking"
 
 # 1. Grow the system to fill the stick. The image is written at its own
 # small size, so the rest of the stick is empty space until this runs.
@@ -20,7 +38,7 @@ if [ "$mode" = stick ]; then
   disk=$(openring_boot_disk || true)
   number=$(cat "/sys/class/block/$(basename "$root_part")/partition" 2>/dev/null || true)
   if [ -n "$disk" ] && [ -n "$number" ] && [ ! -e "$OPENRING_STATE/stick-grown" ]; then
-    echo "Making room for event data on the stick"
+    step "Making room for event data on the stick"
     # growpart moves the backup partition table to the real end of the stick.
     if growpart "$disk" "$number"; then
       resize2fs "$root_part" || true
@@ -33,30 +51,83 @@ fi
 # screen until it is changed. It must be changed the first time someone
 # signs in with it.
 if [ ! -e "$OPENRING_STATE/admin-password-made" ]; then
+  step "Making the admin password"
   password=$(tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' < /dev/urandom | head -c 12 | sed 's/\(....\)\(....\)\(....\)/\1-\2-\3/')
   echo "openring:$password" | chpasswd
   chage -d 0 openring
-  umask 077
-  printf '%s\n' "$password" > "$OPENRING_STATE/admin-password"
+  (umask 077 && printf '%s\n' "$password" > "$OPENRING_STATE/admin-password")
   touch "$OPENRING_STATE/admin-password-made"
 fi
 
-# 3. Load any app image that Docker does not have yet.
-for file in "$OPENRING_DIR"/images/*.tar.gz "$OPENRING_DIR"/images/*.tar; do
-  [ -e "$file" ] || continue
-  name=$(basename "$file")
-  if [ ! -e "$OPENRING_STATE/loaded/$name" ]; then
-    echo "Loading $name into Docker (the first start takes a minute or two)"
-    docker load -i "$file"
-    mkdir -p "$OPENRING_STATE/loaded"
-    touch "$OPENRING_STATE/loaded/$name"
-  fi
-done
+# 3. The app image. A new stick, and a drive installed from one, already
+# have it in Docker, checked when the stick was built. Each image is
+# checked once more on the server itself (a throwaway container must find
+# the app's user and the app), and its ID kept in image-checked. Only when
+# the image named in .env is missing or damaged is it loaded again, from a
+# file in /opt/openring/images (for example if Docker's data folder was
+# lost, or a load was cut short by switching off).
+image=$(openring_image)
+checked=$(cat "$OPENRING_STATE/image-checked" 2>/dev/null || true)
 
-# The image named in .env must be there. If it is not (a Docker data folder
-# was lost), load every bundled image again.
-if ! docker image inspect "$(openring_image)" >/dev/null 2>&1; then
+# problem TEXT: stop with a plain sentence for the screen.
+problem() {
+  echo "$*" >&2
+  printf '%s\n' "$*" > "$OPENRING_RUN/setup-problem"
+  exit 1
+}
+
+# check_image: 0 when the image is there and complete (and remembered as
+# checked), 1 when it is missing or damaged (and then removed).
+check_image() {
+  id=$(openring_image_id "$image" || true)
+  [ -n "$id" ] || return 1
+  [ "$id" = "$checked" ] && return 0
+  step "Checking the OpenRing app"
+  status=0
+  openring_check_image "$image" || status=$?
+  case $status in
+    0)
+      echo "$id" > "$OPENRING_STATE/image-checked"
+      checked=$id
+      return 0 ;;
+    2)
+      # Docker could not run the check. Carry on: if the app is really
+      # damaged, the screen says it keeps stopping.
+      echo "Could not check $image; starting it anyway"
+      return 0 ;;
+  esac
+  echo "$image is damaged: removing it"
+  docker rmi -f "$image" >/dev/null 2>&1 || true
+  docker image prune -f >/dev/null 2>&1 || true
+  return 1
+}
+
+# load_file FILE: load it, then check the image.
+load_file() {
+  step "Loading the OpenRing app into Docker from $(basename "$1")"
+  docker load -i "$1" || echo "Could not load $1"
+  # Loaded again, so checked again, even if the ID is the one checked before.
+  checked=""
+  check_image
+}
+
+rm -f "$OPENRING_RUN/setup-problem"
+if ! check_image; then
+  echo "Docker does not have a working $image"
+  ok=0
   for file in "$OPENRING_DIR"/images/*.tar.gz "$OPENRING_DIR"/images/*.tar; do
-    [ -e "$file" ] && docker load -i "$file"
+    [ -e "$file" ] || continue
+    # A second try, in case the first was spoiled by what an earlier,
+    # cut-short load left behind.
+    if load_file "$file" || load_file "$file"; then ok=1; break; fi
   done
+  if [ "$ok" = 0 ]; then
+    if [ "$mode" = stick ]; then
+      problem "The OpenRing app on this USB stick is missing or damaged."
+    else
+      problem "The OpenRing app on this computer's drive is missing or damaged."
+    fi
+  fi
 fi
+
+touch "$OPENRING_STATE/setup-done"
