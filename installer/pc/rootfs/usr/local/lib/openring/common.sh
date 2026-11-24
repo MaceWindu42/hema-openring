@@ -35,10 +35,11 @@ openring_version() {
   cat "$OPENRING_DIR/VERSION" 2>/dev/null || echo unknown
 }
 
-# The first IPv4 address on a wired or wireless network card, or nothing.
-openring_address() {
+# Every IPv4 address on the wired and wireless network cards (not
+# Docker's own), one per line, or nothing.
+openring_addresses() {
   ip -4 -o addr show scope global 2>/dev/null \
-    | awk '$2 !~ /^(docker|br-|veth)/ { sub(/\/.*/, "", $4); print $4; exit }'
+    | awk '$2 !~ /^(docker|br-|veth)/ { sub(/\/.*/, "", $4); print $4 }'
 }
 
 # The disk that holds the running system, for example /dev/sdb.

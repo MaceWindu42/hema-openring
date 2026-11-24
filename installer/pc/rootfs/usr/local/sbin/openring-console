@@ -1,6 +1,6 @@
 #!/bin/sh
 # Writes what this computer's own screen shows above the sign-in prompt:
-# what OpenRing is doing and the address to open. Runs every few seconds,
+# the address to open (always, at the top) and what OpenRing is doing. Runs every few seconds,
 # and only touches the screen when something has changed.
 #
 # What the screen says, most important first:
@@ -24,7 +24,7 @@ set -u
 stuck_after=1800
 
 mode=$(openring_mode)
-address=$(openring_address)
+addresses=$(openring_addresses)
 version=$(openring_version)
 now=$(openring_uptime)
 mkdir -p "$OPENRING_RUN"
@@ -108,14 +108,27 @@ restart_advice() {
   fi
 }
 
-no_address_line() {
-  if [ -z "$address" ]; then
-    echo "  This computer has no network address yet: plug in the network cable."
+# The server's address, at the top whatever the state, so it can be read
+# off the screen even while OpenRing is still starting (for example to put
+# it into a ring station). Every address the computer has, one per line.
+address_lines() {
+  local_name="(also http://openring.local:$OPENRING_PORT)"
+  if [ -z "$addresses" ]; then
+    echo "  Server address: none yet. Plug in the network cable.   $local_name"
+    return
   fi
+  label="Server address:"
+  for one in $addresses; do
+    echo "  $label http://$one:$OPENRING_PORT   $local_name"
+    label="           and:"
+    local_name=""
+  done
 }
 
 {
   echo "  HEMA OpenRing server, version $version (built on Debian)"
+  echo
+  address_lines
   echo
   case $state in
     disk)
@@ -136,7 +149,6 @@ no_address_line() {
         echo "  OpenRing has made no progress for 30 minutes."
       fi
       restart_advice
-      no_address_line
       ;;
     stopping)
       echo "  OpenRing keeps stopping."
@@ -168,20 +180,13 @@ no_address_line() {
       else
         echo "  $minutes minutes since the computer started."
       fi
-      no_address_line
       ;;
     running)
-      echo "  OpenRing is running."
-      echo "  Open http://openring.local:$OPENRING_PORT from a computer on the same network,"
-      if [ -n "$address" ]; then
-        echo "  or http://$address:$OPENRING_PORT"
-      else
-        echo "  or this computer's address. It has no network address yet: plug in the network cable."
-      fi
+      echo "  OpenRing is running. Open the server address above from a computer on the"
+      echo "  same network."
       ;;
     starting)
       echo "  OpenRing is starting."
-      no_address_line
       ;;
   esac
   echo
