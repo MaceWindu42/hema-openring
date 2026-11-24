@@ -3,7 +3,7 @@
 // The organiser's desk: everything needed to run the event from one page.
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APP_NAME } from "@/lib/app";
+import { APP_NAME, APP_VERSION } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
 import type { OverviewView } from "@/lib/overview-view";
 import { clockTime } from "@/lib/queue";
@@ -148,6 +148,10 @@ export function Desk({ initial }: { initial: DeskData }) {
           Download a backup copy
         </a>
       </section>
+
+      <footer className="text-base text-soft">
+        {APP_NAME} version {APP_VERSION}
+      </footer>
     </main>
   );
 }
