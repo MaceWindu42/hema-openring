@@ -1,0 +1,99 @@
+#!/bin/sh
+# Updates the OpenRing app on this server. The event data in
+# /opt/openring/data is never touched: only the app image changes.
+#
+#   sudo openring-update                 look on any USB stick plugged in
+#   sudo openring-update FILE            a file such as openring-server-0.2.0-amd64.tar.gz
+#   sudo openring-update URL             download that file first (needs internet)
+#   sudo openring-update --back          go back to the version used before the last update
+#
+# The update files are on each release page, next to the stick images.
+set -eu
+# shellcheck source=SCRIPTDIR/../lib/openring/common.sh
+. /usr/local/lib/openring/common.sh
+
+say() { printf '%s\n' "$*"; }
+fail() { say "$*" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] || fail "Run this with sudo: sudo openring-update"
+
+switch_to() {
+  image=$1
+  previous=$(openring_image)
+  if [ "$image" = "$previous" ]; then
+    say "OpenRing is already running $image."
+  else
+    say "Switching from $previous to $image"
+    sed -i "s|^OPENRING_IMAGE=.*|OPENRING_IMAGE=$image|" "$OPENRING_DIR/.env"
+    printf 'OPENRING_IMAGE=%s\n' "$previous" > "$OPENRING_DIR/.env.previous"
+  fi
+  # The app makes its own copy of the data file before it changes it.
+  docker compose --project-directory "$OPENRING_DIR" up -d --remove-orphans
+  say "Waiting for OpenRing to answer"
+  tries=0
+  until openring_answers; do
+    tries=$((tries + 1))
+    [ $tries -lt 60 ] || fail "OpenRing did not answer after five minutes. To go back: sudo openring-update --back"
+    sleep 5
+  done
+  say "Done. OpenRing is running $image. Your event data was kept."
+}
+
+load_file() {
+  file=$1
+  [ -r "$file" ] || fail "Cannot read $file"
+  say "Loading $(basename "$file") (this takes a minute or two)"
+  loaded=$(docker load -i "$file" | sed -n 's/^Loaded image: //p' | tail -n 1)
+  [ -n "$loaded" ] || fail "That file did not contain an OpenRing image."
+  case $loaded in
+    openring-server:*) ;;
+    *) fail "That file holds $loaded, which is not an OpenRing server image." ;;
+  esac
+  # Keep a copy, so a later "install on this computer's drive" has it too.
+  mkdir -p "$OPENRING_DIR/images" "$OPENRING_STATE/loaded"
+  if [ "$(dirname "$(readlink -f "$file")")" != "$OPENRING_DIR/images" ]; then
+    cp "$file" "$OPENRING_DIR/images/"
+  fi
+  touch "$OPENRING_STATE/loaded/$(basename "$file")"
+  switch_to "$loaded"
+}
+
+from_usb() {
+  mountpoint=/mnt/openring-update
+  mkdir -p "$mountpoint"
+  boot_disk=$(openring_boot_disk || true)
+  for part in $(lsblk -lnpo NAME,TYPE | awk '$2 == "part" { print $1 }'); do
+    case $part in "$boot_disk"*) continue ;; esac
+    if mount -o ro "$part" "$mountpoint" 2>/dev/null; then
+      newest=$(find "$mountpoint" -maxdepth 2 -name 'openring-server-*-amd64.tar*' 2>/dev/null | sort -V | tail -n 1)
+      if [ -n "$newest" ]; then
+        say "Found $(basename "$newest") on $part"
+        copy=/var/tmp/$(basename "$newest")
+        cp "$newest" "$copy"
+        umount "$mountpoint"
+        load_file "$copy"
+        rm -f "$copy"
+        return 0
+      fi
+      umount "$mountpoint"
+    fi
+  done
+  fail "No update file found. Put openring-server-VERSION-amd64.tar.gz on a USB stick, plug it in and try again."
+}
+
+case ${1:-} in
+  "") from_usb ;;
+  --back)
+    [ -e "$OPENRING_DIR/.env.previous" ] || fail "There is no earlier version to go back to."
+    switch_to "$(sed -n 's/^OPENRING_IMAGE=//p' "$OPENRING_DIR/.env.previous")"
+    ;;
+  http://*|https://*)
+    copy=/var/tmp/$(basename "$1")
+    say "Downloading $1"
+    curl -fL --retry 3 -o "$copy" "$1" || fail "The download did not work. Check the internet connection."
+    load_file "$copy"
+    rm -f "$copy"
+    ;;
+  -h|--help) sed -n '2,11p' "$0" ;;
+  *) load_file "$1" ;;
+esac

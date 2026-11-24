@@ -1,0 +1,12 @@
+# OpenRing on this server. The image name is in .env next to this file;
+# openring-update changes it. The event data lives in /opt/openring/data
+# and is never touched by an update.
+services:
+  openring:
+    image: ${OPENRING_IMAGE}
+    container_name: openring
+    ports:
+      - "3400:3400"
+    volumes:
+      - /opt/openring/data:/data
+    restart: unless-stopped

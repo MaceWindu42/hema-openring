@@ -1,0 +1,206 @@
+#!/bin/bash
+# Puts OpenRing on this computer's own drive. Started from the USB stick's
+# boot menu, with one of these choices:
+#
+#   install  a fresh server: the system only, with no event data
+#   copy     everything on the stick, event data and updates included
+#
+# Choosing the menu entry is the confirmation. Leaving the menu alone never
+# starts this. Everything on the chosen drive is erased.
+#
+# The whole script is read before it runs (see main at the end), because
+# the person is told to pull the stick out at the end, which takes the
+# script's own file away.
+set -u
+# shellcheck source=SCRIPTDIR/../lib/openring/common.sh
+. /usr/local/lib/openring/common.sh
+
+target=/mnt/openring-target
+tty_line() { printf '%s\n' "$*"; }
+title() {
+  clear
+  tty_line ""
+  tty_line "  HEMA OpenRing server installer (built on Debian), version $(openring_version)"
+  tty_line ""
+}
+
+# Waits for Enter, or for the given number of seconds. Uses only shell
+# built-ins, so it still works after the stick is pulled out.
+wait_enter() { read -r -t "${1:-86400}" _ || true; }
+
+restart_now() {
+  echo 1 > /proc/sys/kernel/sysrq 2>/dev/null || true
+  sync
+  echo b > /proc/sysrq-trigger
+}
+
+stop_with() {
+  title
+  for line in "$@"; do tty_line "  $line"; done
+  tty_line ""
+  tty_line "  Press Enter to restart. Nothing on this computer has been changed."
+  wait_enter
+  systemctl reboot
+  sleep 600
+}
+
+# The drive to install on: the first one inside the computer that is not
+# the stick we started from, not a USB device, and at least 16 GB.
+pick_drive() {
+  local boot name type rm tran size
+  boot=$(openring_boot_disk || true)
+  lsblk -dnpb -o NAME,TYPE,RM,TRAN,SIZE | while read -r name type rm tran size; do
+    # TRAN is empty for some drives, which shifts the columns.
+    if [ -z "$size" ]; then size=$tran; tran=""; fi
+    [ "$type" = disk ] || continue
+    [ "$name" = "$boot" ] && continue
+    [ "$rm" = 1 ] && continue
+    [ "$tran" = usb ] && continue
+    case $name in /dev/loop*|/dev/zram*|/dev/sr*|/dev/ram*) continue ;; esac
+    [ "$size" -ge 16000000000 ] 2>/dev/null || continue
+    echo "$name"
+    break
+  done
+}
+
+part_path() {
+  case $1 in
+    *[0-9]) echo "${1}p$2" ;;
+    *) echo "$1$2" ;;
+  esac
+}
+
+describe_drive() {
+  local model size
+  model=$(lsblk -dn -o MODEL "$1" | sed 's/ *$//')
+  size=$(lsblk -dn -o SIZE "$1" | tr -d ' ')
+  echo "${model:-a drive} ($size, $1)"
+}
+
+step() { tty_line ""; tty_line "  $*"; }
+
+install_to() {
+  local drive=$1 mode=$2 efi root uuid_root uuid_efi
+  efi=$(part_path "$drive" 2)
+  root=$(part_path "$drive" 3)
+
+  step "1 of 5: Preparing the drive"
+  umount -R "$target" 2>/dev/null || true
+  wipefs -a "$drive" >/dev/null 2>&1
+  sgdisk --zap-all "$drive" >/dev/null
+  sgdisk -n 1:1M:+1M -t 1:EF02 -c 1:bios \
+    -n 2:0:+512M -t 2:EF00 -c 2:efi \
+    -n 3:0:0 -t 3:8300 -c 3:openring \
+    "$drive" >/dev/null
+  partprobe "$drive" 2>/dev/null || true
+  udevadm settle
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -b "$root" ] && break; sleep 1; done
+  mkfs.vfat -F 32 -n OPENRINGEFI "$efi" >/dev/null
+  mkfs.ext4 -q -F -L openring-root "$root"
+  uuid_root=$(blkid -s UUID -o value "$root")
+  uuid_efi=$(blkid -s UUID -o value "$efi")
+
+  step "2 of 5: Copying the system (a few minutes)"
+  if [ "$mode" = copy ]; then
+    # Nothing may write to the data while it is copied.
+    systemctl stop openring.service docker.service docker.socket containerd.service 2>/dev/null || true
+  fi
+  mkdir -p "$target"
+  mount "$root" "$target"
+  local excludes=(--exclude=/dev/ --exclude=/proc/ --exclude=/sys/ --exclude=/run/ --exclude=/tmp/
+    --exclude=/mnt/ --exclude=/media/ --exclude=/boot/efi/ --exclude=/lost+found/
+    --exclude=/var/log/journal/ --exclude=/var/tmp/ --exclude=/etc/ssh/ssh_host_*)
+  if [ "$mode" = install ]; then
+    excludes+=(--exclude=/opt/openring/data/ --exclude=/var/lib/docker/ --exclude=/var/lib/containerd/
+      --exclude=/var/lib/openring/)
+  fi
+  rsync -aHAX --one-file-system "${excludes[@]}" / "$target/"
+  mkdir -p "$target"/{dev,proc,sys,run,tmp,mnt,media,boot/efi,var/tmp,var/log/journal,opt/openring/data}
+  chmod 1777 "$target/tmp" "$target/var/tmp"
+
+  step "3 of 5: Setting it up for this computer"
+  cat > "$target/etc/fstab" <<EOF
+# The OpenRing server's drive. Written by the OpenRing installer.
+UUID=$uuid_root  /          ext4  errors=remount-ro,noatime  0  1
+UUID=$uuid_efi   /boot/efi  vfat  umask=0077                 0  2
+EOF
+  # A new identity for this computer, so it is not a twin of the stick.
+  : > "$target/etc/machine-id"
+  rm -f "$target/var/lib/dbus/machine-id"
+  if [ "$mode" = install ]; then
+    passwd -R "$target" -l openring >/dev/null
+  fi
+
+  step "4 of 5: Making the drive start by itself"
+  mount "$efi" "$target/boot/efi"
+  for fs in dev proc sys run; do mount --rbind "/$fs" "$target/$fs"; done
+  if [ -d /sys/firmware/efi/efivars ]; then
+    mount -t efivarfs efivarfs "$target/sys/firmware/efi/efivars" 2>/dev/null || true
+    chroot "$target" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=debian >/dev/null 2>&1
+  fi
+  # Also the fallback path that every UEFI computer looks for, and the
+  # older BIOS way, so the drive starts in any computer.
+  chroot "$target" grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable --no-nvram >/dev/null 2>&1
+  chroot "$target" grub-install --target=i386-pc "$drive" >/dev/null 2>&1 || true
+  # Debian's usual start menu instead of the stick's three choices.
+  rm -f "$target/etc/grub.d/05_openring_stick"
+  chmod +x "$target/etc/grub.d/10_linux" "$target/etc/grub.d/30_uefi-firmware" 2>/dev/null || true
+  chroot "$target" update-grub >/dev/null 2>&1
+
+  step "5 of 5: Finishing"
+  sync
+  umount -R "$target"
+  sync
+}
+
+main() {
+  local mode drive boot_disk_name
+  mode=$(openring_mode)
+  title
+  drive=$(pick_drive)
+  if [ -z "$drive" ]; then
+    stop_with "This computer has no drive to install OpenRing on." \
+      "" \
+      "You can still run OpenRing from this USB stick: restart, and choose" \
+      "\"Run OpenRing from this USB stick\" (or wait, it starts by itself)."
+  fi
+
+  if [ "$mode" = copy ]; then
+    tty_line "  Copying everything on this USB stick, event data included, to:"
+  else
+    tty_line "  Installing a fresh OpenRing server on:"
+  fi
+  tty_line ""
+  tty_line "      $(describe_drive "$drive")"
+  tty_line ""
+  tty_line "  EVERYTHING ON THAT DRIVE WILL BE ERASED."
+  tty_line ""
+  tty_line "  To stop, switch the computer off now. Starting in 20 seconds."
+  for left in 20 15 10 5; do
+    printf '\r  %2s ' "$left"
+    sleep 5
+  done
+  printf '\r      \n'
+
+  if ! install_to "$drive" "$mode"; then
+    stop_with "Something went wrong while installing. The drive may now be empty." \
+      "Try again, or run OpenRing from this USB stick instead."
+  fi
+
+  boot_disk_name=$(basename "$(openring_boot_disk)")
+  title
+  tty_line "  OpenRing is installed on this computer's drive."
+  tty_line ""
+  tty_line "  Take the USB stick out now. The computer restarts by itself when you do."
+  tty_line "  It will then start OpenRing from its own drive."
+  # From here on, only shell built-ins: the stick is about to disappear.
+  for _ in $(seq 1 120); do
+    [ -e "/sys/block/$boot_disk_name" ] || restart_now
+    wait_enter 1
+  done
+  # Two minutes without the stick being pulled out: restart anyway. On most
+  # computers the drive now comes first.
+  restart_now
+}
+
+main "$@"

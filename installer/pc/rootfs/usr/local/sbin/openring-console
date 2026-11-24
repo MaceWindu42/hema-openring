@@ -1,0 +1,60 @@
+#!/bin/sh
+# Writes what this computer's own screen shows above the sign-in prompt:
+# whether OpenRing is running and the address to open. Runs every few
+# seconds, and only touches the screen when something has changed.
+set -u
+# shellcheck source=SCRIPTDIR/../lib/openring/common.sh
+. /usr/local/lib/openring/common.sh
+
+mode=$(openring_mode)
+address=$(openring_address)
+version=$(openring_version)
+new=$(mktemp)
+
+{
+  # \e[H\e[2J clears the screen first (agetty turns \e into the escape
+  # character), so each update replaces the last instead of piling up.
+  printf '%s\n' '\e[H\e[2J'
+  echo "  HEMA OpenRing server, version $version (built on Debian)"
+  echo
+  if openring_answers; then
+    echo "  OpenRing is running."
+    echo "  Open http://openring.local:$OPENRING_PORT from a computer on the same network,"
+    if [ -n "$address" ]; then
+      echo "  or http://$address:$OPENRING_PORT"
+    else
+      echo "  or this computer's address. It has no network address yet: plug in the network cable."
+    fi
+  else
+    echo "  OpenRing is starting. This can take a few minutes the first time."
+    echo "  If this message stays for more than ten minutes, restart the computer."
+    if [ -z "$address" ]; then
+      echo "  This computer has no network address yet: plug in the network cable."
+    fi
+  fi
+  echo
+  echo "  To switch off: press the power button once and wait until the computer is off."
+  echo
+  if [ "$mode" = stick ]; then
+    echo "  Running from the USB stick. Never pull the stick out while the server is on."
+    echo
+  fi
+  if [ -e "$OPENRING_STATE/admin-password" ]; then
+    if chage -l openring 2>/dev/null | grep -q 'must be changed'; then
+      echo "  To look after this server, sign in as: openring"
+      echo "  First-time password: $(cat "$OPENRING_STATE/admin-password")"
+      echo "  You will be asked to choose a new password. Write it down and keep it with the kit."
+      echo
+    else
+      # The password has been changed, so stop showing the old one.
+      rm -f "$OPENRING_STATE/admin-password"
+    fi
+  fi
+} > "$new"
+
+if ! cmp -s "$new" /etc/issue; then
+  cat "$new" > /etc/issue
+  # Ask the sign-in prompt to show the new text.
+  agetty --reload 2>/dev/null || true
+fi
+rm -f "$new"

@@ -1,0 +1,30 @@
+#!/bin/sh
+# Tests the PC server stick image in virtual PCs. From the repository folder:
+#
+#   sh installer/pc/test/run-vm-tests.sh                 every test
+#   sh installer/pc/test/run-vm-tests.sh stick install   only these
+#
+# Uses KVM when Docker offers it, which is much faster; otherwise QEMU's
+# own emulation, which works but is slow. OpenRing inside the virtual PC is
+# also reachable from this computer at http://localhost:18401 while a test
+# runs. The virtual disks are deleted at the end.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../../.." && pwd)
+export MSYS_NO_PATHCONV=1
+if pwd -W >/dev/null 2>&1; then repo_for_docker=$(cd "$repo" && pwd -W); else repo_for_docker=$repo; fi
+tests=${*:-stick install copy nodisk bios secureboot}
+
+kvm=""
+if docker run --rm --device /dev/kvm debian:trixie test -w /dev/kvm >/dev/null 2>&1; then
+  kvm="--device /dev/kvm"
+fi
+
+docker build -q -t openring-qemu-test "$repo_for_docker/installer/pc/test" >/dev/null
+status=0
+# shellcheck disable=SC2086 # $kvm and $tests are lists of words
+docker run --rm --name openring-qemu-test $kvm -p 127.0.0.1:18401:18400 \
+  -v "$repo_for_docker:/work" -v openring-vm:/vm \
+  openring-qemu-test bash /work/installer/pc/test/vm-test.sh $tests || status=$?
+docker volume rm openring-vm >/dev/null
+exit "$status"

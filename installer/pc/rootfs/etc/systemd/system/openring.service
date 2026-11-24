@@ -1,0 +1,19 @@
+# Starts OpenRing when the computer starts. Docker also restarts the app by
+# itself if it ever stops (restart: unless-stopped in compose.yaml).
+[Unit]
+Description=HEMA OpenRing
+After=docker.service openring-setup.service network.target
+Requires=docker.service openring-setup.service
+ConditionKernelCommandLine=!openring.mode=install
+ConditionKernelCommandLine=!openring.mode=copy
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/openring
+ExecStart=/usr/bin/docker compose --project-directory /opt/openring up -d --remove-orphans
+ExecStop=/usr/bin/docker compose --project-directory /opt/openring stop
+TimeoutStartSec=10min
+
+[Install]
+WantedBy=multi-user.target

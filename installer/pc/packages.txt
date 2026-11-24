@@ -1,0 +1,17 @@
+# Everything on the PC server, installed from Debian and Docker's own
+# repositories when the image is built. Nothing is downloaded later.
+# The system
+systemd-sysv udev dbus kmod init-system-helpers
+linux-image-amd64 initramfs-tools zstd
+intel-microcode amd64-microcode
+firmware-linux-free firmware-realtek firmware-misc-nonfree firmware-bnx2
+# Starting on UEFI (with Secure Boot) and BIOS computers
+grub-efi-amd64-signed shim-signed grub-efi-amd64-bin grub-pc-bin grub2-common efibootmgr
+# Network: wired cards ask for an address; the name openring.local
+systemd-resolved systemd-timesyncd iproute2 iputils-ping avahi-daemon libnss-mdns
+# Looking after it
+sudo openssh-server curl ca-certificates less nano procps kbd console-setup
+# Growing the stick, installing to a drive
+cloud-guest-utils gdisk fdisk parted e2fsprogs dosfstools rsync util-linux xz-utils gzip
+# Docker, from Docker's repository
+docker-ce docker-ce-cli containerd.io docker-compose-plugin

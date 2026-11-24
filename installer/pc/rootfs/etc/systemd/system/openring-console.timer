@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep the OpenRing address on this computer's screen up to date
+
+[Timer]
+OnBootSec=5s
+OnUnitActiveSec=10s
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

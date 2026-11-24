@@ -1,0 +1,29 @@
+#!/bin/sh
+# The start menu of the HEMA OpenRing USB stick, written into
+# /boot/grub/grub.cfg by update-grub. The installer removes this file from
+# a computer's drive, where Debian's usual menu is used instead.
+set -e
+root_uuid=${GRUB_DEVICE_UUID:?}
+
+entry() {
+  cat <<EOF
+menuentry "$1" {
+  insmod part_gpt
+  insmod ext2
+  search --no-floppy --fs-uuid --set=root $root_uuid
+  echo "Starting. This takes a minute."
+  linux /vmlinuz root=UUID=$root_uuid ro quiet $2
+  initrd /initrd.img
+}
+EOF
+}
+
+cat <<EOF
+# HEMA OpenRing server @VERSION@ (built on Debian): the USB stick's menu.
+set default=0
+set timeout=15
+set timeout_style=menu
+EOF
+entry "Run OpenRing from this USB stick (nothing on this computer is changed)" "openring.mode=stick"
+entry "Install the OpenRing server on this computer's drive (erases it)" "openring.mode=install systemd.mask=getty@tty1.service"
+entry "Copy everything on this stick to this computer's drive (erases it)" "openring.mode=copy systemd.mask=getty@tty1.service"

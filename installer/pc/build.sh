@@ -1,0 +1,209 @@
+#!/bin/bash
+# Builds the PC server stick image: a complete Debian 13 (trixie) amd64
+# system with Docker and OpenRing, as a raw disk image that balenaEtcher or
+# Raspberry Pi Imager writes to a USB stick.
+#
+# Run by installer/build.sh inside the openring-pc-builder container, as
+# root and privileged (it needs loop devices). Expects:
+#   /work                          the repository
+#   /work/installer/out/cache/openring-server-$OPENRING_VERSION-amd64.tar.gz
+#   /cache                         a Docker volume kept between builds
+#
+# Output: /work/installer/out/openring-server-$OPENRING_VERSION.img.xz
+#         and a .sha256 file next to it.
+set -euo pipefail
+
+version=${OPENRING_VERSION:?set OPENRING_VERSION}
+out=/work/installer/out
+app_image_file=$out/cache/openring-server-$version-amd64.tar.gz
+here=/work/installer/pc
+build=/cache/build
+rootfs=$build/rootfs
+disk=$build/openring-server-$version.img
+mnt=$build/mnt
+suite=trixie
+started=$(date +%s)
+
+log() { printf '\n== %s\n' "$*"; }
+
+[ -s "$app_image_file" ] || { echo "Missing $app_image_file (run installer/build.sh pc)" >&2; exit 1; }
+
+cleanup() {
+  set +e
+  for dir in "$rootfs" "$mnt"; do
+    for fs in sys/firmware/efi/efivars dev/pts dev proc sys run boot/efi; do
+      mountpoint -q "$dir/$fs" 2>/dev/null && umount -l "$dir/$fs"
+    done
+  done
+  mountpoint -q "$mnt" && umount -l "$mnt"
+  [ -n "${loop:-}" ] && losetup -d "$loop"
+}
+trap cleanup EXIT
+
+# OPENRING_REUSE_SYSTEM=1 keeps the Debian system from the last build and
+# only redoes the OpenRing files and the disk image. For working on the
+# scripts; release builds always start fresh.
+if [ "${OPENRING_REUSE_SYSTEM:-0}" = 1 ] && [ -x "$rootfs/usr/bin/dockerd" ]; then
+  reuse=1
+  rm -f "$disk"
+else
+  reuse=0
+  rm -rf "$build"
+fi
+mkdir -p "$build" "$mnt" /cache/apt-archives
+
+# ---- Docker's own Debian repository, checked against its published key ----
+log "Fetching Docker's repository key"
+docker_key=$build/docker.gpg
+curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor > "$docker_key"
+# Docker's release key, as published at docs.docker.com/engine/install/debian
+expected=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+actual=$(gpg --show-keys --with-colons "$docker_key" | awk -F: '$1 == "fpr" { print $10; exit }')
+[ "$actual" = "$expected" ] || { echo "Docker key fingerprint mismatch: $actual" >&2; exit 1; }
+# apt reads the key from the same path outside and inside the new system.
+install -D -m 644 "$docker_key" /etc/apt/keyrings/docker.gpg
+
+# ---- The system --------------------------------------------------------------
+packages=$(grep -v '^#' "$here/packages.txt" | tr -s ' \n' ',' | sed 's/^,//; s/,$//')
+if [ "$reuse" = 0 ]; then
+log "Building the Debian $suite system (packages are checked against the Debian archive keys)"
+mmdebstrap --variant=minbase --arch=amd64 \
+  --components="main contrib non-free-firmware" \
+  --include="$packages" \
+  --setup-hook="mkdir -p \"\$1/etc/apt/keyrings\" && cp $docker_key \"\$1/etc/apt/keyrings/docker.gpg\"" \
+  --setup-hook="mkdir -p \"\$1/var/cache/apt/archives\" && cp -a /cache/apt-archives/. \"\$1/var/cache/apt/archives/\" 2>/dev/null || true" \
+  --customize-hook="cp -a \"\$1/var/cache/apt/archives/.\" /cache/apt-archives/ 2>/dev/null || true" \
+  --aptopt='APT::Keep-Downloaded-Packages "true"' \
+  --dpkgopt='path-exclude=/usr/share/doc/*' --dpkgopt='path-include=/usr/share/doc/*/copyright' \
+  --dpkgopt='path-exclude=/usr/share/man/*' --dpkgopt='path-exclude=/usr/share/locale/*' \
+  "$suite" "$rootfs" \
+  "deb http://deb.debian.org/debian $suite main contrib non-free-firmware" \
+  "deb http://deb.debian.org/debian $suite-updates main contrib non-free-firmware" \
+  "deb http://security.debian.org/debian-security $suite-security main contrib non-free-firmware" \
+  "deb [signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian $suite stable"
+fi
+
+log "Adding the OpenRing files"
+cp -a "$here/rootfs/." "$rootfs/"
+# Files checked out on Windows arrive with every permission set, so set
+# them properly: folders and scripts 755, everything else 644, all root's.
+(cd "$here/rootfs" && find . -type d) | while read -r dir; do chmod 755 "$rootfs/$dir"; done
+(cd "$here/rootfs" && find . -type f) | while read -r file; do chmod 644 "$rootfs/$file"; done
+chown -R root:root "$rootfs/opt/openring" "$rootfs/usr/local"
+chmod 755 "$rootfs"/usr/local/sbin/openring-*
+printf '%s\n' "$version" > "$rootfs/opt/openring/VERSION"
+printf 'OPENRING_IMAGE=openring-server:%s\n' "$version" > "$rootfs/opt/openring/.env"
+mkdir -p "$rootfs/opt/openring/images" "$rootfs/opt/openring/data"
+rm -f "$rootfs"/opt/openring/images/*
+cp "$app_image_file" "$rootfs/opt/openring/images/"
+echo openring > "$rootfs/etc/hostname"
+cat > "$rootfs/etc/hosts" <<'EOF'
+127.0.0.1	localhost
+127.0.1.1	openring
+::1		localhost ip6-localhost ip6-loopback
+EOF
+echo 'LANG=C.UTF-8' > "$rootfs/etc/default/locale"
+ln -sf /usr/share/zoneinfo/Etc/UTC "$rootfs/etc/localtime"
+echo Etc/UTC > "$rootfs/etc/timezone"
+cat > "$rootfs/etc/os-release.openring" <<EOF
+HEMA OpenRing server $version (built on Debian $suite)
+EOF
+
+log "Setting up the system"
+for fs in dev dev/pts proc sys run; do mkdir -p "$rootfs/$fs"; mount --bind "/$fs" "$rootfs/$fs"; done
+chroot "$rootfs" /bin/bash -euo pipefail <<'EOF'
+id openring >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --groups sudo,docker --comment "OpenRing admin" openring
+passwd -l openring >/dev/null
+passwd -l root >/dev/null
+systemctl enable systemd-networkd systemd-resolved avahi-daemon ssh docker containerd \
+  openring-setup openring openring-console.timer openring-installer >/dev/null
+# Offline first: nothing waits for the internet at start-up.
+systemctl mask systemd-networkd-wait-online.service apt-daily.timer apt-daily-upgrade.timer >/dev/null
+# The image carries no SSH keys and no machine identity: each copy makes its own.
+rm -f /etc/ssh/ssh_host_*
+: > /etc/machine-id
+rm -f /var/lib/dbus/machine-id
+# Debian's resolver link, so names work when there is internet.
+ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+update-initramfs -u -k all >/dev/null
+apt-get clean
+rm -rf /var/lib/apt/lists/*
+EOF
+for fs in run sys proc dev/pts dev; do umount -l "$rootfs/$fs"; done
+
+# ---- The disk image ------------------------------------------------------------
+used_mb=$(du -sm "$rootfs" | cut -f1)
+root_mb=$(( used_mb + used_mb / 5 + 600 ))
+total_mb=$(( root_mb + 1 + 512 + 2 ))
+log "Making a ${total_mb} MB disk image (the system uses ${used_mb} MB)"
+truncate -s "${total_mb}M" "$disk"
+# sfdisk, not sgdisk: sgdisk calls sync() for the whole machine, which can
+# hang inside Docker Desktop.
+sfdisk --quiet "$disk" <<'EOF'
+label: gpt
+start=1MiB, size=1MiB, type=21686148-6449-6E6F-744E-656564454649, name=bios
+size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=efi
+type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=openring
+EOF
+
+loop=$(losetup --find --show --partscan "$disk")
+# In a container the partition device files do not appear by themselves.
+for part in /sys/block/"$(basename "$loop")"/"$(basename "$loop")"p*; do
+  name=$(basename "$part")
+  [ -b "/dev/$name" ] || mknod "/dev/$name" b "$(cut -d: -f1 "$part/dev")" "$(cut -d: -f2 "$part/dev")"
+done
+mkfs.vfat -F 32 -n OPENRINGEFI "${loop}p2" >/dev/null
+root_uuid=$(cat /proc/sys/kernel/random/uuid)
+mkfs.ext4 -q -F -L openring-root -U "$root_uuid" "${loop}p3"
+efi_uuid=$(blkid -s UUID -o value "${loop}p2")
+
+mount "${loop}p3" "$mnt"
+log "Copying the system into the image"
+(cd "$rootfs" && tar --numeric-owner --xattrs --acls -cf - .) | (cd "$mnt" && tar --numeric-owner --xattrs --acls -xf -)
+mkdir -p "$mnt/boot/efi"
+mount "${loop}p2" "$mnt/boot/efi"
+cat > "$mnt/etc/fstab" <<EOF
+# The OpenRing USB stick.
+UUID=$root_uuid  /          ext4  errors=remount-ro,noatime  0  1
+UUID=$efi_uuid   /boot/efi  vfat  umask=0077,nofail          0  2
+EOF
+
+log "Making the stick start on UEFI and older BIOS computers"
+for fs in dev dev/pts proc sys run; do mkdir -p "$mnt/$fs"; mount --bind "/$fs" "$mnt/$fs"; done
+chroot "$mnt" grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable --no-nvram
+chroot "$mnt" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=debian --no-nvram
+chroot "$mnt" grub-install --target=i386-pc --boot-directory=/boot "$loop"
+
+# The stick's own menu, made by update-grub from /etc/grub.d/05_openring_stick
+# so that a later kernel update keeps it. "Run from the stick" is first and
+# is chosen by itself after the countdown, because it changes nothing on
+# the computer. The installer puts Debian's usual menu back on a drive.
+sed "s/@VERSION@/$version/" "$here/grub-stick-menu" > "$mnt/etc/grub.d/05_openring_stick"
+chmod 755 "$mnt/etc/grub.d/05_openring_stick"
+chmod -x "$mnt/etc/grub.d/10_linux" "$mnt/etc/grub.d/30_uefi-firmware" 2>/dev/null || true
+chroot "$mnt" update-grub
+grep -c menuentry "$mnt/boot/grub/grub.cfg"
+# The UEFI loaders read a small file that points at the menu above.
+for dir in "$mnt/boot/efi/EFI/BOOT" "$mnt/boot/efi/EFI/debian"; do
+  cat > "$dir/grub.cfg" <<EOF
+search --no-floppy --fs-uuid --set=root $root_uuid
+set prefix=(\$root)/boot/grub
+configfile \$prefix/grub.cfg
+EOF
+done
+ls -R "$mnt/boot/efi"
+
+for fs in run sys proc dev/pts dev boot/efi; do umount -l "$mnt/$fs"; done
+umount "$mnt"
+e2fsck -fy "${loop}p3" >/dev/null || true
+losetup -d "$loop"
+loop=
+
+log "Compressing"
+name=openring-server-$version.img.xz
+xz -T0 -6 -c "$disk" > "$out/$name.partial"
+mv "$out/$name.partial" "$out/$name"
+(cd "$out" && sha256sum "$name" > "$name.sha256")
+rm -f "$disk"
+ls -l "$out/$name"
+log "Finished in $(( ($(date +%s) - started) / 60 )) minutes"

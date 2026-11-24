@@ -1,0 +1,16 @@
+[Unit]
+Description=Prepare OpenRing (first start, stick space, app image)
+After=docker.service local-fs.target
+Requires=docker.service
+Before=openring.service
+ConditionKernelCommandLine=!openring.mode=install
+ConditionKernelCommandLine=!openring.mode=copy
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/openring-setup
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target

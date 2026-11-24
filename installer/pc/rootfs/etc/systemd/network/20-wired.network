@@ -1,0 +1,10 @@
+# Every wired network card asks the router for an address. With no router
+# (a laptop plugged straight in), it picks a 169.254 address by itself, and
+# openring.local still works.
+[Match]
+Name=en* eth*
+
+[Network]
+DHCP=yes
+LinkLocalAddressing=yes
+MulticastDNS=no

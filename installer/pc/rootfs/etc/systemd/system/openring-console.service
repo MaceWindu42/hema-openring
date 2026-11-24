@@ -1,0 +1,8 @@
+[Unit]
+Description=Show the OpenRing address on this computer's screen
+ConditionKernelCommandLine=!openring.mode=install
+ConditionKernelCommandLine=!openring.mode=copy
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/openring-console
