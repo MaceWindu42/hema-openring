@@ -1,40 +1,194 @@
 #!/bin/sh
 # Writes what this computer's own screen shows above the sign-in prompt:
-# whether OpenRing is running and the address to open. Runs every few
-# seconds, and only touches the screen when something has changed.
+# what OpenRing is doing and the address to open. Runs every few seconds,
+# and only touches the screen when something has changed.
+#
+# What the screen says, most important first:
+#   the stick (or drive) has a problem   the system cannot write, or the
+#                                        kernel logged disk errors
+#   something went wrong                 Docker, openring-setup or
+#                                        openring.service failed, or 30
+#                                        minutes passed with no progress:
+#                                        restart once
+#   setting up                           openring-setup is still working
+#   running                              OpenRing answers on its port
+#   keeps stopping                       Docker has restarted OpenRing's
+#                                        container 3 times or more, and it
+#                                        does not answer: restart once
+#   starting                             everything else
 set -u
 # shellcheck source=SCRIPTDIR/../lib/openring/common.sh
 . /usr/local/lib/openring/common.sh
 
+# Thirty minutes with no progress counts as stuck.
+stuck_after=1800
+
 mode=$(openring_mode)
 address=$(openring_address)
 version=$(openring_version)
-new=$(mktemp)
+now=$(openring_uptime)
+mkdir -p "$OPENRING_RUN"
+new=$(mktemp -p "$OPENRING_RUN")
+
+# True when the system has become read-only, or the kernel has logged
+# read or write errors on the disk it runs from.
+disk_problem() {
+  options=$(findmnt -n -o OPTIONS / 2>/dev/null)
+  case ,$options, in *,ro,*) return 0 ;; esac
+  disk=$(openring_boot_disk 2>/dev/null) || return 1
+  [ -n "$disk" ] || return 1
+  dmesg 2>/dev/null | grep -Eq "(I/O error|EXT4-fs error).*(dev|device) ${disk#/dev/}"
+}
+
+# True when a part OpenRing needs has failed. Docker counts only once its
+# one repair (openring-docker-repair) is over.
+failed() {
+  systemctl is-failed --quiet openring-setup.service \
+    || systemctl is-failed --quiet openring.service \
+    || { systemctl is-failed --quiet docker.service \
+      && [ "$(systemctl is-active openring-docker-repair.service)" != activating ]; }
+}
+
+# True when Docker keeps restarting OpenRing's container because it stops.
+keeps_stopping() {
+  restarts=$(docker inspect --format '{{.RestartCount}}' openring 2>/dev/null) || return 1
+  [ "${restarts:-0}" -ge 3 ] 2>/dev/null
+}
+
+# What openring-setup is doing, from the note it keeps in /run/openring:
+# sets step (empty when it is not running) and step_since.
+step=""
+step_since=$now
+if [ -s "$OPENRING_RUN/setup-step" ]; then
+  read -r step_since step < "$OPENRING_RUN/setup-step" || true
+fi
+first_time=0
+[ -e "$OPENRING_STATE/setup-done" ] || first_time=1
+
+# The state, and since when nothing has visibly moved on.
+state=starting
+since=$now
+if disk_problem; then
+  state=disk
+elif failed; then
+  state=failed
+elif [ -n "$step" ] && { [ "$step" != Checking ] || [ "$first_time" = 1 ]; }; then
+  state=setup
+  since=$step_since
+elif [ "$first_time" = 1 ] && [ "$(systemctl is-active openring-setup.service)" != active ]; then
+  # The first start, while Docker itself is still starting.
+  state=setup
+  since=0
+elif openring_answers; then
+  state=running
+elif keeps_stopping; then
+  state=stopping
+fi
+
+# How long OpenRing has been starting, kept until it answers.
+if [ "$state" = starting ]; then
+  [ -s "$OPENRING_RUN/starting-since" ] || echo "$now" > "$OPENRING_RUN/starting-since"
+  since=$(cat "$OPENRING_RUN/starting-since")
+else
+  rm -f "$OPENRING_RUN/starting-since"
+fi
+if { [ "$state" = setup ] || [ "$state" = starting ]; } && [ $((now - since)) -gt $stuck_after ]; then
+  state=stuck
+fi
+
+restart_advice() {
+  echo "  Restart the computer once: press the power button, wait until it is off,"
+  echo "  then switch it on again."
+  if [ "$mode" = stick ]; then
+    echo "  If this message comes back, write the USB stick again or try another stick,"
+    echo "  preferably in a blue USB 3 port."
+  else
+    echo "  If this message comes back, start the computer from an OpenRing USB stick"
+    echo "  and run OpenRing from the stick instead."
+  fi
+}
+
+no_address_line() {
+  if [ -z "$address" ]; then
+    echo "  This computer has no network address yet: plug in the network cable."
+  fi
+}
 
 {
-  # \e[H\e[2J clears the screen first (agetty turns \e into the escape
-  # character), so each update replaces the last instead of piling up.
-  printf '%s\n' '\e[H\e[2J'
   echo "  HEMA OpenRing server, version $version (built on Debian)"
   echo
-  if openring_answers; then
-    echo "  OpenRing is running."
-    echo "  Open http://openring.local:$OPENRING_PORT from a computer on the same network,"
-    if [ -n "$address" ]; then
-      echo "  or http://$address:$OPENRING_PORT"
-    else
-      echo "  or this computer's address. It has no network address yet: plug in the network cable."
-    fi
-  else
-    echo "  OpenRing is starting. This can take a few minutes the first time."
-    echo "  If this message stays for more than ten minutes, restart the computer."
-    if [ -z "$address" ]; then
-      echo "  This computer has no network address yet: plug in the network cable."
-    fi
+  case $state in
+    disk)
+      if [ "$mode" = stick ]; then
+        echo "  The USB stick has a problem: write it again or use another stick."
+      else
+        echo "  This computer's drive has a problem. Run OpenRing from an OpenRing USB stick"
+        echo "  instead, and have the drive checked."
+      fi
+      echo "  If the organiser desk still opens, download a backup copy first."
+      ;;
+    failed|stuck)
+      if [ "$state" = failed ]; then
+        echo "  Something went wrong while starting OpenRing."
+        # openring-setup's own plain sentence, if it left one.
+        [ -s "$OPENRING_RUN/setup-problem" ] && sed 's/^/  /' "$OPENRING_RUN/setup-problem"
+      else
+        echo "  OpenRing has made no progress for 30 minutes."
+      fi
+      restart_advice
+      no_address_line
+      ;;
+    stopping)
+      echo "  OpenRing keeps stopping."
+      restart_advice
+      ;;
+    setup)
+      if [ "$first_time" = 1 ]; then
+        printf '  Setting up for the first time.'
+      else
+        printf '  Getting OpenRing ready.'
+      fi
+      if [ "$mode" = stick ]; then
+        echo " This can take up to 20 minutes on a slow USB stick."
+      else
+        echo " This can take a few minutes."
+      fi
+      echo "  Do not switch off."
+      echo
+      case $step in
+        "") echo "  Now: starting Docker." ;;
+        Checking) echo "  Now: checking the system." ;;
+        *) echo "  Now: $step." ;;
+      esac
+      minutes=$((now / 60))
+      if [ "$minutes" = 0 ]; then
+        echo "  Less than a minute since the computer started."
+      elif [ "$minutes" = 1 ]; then
+        echo "  1 minute since the computer started."
+      else
+        echo "  $minutes minutes since the computer started."
+      fi
+      no_address_line
+      ;;
+    running)
+      echo "  OpenRing is running."
+      echo "  Open http://openring.local:$OPENRING_PORT from a computer on the same network,"
+      if [ -n "$address" ]; then
+        echo "  or http://$address:$OPENRING_PORT"
+      else
+        echo "  or this computer's address. It has no network address yet: plug in the network cable."
+      fi
+      ;;
+    starting)
+      echo "  OpenRing is starting."
+      no_address_line
+      ;;
+  esac
+  echo
+  if [ "$state" != setup ]; then
+    echo "  To switch off: press the power button once and wait until the computer is off."
+    echo
   fi
-  echo
-  echo "  To switch off: press the power button once and wait until the computer is off."
-  echo
   if [ "$mode" = stick ]; then
     echo "  Running from the USB stick. Never pull the stick out while the server is on."
     echo
@@ -43,18 +197,33 @@ new=$(mktemp)
     if chage -l openring 2>/dev/null | grep -q 'must be changed'; then
       echo "  To look after this server, sign in as: openring"
       echo "  First-time password: $(cat "$OPENRING_STATE/admin-password")"
-      echo "  You will be asked to choose a new password. Write it down and keep it with the kit."
+      echo "  When you sign in, you are first asked for the first-time password again,"
+      echo "  then for a new password twice. Choose at least 8 characters, not the same"
+      echo "  as the first-time password. Write it down and keep it with the kit."
       echo
-    else
+    elif [ "$state" != disk ]; then
       # The password has been changed, so stop showing the old one.
       rm -f "$OPENRING_STATE/admin-password"
     fi
   fi
 } > "$new"
 
-if ! cmp -s "$new" /etc/issue; then
-  cat "$new" > /etc/issue
-  # Ask the sign-in prompt to show the new text.
-  agetty --reload 2>/dev/null || true
+if [ "$state" = disk ] && ! touch /etc/issue 2>/dev/null; then
+  # The system cannot write its own files, so the sign-in prompt cannot
+  # show this. Write it straight onto the screen instead, once.
+  if ! cmp -s "$new" "$OPENRING_RUN/console-shown"; then
+    { printf '\033[H\033[2J'; cat "$new"; } > /dev/tty1 2>/dev/null || true
+    cp "$new" "$OPENRING_RUN/console-shown"
+  fi
+else
+  # \e[H\e[2J clears the screen first (agetty turns \e into the escape
+  # character), so each update replaces the last instead of piling up.
+  issue=$OPENRING_RUN/issue
+  { printf '%s\n' '\e[H\e[2J'; cat "$new"; } > "$issue"
+  if ! cmp -s "$issue" /etc/issue; then
+    cat "$issue" > /etc/issue
+    # Ask the sign-in prompt to show the new text.
+    agetty --reload 2>/dev/null || true
+  fi
 fi
 rm -f "$new"
