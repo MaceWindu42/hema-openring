@@ -85,3 +85,24 @@ This version was checked on one Windows 11 laptop. Nothing below has been tried 
 - **The arm64 image** (the kind a Raspberry Pi 5 uses) was not built again for this version.
 - **Linux and macOS** as the computer running Docker.
 
+
+## Ready-made images
+
+The server stick image and the ring station image (see [Ready-made images](setup/0-easy-install.md) and [Building the images](../installer/README.md)) were built and checked on one Windows 11 PC with Docker Desktop. **Neither has been tried on real hardware: the server stick only in virtual PCs, and the ring station image has never run on a real Raspberry Pi 5 or on the real Waveshare touchscreen.**
+
+**The server stick** (`openring-server-0.1.0.img.xz`, 427 MB to download, 2.2 GB written), in QEMU virtual PCs started by `sh installer/pc/test/run-vm-tests.sh`, with KVM. The stick is a 16 GB USB disk on the virtual PC's USB 3 port; the PC's own drive, where there is one, is a blank 32 GB disk.
+
+- **Run from the stick, with no menu choice and a blank drive beside it** (UEFI): OpenRing answered on port 3400 after about 90 seconds on the first start, and the setup page loaded, inside the test and from a browser address on the Windows PC (port 3400 forwarded to 18401); SSH answered, and the setup went through. After a clean shutdown with the power button and a start, the event was still there; after pulling the power (QEMU stopped dead) and a start, it was still there. Nothing at all was written to the blank drive. The screen showed "OpenRing is running", `http://openring.local:3400`, the address with numbers, the warning about pulling out the stick, and the first-time password.
+- **Install on the drive**, chosen on the start menu, with no network attached to the virtual PC: the installer showed the drive it would erase and counted down, copied the system in about four minutes, and restarted by itself. Started again from the drive with the stick taken out, OpenRing answered by itself, empty, with the setup page and SSH, and the screen showed a first-time password of its own.
+- **Copy everything to the drive**, using the stick from the first test: the drive started with the stick's event.
+- **Updating**, using the stick from the first test with a second USB stick holding an update file: signing in over SSH with the first-time password from the server's screen asked for a new password at once, and the screen stopped showing the old one; `sudo openring-update` found the file on the second stick, loaded it and restarted OpenRing on it with the event still there; `sudo openring-update --back` went back, with the event still there. (The "update" was the same app under a new name, since there is only one version so far.)
+- **No drive in the PC**, install chosen: the screen said "This computer has no drive to install OpenRing on" and how to run from the stick instead (looked at in a screenshot).
+- **An old BIOS PC** (SeaBIOS): OpenRing ran from the stick.
+- **UEFI with Secure Boot on** (Microsoft's keys enrolled): OpenRing ran from the stick, through Debian's signed shim, GRUB and kernel.
+- **Not checked:** a real PC or a real USB stick, real network cards (the firmware for common ones is included), `openring.local` from another computer (the virtual network has no other computers), `openring-update` from the internet, a real update between two different versions, Secure Boot during the install choice, a computer whose firmware forgets the drive's start entry, and how long a stick lasts at a real event.
+
+**The ring station image** (`openring-ring-station-0.1.0.img.xz`): PLACEHOLDER-PI
+
+**The window placement** (`sh installer/pi/test/run-tests.sh`): shellcheck on every installer script, then the kiosk script on a virtual X screen split into a 1280 by 800 "touchscreen" and a 1920 by 1080 "TV", with openbox and Debian's Chromium (the same programs as on the Pi) and a stand-in server: a waiting page while the server was away, then the scorekeeper page filling the touchscreen and the scoreboard filling the TV as soon as it answered; the TV unplugged (the scoreboard window closed, the scorekeeper page stayed) and plugged back in (the scoreboard came back); a window taken out of full screen and moved was put back; a TV and no touchscreen (`/start` on the TV, no scoreboard window); and a DSI screen with no touch device treated as a plain screen. All passed. The screens were pretend ones, so turning the real touchscreen to landscape with `xrandr` and tying touches to it with `xinput` were not exercised.
+
+**Not checked for either image:** the GitHub workflow that builds them (it has not been run), and anything on real hardware.

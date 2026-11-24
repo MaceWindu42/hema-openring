@@ -9,6 +9,9 @@
 #                         then starts OpenRing on its own
 #   vm-test.sh copy       the copy choice, using the stick from "stick": the
 #                         drive starts with the stick's event data
+#   vm-test.sh update     using the stick from "stick": sign in over SSH with
+#                         the first-time password (and change it), then
+#                         openring-update from a second USB stick and back
 #   vm-test.sh nodisk     the install choice on a PC with no drive: a
 #                         screenshot of the message, for a person to read
 #   vm-test.sh bios       run from the stick on an old BIOS PC
@@ -252,6 +255,63 @@ test_copy() {
   sleep 20
   shot copy copy-console
   stop_vm copy
+}
+
+# Signs in over SSH as the admin user: ssh_as PASSWORD COMMAND [PROMPT ANSWER]...
+ssh_as() {
+  local password=$1 command=$2
+  shift 2
+  python3 /work/installer/pc/test/ssh-drive.py 18422 openring "$command" "$@" "password" "$password"
+}
+
+# The byte where the stick's system partition starts (the third GPT entry).
+system_offset() {
+  python3 - "$1" <<'EOF'
+import struct, sys
+with open(sys.argv[1], "rb") as disk:
+    disk.seek(1024 + 2 * 128 + 32)
+    print(struct.unpack("<Q", disk.read(8))[0] * 512)
+EOF
+}
+
+test_update() {
+  [ -s /vm/stick-with-event.img ] || { fail "run the stick test first"; return; }
+  local update first new=vm-test-New-pass-4821 out_log
+  update=/work/installer/out/cache/openring-server-$version-update-test-amd64.tar.gz
+  [ -s "$update" ] || { fail "no update file at $update (run-vm-tests.sh makes it)"; return; }
+  cp --sparse=always /vm/stick-with-event.img /vm/stick.img
+  # The first-time password, as the server's screen shows it.
+  first=$(debugfs -R "cat /var/lib/openring/admin-password" "/vm/stick.img?offset=$(system_offset /vm/stick.img)" 2>/dev/null | tr -d '\r\n ')
+  [ -n "$first" ] || { fail "could not read the first-time password from the stick"; return; }
+  # A second USB stick holding the update file.
+  rm -rf /vm/update-files /vm/update.img
+  mkdir -p /vm/update-files
+  cp "$update" /vm/update-files/
+  mke2fs -q -t ext4 -L UPDATE -d /vm/update-files /vm/update.img 1G
+  # shellcheck disable=SC2046
+  start_vm update uefi user $(stick_args) -drive if=none,id=upd,format=raw,file=/vm/update.img -device usb-storage,bus=xhci.0,drive=upd
+  wait_http 900 || { fail "OpenRing did not answer"; stop_vm update; return; }
+
+  out_log=$(ssh_as "$first" true "Retype new password" "$new" "New password" "$new" "Current password" "$first")
+  if printf '%s' "$out_log" | grep -qi "updated successfully"; then
+    pass "the first-time password signs in and must be changed at once"
+  else
+    fail "the first-time password did not work as expected: $out_log"
+  fi
+  sleep 15
+  shot update update-console-password-changed
+
+  out_log=$(ssh_as "$new" "sudo openring-update")
+  printf '%s\n' "$out_log" | tail -n 5
+  printf '%s' "$out_log" | grep -q "Your event data was kept" && pass "openring-update loaded the update from a USB stick" || fail "openring-update did not finish"
+  ssh_as "$new" "sudo docker inspect --format '{{.Config.Image}}' openring" | grep -q update-test \
+    && pass "OpenRing now runs the updated image" || fail "OpenRing is not running the updated image"
+  device_info | grep -q 'Stick Test Open' && pass "the event is still there after the update" || fail "the event was lost in the update"
+
+  out_log=$(ssh_as "$new" "sudo openring-update --back")
+  printf '%s' "$out_log" | grep -q "Your event data was kept" && pass "openring-update --back went back" || fail "openring-update --back did not finish"
+  device_info | grep -q 'Stick Test Open' && pass "the event is still there after going back" || fail "the event was lost going back"
+  stop_vm update
 }
 
 test_nodisk() {

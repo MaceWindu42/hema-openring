@@ -47,5 +47,5 @@ openring_boot_disk() {
 
 # Answers 0 when OpenRing replies on its port.
 openring_answers() {
-  curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:$OPENRING_PORT/api/device/me"
+  curl -fs -o /dev/null --max-time 5 "http://127.0.0.1:$OPENRING_PORT/api/device/me"
 }

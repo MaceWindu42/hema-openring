@@ -62,7 +62,9 @@ from_usb() {
   mountpoint=/mnt/openring-update
   mkdir -p "$mountpoint"
   boot_disk=$(openring_boot_disk || true)
-  for part in $(lsblk -lnpo NAME,TYPE | awk '$2 == "part" { print $1 }'); do
+  # Every partition, and every whole disk that holds a file system with no
+  # partitions (some sticks are formatted that way), except the server's own.
+  for part in $(lsblk -lnpo NAME,TYPE,FSTYPE | awk '($2 == "part" || $2 == "disk") && $3 != "" { print $1 }'); do
     case $part in "$boot_disk"*) continue ;; esac
     if mount -o ro "$part" "$mountpoint" 2>/dev/null; then
       newest=$(find "$mountpoint" -maxdepth 2 -name 'openring-server-*-amd64.tar*' 2>/dev/null | sort -V | tail -n 1)

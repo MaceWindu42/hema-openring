@@ -13,7 +13,20 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 export MSYS_NO_PATHCONV=1
 if pwd -W >/dev/null 2>&1; then repo_for_docker=$(cd "$repo" && pwd -W); else repo_for_docker=$repo; fi
-tests=${*:-stick install copy nodisk bios secureboot}
+tests=${*:-stick install copy update nodisk bios secureboot}
+version=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "$repo/package.json" | head -n 1)
+
+# The update test needs an "update": the same app under a new name.
+case " $tests " in
+  *" update "*)
+    update="$repo/installer/out/cache/openring-server-$version-update-test-amd64.tar.gz"
+    if [ ! -s "$update" ]; then
+      docker tag "openring-server:$version" "openring-server:$version-update-test"
+      docker save "openring-server:$version-update-test" | gzip -1 > "$update"
+      docker rmi "openring-server:$version-update-test" >/dev/null
+    fi
+    ;;
+esac
 
 kvm=""
 if docker run --rm --device /dev/kvm debian:trixie test -w /dev/kvm >/dev/null 2>&1; then
