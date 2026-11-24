@@ -26,6 +26,21 @@ version=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "$repo/package.json" | hea
 [ -n "$version" ] || { echo "Could not read the version from package.json" >&2; exit 1; }
 mkdir -p "$repo/installer/out/cache"
 
+# Both builds run privileged (they need loop devices), with a filter that
+# turns whole-machine sync() into a no-op: see installer/no-global-sync.json.
+run_builder() {
+  name=$1
+  shift
+  docker run --rm --privileged --name "$name" \
+    --security-opt "seccomp=$repo_for_docker/installer/no-global-sync.json" \
+    -v "$repo_for_docker:/work" \
+    -e OPENRING_VERSION="$version" \
+    -e OPENRING_REUSE_SYSTEM \
+    -e OPENRING_RELEASE_URL \
+    -e PI_GEN_REF \
+    "$@"
+}
+
 build_pc() {
   echo "== Building the OpenRing app image for PCs (linux/amd64), version $version"
   docker build --platform linux/amd64 -t "openring-server:$version" "$repo_for_docker"
@@ -33,20 +48,15 @@ build_pc() {
   docker save "openring-server:$version" | gzip -1 > "$repo/installer/out/cache/openring-server-$version-amd64.tar.gz"
   echo "== Building the stick image (this takes a while)"
   docker build -t openring-pc-builder "$repo_for_docker/installer/pc"
-  docker run --rm --privileged --name openring-pc-build \
-    -v "$repo_for_docker:/work" \
-    -v openring-pc-cache:/cache \
-    -e OPENRING_VERSION="$version" \
+  # The script is copied first, so editing it during a build is harmless.
+  run_builder openring-pc-build -v openring-pc-cache:/cache \
     openring-pc-builder sh -c "cp /work/installer/pc/build.sh /tmp/build.sh && exec bash /tmp/build.sh"
 }
 
 build_pi() {
   echo "== Building the ring station image, version $version"
   docker build -t openring-pi-builder "$repo_for_docker/installer/pi"
-  docker run --rm --privileged --name openring-pi-build \
-    -v "$repo_for_docker:/work" \
-    -v openring-pi-cache:/cache \
-    -e OPENRING_VERSION="$version" \
+  run_builder openring-pi-build -v openring-pi-cache:/cache \
     openring-pi-builder sh -c "cp /work/installer/pi/build.sh /tmp/build.sh && exec bash /tmp/build.sh"
 }
 

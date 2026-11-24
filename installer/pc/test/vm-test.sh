@@ -70,7 +70,7 @@ start_vm() {
   esac
   case $network in
     none) args+=(-nic none) ;;
-    user) args+=(-netdev "user,id=n0,restrict=on,hostfwd=tcp::$port-:3400" -device virtio-net-pci,netdev=n0,romfile=) ;;
+    user) args+=(-netdev "user,id=n0,restrict=on,hostfwd=tcp::$port-:3400,hostfwd=tcp::18422-:22" -device virtio-net-pci,netdev=n0,romfile=) ;;
   esac
   rm -f "/vm/$name.sock"
   qemu-system-x86_64 "${args[@]}" "$@" > "/vm/$name-qemu.log" 2>&1 &
@@ -119,6 +119,13 @@ wait_http() {
   return 1
 }
 
+# True when the server's SSH service answers with its greeting.
+ssh_answers() {
+  local greeting
+  greeting=$(timeout 10 bash -c 'exec 3<>/dev/tcp/127.0.0.1/18422; head -c 7 <&3' 2>/dev/null)
+  [ "$greeting" = "SSH-2.0" ]
+}
+
 device_info() { curl -s --max-time 10 "http://127.0.0.1:$port/api/device/me"; }
 
 check_setup_page() {
@@ -154,6 +161,7 @@ test_stick() {
   start_vm stick uefi user $(stick_args) $(drive_args drive.img d0)
   if wait_http 1800; then pass "OpenRing answers from the stick, with no menu choice"; else fail "OpenRing did not answer from the stick"; shot stick stick-failed; stop_vm stick; return; fi
   check_setup_page
+  ssh_answers && pass "SSH answers, for looking after the server" || fail "SSH does not answer"
   sleep 15
   shot stick stick-console
   local code
@@ -186,6 +194,8 @@ test_stick() {
   shot stick stick-after-power-cut
   stop_vm stick
   if drive_is_blank drive.img; then pass "the computer's own drive was not touched"; else fail "something was written to the computer's own drive"; fi
+  # Kept for the copy test.
+  cp --sparse=always /vm/stick.img /vm/stick-with-event.img
 }
 
 install_to_drive() {
@@ -216,6 +226,7 @@ test_install() {
   install_to_drive install home down ret || return
   if wait_http 1800; then pass "the installed server answers by itself after the restart"; else fail "the installed server did not answer"; shot install install-failed; stop_vm install; return; fi
   check_setup_page
+  ssh_answers && pass "SSH answers on the installed server" || fail "SSH does not answer on the installed server"
   device_info | grep -q '"setUp":false' && pass "the installed server starts empty" || fail "the installed server is not empty: $(device_info)"
   sleep 20
   shot install install-console
@@ -223,7 +234,8 @@ test_install() {
 }
 
 test_copy() {
-  [ -s /vm/stick.img ] || { fail "run the stick test first"; return; }
+  [ -s /vm/stick-with-event.img ] || { fail "run the stick test first"; return; }
+  cp --sparse=always /vm/stick-with-event.img /vm/stick.img
   install_to_drive copy end ret || return
   if wait_http 1800 && device_info | grep -q 'Stick Test Open'; then
     pass "the drive starts with the stick's event data"

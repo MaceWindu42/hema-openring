@@ -1,0 +1,7 @@
+{
+  "comment": "Used by installer/build.sh. Lets every system call through, except that sync() (write out every disk on the machine) returns at once. Some tools in the builds call it (debootstrap, sgdisk), and inside Docker Desktop it can wait forever on Docker Desktop's own file sharing. The builds write files that are read back straight away, so nothing needs it.",
+  "defaultAction": "SCMP_ACT_ALLOW",
+  "syscalls": [
+    { "names": ["sync"], "action": "SCMP_ACT_ERRNO", "errnoRet": 0 }
+  ]
+}

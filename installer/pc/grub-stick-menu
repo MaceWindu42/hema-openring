@@ -25,5 +25,5 @@ set timeout=15
 set timeout_style=menu
 EOF
 entry "Run OpenRing from this USB stick (nothing on this computer is changed)" "openring.mode=stick"
-entry "Install the OpenRing server on this computer's drive (erases it)" "openring.mode=install systemd.mask=getty@tty1.service"
-entry "Copy everything on this stick to this computer's drive (erases it)" "openring.mode=copy systemd.mask=getty@tty1.service"
+entry "Install the OpenRing server on this computer's drive (erases it)" "openring.mode=install systemd.mask=getty@tty1.service systemd.show_status=false"
+entry "Copy everything on this stick to this computer's drive (erases it)" "openring.mode=copy systemd.mask=getty@tty1.service systemd.show_status=false"
