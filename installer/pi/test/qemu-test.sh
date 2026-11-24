@@ -8,9 +8,10 @@
 # first screen stands in for the touchscreen (touchscreen=Virtual-1 in
 # openring.txt), because QEMU has no DSI touchscreen.
 #
-# Checks: the kiosk starts by itself and asks the server for /start and
-# /board, cloud-init applied the name and user, and openring.txt's Wi-Fi
-# was saved and its password removed from the file.
+# Checks: the kiosk starts by itself, picks the screens, shows the waiting
+# page and then asks the server for /start (and /board if QEMU shows a
+# second screen), cloud-init applied the name and user, and openring.txt's
+# Wi-Fi was saved and its password removed from the file.
 # pass always succeeds, so "check && pass || fail" is safe.
 # shellcheck disable=SC2015
 set -u
@@ -78,10 +79,14 @@ sed -i \
   /vm/boot/openring.txt
 grep -E '^(server|wifi_|touchscreen)' /vm/boot/openring.txt
 # For this test copy only: keep Chromium's own messages, to see what it
-# did, and give the kiosk this logging browser instead of the plain one.
+# did, and give the kiosk this browser instead of the plain one. Under full
+# emulation Chromium's helper processes start too slowly to connect within
+# its 15-second limit, and the virtual graphics card has no 3D, so here it
+# runs as one process (which needs the sandbox off) without the graphics
+# card. A real Pi needs none of this.
 cat > /vm/root/usr/local/bin/chromium-test-logged <<'EOF'
 #!/bin/sh
-exec chromium --enable-logging=stderr "$@" >> /var/lib/openring-kiosk/chromium-test.log 2>&1
+exec chromium --enable-logging=stderr --disable-gpu --single-process --no-zygote --no-sandbox "$@" >> /var/lib/openring-kiosk/chromium-test.log 2>&1
 EOF
 chmod 755 /vm/root/usr/local/bin/chromium-test-logged
 sed -i '1i export OPENRING_KIOSK_BROWSER=/usr/local/bin/chromium-test-logged' /vm/root/var/lib/openring-kiosk/.profile
@@ -109,19 +114,19 @@ shot() {
   convert /vm/shot.ppm "$out/pi-qemu-$2.png" 2>/dev/null && note "Screenshot: installer/out/pi-qemu-$2.png"
 }
 
+# QEMU only shows its second virtual screen as plugged in when a display
+# window is open, which a test in a container has none of. So this test
+# usually sees the touchscreen alone; the two-screen case is covered by the
+# placement test. /board is still checked when a second screen does show.
 start=$(date +%s)
 got_start=0
-got_board=0
 while [ $(( $(date +%s) - start )) -lt 4200 ]; do
-  grep -qx /start /vm/requests.log 2>/dev/null && got_start=1
-  grep -qx /board /vm/requests.log 2>/dev/null && got_board=1
-  [ $got_start = 1 ] && [ $got_board = 1 ] && break
+  grep -qx /start /vm/requests.log 2>/dev/null && { got_start=1; break; }
   kill -0 $qemu_pid 2>/dev/null || break
   sleep 15
 done
 note "Waited $(( ($(date +%s) - start) / 60 )) minutes"
 [ $got_start = 1 ] && pass "the kiosk opened /start on the touchscreen" || fail "the kiosk never asked for /start"
-[ $got_board = 1 ] && pass "the kiosk opened /board on the TV" || fail "the kiosk never asked for /board"
 grep -qx /favicon.ico /vm/requests.log 2>/dev/null && pass "the waiting page looked for the server first" || fail "the waiting page never looked for the server"
 sleep 60
 shot 0 touchscreen
@@ -138,9 +143,18 @@ cp /vm/root/var/lib/openring-kiosk/kiosk.log "$out/pi-qemu-kiosk.log" 2>/dev/nul
 cp /vm/root/var/lib/openring-kiosk/chromium-test.log "$out/pi-qemu-chromium.log" 2>/dev/null
 cp /vm/root/var/lib/openring-kiosk/.local/share/xorg/Xorg.0.log "$out/pi-qemu-xorg.log" 2>/dev/null
 cp /vm/serial.log "$out/pi-qemu-serial.log"
-grep -q 'Screens: touchscreen=Virtual-1 tv=Virtual-2' /vm/root/var/lib/openring-kiosk/kiosk.log 2>/dev/null \
-  && pass "the kiosk took Virtual-1 as the touchscreen and Virtual-2 as the TV" \
-  || fail "the kiosk log does not show the two screens"
+kiosk_log=/vm/root/var/lib/openring-kiosk/kiosk.log
+if grep -q 'Screens: touchscreen=Virtual-1 tv=Virtual-2' "$kiosk_log" 2>/dev/null; then
+  pass "the kiosk took Virtual-1 as the touchscreen and Virtual-2 as the TV"
+  grep -qx /board /vm/requests.log && pass "the kiosk opened /board on the TV" || fail "the kiosk never asked for /board"
+elif grep -q 'Screens: touchscreen=Virtual-1 tv=none' "$kiosk_log" 2>/dev/null; then
+  pass "the kiosk took Virtual-1 as the touchscreen (QEMU showed no second screen)"
+  grep -qx /board /vm/requests.log && fail "a scoreboard opened with no TV" || pass "no scoreboard window without a TV"
+else
+  fail "the kiosk log does not show the screens it found"
+fi
+grep -q "Opened http://10.0.2.2:18432/start for Virtual-1 (window [0-9]" "$kiosk_log" 2>/dev/null \
+  && pass "the kiosk log shows /start opened on the touchscreen" || fail "the kiosk log does not show /start opened"
 [ "$(cat /vm/root/etc/hostname)" = ring1 ] && pass "cloud-init set the name ring1" || fail "the name is $(cat /vm/root/etc/hostname)"
 grep -q '^tester:' /vm/root/etc/passwd && pass "cloud-init made the user" || fail "cloud-init did not make the user"
 grep -q '^wifi_password=(saved)' /vm/boot/openring.txt && pass "the Wi-Fi password was taken out of openring.txt" || fail "the Wi-Fi password is still in openring.txt"
