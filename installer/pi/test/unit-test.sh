@@ -2,14 +2,18 @@
 # Tests the parts of the ring station scripts that need no screen: the
 # server address typed on the station (tidying it, saving it through the
 # helper, writing it into openring.txt), the "different network" hint, the
-# station's addresses for the waiting page, and clearing the browser
-# profile's in-use marks.
+# station's addresses for the waiting page, clearing the browser profile's
+# in-use marks, and the secure address (trusting the server's certificate
+# on first contact, a changed certificate, accepting it, falling back to
+# the plain address) and the station's clock, with stand-in servers.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
 # any failure.
-# pass always succeeds, so "check && pass || fail" is safe.
-# shellcheck disable=SC2015
+# pass always succeeds, so "check && pass || fail" is safe. The code run
+# in the kiosk's own shell is in single quotes on purpose, so it expands
+# there.
+# shellcheck disable=SC2015,SC2016
 set -u
 
 FILES=/work/installer/pi/stage-openring/00-kiosk/files
@@ -175,6 +179,145 @@ fi
 printf 'server=http://bad address\n' > "$T/openring.txt"
 boot
 grep -qx 'server=http://openring.local:3400' "$T/boot.conf" && pass "a damaged address in openring.txt falls back to openring.local" || fail "boot.conf: $(cat "$T/boot.conf")"
+
+echo "== The secure address: plain and secure forms of an address"
+expect_form() {
+  local got
+  got=$(kiosk "$1 '$2'")
+  [ "$got" = "$3" ] && pass "$1 $2 is $3" || fail "$1 $2 should be $3, got $got"
+}
+expect_form plain_address "http://192.168.1.10:3400" "http://192.168.1.10:3400"
+expect_form plain_address "https://192.168.1.10" "http://192.168.1.10:3400"
+expect_form plain_address "https://[fd00::5]:8443" "http://[fd00::5]:3400"
+expect_form secure_address "http://192.168.1.10:3400" "https://192.168.1.10"
+expect_form secure_address "http://openring.local:3400" "https://openring.local"
+expect_form secure_address "http://[fd00::5]:3400" "https://[fd00::5]"
+expect_form secure_address "https://scores.example.org" "https://scores.example.org"
+
+echo "== The secure address: trust on first contact, a changed certificate, accepting it"
+sh /work/installer/pi/test/make-ca.sh "$T/ca1" "Test server one CA" 127.0.0.1
+sh /work/installer/pi/test/make-ca.sh "$T/ca2" "Test server two CA" 127.0.0.1
+fp1=$(openssl x509 -in "$T/ca1/ca.pem" -noout -fingerprint -sha256 | sed 's/^[^=]*=//')
+fp2=$(openssl x509 -in "$T/ca2/ca.pem" -noout -fingerprint -sha256 | sed 's/^[^=]*=//')
+export fp1 fp2
+plain_port=18451
+secure_port=18452
+# start_servers N: the plain server offering authority N's certificate, and
+# the secure one answering with a certificate from authority N.
+start_servers() {
+  [ -n "${plain_pid:-}" ] && kill "$plain_pid" "$secure_pid" 2>/dev/null && wait "$plain_pid" "$secure_pid" 2>/dev/null
+  FAKE_CA_PEM=$T/ca$1/ca.pem python3 /work/installer/pi/test/fake-server.py "$plain_port" &
+  plain_pid=$!
+  FAKE_TLS_CERT=$T/ca$1/leaf.pem FAKE_TLS_KEY=$T/ca$1/leaf.key python3 /work/installer/pi/test/fake-server.py "$secure_port" &
+  secure_pid=$!
+  for _ in $(seq 1 30); do
+    curl -fs -o /dev/null "http://127.0.0.1:$plain_port/favicon.ico" && curl -ks -o /dev/null "https://127.0.0.1:$secure_port/favicon.ico" && break
+    sleep 0.3
+  done
+}
+secure() {
+  OPENRING_KIOSK_NSSDB=$T/nssdb OPENRING_KIOSK_SECURE_PORT=$secure_port kiosk \
+    "SERVER=http://127.0.0.1:$plain_port; BASE=\$(first_base \"\$SERVER\"); write_bundle; $1"
+}
+rm -rf "$T/home/ca" "$T/nssdb"
+start_servers 1
+got=$(secure 'check_secure; echo "$BASE|$CA_PENDING|$RESTART_BROWSER"')
+[ "$got" = "https://127.0.0.1:$secure_port||1" ] && pass "on first contact the station trusts the server's certificate and opens the secure address" \
+  || fail "first contact: $got"
+[ "$(openssl x509 -in "$T/home/ca/trusted.pem" -noout -fingerprint -sha256 2>/dev/null | sed 's/^[^=]*=//')" = "$fp1" ] \
+  && pass "the trusted certificate is kept on the station" || fail "the trusted certificate was not kept"
+certutil -L -d "sql:$T/nssdb" -n "HEMA OpenRing server" >/dev/null 2>&1 && certutil -L -d "sql:$T/nssdb" | grep -q "HEMA OpenRing server *C,," \
+  && pass "it is in the browser's list as a trusted authority (C,,)" || fail "the browser's list: $(certutil -L -d "sql:$T/nssdb" 2>&1)"
+grep -q "Trusted the server's certificate on first contact: $fp1" "$T/home/kiosk.log" && pass "the log says so, with the fingerprint" || fail "nothing in the log about trusting it"
+got=$(secure 'check_secure; echo "$BASE"')
+[ "$got" = "https://127.0.0.1:$secure_port" ] && pass "at the next start the station goes straight to the secure address" || fail "next start: $got"
+
+start_servers 2
+got=$(secure 'check_secure; echo "$BASE|$CA_PENDING|$CA_NOTICE"; write_station')
+[ "$got" = "http://127.0.0.1:$plain_port|$fp2|1" ] && pass "a changed certificate is not trusted: the station uses the plain address and shows the new one" \
+  || fail "changed certificate: $got"
+grep -qF "\"certificate\": {\"trusted\": \"$fp1\", \"offered\": \"$fp2\"}" "$T/run/station.js" \
+  && pass "station.js gives the waiting page the old and the new fingerprint" || fail "station.js: $(cat "$T/run/station.js")"
+[ "$(openssl x509 -in "$T/home/ca/trusted.pem" -noout -fingerprint -sha256 | sed 's/^[^=]*=//')" = "$fp1" ] \
+  && pass "the old certificate stays trusted until someone accepts the new one" || fail "the trusted certificate changed by itself"
+got=$(secure 'check_secure; echo "$fp1" > "$RUN/ca-accept"; accept_certificate; echo "$CA_PENDING"')
+[ "$got" = "$fp2" ] && grep -q "Ignored a request to accept a certificate" "$T/home/kiosk.log" \
+  && pass "accepting any other fingerprint than the one offered is ignored" || fail "a wrong fingerprint: $got"
+got=$(secure 'check_secure; echo "$CA_PENDING" > "$RUN/ca-accept"; accept_certificate; NEXT_CA_CHECK=0; check_secure; echo "$BASE|$CA_PENDING"')
+[ "$got" = "https://127.0.0.1:$secure_port|" ] && pass "accepting the new one trusts it, and the secure address is used again" || fail "accepting: $got"
+[ "$(certutil -L -d "sql:$T/nssdb" | grep -c "HEMA OpenRing server")" = 1 ] \
+  && [ "$(certutil -L -d "sql:$T/nssdb" -n "HEMA OpenRing server" -a | openssl x509 -noout -fingerprint -sha256 | sed 's/^[^=]*=//')" = "$fp2" ] \
+  && pass "the browser's list now has only the new certificate" || fail "the browser's list: $(certutil -L -d "sql:$T/nssdb" 2>&1)"
+
+# A secure address that stops answering while the plain one works: the
+# plain one after three looks, not at once.
+kill "$secure_pid" 2>/dev/null
+got=$(secure 'check_secure; a=$BASE; NEXT_CA_CHECK=0; check_secure; b=$BASE; NEXT_CA_CHECK=0; check_secure; echo "$a|$b|$BASE"')
+[ "$got" = "https://127.0.0.1:$secure_port|https://127.0.0.1:$secure_port|http://127.0.0.1:$plain_port" ] \
+  && pass "when only the secure address stops answering, the plain one is used after three looks" || fail "secure address gone: $got"
+kill "$plain_pid" 2>/dev/null
+got=$(secure 'check_secure; echo "$BASE"')
+[ "$got" = "https://127.0.0.1:$secure_port" ] && pass "when nothing answers, the station keeps the address it had" || fail "nothing answers: $got"
+plain_pid=""
+
+echo "== The helper: accepting a certificate and closing the page"
+python3 "$HELPER" --serve --port "$port" --token-file "$T/run/token" --state "$T/home" --run "$T/run" 2>"$T/helper.log" &
+helper=$!
+for _ in $(seq 1 30); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/server")" = 405 ] && break
+  sleep 0.5
+done
+rm -f "$T/run/ca-accept" "$T/run/settings-request"
+code=$(post --data-binary "wrong
+$fp2" "http://127.0.0.1:$port/certificate")
+[ "$code" = 403 ] && [ ! -e "$T/run/ca-accept" ] && pass "accepting with a wrong token is refused" || fail "a wrong token answered $code"
+code=$(post --data-binary "$token
+not a fingerprint" "http://127.0.0.1:$port/certificate")
+[ "$code" = 400 ] && [ ! -e "$T/run/ca-accept" ] && pass "something that is not a fingerprint is refused" || fail "a bad fingerprint answered $code"
+code=$(post --data-binary "$token
+$fp2" "http://127.0.0.1:$port/certificate")
+[ "$code" = 200 ] && [ "$(cat "$T/run/ca-accept")" = "$fp2" ] && pass "a fingerprint is passed on to the kiosk" || fail "accepting answered $code"
+code=$(post --data-binary "$token
+" "http://127.0.0.1:$port/close")
+[ "$code" = 200 ] && [ -e "$T/run/settings-request" ] && pass "Not now closes the page, as Ctrl+Alt+S does" || fail "closing answered $code"
+kill "$helper" 2>/dev/null
+
+echo "== The station's clock, from the server"
+mkdir -p "$T/clock"
+printf 'server=http://127.0.0.1:%s\n' "$plain_port" > "$T/clock/conf"
+FAKE_DATE_OFFSET=86400 python3 /work/installer/pi/test/fake-server.py "$plain_port" &
+plain_pid=$!
+for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$plain_port/favicon.ico" && break; sleep 0.3; done
+cat > "$T/clock/set" <<EOF
+#!/bin/sh
+echo "\$@" > "$T/clock/set-to"
+EOF
+chmod +x "$T/clock/set"
+clock() {
+  OPENRING_KIOSK_CONF=$T/clock/conf OPENRING_KIOSK_STATE=$T/clock OPENRING_KIOSK_HELPER=$HELPER \
+  OPENRING_KIOSK_SYNCED_COMMAND="echo $1" OPENRING_KIOSK_SET_CLOCK=$T/clock/set \
+    sh "$FILES/openring-kiosk-boot" --clock > "$T/clock/log" 2>&1
+}
+rm -f "$T/clock/set-to"
+clock no
+want=$(( $(date +%s) + 86400 ))
+set_to=$(sed 's/^@//' "$T/clock/set-to" 2>/dev/null)
+if [ -n "$set_to" ] && [ $((set_to - want)) -le 5 ] && [ $((want - set_to)) -le 5 ]; then
+  pass "a station whose clock is a day behind the server's takes the server's time"
+else
+  fail "the clock was not set from the server: $(cat "$T/clock/log") $(cat "$T/clock/set-to" 2>/dev/null)"
+fi
+grep -q "Setting this station's clock from the server" "$T/clock/log" && pass "and says so in its journal" || fail "nothing said about the clock"
+rm -f "$T/clock/set-to"
+clock yes
+[ ! -e "$T/clock/set-to" ] && pass "a clock already set from the internet is left alone" || fail "the clock was changed although it had internet time"
+kill "$plain_pid" 2>/dev/null
+FAKE_DATE_OFFSET=20 python3 /work/installer/pi/test/fake-server.py "$plain_port" &
+plain_pid=$!
+for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$plain_port/favicon.ico" && break; sleep 0.3; done
+clock no
+[ ! -e "$T/clock/set-to" ] && pass "a clock within a minute of the server's is left alone" || fail "the clock was changed for 20 seconds"
+kill "$plain_pid" 2>/dev/null
 
 echo
 echo "$failures failure(s)"

@@ -1,16 +1,26 @@
 #!/usr/bin/env python3
-"""Saves the server address typed on a ring station's own screen.
+"""Saves what is decided on a ring station's own screen.
 
 The "Looking for the OpenRing server" page is a file on the station, so it
-cannot save anything itself. This tiny helper does that one job for it:
+cannot save anything itself. This tiny helper does that for it:
 
   openring-kiosk-helper --serve --port 3499 --token-file FILE --state DIR --run DIR
-      Listens on 127.0.0.1 only. Accepts one thing: POST /server with the
-      body "TOKEN<newline>ADDRESS", where TOKEN is the random word the kiosk
-      made at start-up (only the station's own local pages can read it).
-      The address is checked and tidied (see normalise), then saved in
-      DIR/server-address, where the kiosk and the start-up script read it.
-      An empty address removes that file, so openring.txt counts again.
+      Listens on 127.0.0.1 only, and accepts three things, each a POST
+      whose body starts with "TOKEN<newline>", where TOKEN is the random
+      word the kiosk made at start-up (only the station's own local pages
+      can read it):
+        POST /server       TOKEN, ADDRESS: the address is checked and tidied
+                           (see normalise), then saved in DIR/server-address,
+                           where the kiosk and the start-up script read it.
+                           An empty address removes that file, so
+                           openring.txt counts again.
+        POST /certificate  TOKEN, FINGERPRINT: the new server certificate
+                           with that SHA-256 fingerprint is accepted. The
+                           fingerprint is left in RUN/ca-accept for the
+                           kiosk, which only accepts it if it is the one the
+                           server offers now.
+        POST /close        TOKEN: closes the page (RUN/settings-request, as
+                           Ctrl+Alt+S does).
       Anything else is refused.
 
   openring-kiosk-helper --normalise ADDRESS
@@ -34,6 +44,7 @@ PORT = 3400
 HOST_NAME = re.compile(r"^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")
 ADDRESS = re.compile(r"^(?:(?P<scheme>[A-Za-z]+)://)?(?P<host>\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::(?P<port>[0-9]{1,5}))?(?P<path>/[A-Za-z0-9._~/-]*)?$")
 PLAIN = "That does not look like a server address. Type its number, for example 192.168.1.10 or 192.168.1.10:3400."
+FINGERPRINT = re.compile(r"^([0-9A-F]{2}:){31}[0-9A-F]{2}$")
 
 
 def normalise(text):
@@ -94,6 +105,14 @@ def save(state, run, value):
         out.write(str(time.time_ns()) + "\n")
 
 
+def leave(run, name, text):
+    """Leaves a small note for the kiosk in its folder in memory."""
+    temporary = os.path.join(run, name + ".new")
+    with open(temporary, "w", encoding="utf-8") as out:
+        out.write(text + "\n")
+    os.replace(temporary, os.path.join(run, name))
+
+
 def serve(port, token, state, run):
     class Handler(BaseHTTPRequestHandler):
         server_version = "openring-kiosk-helper"
@@ -112,14 +131,14 @@ def serve(port, token, state, run):
             self.wfile.write(data)
 
         def refuse(self):
-            self.answer(405, {"ok": False, "error": "Only saving the server address is possible here."})
+            self.answer(405, {"ok": False, "error": "Only saving what is chosen on this station is possible here."})
 
         do_GET = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_HEAD = refuse
 
         def do_POST(self):
-            # Only this address, only by its number (a page from elsewhere
+            # Only these addresses, only by its number (a page from elsewhere
             # cannot rename itself 127.0.0.1), and only a short body.
-            if self.path != "/server" or self.headers.get("Host") != f"127.0.0.1:{port}":
+            if self.path not in ("/server", "/certificate", "/close") or self.headers.get("Host") != f"127.0.0.1:{port}":
                 self.answer(403, {"ok": False, "error": "Refused."})
                 return
             try:
@@ -133,6 +152,27 @@ def serve(port, token, state, run):
             given, _, address = body.partition("\n")
             if not hmac.compare_digest(given.strip().encode(), token.encode()):
                 self.answer(403, {"ok": False, "error": "Refused."})
+                return
+            if self.path == "/certificate":
+                fingerprint = address.strip().upper()
+                if not FINGERPRINT.match(fingerprint):
+                    self.answer(400, {"ok": False, "error": "Refused."})
+                    return
+                try:
+                    leave(run, "ca-accept", fingerprint)
+                except OSError:
+                    self.answer(500, {"ok": False, "error": "This station could not save that. Restart it and try again."})
+                    return
+                sys.stderr.write(f"Accepted the server certificate {fingerprint}\n")
+                self.answer(200, {"ok": True})
+                return
+            if self.path == "/close":
+                try:
+                    leave(run, "settings-request", "close")
+                except OSError:
+                    self.answer(500, {"ok": False, "error": "Refused."})
+                    return
+                self.answer(200, {"ok": True})
                 return
             try:
                 value = normalise(address)

@@ -8,7 +8,15 @@
   main { min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 4vh 6vw; box-sizing: border-box; }
   h1 { font-size: clamp(28px, 5vw, 72px); margin: 0 0 3vh; }
   p { font-size: clamp(18px, 2.6vw, 36px); color: #b8c0cc; max-width: 60em; margin: 1vh 0; }
-  #help, #box, #other { display: none; }
+  #help, #box, #other, #ca { display: none; }
+  #ca { border: 3px solid #f5b83d; border-radius: 16px; padding: 2vh 3vw; margin: 2vh 0; max-width: 60em; }
+  #ca h2 { font-size: clamp(22px, 3.4vw, 48px); margin: 0 0 1vh; }
+  #ca code { display: block; font-size: clamp(14px, 1.8vw, 24px); word-break: break-all; margin: 0.5vh 0 1.5vh; }
+  #ca .buttons { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 2vh; }
+  #ca-later { background: #3a4452; }
+  #ca p { margin: 0.5vh 0; }
+  #ca .small { font-size: clamp(14px, 1.8vw, 24px); }
+  body.certificate #title, body.certificate #station, body.certificate #opens, body.certificate #other { display: none !important; }
   code { color: #f2f4f7; }
   #other { color: #0b0f14; background: #f5b83d; font-weight: bold; padding: 1vh 2vw; border-radius: 12px; }
   form { margin-top: 3vh; display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: center; }
@@ -28,6 +36,19 @@
   <div id="help">
     <p>Taking a while? Check that the server is switched on, and that this station is on the scoring Wi-Fi.</p>
     <p>If the server has no name on this network, type its number in the box below.</p>
+  </div>
+  <div id="ca">
+    <h2>The server's certificate has changed</h2>
+    <p>This station trusts:</p>
+    <code id="ca-old"></code>
+    <p>The server now offers:</p>
+    <code id="ca-new"></code>
+    <div class="buttons">
+      <button id="ca-trust" type="button">Trust the new one (Enter)</button>
+      <button id="ca-later" type="button">Not now</button>
+    </div>
+    <p id="ca-said" role="status">To trust it, press Enter on a keyboard. Not now asks again at the next start.</p>
+    <p class="small">Expected if the server was set up again, or this station moved to another server: check the start of the new one against the server's own screen. Until then this station keeps working at the plain address.</p>
   </div>
   <div id="box">
     <form id="form" autocomplete="off">
@@ -51,7 +72,10 @@
   // After 20 seconds without the server, a box offers to change the
   // address. With settings=1 (Ctrl+Alt+S) the page shows the box at once
   // and never opens the server's page itself, for a station that found a
-  // server but the wrong one.
+  // server but the wrong one. The kiosk also opens it that way by itself
+  // when the server offers a new certificate for its secure address: then
+  // it shows the old and new fingerprints, and the new one is only trusted
+  // by pressing Enter on a keyboard, never by a tap.
   var query = new URLSearchParams(location.search);
   var next = query.get("next") || "";
   var stationFile = query.get("station") || "";
@@ -101,9 +125,60 @@
     script.onload = showStation;
     document.head.appendChild(script);
   }
+  var caShown = false;
+  function showCertificate(station) {
+    var certificate = station.certificate || {};
+    if (!settings || !certificate.offered) {
+      if (caShown) {
+        $("ca").style.display = "none";
+        document.body.className = "";
+      }
+      caShown = false;
+      return;
+    }
+    $("ca-old").textContent = certificate.trusted || "(none)";
+    $("ca-new").textContent = certificate.offered;
+    if (caShown) return;
+    caShown = true;
+    document.title = "OpenRing: new certificate";
+    // Room for the certificate on the touchscreen: the rest of the page
+    // (the server address box) is below it.
+    document.body.className = "certificate";
+    $("ca").style.display = "block";
+    $("ca-trust").focus();
+  }
+  function helperAt(path) {
+    var station = window.openringStation;
+    return station && station.helper ? station.helper.replace(/\/server$/, path) : "";
+  }
+  // Enter on a keyboard "clicks" with no pointer (detail 0). A tap does
+  // not count, so a passer-by cannot trust a certificate by touching the
+  // screen.
+  $("ca-trust").addEventListener("click", function (event) {
+    var station = window.openringStation;
+    if (event.detail !== 0) {
+      $("ca-said").textContent = "Use a keyboard: plug one in and press Enter.";
+      return;
+    }
+    if (!station || !helperAt("/certificate")) return;
+    $("ca-said").textContent = "Trusting it.";
+    fetch(helperAt("/certificate"), { method: "POST", body: station.token + "\n" + $("ca-new").textContent })
+      .then(function (response) { return response.json(); })
+      .then(function (answer) {
+        $("ca-said").textContent = answer.ok ? "Trusted. Opening the secure address again." : (answer.error || "That did not work.");
+      })
+      .catch(function () { $("ca-said").textContent = "This station could not save that just now. Press Enter again."; });
+  });
+  $("ca-later").addEventListener("click", function () {
+    var station = window.openringStation;
+    if (!station || !helperAt("/close")) return;
+    fetch(helperAt("/close"), { method: "POST", body: station.token + "\n" }).catch(function () {});
+  });
+
   function showStation() {
     var station = window.openringStation;
     if (!station) return;
+    showCertificate(station);
     $("station").textContent = station.addresses
       ? "This station: " + station.addresses
       : "This station has no network address yet. Check the Wi-Fi or the cable.";

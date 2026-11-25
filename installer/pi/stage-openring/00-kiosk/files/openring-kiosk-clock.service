@@ -1,0 +1,7 @@
+[Unit]
+Description=Set this OpenRing station's clock from the server when there is no internet time
+After=openring-kiosk-boot.service network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/openring-kiosk-boot --clock

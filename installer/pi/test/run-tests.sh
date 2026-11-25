@@ -1,7 +1,8 @@
 #!/bin/sh
-# Runs shellcheck on every installer script, then the ring station's unit
-# tests (the server address typed on the station, the different network
-# hint, the browser profile's in-use marks) and its window placement test,
+# Runs shellcheck on every installer script (and the secure address's
+# caddy-run), then the ring station's unit tests (the server address typed
+# on the station, the different network hint, the browser profile's in-use
+# marks, the secure address and the clock) and its window placement test,
 # in a throwaway container. From the repository folder:
 #
 #   sh installer/pi/test/run-tests.sh
@@ -27,7 +28,8 @@ docker run --rm --name openring-kiosk-test --shm-size=1g -v "$repo_for_docker:/w
       pi/stage-openring/00-kiosk/files/openring-kiosk \
       pi/stage-openring/00-kiosk/files/openring-kiosk-session \
       pi/stage-openring/00-kiosk/files/openring-kiosk-boot \
-      pi/test/*.sh
+      pi/test/*.sh \
+      ../docker/https/caddy-run
     then echo "shellcheck: no problems"
     else echo "shellcheck: problems found, see above"; status=1
     fi

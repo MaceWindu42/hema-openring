@@ -17,8 +17,17 @@
 # openring.txt on the SD card. A server address typed on the station's own
 # screen (the box on the waiting page, or Ctrl+Alt+S) is kept in
 # $STATE/server-address by openring-kiosk-helper and counts first; when it
-# changes, the pages are opened again at the new address. The
-# OPENRING_KIOSK_* variables exist for the tests in installer/pi/test.
+# changes, the pages are opened again at the new address.
+#
+# The secure address (https): the first time the station reaches a server,
+# it fetches the server's root certificate over the plain address and adds
+# it to the browser's trusted authorities. From then on it opens the pages
+# at https://SERVER while that answers with a certificate it trusts. If
+# the server later offers a different certificate, the station keeps using
+# the plain address and shows both fingerprints until someone accepts the
+# new one with a keyboard. See check_secure.
+#
+# The OPENRING_KIOSK_* variables exist for the tests in installer/pi/test.
 set -u
 
 CONF=${OPENRING_KIOSK_CONF:-/run/openring-kiosk.conf}
@@ -43,12 +52,34 @@ SCREENS_COMMAND=${OPENRING_KIOSK_SCREENS_COMMAND:-xrandr --current}
 # 0 in tests, where the screens are pretend ones that cannot be changed.
 SET_UP_SCREENS=${OPENRING_KIOSK_SET_UP_SCREENS:-1}
 BROWSER=${OPENRING_KIOSK_BROWSER:-$(command -v chromium || command -v chromium-browser || echo chromium)}
+# The browser's own list of trusted authorities (NSS), which it reads when
+# it starts, and the server's root certificate this station trusts.
+NSSDB=${OPENRING_KIOSK_NSSDB:-$HOME/.pki/nssdb}
+CA_DIR=$STATE/ca
+CA_NAME="HEMA OpenRing server"
+# The secure address's port: empty for the usual 443. Only the tests change it.
+SECURE_PORT=${OPENRING_KIOSK_SECURE_PORT:-}
+# Seconds between looks at the secure address: while the pages use the
+# plain address, and while they use the secure one.
+CA_INTERVAL=${OPENRING_KIOSK_CA_INTERVAL:-10}
+CA_SECURE_INTERVAL=${OPENRING_KIOSK_CA_SECURE_INTERVAL:-60}
 
 MAIN_WIN=""
 BOARD_WIN=""
 SETTINGS_WIN=""
 HELPER_PID=""
 TOKEN=""
+# Where the pages are opened: the plain or the secure address of SERVER.
+BASE=""
+PAGES_AT=""
+REOPEN=0
+RESTART_BROWSER=0
+NEXT_CA_CHECK=0
+PLAIN_COUNT=0
+# The fingerprint of a new certificate the server offers, waiting to be
+# accepted on the station, and whether to show it on the screen now.
+CA_PENDING=""
+CA_NOTICE=0
 
 log() {
   printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG"
@@ -154,6 +185,40 @@ current_server() {
   echo "$CARD_SERVER"
 }
 
+# The host as written in an address: https://[fd00::5]:3400 gives
+# [fd00::5], http://192.168.1.10:3400 gives 192.168.1.10.
+address_host() {
+  rest=${1#*://}
+  rest=${rest%%/*}
+  case $rest in
+    \[*) echo "${rest%%]*}]" ;;
+    *) echo "${rest%%:*}" ;;
+  esac
+}
+
+# The plain address that goes with an address: port 3400 for a secure one.
+plain_address() {
+  case $1 in
+    https://*) echo "http://$(address_host "$1"):3400" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# The secure address that goes with an address.
+secure_address() {
+  case $1 in
+    https://*) echo "$1" ;;
+    *) echo "https://$(address_host "$1")${SECURE_PORT:+:$SECURE_PORT}" ;;
+  esac
+}
+
+# Where the pages open first for a server: its secure address when the
+# station already trusts a server certificate or the address is a secure
+# one, else the plain one. check_secure then looks at what answers.
+first_base() {
+  if [ -s "$CA_DIR/trusted.pem" ]; then secure_address "$1"; else echo "$1"; fi
+}
+
 # The host part of an address: http://192.168.1.10:3400 gives 192.168.1.10.
 server_host() {
   host=${1#*://}
@@ -200,6 +265,133 @@ other_network() {
   echo yes
 }
 
+# ---- The secure address ------------------------------------------------------
+
+# A certificate's SHA-256 fingerprint as devices show it (3F:A2:...).
+fingerprint_of() {
+  [ -s "$1" ] || return 0
+  openssl x509 -in "$1" -noout -fingerprint -sha256 2>/dev/null | sed -n 's/^[^=]*=//p'
+}
+
+# The trusted certificate and the usual public ones, for curl.
+write_bundle() {
+  [ -s "$CA_DIR/trusted.pem" ] || return 0
+  { cat "$CA_DIR/trusted.pem"; cat /etc/ssl/certs/ca-certificates.crt 2>/dev/null; } > "$RUN/ca-bundle.pem.new" \
+    && mv -f "$RUN/ca-bundle.pem.new" "$RUN/ca-bundle.pem"
+}
+
+# Makes the certificate in FILE the one server certificate this station
+# trusts: in the browser's list (in place of any earlier one) and in
+# $CA_DIR. The browser reads its list when it starts, so it is started
+# again when the pages are next opened.
+trust_certificate() {
+  mkdir -p "$NSSDB" "$CA_DIR" || return 1
+  if [ ! -e "$NSSDB/cert9.db" ]; then
+    certutil -N -d "sql:$NSSDB" --empty-password >> "$LOG" 2>&1 || return 1
+  fi
+  tries=0
+  while certutil -L -d "sql:$NSSDB" -n "$CA_NAME" >/dev/null 2>&1 && [ $tries -lt 5 ]; do
+    certutil -D -d "sql:$NSSDB" -n "$CA_NAME" >> "$LOG" 2>&1
+    tries=$((tries + 1))
+  done
+  certutil -A -d "sql:$NSSDB" -n "$CA_NAME" -t "C,," -a -i "$1" >> "$LOG" 2>&1 || return 1
+  cp "$1" "$CA_DIR/trusted.pem.new" && mv -f "$CA_DIR/trusted.pem.new" "$CA_DIR/trusted.pem" || return 1
+  write_bundle
+  RESTART_BROWSER=1
+}
+
+# True when the server answers at ADDRESS: answers ADDRESS [curl options]
+answers() {
+  address=$1
+  shift
+  curl -fs -o /dev/null --connect-timeout 2 --max-time 4 "$@" "$address/favicon.ico" 2>/dev/null
+}
+
+# Decides where the pages open (BASE): the secure address while it
+# answers with a certificate this station trusts, else the plain one.
+# On the way it fetches the server's root certificate over the plain
+# address (/certificate/openring-ca.pem):
+#  - the first time, the station trusts it at once. This is trust on first
+#    use: the station believes the first OpenRing server it reaches on the
+#    scoring network.
+#  - when it differs from the trusted one later (the server was set up
+#    again, or this is another server), it is only kept aside, in
+#    CA_PENDING, and the screen shows both fingerprints until someone
+#    accepts it with a keyboard (Ctrl+Alt+S, then Enter). Meanwhile the
+#    secure address does not answer with a trusted certificate, so the
+#    pages use the plain address.
+# Runs every CA_INTERVAL seconds, or CA_SECURE_INTERVAL on the secure address.
+check_secure() {
+  now=$(date +%s)
+  [ "$now" -ge "$NEXT_CA_CHECK" ] || return 0
+  plain=$(plain_address "$SERVER")
+  secure=$(secure_address "$SERVER")
+  offered_file=$RUN/ca-offered.pem
+  rm -f "$offered_file"
+  if curl -fs --connect-timeout 2 --max-time 4 -o "$offered_file" "$plain/certificate/openring-ca.pem" 2>/dev/null; then
+    offered=$(fingerprint_of "$offered_file")
+    trusted=$(fingerprint_of "$CA_DIR/trusted.pem")
+    if [ -z "$offered" ]; then
+      :
+    elif [ -z "$trusted" ]; then
+      if trust_certificate "$offered_file"; then
+        log "Trusted the server's certificate on first contact: $offered (from $plain)"
+      else
+        log "Could not add the server's certificate to the browser's trusted list"
+      fi
+      CA_PENDING=""
+    elif [ "$offered" != "$trusted" ]; then
+      if [ "$offered" != "$CA_PENDING" ]; then
+        cp "$offered_file" "$RUN/ca-pending.pem"
+        CA_PENDING=$offered
+        CA_NOTICE=1
+        log "The server's certificate has changed: this station trusts $trusted, the server offers $offered. Using the plain address until someone accepts it"
+      fi
+    else
+      CA_PENDING=""
+    fi
+  fi
+  if [ -s "$RUN/ca-bundle.pem" ]; then set -- --cacert "$RUN/ca-bundle.pem"; else set --; fi
+  if answers "$secure" "$@"; then
+    PLAIN_COUNT=0
+    BASE=$secure
+    NEXT_CA_CHECK=$((now + CA_SECURE_INTERVAL))
+    return 0
+  fi
+  if answers "$plain"; then
+    # A secure address that stops answering while the plain one works: the
+    # plain one, but only after three looks in a row, not at one hiccup,
+    # unless the server offers a new certificate, which explains it.
+    PLAIN_COUNT=$((PLAIN_COUNT + 1))
+    if [ "$BASE" != "$secure" ] || [ "$PLAIN_COUNT" -ge 3 ] || [ -n "$CA_PENDING" ]; then
+      BASE=$plain
+    fi
+  fi
+  NEXT_CA_CHECK=$((now + CA_INTERVAL))
+}
+
+# Someone accepted the new certificate on the waiting page (with a
+# keyboard): openring-kiosk-helper leaves its fingerprint in
+# $RUN/ca-accept. Only the certificate the server offers now counts.
+accept_certificate() {
+  [ -e "$RUN/ca-accept" ] || return 0
+  accepted=$(head -n 1 "$RUN/ca-accept")
+  rm -f "${RUN:?}/ca-accept"
+  if [ -n "$CA_PENDING" ] && [ "$accepted" = "$CA_PENDING" ] && [ "$(fingerprint_of "$RUN/ca-pending.pem")" = "$CA_PENDING" ]; then
+    if trust_certificate "$RUN/ca-pending.pem"; then
+      log "The server's new certificate was accepted on the station: $CA_PENDING"
+      CA_PENDING=""
+      PLAIN_COUNT=0
+      NEXT_CA_CHECK=0
+      REOPEN=1
+    else
+      log "Could not add the server's new certificate to the browser's trusted list"
+    fi
+  else
+    log "Ignored a request to accept a certificate the server does not offer now"
+  fi
+}
+
 js_text() {
   printf '%s' "$1" | tr -d '\r\n' | sed 's/\\/\\\\/g; s/"/\\"/g; s/</\\u003c/g'
 }
@@ -212,7 +404,7 @@ write_station() {
   text=$(printf '%s\n' "$list" | awk -F '\t' 'NF == 2 { printf "%s%s (%s)", sep, $1, $2; sep = " / " }')
   other=false
   [ "$(other_network "$SERVER" "$addresses")" = yes ] && other=true
-  js="window.openringStation = {\"server\": \"$(js_text "$SERVER")\", \"addresses\": \"$(js_text "$text")\", \"otherNetwork\": $other, \"helper\": \"http://127.0.0.1:$HELPER_PORT/server\", \"token\": \"$TOKEN\"};"
+  js="window.openringStation = {\"server\": \"$(js_text "${BASE:-$SERVER}")\", \"addresses\": \"$(js_text "$text")\", \"otherNetwork\": $other, \"helper\": \"http://127.0.0.1:$HELPER_PORT/server\", \"token\": \"$TOKEN\", \"certificate\": {\"trusted\": \"$(js_text "$(fingerprint_of "$CA_DIR/trusted.pem")")\", \"offered\": \"$(js_text "$CA_PENDING")\"}};"
   if [ "$js" != "$(cat "$STATION_JS" 2>/dev/null)" ]; then
     printf '%s\n' "$js" > "$STATION_JS.new" && mv -f "$STATION_JS.new" "$STATION_JS"
   fi
@@ -323,6 +515,29 @@ close_window() {
   [ -n "$1" ] && wmctrl -i -c "$1" 2>/dev/null
 }
 
+# Closes every page, so they open again (at a new address). After a change
+# to the trusted certificates, waits for the browser to stop, so that it
+# reads them again when it starts.
+close_pages() {
+  for win in "$SETTINGS_WIN" "$BOARD_WIN" "$MAIN_WIN"; do close_window "$win"; done
+  MAIN_WIN=""
+  BOARD_WIN=""
+  SETTINGS_WIN=""
+  if [ "$RESTART_BROWSER" = 1 ]; then
+    tries=0
+    while browser_running && [ $tries -lt 20 ]; do
+      sleep 0.5
+      tries=$((tries + 1))
+    done
+    if browser_running; then
+      pkill -u "$(id -u)" -f -- "--user-data-dir=$PROFILE"
+      sleep 1
+    fi
+    RESTART_BROWSER=0
+  fi
+  sleep 1
+}
+
 # After a power cut the browser thinks it crashed and offers to restore
 # pages. Tell it the last run ended normally.
 calm_browser() {
@@ -343,11 +558,13 @@ main() {
   (umask 077 && mkdir -p "$RUN")
   TOKEN=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
   (umask 077 && printf '%s\n' "$TOKEN" > "$RUN/token")
-  rm -f "${RUN:?}/settings-request"
+  rm -f "${RUN:?}/settings-request" "${RUN:?}/ca-accept"
+  write_bundle
   # The helper stops with the kiosk.
   trap '[ -n "$HELPER_PID" ] && kill "$HELPER_PID" 2>/dev/null; exit 0' TERM INT
   last_saved=$(cat "$RUN/saved" 2>/dev/null)
   last=""
+  BASE=$(first_base "$SERVER")
   while true; do
     keep_helper
     # A new address typed on the station: open the pages again there.
@@ -355,11 +572,26 @@ main() {
     if [ "$want" != "$SERVER" ]; then
       log "The server address is now $want (it was $SERVER): opening the pages again"
       SERVER=$want
-      for win in "$SETTINGS_WIN" "$BOARD_WIN" "$MAIN_WIN"; do close_window "$win"; done
-      MAIN_WIN=""
-      BOARD_WIN=""
-      SETTINGS_WIN=""
-      sleep 1
+      BASE=$(first_base "$SERVER")
+      CA_PENDING=""
+      PLAIN_COUNT=0
+      NEXT_CA_CHECK=0
+      REOPEN=1
+    fi
+    accept_certificate
+    check_secure
+    # The pages open at BASE. When it changes (the secure address starts
+    # or stops answering), or after a new certificate is trusted, they are
+    # opened again.
+    if [ "$BASE" != "$PAGES_AT" ] || [ "$REOPEN" = 1 ]; then
+      if [ -n "$PAGES_AT" ] && [ "$BASE" != "$PAGES_AT" ]; then
+        log "Opening the pages at $BASE (they were at $PAGES_AT)"
+      fi
+      if [ -n "$MAIN_WIN$BOARD_WIN$SETTINGS_WIN" ]; then close_pages; fi
+      PAGES_AT=$BASE
+      REOPEN=0
+      # A new certificate still waiting is shown again on the new pages.
+      if [ -n "$CA_PENDING" ]; then CA_NOTICE=1; fi
     fi
     write_station
     saved=$(cat "$RUN/saved" 2>/dev/null)
@@ -389,16 +621,16 @@ main() {
     # typed into it is lost; entries waiting for the old server stay in the
     # browser profile.
     if [ -n "$main_screen" ] && ! alive "$MAIN_WIN"; then
-      MAIN_WIN=$(open_window "$SERVER/start") || MAIN_WIN=""
-      log "Opened $SERVER/start for ${main_screen} (window ${MAIN_WIN:-none})"
+      MAIN_WIN=$(open_window "$BASE/start") || MAIN_WIN=""
+      log "Opened $BASE/start for ${main_screen} (window ${MAIN_WIN:-none})"
       replace=1
     fi
 
     # The scoreboard, only while there is both a touchscreen and a TV.
     if [ -n "$touch" ] && [ -n "$tv" ]; then
       if ! alive "$BOARD_WIN"; then
-        BOARD_WIN=$(open_window "$SERVER/board") || BOARD_WIN=""
-        log "Opened $SERVER/board for $tv (window ${BOARD_WIN:-none})"
+        BOARD_WIN=$(open_window "$BASE/board") || BOARD_WIN=""
+        log "Opened $BASE/board for $tv (window ${BOARD_WIN:-none})"
         replace=1
       fi
     elif [ -n "$BOARD_WIN" ]; then
@@ -416,8 +648,18 @@ main() {
         SETTINGS_WIN=""
         log "Closed the server address page"
       elif [ -n "$main_screen" ]; then
-        SETTINGS_WIN=$(open_window "$SERVER/start" settings) || SETTINGS_WIN=""
+        SETTINGS_WIN=$(open_window "$BASE/start" settings) || SETTINGS_WIN=""
         log "Opened the server address page (window ${SETTINGS_WIN:-none})"
+        replace=1
+      fi
+    fi
+    # A new certificate from the server: the same page, by itself, once,
+    # with both fingerprints. It never accepts anything by itself.
+    if [ "$CA_NOTICE" = 1 ] && [ -n "$main_screen" ] && alive "$MAIN_WIN"; then
+      CA_NOTICE=0
+      if [ -n "$CA_PENDING" ] && ! alive "$SETTINGS_WIN"; then
+        SETTINGS_WIN=$(open_window "$BASE/start" settings) || SETTINGS_WIN=""
+        log "Showing the new certificate on the screen (window ${SETTINGS_WIN:-none})"
         replace=1
       fi
     fi

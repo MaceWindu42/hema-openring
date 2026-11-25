@@ -13,6 +13,10 @@
 #      the station (openring-kiosk-helper saves it in the kiosk's folder):
 #      writes it into openring.txt's server= line, so the card stays the
 #      truth.
+#
+#   openring-kiosk-boot --clock
+#      Run every minute by openring-kiosk-clock.timer: sets the station's
+#      clock from the server's when there is no internet time (see below).
 set -u
 
 file=${OPENRING_TXT:-/boot/firmware/openring.txt}
@@ -53,6 +57,42 @@ if [ "${1:-}" = "--save-server" ]; then
   printf '%s\n' "$value" > "$written"
   sync
   echo "Wrote the server address $value into openring.txt"
+  exit 0
+fi
+
+# ---- The clock, from the server ------------------------------------------
+# A station with no internet and no clock battery starts with the time it
+# last saw, which can be days behind. The secure address's certificates
+# are only good from the moment the server made them, so a station whose
+# clock is behind would refuse them. Run every minute by
+# openring-kiosk-clock.timer: while the clock is not set from the
+# internet, it takes the time from the server's answers (the Date line of
+# any page, over the plain address) when it differs by more than a minute.
+if [ "${1:-}" = "--clock" ]; then
+  synced=$(${OPENRING_KIOSK_SYNCED_COMMAND:-timedatectl show -p NTPSynchronized --value} 2>/dev/null)
+  [ "$synced" = yes ] && exit 0
+  address=$(sed -n 's/^server=//p' "$out" 2>/dev/null | tail -n 1)
+  if [ -s "$typed" ] && head -n 1 "$typed" | grep -Eq '^https?://[][A-Za-z0-9.:-]+$'; then
+    address=$(head -n 1 "$typed")
+  fi
+  [ -n "$address" ] || exit 0
+  case $address in
+    https://*)
+      host=${address#https://}
+      case $host in
+        \[*) host="${host%%]*}]" ;;
+        *) host=${host%%:*} ;;
+      esac
+      address="http://$host:3400" ;;
+  esac
+  stamp=$(curl -fsS -I --connect-timeout 3 --max-time 6 "$address/favicon.ico" 2>/dev/null \
+    | tr -d '\r' | sed -n 's/^[Dd]ate:[[:space:]]*//p' | head -n 1)
+  [ -n "$stamp" ] || exit 0
+  server_time=$(date -u -d "$stamp" +%s 2>/dev/null) || exit 0
+  difference=$((server_time - $(date +%s)))
+  [ "${difference#-}" -gt 60 ] || exit 0
+  echo "Setting this station's clock from the server at $address: $stamp (it was $(date -u '+%a, %d %b %Y %H:%M:%S GMT'))"
+  ${OPENRING_KIOSK_SET_CLOCK:-date -u -s} "@$server_time" >/dev/null
   exit 0
 fi
 

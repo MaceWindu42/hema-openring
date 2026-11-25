@@ -2,7 +2,10 @@
 # Tests the ring station kiosk script (openring-kiosk) on a virtual X
 # screen split into two pretend monitors: a 1280x800 touchscreen on the
 # left and a 1920x1080 TV on the right. Uses the same window manager and
-# browser as the Pi, and a stand-in server.
+# browser as the Pi, and a stand-in server. The last part checks the
+# secure address in the real browser: a stand-in server with a throwaway
+# certificate authority, trusted on first contact, then a new one accepted
+# with the keyboard, with no certificate warning at any point.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
@@ -89,9 +92,10 @@ expect_at() {
   fail "$3: wanted $2, got $got"
 }
 
+# start_kiosk [TOUCH DEVICES] [SERVER ADDRESS]
 start_kiosk() {
   cat > "$T/conf" <<EOF
-server=http://$address:$port
+server=${2:-http://$address:$port}
 touchscreen=auto
 touchscreen_rotation=right
 EOF
@@ -104,6 +108,9 @@ EOF
   OPENRING_KIOSK_TOUCH_DEVICES=${1:-7} \
   OPENRING_KIOSK_BROWSER=$T/chromium \
   OPENRING_KIOSK_INTERVAL=2 \
+  OPENRING_KIOSK_SECURE_PORT=${SECURE_PORT:-} \
+  OPENRING_KIOSK_CA_INTERVAL=3 \
+  OPENRING_KIOSK_CA_SECURE_INTERVAL=5 \
     "$KIOSK" &
   kiosk_pid=$!
 }
@@ -115,6 +122,8 @@ stop_kiosk() {
 }
 
 mkdir -p "$T/home"
+# The browser's own list of trusted authorities starts empty.
+rm -rf "$HOME/.pki"
 
 echo "== 1. Touchscreen and TV, server not answering yet"
 monitors "DSI-1=1280/217x800/136+0+0" "HDMI-A-1=1920/510x1080/290+1280+0"
@@ -208,6 +217,69 @@ screens "DSI-1 connected primary 1280x800+0+0 right (normal left inverted right 
 start_kiosk ""
 expect_at "fake start page" "0 0 1280 800" "/start fills the only screen"
 stop_kiosk
+
+echo "== 8. The secure address: trusted on first contact, no warning, a new certificate accepted with the keyboard"
+sh /work/installer/pi/test/make-ca.sh "$T/ca1" "Test server one CA" "$address"
+sh /work/installer/pi/test/make-ca.sh "$T/ca2" "Test server two CA" "$address"
+fp1=$(openssl x509 -in "$T/ca1/ca.pem" -noout -fingerprint -sha256 | sed 's/^[^=]*=//')
+fp2=$(openssl x509 -in "$T/ca2/ca.pem" -noout -fingerprint -sha256 | sed 's/^[^=]*=//')
+plain_port=18441
+secure_port=18442
+# serve_secure N: a stand-in server offering authority N's root certificate
+# on its plain address, and answering on its secure one with a certificate
+# from authority N. Pages asked for are noted in plainN.log and secureN.log.
+serve_secure() {
+  [ -n "${plain_pid:-}" ] && kill "$plain_pid" "$secure_pid" 2>/dev/null
+  sleep 1
+  FAKE_CA_PEM=$T/ca$1/ca.pem python3 /work/installer/pi/test/fake-server.py "$plain_port" "$T/plain$1.log" &
+  plain_pid=$!
+  FAKE_TLS_CERT=$T/ca$1/leaf.pem FAKE_TLS_KEY=$T/ca$1/leaf.key \
+    python3 /work/installer/pi/test/fake-server.py "$secure_port" "$T/secure$1.log" &
+  secure_pid=$!
+}
+serve_secure 1
+monitors "DSI-1=1280/217x800/136+0+0" "HDMI-A-1=1920/510x1080/290+1280+0"
+screens "DSI-1 connected primary 1280x800+0+0 right (normal left inverted right x axis y axis) 217mm x 136mm" \
+        "HDMI-A-1 connected 1920x1080+1280+0 (normal left inverted right x axis y axis) 510mm x 290mm"
+SECURE_PORT=$secure_port start_kiosk 7 "http://$address:$plain_port"
+wait_for 60 grep -q "Trusted the server's certificate on first contact: $fp1" "$T/home/kiosk.log" \
+  && pass "the station trusts the server's certificate on first contact" || fail "the station did not trust the server's certificate"
+expect_at "fake start page" "0 0 1280 800" "the scorekeeper page fills the touchscreen"
+expect_at "fake board page" "1280 0 1920 1080" "the scoreboard fills the TV"
+if wait_for 30 grep -qx /start "$T/secure1.log" && wait_for 30 grep -qx /board "$T/secure1.log"; then
+  pass "the browser opened both pages at the secure address with no certificate warning"
+else
+  fail "the secure server was not asked for the pages (a warning page shows instead?)"
+fi
+grep -q "Opened https://$address:$secure_port/start" "$T/home/kiosk.log" && pass "the log names the secure address" || fail "the pages were not opened at the secure address"
+if xdotool search --onlyvisible --name "Privacy error" >/dev/null 2>&1; then fail "a certificate warning page is showing"; else pass "no certificate warning page"; fi
+import -window root "$T/https.png" 2>/dev/null && cp "$T/https.png" /work/installer/out/test-https.png
+
+serve_secure 2
+if wait_for 60 xdotool search --onlyvisible --name "OpenRing: new certificate"; then
+  pass "a new certificate from the server shows on the station by itself"
+else
+  fail "the station did not show the new certificate"
+fi
+grep -q "The server's certificate has changed: this station trusts $fp1, the server offers $fp2" "$T/home/kiosk.log" \
+  && pass "the log has the old and the new fingerprint" || fail "the log does not say the certificate changed"
+wait_for 30 grep -qx /start "$T/plain2.log" && pass "meanwhile the pages use the plain address, which still works" || fail "the pages did not move to the plain address"
+grep -q "accepted on the station" "$T/home/kiosk.log" && fail "the new certificate was accepted by itself"
+sleep 4
+import -window root "$T/https-changed.png" 2>/dev/null && cp "$T/https-changed.png" /work/installer/out/test-https-changed.png
+notice=$(xdotool search --onlyvisible --name "OpenRing: new certificate" | head -n 1)
+[ -n "$notice" ] && xdotool windowactivate --sync "$notice" 2>/dev/null
+xdotool key Return
+wait_for 30 grep -q "The server's new certificate was accepted on the station: $fp2" "$T/home/kiosk.log" \
+  && pass "Enter on a keyboard accepts the new certificate" || fail "Enter did not accept the new certificate"
+if wait_for 60 grep -qx /start "$T/secure2.log"; then
+  pass "the pages open again at the secure address, with the new certificate and no warning"
+else
+  fail "the pages did not come back to the secure address after accepting"
+fi
+expect_at "fake start page" "0 0 1280 800" "the scorekeeper page is back on the touchscreen"
+stop_kiosk
+kill "$plain_pid" "$secure_pid" 2>/dev/null
 
 kill "$server_pid" 2>/dev/null
 echo

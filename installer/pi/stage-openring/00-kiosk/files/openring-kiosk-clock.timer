@@ -1,0 +1,12 @@
+# Every minute: the station's clock from the server, while the station has
+# no internet time. The secure address's certificates need a right clock.
+[Unit]
+Description=Keep this OpenRing station's clock with the server's
+
+[Timer]
+OnBootSec=10s
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

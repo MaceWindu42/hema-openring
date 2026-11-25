@@ -11,6 +11,11 @@
 # It can also be typed on the station itself: the "Looking for the server"
 # screen offers a box after 20 seconds, and Ctrl+Alt+S on a keyboard opens
 # it at any time. What is typed there is written back into this line.
+#
+# The station uses the server's secure address (https://...) by itself
+# once it trusts the server's certificate, which it fetches from the server
+# the first time it reaches it. A secure address works here too, for
+# example  server=https://192.168.1.10
 server=http://openring.local:3400
 
 # The scoring Wi-Fi. Only needed if you did not set the Wi-Fi in Raspberry
