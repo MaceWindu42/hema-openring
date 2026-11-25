@@ -128,6 +128,21 @@ body {
   overflow-x: hidden;
 }
 
+/*
+  Tick boxes and choice dots: one look everywhere, in the accent, never the
+  browser's own blue, and big enough to hit. In the base layer, so a page
+  can still size one with a class.
+*/
+@layer base {
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-accent);
+    width: 1.5rem;
+    height: 1.5rem;
+    flex-shrink: 0;
+  }
+}
+
 /* Number columns line up. */
 table {
   font-variant-numeric: tabular-nums;
