@@ -454,7 +454,7 @@ On the desk, under **Settings**, on the **Website link** tab:
 ## Your data
 
 - Everything is in one file: `data/scoring.db`. The desk has a **Download a backup copy** button under **Settings**, on the **Backup** tab. Use it during the event and at the end.
-- To put a backup back: stop the app, replace `data/scoring.db` with your copy, start the app.
+- To put a backup back: stop the app, delete `data/scoring.db-wal` and `data/scoring.db-shm` if they are there, replace `data/scoring.db` with your copy, start the app. The two helper files hold recent changes; after a power cut they may still belong to the old file and would spoil the restored copy.
 - `data/secret.key` signs the sign-in cookies. Deleting it signs everyone out and a new one is made.
 - The organiser password is stored only as a salted hash. There is no way to recover it. If it is lost, the only way back in today is to start with an empty `data` folder.
 - Exchanges are never changed or deleted. An undo is a new entry that points at the one it takes back.

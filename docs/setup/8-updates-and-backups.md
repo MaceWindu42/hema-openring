@@ -21,9 +21,12 @@ The `data` folder also holds the uploaded logos, the access code for the website
 ```
 cd ~/hema-openring
 docker compose stop
+rm -f data/scoring.db-wal data/scoring.db-shm
 cp /path/to/your/backup/scoring.db data/scoring.db
 docker compose start
 ```
+
+The `rm` line matters after a power cut: OpenRing keeps recent changes in two helper files next to the data file (`scoring.db-wal` and `scoring.db-shm`). After a clean stop they are empty, but after a power cut they may still hold changes for the old file, which would spoil the restored copy. On the ready-made server stick, the data folder is `/opt/openring/data` instead of `~/hema-openring/data`.
 
 The backup holds the event code that was set when it was made. A screen that entered a different code, or that joined after the backup was made, asks for the code again. On a different server (for example the spare drive), also copy `data/secret.key` from a whole-folder backup (the desk's download holds only the data file), or every screen and the organiser will need to enter the code and sign in again.
 
