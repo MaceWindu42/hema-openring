@@ -8,17 +8,23 @@
 //   - a screen says which picture it already has (If-None-Match), and when
 //     nothing has changed it gets a short "nothing new" answer with no body;
 //   - every answer carries the server's time in a header, so a screen can
-//     keep a running match clock right without the picture changing.
+//     keep a running match clock right without the picture changing;
+//   - and how long to wait before asking again (X-Poll-Ms), longer while
+//     the server's storage is slow. The overview asks with ?for=overview,
+//     the live page with ?for=live.
 import { getDb } from "@/lib/server/db";
 import { fail, route } from "@/lib/server/http";
 import { publicBody } from "@/lib/server/public-state";
+import { pollHeaders } from "@/lib/server/storage-health";
 
 export const dynamic = "force-dynamic";
 
 export const GET = route(async (request) => {
   const answer = await publicBody(await getDb());
-  if (!answer) return fail(409, "The event has not been set up yet.");
+  const poll = pollHeaders(new URL(request.url).searchParams.get("for") === "live" ? "live" : "overview");
+  if (!answer) return fail(409, "The event has not been set up yet.", poll);
   const headers = {
+    ...poll,
     ETag: answer.etag,
     // A browser may keep the answer, but must check it is still current.
     "Cache-Control": "no-cache",
