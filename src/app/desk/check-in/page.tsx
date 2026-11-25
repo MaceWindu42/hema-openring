@@ -10,12 +10,13 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Check-in" };
 
 // The check-in desk at the door. Needs the organiser sign-in, like the desk.
-// "?show=gearToCheck" and "?division=<id>" open it already filtered.
-export default async function CheckInPage({ searchParams }: { searchParams: Promise<{ show?: string; division?: string }> }) {
+// "?show=gearToCheck" and "?division=<id>" open it already filtered, and
+// "?day=<id>" on another day than the one running.
+export default async function CheckInPage({ searchParams }: { searchParams: Promise<{ show?: string; division?: string; day?: string }> }) {
   const db = await getDb();
   if (!(await getTournament(db))) redirect("/setup");
   const organiser = await organiserFromCookies();
   if (!organiser) redirect("/sign-in");
-  const { show, division } = await searchParams;
-  return <CheckIn initial={await loadCheckIn(db)} show={show} division={division} />;
+  const { show, division, day } = await searchParams;
+  return <CheckIn initial={await loadCheckIn(db, undefined, day)} show={show} division={division} />;
 }

@@ -69,11 +69,17 @@ export interface ResultsMatch {
   // The part of a double elimination bracket: "winners", "losers", "grand
   // final" or "grand final, second match". Blank for every other match.
   bracketPart?: string;
+  // The day the match is fought on: "Day 2, Sunday 22 November 2026".
+  day?: string;
 }
 
 export interface ResultsFile {
   tournament: string;
   division: string;
+  // The day the division is fought on, as "Day 1, Saturday 21 November
+  // 2026", and its bracket's day when that is a later one.
+  day?: string;
+  bracketDay?: string;
   // What the division's two corners are called. The headings name them,
   // so a division that fights in gold and silver gets "gold score". The
   // data file itself always says red for the first and blue for the second.
@@ -116,6 +122,8 @@ export function buildResultsCsv(file: ResultsFile): string {
   const standard = red === "red" && blue === "blue";
   lines.push(line(["Event", csvText(file.tournament)]));
   lines.push(line(["Division", csvText(file.division)]));
+  if (file.day) lines.push(line(["Day", csvText(file.day)]));
+  if (file.bracketDay) lines.push(line(["Bracket day", csvText(file.bracketDay)]));
   if (!standard) lines.push(line(["Corners", csvText(`${file.corners?.red} is the first corner (red in the data file), ${file.corners?.blue} the second (blue)`)]));
   lines.push(line(["Format", file.format]));
   lines.push(line(["Rule set", csvText(file.ruleSet)]));
@@ -191,6 +199,7 @@ export function buildResultsCsv(file: ResultsFile): string {
       csvText(`${red} ratings consent`),
       csvText(`${blue} ratings consent`),
       "bracket part",
+      "day",
     ]),
   );
   for (const match of file.matches) {
@@ -222,6 +231,7 @@ export function buildResultsCsv(file: ResultsFile): string {
         match.redRatingsConsent,
         match.blueRatingsConsent,
         match.bracketPart ?? "",
+        csvText(match.day ?? ""),
       ]),
     );
   }

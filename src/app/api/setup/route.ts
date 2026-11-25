@@ -8,6 +8,7 @@ import { getDb } from "@/lib/server/db";
 import { loadDemo } from "@/lib/server/demo";
 import { earlierSetup, setUpTournament } from "@/lib/server/desk";
 import { assertSameOrigin, ok, readJson, route } from "@/lib/server/http";
+import { MAX_DAYS } from "@/lib/event-days";
 
 const schema = z.object({
   eventName: z
@@ -26,6 +27,8 @@ const schema = z.object({
     .max(200, "The password is too long."),
   eventCode: z.string("Choose an event code.").trim().min(1, "Choose an event code.").max(40),
   loadDemo: z.boolean().optional(),
+  firstDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date of the first day.").optional(),
+  dayCount: z.number("Choose how many days.").int("Choose how many days.").min(1, "An event has at least 1 day.").max(MAX_DAYS, `An event can have at most ${MAX_DAYS} days.`).optional(),
 });
 
 export const POST = route(async (request) => {

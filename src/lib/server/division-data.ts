@@ -15,6 +15,7 @@ import { advanceModeOf, formatOf } from "@/lib/tournament/formats";
 import { exchangeTally, type ExchangeTally } from "@/lib/tournament/match-facts";
 import { isStage, stageLabel } from "@/lib/tournament/stage";
 import type { MatchFacts } from "@/lib/tournament/standings";
+import { checkedInOn, daysFromRows, divisionDays, gearOnDay, localDate, type EventDay } from "@/lib/event-days";
 import type { DbOrTx } from "./db";
 import { HttpError } from "./http";
 import { dbFile } from "./paths";
@@ -22,7 +23,10 @@ import { rulesFromConfig, toLogEntry } from "./ring-state";
 
 export const divisionInclude = {
   ruleSet: true,
-  entries: { include: { person: true, pool: true }, orderBy: { createdAt: "asc" } },
+  // The event's days and whether gear is checked again each day, for the
+  // division's own day.
+  tournament: { include: { days: true } },
+  entries: { include: { person: { include: { dayCheckIns: { select: { dayId: true } } } }, pool: true }, orderBy: { createdAt: "asc" } },
   pools: { orderBy: { number: "asc" } },
   matches: {
     where: { stage: { not: null } },
@@ -32,6 +36,21 @@ export const divisionInclude = {
 } satisfies Prisma.EventInclude;
 
 export type DivisionRow = Prisma.EventGetPayload<{ include: typeof divisionInclude }>;
+
+// The division's days, and how its people stand on the day of its pools
+// (or its whole bracket, with no pools): checked in that day, and the gear
+// check that counts that day.
+export function divisionDayOf(row: DivisionRow): { days: EventDay[]; dayId: string; bracketDayId: string } {
+  const days = daysFromRows(row.tournament.days, localDate(Date.now()));
+  return { days, ...divisionDays(row, days) };
+}
+
+export function entryOnDay(row: DivisionRow, entry: DivisionRow["entries"][number], dayId = divisionDayOf(row).dayId): { checkedIn: boolean; gearStatus: string } {
+  return {
+    checkedIn: checkedInOn({ checkedIn: entry.person.checkedIn, days: entry.person.dayCheckIns.map((item) => item.dayId) }, dayId),
+    gearStatus: gearOnDay(entry, dayId, row.tournament.gearEachDay),
+  };
+}
 export type DivisionMatchRow = DivisionRow["matches"][number];
 
 // ---------------------------------------------------------------------------

@@ -1,7 +1,16 @@
 // The day planner on the desk: reads every ring's list, the bracket matches
 // still to come and the people entered in several divisions, and hands them
 // to the plain functions in src/lib/planner.ts.
-import { clashTable, matchLength, planDay, type ClashPerson, type PlanMatch, type PlannedMatch } from "@/lib/planner";
+//
+// On an event of several days it plans one day at a time: the running day
+// from now, another day from its first division's planned start. Only that
+// day's matches and rings are planned, divisions not drawn yet are counted
+// as matches still to be made, and the day's end is checked against when
+// the hall closes.
+import { clashTable, dayFit, matchLength, planDay, plannedMatches, type ClashPerson, type DayFit, type PlanMatch, type PlannedMatch } from "@/lib/planner";
+import { dayName, dayTitle, divisionDays, matchDayId, momentOf, ringsOfDay, sortDays } from "@/lib/event-days";
+import { formatOf, hasPools } from "@/lib/tournament/formats";
+import { loadDayContext } from "./days";
 import { gearWaitText } from "@/lib/gear-at-ring";
 import { waitingForText } from "@/lib/queue";
 import type { PublicBracket, PublicBracketMatch } from "@/lib/public-types";
@@ -35,6 +44,19 @@ export interface PlannerData {
   tournamentName: string;
   ringCount: number;
   restSeconds: number;
+  // The event's days, the running one and the one planned here. One day
+  // for a one-day event, and then nothing about days is shown.
+  days: { id: string; name: string; title: string }[];
+  currentDayId: string;
+  dayId: string;
+  // The day planned here: when it is planned from, its rings, when the
+  // hall closes ("18:30" or empty) and whether its matches fit.
+  day: { startsAt: number; rings: number[]; hallCloses: string; fit: DayFit };
+  // Each division fought on the day, in the order they start: the part
+  // fought that day, its planned start ("09:30" or empty), when its
+  // matches are expected to start and end, and how many are still to be
+  // made (pools not drawn, a bracket not made yet).
+  timeline: { id: string; name: string; part: string; startTime: string; firstStart: number | null; lastEnd: number | null; matches: number; toMake: number }[];
   // How long each division's matches are planned to take, and from what.
   divisions: { id: string; name: string; lengthMs: number; guessMinutes: number; finished: number }[];
   rings: { number: number; freeAt: number; matches: PlannerMatch[] }[];
@@ -73,10 +95,10 @@ function keyOf(bracket: PublicBracket, match: PublicBracketMatch, stage: "bracke
   return matchKey({ stage, round: match.round, slot: match.slot, part: bracket.kind === "double" ? match.part : null });
 }
 
-export async function loadPlanner(db: Db, now = Date.now()): Promise<PlannerData> {
+export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string | null): Promise<PlannerData> {
   const tournament = await getTournament(db);
   if (!tournament) throw new HttpError(409, "The event has not been set up yet.");
-  const [queued, live, rest, events, finished, people, divisions] = await Promise.all([
+  const [all, live, rest, allEvents, finished, people, allDivisions, context, entered] = await Promise.all([
     db.match.findMany({ where: { status: "queued", ring: { number: { lte: tournament.ringCount } } }, orderBy: queuedOrder, include: queuedInclude }),
     loadLiveFighters(db),
     loadRestInfo(db, tournament.restSeconds, now),
@@ -84,7 +106,29 @@ export async function loadPlanner(db: Db, now = Date.now()): Promise<PlannerData
     db.match.findMany({ where: { status: "finished", startedAt: { not: null }, finishedAt: { not: null } }, select: { eventId: true, startedAt: true, finishedAt: true } }),
     db.person.findMany({ where: { tournamentId: tournament.id }, include: { entries: { where: { status: "entered" }, include: { event: true } } } }),
     loadPublicDivisions(db),
+    loadDayContext(db, now),
+    db.entry.groupBy({ by: ["eventId"], where: { status: "entered" }, _count: { _all: true } }),
   ]);
+
+  // The day planned: the running day unless another is asked for.
+  const days = context.days;
+  const multi = days.length > 1;
+  const dayId = wantedDay && days.some((item) => item.id === wantedDay) ? wantedDay : context.current.dayId;
+  const day = days.find((item) => item.id === dayId) ?? sortDays(days)[0];
+  const ownDays = new Map(allEvents.map((event) => [event.id, divisionDays(event, days)]));
+  const onDay = (eventId: string, stage: string | null) => !multi || matchDayId(stage, ownDays.get(eventId) ?? { dayId, bracketDayId: dayId }) === dayId;
+  const queued = all.filter((row) => onDay(row.eventId, row.stage));
+  const events = allEvents.filter((event) => !multi || ownDays.get(event.id)?.dayId === dayId || ownDays.get(event.id)?.bracketDayId === dayId);
+  const divisions = allDivisions.filter((division) => events.some((event) => event.id === division.id));
+  // A division's planned start that day, as a moment.
+  const startOf = (eventId: string) => {
+    const event = allEvents.find((item) => item.id === eventId);
+    return event?.startTime ? momentOf(day.date, event.startTime) : null;
+  };
+  // The running day is planned from now. Another day from its first
+  // planned start (or 9 in the morning), or from now once that has passed.
+  const planned = events.map((event) => startOf(event.id)).filter((at): at is number => at !== null);
+  const startsAt = dayId === context.current.dayId ? now : Math.max(now, planned.length > 0 ? Math.min(...planned) : (momentOf(day.date, "09:00") ?? now));
 
   const lengths = new Map(
     events.map((event) => {
@@ -111,6 +155,7 @@ export async function loadPlanner(db: Db, now = Date.now()): Promise<PlannerData
     predicted: false,
     after: [],
     lengthMs: lengthOf(row.eventId),
+    notBefore: startOf(row.eventId),
   }));
 
   // The bracket matches still to come, on the ring the bracket would put
@@ -119,6 +164,7 @@ export async function loadPlanner(db: Db, now = Date.now()): Promise<PlannerData
   for (const division of divisions) {
     const bracket = division.bracket;
     if (!bracket) continue;
+    if (multi && ownDays.get(division.id)?.bracketDayId !== dayId) continue;
     const feeders = feedersOf(bracket);
     const planKey = new Map<string, string>();
     const open: { match: PublicBracketMatch; stage: "bracket" | "bronze"; key: string }[] = [];
@@ -148,16 +194,66 @@ export async function loadPlanner(db: Db, now = Date.now()): Promise<PlannerData
         predicted: true,
         after: (feeders.get(key) ?? []).map((from) => planKey.get(from)).filter((item): item is string => item !== undefined),
         lengthMs: lengthOf(division.id),
+        notBefore: startOf(division.id),
       });
     }
   }
 
-  const rings = Array.from({ length: tournament.ringCount }, (_, index) => index + 1);
-  const plan = planDay({ now, restMs: rest.restMs, lastFinished: rest.lastFinished, rings, matches: planMatches });
+  const rings = multi ? ringsOfDay(day, tournament.ringCount) : Array.from({ length: tournament.ringCount }, (_, index) => index + 1);
+  const plan = planDay({ now: startsAt, restMs: rest.restMs, lastFinished: rest.lastFinished, rings, matches: planMatches });
 
+  // The parts of the day's divisions not made yet: pools not drawn, or a
+  // bracket not made. They are counted as matches still to come.
+  const enteredIn = new Map(entered.map((row) => [row.eventId, row._count._all]));
+  const timeline: PlannerData["timeline"] = [];
+  let extraMs = 0;
+  for (const event of events) {
+    const own = ownDays.get(event.id) ?? { dayId, bracketDayId: dayId };
+    const pooled = hasPools(formatOf(event.format));
+    const bracketed = event.format !== "poolsOnly";
+    const parts: ("pools" | "bracket")[] = [];
+    if (!multi || own.dayId === dayId) parts.push(pooled ? "pools" : "bracket");
+    if (pooled && bracketed && (!multi || own.bracketDayId === dayId) && !parts.includes("bracket")) parts.push("bracket");
+    if (!multi) parts.splice(0, parts.length, ...(pooled ? ["pools" as const] : []), ...(bracketed ? ["bracket" as const] : []));
+    const shown = divisions.find((item) => item.id === event.id);
+    const made = { pools: (shown?.pools.length ?? 0) > 0, bracket: shown?.bracket !== null && shown?.bracket !== undefined };
+    let toMake = 0;
+    for (const part of parts) {
+      if (made[part]) continue;
+      toMake += plannedMatches(part, {
+        entered: enteredIn.get(event.id) ?? 0,
+        advanceCount: event.advanceCount,
+        pooled,
+        bracketType: event.bracketType === "double" ? "double" : "single",
+        bronzeMatch: event.bronzeMatch,
+      });
+    }
+    extraMs += toMake * lengthOf(event.id);
+    const own2 = plan.rings.flatMap((ring) => ring.matches).filter((match) => match.divisionId === event.id);
+    const starts = own2.map((match) => match.start).filter((at): at is number => at !== null);
+    const ends = own2.map((match) => match.end).filter((at): at is number => at !== null);
+    timeline.push({
+      id: event.id,
+      name: event.name,
+      part: parts.length === 2 ? "Pools and bracket" : parts[0] === "pools" ? "Pools" : pooled ? "Bracket" : "Bracket",
+      startTime: event.startTime,
+      firstStart: starts.length > 0 ? Math.min(...starts) : startOf(event.id),
+      lastEnd: ends.length > 0 ? Math.max(...ends) : null,
+      matches: own2.length,
+      toMake,
+    });
+  }
+  timeline.sort((a, b) => (a.startTime || "99:99").localeCompare(b.startTime || "99:99") || (a.firstStart ?? Infinity) - (b.firstStart ?? Infinity));
+  const fit = dayFit({
+    freeAt: rings.map((number) => plan.rings.find((ring) => ring.number === number)?.freeAt ?? startsAt),
+    extraMs,
+    closesAt: day.hallCloses ? momentOf(day.date, day.hallCloses) : null,
+  });
+
+  const dayFilter = { days, currentDayId: context.current.dayId };
   const out: PlannerData["rings"] = plan.rings.map((ring) => {
-    const rows = queued.filter((row) => row.ring.number === ring.number);
-    const queue = arrangeQueue(ring.number, rows, live, rest);
+    const rows = all.filter((row) => row.ring.number === ring.number);
+    const queue = arrangeQueue(ring.number, rows, live, rest, dayFilter);
     const movable = rows.filter(canBeMoved).map((row) => row.id);
     return {
       number: ring.number,
@@ -189,6 +285,11 @@ export async function loadPlanner(db: Db, now = Date.now()): Promise<PlannerData
     tournamentName: tournament.name,
     ringCount: tournament.ringCount,
     restSeconds: tournament.restSeconds,
+    days: days.map((item) => ({ id: item.id, name: dayName(item, days), title: dayTitle(item, days) })),
+    currentDayId: context.current.dayId,
+    dayId,
+    day: { startsAt, rings, hallCloses: day.hallCloses, fit },
+    timeline,
     divisions: events.map((event) => ({ id: event.id, name: event.name, ...(lengths.get(event.id) as { lengthMs: number; guessMinutes: number; finished: number }) })),
     rings: out,
     clashes: clashTable(

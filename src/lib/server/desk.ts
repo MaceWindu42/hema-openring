@@ -15,6 +15,20 @@ import { DEFAULT_FORMAT, formatLabel, isFormat } from "@/lib/tournament/formats"
 import { bracketSections } from "@/lib/overview";
 import { describeOverviewView, readOverviewView, writeOverviewView, type OverviewView } from "@/lib/overview-view";
 import { loadGearHolds } from "./check-in";
+import {
+  FIRST_DAY_ID,
+  checkedInOn,
+  dateText,
+  dayName,
+  dayTitle,
+  divisionDays,
+  gearOnDay,
+  localDate,
+  matchDayId,
+  ringsOfDay,
+  type CurrentDay,
+} from "@/lib/event-days";
+import { createDays, dayOfMatch, loadDayContext } from "./days";
 import { loadPublicDivisions } from "./divisions";
 import { getTournament } from "./auth";
 import { followingMatches } from "./bracket-matches";
@@ -100,6 +114,10 @@ export interface SetupInput {
   organiserName: string;
   password: string;
   eventCode: string;
+  // The first day's date ("2026-11-21") and how many days. Left out: one
+  // day, today.
+  firstDay?: string;
+  dayCount?: number;
 }
 
 // When setup is sent a second time after the first try worked (on a slow
@@ -126,9 +144,10 @@ export async function setUpTournament(db: Db, input: SetupInput): Promise<{ staf
       data: { id: TOURNAMENT_ID, name: input.eventName, eventCode, ringCount: 1, restSeconds: DEFAULT_REST_SECONDS },
     });
     await ensureRings(tx, 1);
+    await createDays(tx, input.firstDay ?? localDate(Date.now()), input.dayCount ?? 1);
     const rules = await defaultRuleSetRow(tx);
     await tx.event.create({
-      data: { tournamentId: TOURNAMENT_ID, name: "Open", ruleSetId: rules.id, recordingLevel: defaultLevel(rules.config) },
+      data: { tournamentId: TOURNAMENT_ID, name: "Open", ruleSetId: rules.id, recordingLevel: defaultLevel(rules.config), dayId: FIRST_DAY_ID },
     });
     const staff = await tx.staff.create({ data: { name: input.organiserName, passwordHash } });
     return { staffId: staff.id };
@@ -210,7 +229,7 @@ export async function updateSettings(
 
 export async function addDivision(
   db: Db,
-  input: { name: string; ruleSetId: string; format?: string; bronzeMatch?: boolean; advanceMode?: string; advanceCount?: number },
+  input: { name: string; ruleSetId: string; format?: string; bronzeMatch?: boolean; advanceMode?: string; advanceCount?: number; dayId?: string | null },
 ): Promise<void> {
   const format = input.format ?? DEFAULT_FORMAT;
   if (!isFormat(format)) throw new HttpError(400, "Choose one of the formats listed.");
@@ -231,6 +250,8 @@ export async function addDivision(
       bronzeMatch: input.bronzeMatch ?? true,
       advanceMode: input.advanceMode === "perPool" ? "perPool" : "overall",
       advanceCount: input.advanceCount ?? 8,
+      // On the day asked for, or the first day.
+      dayId: input.dayId && (await loadDayContext(db)).days.some((day) => day.id === input.dayId) ? input.dayId : null,
     },
   });
 }
@@ -421,6 +442,14 @@ export async function putMatchOnNow(db: Db, matchId: string): Promise<string> {
     const match = await tx.match.findUnique({ where: { id: matchId }, include: queuedInclude });
     if (!match) throw new HttpError(404, "That match no longer exists.");
     if (!canBeMoved(match)) refuseMove(match);
+    const context = await loadDayContext(tx);
+    if (context.days.length > 1) {
+      const dayId = dayOfMatch(match, context.days);
+      if (dayId !== context.current.dayId) {
+        const day = context.days.find((item) => item.id === dayId);
+        throw new HttpError(409, `That match is on ${day ? dayName(day, context.days) : "another day"}, so the rings do not offer it today. Make that day the running day first, at the top of Today.`);
+      }
+    }
     const all = await tx.match.findMany({ where: { ringId: match.ringId }, orderBy: queuedOrder, include: queuedInclude });
     const movable = all.filter(canBeMoved);
     // Number the list again with this match first among those waiting.
@@ -594,6 +623,29 @@ export async function removeDevice(db: Db, deviceId: string): Promise<void> {
 // Everything the desk page shows
 // ---------------------------------------------------------------------------
 
+// One day of the event, for the desk.
+export interface DeskDay {
+  id: string;
+  // "Day 2", or the organiser's name for it.
+  name: string;
+  // "Day 2 of 3, Saturday".
+  title: string;
+  date: string;
+  // "Saturday 21 November 2026".
+  dateText: string;
+  label: string;
+  // The rings in use that day, and whether that is every ring.
+  rings: number[];
+  allRings: boolean;
+  // When the hall closes, as "18:30", or empty.
+  hallCloses: string;
+  // Divisions fought on the day (their pools or their bracket).
+  divisions: number;
+  // Whether any match of the day has started.
+  played: boolean;
+  canRemove: boolean;
+}
+
 export interface DeskData {
   serverNow: number;
   organiser: string;
@@ -606,6 +658,18 @@ export interface DeskData {
     // Rest between a person's fights, in seconds. 0 is off.
     restSeconds: number;
     logo: string | null;
+  };
+  // The event's days and the one running now. One day for a one-day event,
+  // and then the desk shows nothing about days.
+  days: {
+    list: DeskDay[];
+    currentId: string;
+    // How the running day was decided (see currentDayOf).
+    how: CurrentDay["how"];
+    // Today's date on the server's clock.
+    today: string;
+    // Gear checked again on each day a person fights.
+    gearEachDay: boolean;
   };
   // The event's and each division's corners and logo, and the saved looks.
   looks: DeskLooks;
@@ -650,8 +714,15 @@ export interface DeskData {
     hasTargets: boolean;
     fighters: number;
     // How far check-in has got: people entered (not withdrawn), checked in,
-    // and checked in with their gear passed for this division.
+    // and checked in with their gear passed for this division, on the day
+    // of its pools. "checkInDays" is the same for each day it is fought on.
     checkIn: { entered: number; checkedIn: number; gearPassed: number };
+    checkInDays: Record<string, { entered: number; checkedIn: number; gearPassed: number }>;
+    // The day of its pools (or its whole bracket), its bracket's day, and
+    // its planned start, as "09:30" or empty.
+    dayId: string;
+    bracketDayId: string;
+    startTime: string;
     // Gear checked again at the ring, and how.
     gearAtRing: GearAtRing;
     // Matches made for the division (pools and bracket, not added by hand),
@@ -692,8 +763,11 @@ export interface DeskData {
     hemaRatingsId: string | null;
     ratingsConsent: boolean | null;
     noPhotos: boolean;
-    // Checked in at the door.
+    // Checked in at the door on the first day.
     checkedIn: boolean;
+    // The days they fight on, and the days they are checked in on.
+    dayIds: string[];
+    checkedInDays: string[];
     isDemo: boolean;
     inMatches: boolean;
   }[];
@@ -714,9 +788,13 @@ export interface DeskData {
     //   next              the match that will start next, when none is on
     //   waiting           matches that have not started
     status: { screens: number; connectedScreens: number; onNow: string | null; next: string | null; waiting: number };
+    // Whether the ring is in use on the running day.
+    inUseToday: boolean;
     matches: {
       id: string;
       division: string;
+      // The day it is fought on. A ring only offers the running day's.
+      dayId: string;
       // "Pool B", "Quarter-final", or null for a match added by hand.
       stage: string | null;
       red: string;
@@ -751,7 +829,7 @@ export interface DeskData {
 
 export async function loadDeskData(db: Db, organiser: string, now = Date.now()): Promise<DeskData> {
   const tournament = await requireTournament(db);
-  const [devices, events, ruleSets, fighters, matches, live, looks, rest, entries] = await Promise.all([
+  const [devices, events, ruleSets, fighters, matches, live, looks, rest, entries, context, dayCheckIns] = await Promise.all([
     db.device.findMany({ where: { codeEpoch: tournament.codeEpoch }, orderBy: { createdAt: "asc" }, include: { rings: true } }),
     db.event.findMany({
       where: { tournamentId: TOURNAMENT_ID },
@@ -775,8 +853,23 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     loadLiveFighters(db),
     loadDeskLooks(db, tournament),
     loadRestInfo(db, tournament.restSeconds, now),
-    db.entry.findMany({ where: { status: "entered" }, select: { eventId: true, gearStatus: true, person: { select: { checkedIn: true } } } }),
+    db.entry.findMany({ where: { status: "entered" }, select: { eventId: true, gearStatus: true, gearDayId: true, personId: true, person: { select: { checkedIn: true } } } }),
+    loadDayContext(db, now),
+    db.dayCheckIn.findMany({ select: { personId: true, dayId: true } }),
   ]);
+  const days = context.days;
+  const dayFilter = { days, currentDayId: context.current.dayId };
+  const ownDays = new Map(events.map((event) => [event.id, divisionDays(event, days)]));
+  const otherDaysOf = new Map<string, string[]>();
+  for (const row of dayCheckIns) otherDaysOf.set(row.personId, [...(otherDaysOf.get(row.personId) ?? []), row.dayId]);
+  const hereOn = (personId: string, checkedIn: boolean, dayId: string) => checkedInOn({ checkedIn, days: otherDaysOf.get(personId) }, dayId);
+  // How far check-in has got for a division on one day.
+  const checkInOn = (eventId: string, dayId: string) => {
+    const own = entries.filter((entry) => entry.eventId === eventId);
+    const here = own.filter((entry) => hereOn(entry.personId, entry.person.checkedIn, dayId));
+    return { entered: own.length, checkedIn: here.length, gearPassed: here.filter((entry) => gearOnDay(entry, dayId, tournament.gearEachDay) === "passed").length };
+  };
+  const today = ringsOfDay(days.find((day) => day.id === context.current.dayId), tournament.ringCount);
   const [gearHolds, activity, link] = await Promise.all([loadGearHolds(db), loadActivity(db), loadLink(db)]);
 
   const publicDivisions = await loadPublicDivisions(db);
@@ -837,6 +930,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       onRing.filter((match) => match.status === "queued"),
       live,
       rest,
+      dayFilter,
     );
     const movable = onRing.filter(canBeMoved).map((match) => match.id);
     const against = (match: QueuedRow | null) => (match ? `${match.red.name} against ${match.blue.name}` : null);
@@ -862,6 +956,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
         return {
           id: match.id,
           division: match.event.name,
+          dayId: matchDayId(match.stage, ownDays.get(match.eventId) ?? divisionDays(match.event, days)),
           stage: stageOf(match),
           red: match.red.name,
           blue: match.blue.name,
@@ -893,6 +988,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     const current = queue.current;
     rings.push({
       number,
+      inUseToday: today.includes(number),
       status: {
         screens: count.screens,
         connectedScreens: count.connected,
@@ -917,6 +1013,32 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       logo: eventLook(tournament).logo,
     },
     bracketSections: sectionList,
+    days: {
+      list: days.map((day) => {
+        const onDay = events.filter((event) => {
+          const own = ownDays.get(event.id);
+          return own?.dayId === day.id || own?.bracketDayId === day.id;
+        });
+        return {
+          id: day.id,
+          name: dayName(day, days),
+          title: dayTitle(day, days),
+          date: day.date,
+          dateText: dateText(day.date),
+          label: day.label,
+          rings: ringsOfDay(day, tournament.ringCount),
+          allRings: day.rings.length === 0 || ringsOfDay(day, tournament.ringCount).length === tournament.ringCount,
+          hallCloses: day.hallCloses,
+          divisions: onDay.length,
+          played: matches.some((match) => (match.startedAt !== null || match.status === "finished") && matchDayId(match.stage, ownDays.get(match.eventId) ?? divisionDays(match.event, days)) === day.id),
+          canRemove: day.id !== FIRST_DAY_ID && days.length > 1,
+        };
+      }),
+      currentId: context.current.dayId,
+      how: context.current.how,
+      today: context.today,
+      gearEachDay: tournament.gearEachDay,
+    },
     looks,
     guide: readGuideState(tournament.guideState),
     websiteLinked: linkReady(link),
@@ -939,11 +1061,13 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       progress: event.finalAt ? "Final" : event.advancedAt ? "Bracket made" : event._count.pools > 0 ? "Pools drawn" : "Not started",
       hasTargets: rulesFromConfig(event.ruleSet.config).targets.length > 0,
       fighters: event._count.entries,
-      checkIn: {
-        entered: entries.filter((entry) => entry.eventId === event.id).length,
-        checkedIn: entries.filter((entry) => entry.eventId === event.id && entry.person.checkedIn).length,
-        gearPassed: entries.filter((entry) => entry.eventId === event.id && entry.person.checkedIn && entry.gearStatus === "passed").length,
-      },
+      checkIn: checkInOn(event.id, (ownDays.get(event.id) as { dayId: string }).dayId),
+      checkInDays: Object.fromEntries(
+        [...new Set([ownDays.get(event.id)?.dayId, ownDays.get(event.id)?.bracketDayId])].filter((id): id is string => !!id).map((dayId) => [dayId, checkInOn(event.id, dayId)]),
+      ),
+      dayId: (ownDays.get(event.id) as { dayId: string }).dayId,
+      bracketDayId: (ownDays.get(event.id) as { bracketDayId: string }).bracketDayId,
+      startTime: event.startTime,
       gearAtRing: gearAtRingOf(event.gearAtRing),
       stageMatches: matches.filter((match) => match.eventId === event.id && match.stage !== null).length,
       stageFinished: matches.filter((match) => match.eventId === event.id && match.stage !== null && match.status === "finished").length,
@@ -972,6 +1096,17 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       ratingsConsent: row.ratingsConsent,
       noPhotos: row.noPhotos,
       checkedIn: row.checkedIn,
+      dayIds: [
+        ...new Set(
+          row.entries
+            .filter((entry) => entry.status === "entered")
+            .flatMap((entry) => {
+              const own = ownDays.get(entry.eventId) ?? divisionDays(entry.event, days);
+              return [own.dayId, own.bracketDayId];
+            }),
+        ),
+      ],
+      checkedInDays: days.filter((day) => hereOn(row.id, row.checkedIn, day.id)).map((day) => day.id),
       isDemo: row.isDemo,
       inMatches: row._count.redMatches + row._count.blueMatches > 0,
     })),

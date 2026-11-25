@@ -17,6 +17,12 @@
 // Rest never stops a match that has started, and never holds up a match the
 // organiser put on now from the desk (the server leaves "rest" off it).
 //
+// On an event of several days, a ring only offers the matches of the day
+// that is running. A match of another day (tomorrow's pools put on the
+// rings early, say) is not offered and not counted as passed over: it is
+// simply not today's. Only a match of another day that has already
+// started carries on.
+//
 // The server uses this to decide what the scoreboards, the overview and the
 // desk show, and the scorekeeper page uses the very same code so that it
 // agrees with them, with or without a connection. No server-only imports.
@@ -50,6 +56,15 @@ export interface QueueEntry {
   // Set when one of the fighters was sent to the gear table from a ring.
   // Left out by callers that do not know about gear checks.
   gear?: GearHold | null;
+  // True for a match of another day than the one running. Left out by
+  // callers of a one-day event.
+  otherDay?: boolean;
+}
+
+// Whether a ring may offer a match today: it is the running day's, or it
+// has already started.
+export function offeredToday(match: Pick<QueueEntry, "started" | "otherDay">): boolean {
+  return match.started || !match.otherDay;
 }
 
 // True when a match that has not started is held back for now: a fighter is
@@ -90,7 +105,8 @@ export interface QueuePick {
 // fighter is there. Rest ends at a known time, so it still counts offline,
 // and a fighter sent to the gear table is still not offered: only a gear
 // check passed again lets them back.
-export function pickCurrent(queue: readonly QueueEntry[], options: { offline?: boolean; now?: number } = {}): QueuePick {
+export function pickCurrent(list: readonly QueueEntry[], options: { offline?: boolean; now?: number } = {}): QueuePick {
+  const queue = list.filter(offeredToday);
   const underWay = queue.find((match) => match.started);
   if (underWay) return { currentId: underWay.id, skippedIds: [] };
   const skippedIds: string[] = [];
@@ -112,7 +128,7 @@ export function pickCurrent(queue: readonly QueueEntry[], options: { offline?: b
 // keeps its place in the list and comes back when both fighters are free
 // and rested. An empty answer means the ring has nothing it could call up.
 export function pickOnDeck<T extends QueueEntry>(queue: readonly T[], currentId: string | null, count = 2, now?: number): T[] {
-  return queue.filter((match) => match.id !== currentId && !match.started && !isHeld(match, now)).slice(0, count);
+  return queue.filter((match) => match.id !== currentId && !match.started && offeredToday(match) && !isHeld(match, now)).slice(0, count);
 }
 
 // The fighter of a match who is in a live match on another ring, if either

@@ -7,11 +7,14 @@ import { useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
 import { STILL_WORKING, useStillWorking } from "@/lib/client/still-working";
+import { MAX_DAYS, addDays, dateText, isDate } from "@/lib/event-days";
 import { BrandLine } from "../OpenRingMark";
 import { Icon } from "../ui/icons";
 
-export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
+export function SetupForm({ suggestedCode, today }: { suggestedCode: string; today: string }) {
   const [eventName, setEventName] = useState("");
+  const [firstDay, setFirstDay] = useState(today);
+  const [dayCount, setDayCount] = useState(1);
   const [organiserName, setOrganiserName] = useState("organiser");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -29,7 +32,7 @@ export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
     setError(null);
     try {
       const answer = await api<{ alreadySetUp?: boolean }>("/api/setup", {
-        body: { eventName, organiserName, password, eventCode, loadDemo },
+        body: { eventName, organiserName, password, eventCode, loadDemo, firstDay, dayCount },
         heavy: true,
       });
       if (answer?.alreadySetUp) {
@@ -55,8 +58,8 @@ export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
       <BrandLine name={APP_NAME} />
       <h1 className="mt-6 text-3xl font-bold tracking-tight sm:text-4xl">Set up your event</h1>
       <p className="mt-3 text-lg text-soft">
-        This takes a minute and happens once. Everything is saved on this computer. You can change the event name, the code and the
-        number of rings later.
+        This takes a minute and happens once. Everything is saved on this computer. You can change the event name, the days, the code
+        and the number of rings later.
       </p>
 
       <form className="card mt-6 flex flex-col gap-5" onSubmit={submit}>
@@ -74,6 +77,33 @@ export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
             autoFocus
           />
           <p className="hint">Shown on the scoreboards. For example: Spring Open 2027.</p>
+        </div>
+
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div>
+            <label className="label" htmlFor="firstDay">
+              First day
+            </label>
+            <input id="firstDay" className="field" type="date" value={firstDay} onChange={(event) => setFirstDay(event.target.value)} required />
+            <p className="hint">{isDate(firstDay) ? dateText(firstDay) : "Choose the date the event starts."}</p>
+          </div>
+          <div>
+            <label className="label" htmlFor="dayCount">
+              How many days
+            </label>
+            <select id="dayCount" className="field" value={dayCount} onChange={(event) => setDayCount(Number(event.target.value))}>
+              {Array.from({ length: MAX_DAYS }, (_, index) => index + 1).map((count) => (
+                <option key={count} value={count}>
+                  {count === 1 ? "1 day" : `${count} days`}
+                </option>
+              ))}
+            </select>
+            <p className="hint">
+              {dayCount === 1
+                ? "Most club events are one day."
+                : `${dateText(firstDay)} to ${dateText(addDays(firstDay, dayCount - 1))}. Each day has its own divisions, check-in and rings.`}
+            </p>
+          </div>
         </div>
 
         <div>

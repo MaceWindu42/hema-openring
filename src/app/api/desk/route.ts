@@ -3,7 +3,8 @@
 import { z } from "zod";
 import { requireOrganiser } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
-import { addMadeUpFighters, clearDemo, loadDemo, MADE_UP_FIGHTERS } from "@/lib/server/demo";
+import { addMadeUpFighters, clearDemo, loadDemo, loadTwoDayDemo, MADE_UP_FIGHTERS } from "@/lib/server/demo";
+import { DAY_LABEL_MAX, addDay, removeDay, setCurrentDay, setDivisionDay, setGearEachDay, updateDay } from "@/lib/server/days";
 import {
   MAX_RINGS,
   addDivision,
@@ -99,7 +100,28 @@ const action = z.discriminatedUnion("action", [
     bronzeMatch: z.boolean().optional(),
     advanceMode: z.enum(["overall", "perPool"]).optional(),
     advanceCount: z.number("Enter how many advance.").int("Enter a whole number.").min(1, "At least 1 must advance.").max(128, "At most 128 can advance.").optional(),
+    dayId: id.nullish(),
   }),
+  z.object({ action: z.literal("addDay"), date: z.string().max(20).optional(), label: z.string().max(DAY_LABEL_MAX * 2).optional() }),
+  z.object({
+    action: z.literal("updateDay"),
+    dayId: id,
+    date: z.string().max(20).optional(),
+    label: z.string().max(DAY_LABEL_MAX * 2, `Keep the day's name to ${DAY_LABEL_MAX} letters or fewer.`).optional(),
+    rings: z.array(z.number().int().min(1).max(MAX_RINGS)).max(MAX_RINGS).optional(),
+    hallCloses: z.string().max(10).optional(),
+  }),
+  z.object({ action: z.literal("removeDay"), dayId: id }),
+  z.object({ action: z.literal("setCurrentDay"), dayId: id }),
+  z.object({ action: z.literal("setGearEachDay"), on: z.boolean() }),
+  z.object({
+    action: z.literal("setDivisionDay"),
+    eventId: id,
+    dayId: id.optional(),
+    bracketDayId: id.nullable().optional(),
+    startTime: z.string().max(10).optional(),
+  }),
+  z.object({ action: z.literal("loadTwoDayDemo") }),
   z.object({ action: z.literal("setDivisionRuleSet"), eventId: id, ruleSetId: id }),
   z.object({ action: z.literal("setDivisionRecording"), eventId: id, level: z.enum(["points", "priority", "detail"]) }),
   z.object({ action: z.literal("removeDivision"), eventId: id }),
@@ -206,6 +228,27 @@ export const POST = route(async (request) => {
       break;
     case "addDivision":
       await addDivision(db, input);
+      break;
+    case "addDay":
+      message = await addDay(db, input);
+      break;
+    case "updateDay":
+      message = await updateDay(db, input.dayId, input);
+      break;
+    case "removeDay":
+      message = await removeDay(db, input.dayId);
+      break;
+    case "setCurrentDay":
+      message = await setCurrentDay(db, input.dayId);
+      break;
+    case "setGearEachDay":
+      message = await setGearEachDay(db, input.on);
+      break;
+    case "setDivisionDay":
+      message = await setDivisionDay(db, input.eventId, input);
+      break;
+    case "loadTwoDayDemo":
+      message = await loadTwoDayDemo(db);
       break;
     case "setDivisionRuleSet":
       await setDivisionRuleSet(db, input.eventId, input.ruleSetId);

@@ -35,6 +35,8 @@ import { HttpError } from "./http";
 import { getTournament } from "./auth";
 import { forgetUnusedLogos, keepLogo } from "./looks";
 import { receiveEntries } from "./receive";
+import { dayName } from "@/lib/event-days";
+import { addDay, ensureFirstDay, loadDays } from "./days";
 
 export const DEMO_RINGS = 3;
 
@@ -212,6 +214,33 @@ export async function loadDemo(db: Db): Promise<void> {
       });
     }
   });
+}
+
+// Try a two-day event: the made-up tournament over two days, the longsword
+// division on the first and the women's division on the second, so the
+// rings, check-in, the planner and the guide can be seen working one day
+// at a time. A second day is added when the event has only one. Its
+// matches on ring 2 belong to the second day, so ring 2 offers nothing
+// until the second day is made the running day.
+export async function loadTwoDayDemo(db: Db, now = Date.now()): Promise<string> {
+  await loadDemo(db);
+  await ensureFirstDay(db, now);
+  let days = await loadDays(db, now);
+  if (days.length < 2) {
+    await addDay(db, {}, now);
+    days = await loadDays(db, now);
+  }
+  const [first, second] = days;
+  for (const [eventId, dayId] of [
+    [OPEN, first.id],
+    [WOMENS, second.id],
+  ] as const) {
+    const event = await db.event.findUnique({ where: { id: eventId } });
+    if (!event) continue;
+    const fought = await db.match.count({ where: { eventId, OR: [{ startedAt: { not: null } }, { status: "finished" }] } });
+    if (fought === 0) await db.event.update({ where: { id: eventId }, data: { dayId, bracketDayId: null, startTime: eventId === OPEN ? "09:30" : "10:00" } });
+  }
+  return `The made-up tournament is now over two days: ${DEMO_DIVISION_NAME} on ${dayName(first, days)}, ${DEMO_SECOND_DIVISION_NAME} on ${dayName(second, days)}. The rings only offer the running day's matches. Change the running day at the top of Today. Clearing the made-up tournament keeps the days: remove one under Settings, Event.`;
 }
 
 // Removes the made-up tournament, including any scores entered while trying

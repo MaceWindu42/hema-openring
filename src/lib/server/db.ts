@@ -21,6 +21,7 @@ import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "@/generated/prisma/client";
 import { BUNDLED_RULESETS } from "@/lib/scoring/bundled";
 import { startCheckpointer, type Checkpointer } from "./checkpointer";
+import { ensureFirstDay } from "./days";
 import { runMigrations } from "./migrate";
 import { dataDir, dbFile, migrationsDir } from "./paths";
 
@@ -62,6 +63,8 @@ async function open(file: string): Promise<PrismaClient> {
   else void checkpointer.stop();
   checkpointOnExit();
   await seedBundledRuleSets(client);
+  // An event from an earlier version is given its one day.
+  await ensureFirstDay(client);
   return client;
 }
 

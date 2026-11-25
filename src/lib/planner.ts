@@ -66,6 +66,9 @@ export interface PlanMatch {
   after: string[];
   // How long it is planned to take.
   lengthMs: number;
+  // The earliest it can start: its division's planned start that day.
+  // Left out, or null, for none.
+  notBefore?: number | null;
 }
 
 export interface PlannedMatch extends PlanMatch {
@@ -127,7 +130,7 @@ export function planDay(input: PlanInput): Plan {
   // When a match could start: both fighters free (and rested, unless the
   // organiser waived it), and every match it waits for over.
   const readyAt = (match: PlanMatch): number => {
-    let at = 0;
+    let at = match.notBefore ?? 0;
     for (const side of [match.red, match.blue]) {
       if (!side.id) continue;
       at = Math.max(at, match.restWaived ? (busyUntil.get(side.id) ?? 0) : Math.max(busyUntil.get(side.id) ?? 0, restedAt.get(side.id) ?? 0));
@@ -240,4 +243,87 @@ export function clashTable(plan: Plan, people: readonly { id: string; name: stri
       return { id: person.id, name: person.name, divisions: person.divisions, due, warnings };
     })
     .sort((a, b) => b.warnings.length - a.warnings.length || a.name.localeCompare(b.name));
+}
+
+// ---------------------------------------------------------------------------
+// A day of an event over several days
+// ---------------------------------------------------------------------------
+
+// How many people a pool is planned with when a division's pools are not
+// drawn yet: about six, the usual size.
+export const PLANNED_POOL_SIZE = 6;
+
+// How many matches a part of a division not made yet will have, from how
+// many are entered. "pools": every pool's round robin, with pools of about
+// PLANNED_POOL_SIZE. "bracket": the bracket of those who advance (everyone,
+// with no pools), with the bronze match or a double elimination's losers
+// bracket and grand final.
+export function plannedMatches(
+  part: "pools" | "bracket",
+  input: { entered: number; advanceCount: number; pooled: boolean; bracketType: "single" | "double"; bronzeMatch: boolean },
+): number {
+  const people = Math.max(0, input.entered);
+  if (part === "pools") {
+    if (people < 2) return 0;
+    const pools = Math.max(1, Math.round(people / PLANNED_POOL_SIZE));
+    let total = 0;
+    for (let index = 0; index < pools; index++) {
+      const size = Math.floor(people / pools) + (index < people % pools ? 1 : 0);
+      total += (size * (size - 1)) / 2;
+    }
+    return total;
+  }
+  const size = input.pooled ? Math.min(input.advanceCount, people) : people;
+  if (size < 2) return 0;
+  if (input.bracketType === "double") return 2 * size - 1;
+  return size - 1 + (input.bronzeMatch && size >= 4 ? 1 : 0);
+}
+
+// When a day's rings are expected to be free, given when each is free
+// from the matches already listed and "extraMs" of matches still to be
+// made, shared out over the rings (each goes to the ring free soonest).
+export function dayFinish(freeAt: readonly number[], extraMs: number): number {
+  if (freeAt.length === 0) return 0;
+  const rings = [...freeAt].sort((a, b) => a - b);
+  let left = Math.max(0, extraMs);
+  // Fill the earliest rings up to the next one's time, then share the rest.
+  for (let index = 1; index <= rings.length && left > 0; index++) {
+    const level = index < rings.length ? rings[index] : Infinity;
+    const room = (level - rings[index - 1]) * index;
+    if (room >= left) {
+      const top = rings[index - 1] + left / index;
+      return Math.max(top, rings[rings.length - 1]);
+    }
+    left -= room;
+    for (let fill = 0; fill < index; fill++) rings[fill] = level;
+  }
+  return Math.max(...rings);
+}
+
+export interface DayFit {
+  // When the day's last match is expected to end.
+  endsAt: number;
+  // When the hall closes, or null when not known.
+  closesAt: number | null;
+  // How far past closing the day is expected to run, or null when it
+  // fits (or the closing time is not known).
+  overMs: number | null;
+}
+
+export function dayFit(input: { freeAt: readonly number[]; extraMs: number; closesAt: number | null }): DayFit {
+  const endsAt = dayFinish(input.freeAt, input.extraMs);
+  const overMs = input.closesAt !== null && endsAt > input.closesAt ? endsAt - input.closesAt : null;
+  return { endsAt, closesAt: input.closesAt, overMs };
+}
+
+// "Day 2's matches are expected to end at 19:40, 1 hour 10 minutes after
+// the hall closes at 18:30. Start earlier, use more rings or move a
+// division to another day." Null when the day fits.
+export function dayFitWarning(dayName: string, fit: DayFit, when: (at: number) => string): string | null {
+  if (fit.overMs === null || fit.closesAt === null) return null;
+  const minutes = Math.ceil(fit.overMs / MINUTE_MS);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const over = [hours > 0 ? (hours === 1 ? "1 hour" : `${hours} hours`) : "", rest > 0 ? (rest === 1 ? "1 minute" : `${rest} minutes`) : ""].filter(Boolean).join(" ");
+  return `${dayName}: the matches are expected to end at ${when(fit.endsAt)}, ${over} after the hall closes at ${when(fit.closesAt)}. Start earlier, use more rings or move a division to another day.`;
 }

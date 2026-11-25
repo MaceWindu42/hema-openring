@@ -23,7 +23,7 @@ import { keyOfRow } from "../bracket-matches";
 import type { Db } from "../db";
 import { labelOf, loadDivision, talliesFor, type LoadedDivision } from "../division-data";
 import { publicDivision, tableColumns } from "../divisions";
-import { arrangeQueue, loadLiveFighters, loadRestInfo, queuedInclude, queuedOrder, rulesFromConfig, toLogEntry } from "../ring-state";
+import { arrangeQueue, loadDayFilter, loadLiveFighters, loadRestInfo, queuedInclude, queuedOrder, rulesFromConfig, toLogEntry } from "../ring-state";
 
 interface PersonLike {
   id: string;
@@ -108,6 +108,7 @@ export async function buildObjects(db: Db, now = Date.now()): Promise<BuiltObjec
   });
   const live = await loadLiveFighters(db);
   const rest = await loadRestInfo(db, tournament.restSeconds, now);
+  const dayFilter = await loadDayFilter(db, now);
   const liveScore = new Map<string, { red: number; blue: number }>();
   for (const row of queued) {
     if (row.startedAt === null || !websiteIdOf.has(row.eventId)) continue;
@@ -274,6 +275,7 @@ export async function buildObjects(db: Db, now = Date.now()): Promise<BuiltObjec
       queued.filter((row) => row.ring.number === number),
       live,
       rest,
+      dayFilter,
     );
     const current = queue.current && queue.current.startedAt !== null ? queue.current : null;
     const next = [...(queue.current && !current ? [queue.current] : []), ...queue.waiting].filter((row) => row.id !== current?.id);

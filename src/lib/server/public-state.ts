@@ -37,6 +37,7 @@ import { divisionLook, eventLook, namesOf } from "./looks";
 import { dbFile } from "./paths";
 import {
   arrangeQueue,
+  loadDayFilter,
   callInfo,
   loadLiveFighters,
   loadRestInfo,
@@ -116,7 +117,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
   const tournament = await getTournament(db);
   if (!tournament) return null;
 
-  const [queued, finished, live, links, divisions, events, rest] = await Promise.all([
+  const [queued, finished, live, links, divisions, events, rest, dayFilter] = await Promise.all([
     db.match.findMany({
       where: { status: "queued", ring: { number: { lte: tournament.ringCount } } },
       orderBy: queuedOrder,
@@ -135,6 +136,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     loadPublicDivisions(db),
     db.event.findMany({ where: { tournamentId: tournament.id }, orderBy: { createdAt: "asc" } }),
     loadRestInfo(db, tournament.restSeconds, now),
+    loadDayFilter(db, now),
   ]);
 
   // Each division's look, and the corner names to word its matches with.
@@ -189,6 +191,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       queued.filter((row) => row.ring.number === number),
       live,
       rest,
+      dayFilter,
     );
     const waiting: PublicWaiting[] = queue.waiting.map((row) => {
       const busy = queue.busy.get(row.id);

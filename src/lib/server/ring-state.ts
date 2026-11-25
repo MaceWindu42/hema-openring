@@ -3,7 +3,9 @@
 import type { Exchange, Prisma } from "@/generated/prisma/client";
 import { readGearChecklist } from "@/lib/check-in";
 import { gearAtRingOf, gearReady, gearSideState, gearWaitPublicText, sideNeedsCheck, type GearHold, type GearRoundDivision, type SnapshotGear } from "@/lib/gear-at-ring";
-import { busyFighter, pickCurrent, pickOnDeck, restingFighter, waitingForText, type Busy, type Rest } from "@/lib/queue";
+import { busyFighter, offeredToday, pickCurrent, pickOnDeck, restingFighter, waitingForText, type Busy, type Rest } from "@/lib/queue";
+import type { EventDay } from "@/lib/event-days";
+import { dayOfMatch, loadDayContext } from "./days";
 import {
   CLOCK_NOTICE_MS,
   DEVICE_ONLINE_MS,
@@ -286,8 +288,12 @@ export const queuedOrder = [{ position: "asc" }, { createdAt: "asc" }] satisfies
 
 export interface RingQueue {
   ringNumber: number;
-  // The ring's undecided matches in their listed order.
+  // The ring's undecided matches of the running day in their listed order,
+  // and any match of another day that has already started.
   rows: QueuedRow[];
+  // The ring's undecided matches of other days, which it does not offer
+  // today (see offeredToday in src/lib/queue.ts).
+  otherDays: QueuedRow[];
   // The fighter keeping a match from starting, by match id.
   busy: Map<string, Busy>;
   // The fighter still resting, by match id, and the time rest was measured
@@ -304,9 +310,31 @@ export interface RingQueue {
   skippedIds: Set<string>;
 }
 
+// Which day is running, for an event of several days (see loadDayFilter).
+export interface DayFilter {
+  days: EventDay[];
+  currentDayId: string;
+}
+
+// Whether a match is not of the running day. Always false on a one-day
+// event.
+export function isOtherDay(row: Pick<QueuedRow, "stage" | "event">, day: DayFilter | undefined): boolean {
+  if (!day || day.days.length < 2) return false;
+  return dayOfMatch(row, day.days) !== day.currentDayId;
+}
+
+export async function loadDayFilter(db: DbOrTx, now = Date.now()): Promise<DayFilter> {
+  const context = await loadDayContext(db, now);
+  return { days: context.days, currentDayId: context.current.dayId };
+}
+
 // "rest" is who is resting (see loadRestInfo). Left out, rest is not
-// looked at.
-export function arrangeQueue(ringNumber: number, rows: QueuedRow[], live: ReadonlyMap<string, readonly number[]>, restInfo?: RestInfo): RingQueue {
+// looked at. "day" is the running day: left out, every match counts as
+// today's.
+export function arrangeQueue(ringNumber: number, all: QueuedRow[], live: ReadonlyMap<string, readonly number[]>, restInfo?: RestInfo, day?: DayFilter): RingQueue {
+  const entryOf = (row: QueuedRow) => ({ started: row.startedAt !== null, otherDay: isOtherDay(row, day) });
+  const rows = all.filter((row) => offeredToday(entryOf(row)));
+  const otherDays = all.filter((row) => !offeredToday(entryOf(row)));
   const busy = new Map<string, Busy>();
   const rest = new Map<string, Rest>();
   const gear = new Map<string, GearHold>();
@@ -320,12 +348,13 @@ export function arrangeQueue(ringNumber: number, rows: QueuedRow[], live: Readon
     if (resting) rest.set(row.id, resting);
   }
   const pick = pickCurrent(
-    rows.map((row) => ({ id: row.id, started: row.startedAt !== null, busy: busy.get(row.id) ?? null, rest: rest.get(row.id) ?? null, gear: gear.get(row.id) ?? null })),
+    all.map((row) => ({ id: row.id, ...entryOf(row), busy: busy.get(row.id) ?? null, rest: rest.get(row.id) ?? null, gear: gear.get(row.id) ?? null })),
     { now: restInfo?.now },
   );
   return {
     ringNumber,
     rows,
+    otherDays,
     busy,
     rest,
     gear,
@@ -419,7 +448,7 @@ async function loadRing(db: DbOrTx, ringNumber: number, now = Date.now()) {
     where: { tournamentId_number: { tournamentId: tournament.id, number: ringNumber } },
   });
   if (!ring) return null;
-  const [rows, finished, live, rest] = await Promise.all([
+  const [rows, finished, live, rest, day] = await Promise.all([
     db.match.findMany({ where: { ringId: ring.id, status: "queued" }, orderBy: queuedOrder, include: queuedInclude }),
     db.match.findFirst({
       where: { ringId: ring.id, status: "finished" },
@@ -430,8 +459,9 @@ async function loadRing(db: DbOrTx, ringNumber: number, now = Date.now()) {
     }),
     loadLiveFighters(db),
     loadRestInfo(db, tournament.restSeconds, now),
+    loadDayFilter(db, now),
   ]);
-  return { tournament, queue: arrangeQueue(ringNumber, rows, live, rest), lastResult: lastResultFrom(tournament, finished) };
+  return { tournament, queue: arrangeQueue(ringNumber, rows, live, rest, day), lastResult: lastResultFrom(tournament, finished) };
 }
 
 // ---------------------------------------------------------------------------

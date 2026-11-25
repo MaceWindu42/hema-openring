@@ -44,12 +44,61 @@ model Tournament {
   // object: steps the organiser ticked or skipped, and when the results and
   // a backup were last downloaded. Empty means none of those yet.
   guideState          String   @default("")
+  // The day the organiser said is running, when the calendar date is not
+  // one of the event's days (or they chose another), and the date they
+  // chose it on (see src/lib/event-days.ts). Null and empty: none chosen.
+  currentDayId        String?
+  currentDayOn        String   @default("")
+  // Gear checked again on each day a person fights. Off, a gear check
+  // passed on one day still counts on the next.
+  gearEachDay         Boolean  @default(false)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
   events Event[]
   people Person[]
   rings  Ring[]
+  days   EventDay[]
+}
+
+// One day of the event. A one-day event has one. An event saved by an
+// earlier version has none in the data file until it is next started,
+// when one is added for the day of its first match (or today), with every
+// division on it (see src/lib/server/days.ts).
+//
+// The day made first has the id "day-1". It holds the check-ins saved on
+// Person (checkedIn), so it can be re-dated and renamed but not removed.
+// Check-ins for every other day are DayCheckIn rows.
+model EventDay {
+  id           String   @id @default(cuid())
+  tournamentId String
+  // The calendar date, as "2026-11-21", in the server's own time.
+  date         String
+  // A name of the organiser's own, such as "Saturday". Empty: "Day 2".
+  label        String   @default("")
+  // The rings in use that day, as ring numbers with commas between.
+  // Empty means every ring.
+  rings        String   @default("")
+  // When the hall closes that day, as "18:30", for the day planner. Empty
+  // when not known.
+  hallCloses   String   @default("")
+  createdAt    DateTime @default(now())
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id])
+
+  @@unique([tournamentId, date])
+}
+
+// A person checked in on a day other than the first day (see EventDay).
+model DayCheckIn {
+  personId String
+  dayId    String
+  at       DateTime @default(now())
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@id([personId, dayId])
+  @@index([dayId])
 }
 
 // People who may use the organiser desk.
@@ -185,6 +234,13 @@ model Event {
   // two (see src/lib/server/website-link). Only a linked division's results
   // are sent to the website. Null for none.
   websiteDivisionId String?
+  // The day the division is fought on (an EventDay id), its planned start
+  // that day as "09:30" (empty when not planned), and the day of its
+  // bracket when that is a later day than the pools. Null day: the first
+  // day. Null bracket day: the same day.
+  dayId          String?
+  startTime      String    @default("")
+  bracketDayId   String?
   isDemo         Boolean   @default(false)
   createdAt      DateTime  @default(now())
 
@@ -233,6 +289,7 @@ model Person {
   redMatches  Match[]    @relation("red")
   blueMatches Match[]    @relation("blue")
   penalties   Penalty[]
+  dayCheckIns DayCheckIn[]
 }
 
 // A person entered in a division: one row per person per division.
@@ -276,6 +333,10 @@ model Entry {
   // passed. Cleared by any check that does not pass. The ring asks for no
   // more checks of this person in this division while it is set.
   gearRingPassedAt DateTime?
+  // The day the last gear check at the door or a ring was for (an
+  // EventDay id). Empty: the first day. Only read when the event checks
+  // gear again each day.
+  gearDayId        String   @default("")
   // A withdrawal made by the organiser: why ("injury", "left",
   // "disqualified" or "other", with a private note), when, and what was done
   // with their pool matches: "forfeit" (their opponents are given the win)

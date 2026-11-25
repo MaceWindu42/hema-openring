@@ -47,13 +47,14 @@ import {
 import { clubmateNotes, describeSizes, drawPools, drawProblem, poolCountForSize, poolName, type DrawEntrant } from "@/lib/tournament/pools";
 import { criterionInfo, describeRanking, type LastResort } from "@/lib/tournament/ranking";
 import { buildResultsCsv, resultsFileName, type ResultsFile } from "@/lib/tournament/results-csv";
+import { dateText, dayName, matchDayId } from "@/lib/event-days";
 import { roundRobin } from "@/lib/tournament/round-robin";
 import { formatValue, type StandingRow } from "@/lib/tournament/standings";
 import { NO_MATCH_TEXT, bracketNoteSentence, cutSentence, dropText, fromText, listNames, losersFromText, placedBy, tieSentence } from "@/lib/tournament/words";
 import { getTournament } from "./auth";
 import { keyOfRow, makeBracketMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
-import { computeRow, divisionInclude, labelOf, loadDivision, matchStatus, talliesFor, type DivisionMatchRow, type DivisionRow, type LoadedDivision } from "./division-data";
+import { computeRow, divisionDayOf, divisionInclude, entryOnDay, labelOf, loadDivision, matchStatus, talliesFor, type DivisionMatchRow, type DivisionRow, type LoadedDivision } from "./division-data";
 import { HttpError } from "./http";
 import { recordingLevelFor } from "./ring-state";
 import { recordingChoices, type RecordingChoice } from "@/lib/scoring/recording-words";
@@ -109,8 +110,12 @@ const entered = (row: DivisionRow) => row.entries.filter((entry) => entry.status
 // does not.
 function leftOutOf(row: DivisionRow): { id: string; name: string; reason: string }[] {
   if (!row.drawNeedsCheckIn) return [];
+  const { dayId } = divisionDayOf(row);
   return entered(row)
-    .map((entry) => ({ id: entry.personId, name: entry.person.name, reason: leftOutReason(entry.person, entry, { gearAtRing: gearAtRingOf(row.gearAtRing) !== "none" }) }))
+    .map((entry) => {
+      const here = entryOnDay(row, entry, dayId);
+      return { id: entry.personId, name: entry.person.name, reason: leftOutReason(here, { ...entry, gearStatus: here.gearStatus }, { gearAtRing: gearAtRingOf(row.gearAtRing) !== "none" }) };
+    })
     .filter((item): item is { id: string; name: string; reason: string } => item.reason !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -1387,9 +1392,9 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
         name: entry.person.name,
         club: entry.person.club,
         status: entry.status === "withdrawn" ? ("withdrawn" as const) : ("entered" as const),
-        checkedIn: entry.person.checkedIn,
-        gear: gearStatusOf(entry.gearStatus),
-        gearNote: entry.gearNote,
+        checkedIn: entryOnDay(row, entry).checkedIn,
+        gear: gearStatusOf(entryOnDay(row, entry).gearStatus),
+        gearNote: entryOnDay(row, entry).gearStatus === entry.gearStatus ? entry.gearNote : "",
         withdraw: withdrawOptions(loaded, entry.personId),
         withdrawal:
           entry.status === "withdrawn"
@@ -1534,9 +1539,17 @@ export async function divisionResultsCsv(db: Db, eventId: string): Promise<{ fil
   const consent = (value: boolean | null) => (value === null ? "" : value ? "yes" : "no");
   const stamp = (date: Date | null) => (date ? date.toISOString() : "");
 
+  const own = divisionDayOf(row);
+  const dayWords = (dayId: string) => {
+    const day = own.days.find((item) => item.id === dayId);
+    if (!day) return "";
+    return own.days.length > 1 ? `${dayName(day, own.days)}, ${dateText(day.date)}` : dateText(day.date);
+  };
   const file: ResultsFile = {
     tournament: tournament.name,
     division: row.name,
+    day: dayWords(own.dayId),
+    bracketDay: own.bracketDayId !== own.dayId ? dayWords(own.bracketDayId) : undefined,
     corners,
     format: formatLabel(row.format, row.bracketType),
     ruleSet: `${row.ruleSet.name} (version ${row.ruleSet.version})`,
@@ -1610,6 +1623,7 @@ export async function divisionResultsCsv(db: Db, eventId: string): Promise<{ fil
         redRatingsConsent: consent(match.red.ratingsConsent),
         blueRatingsConsent: consent(match.blue.ratingsConsent),
         bracketPart: PART_WORDS[match.bracketPart] ?? "",
+        day: dayWords(matchDayId(match.stage, own)),
       };
     }),
   };
