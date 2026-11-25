@@ -27,7 +27,7 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Wind
    The first time, this builds the app, which takes a few minutes. Later starts take seconds.
 3. Open **http://localhost:3400** in Chrome or Firefox.
 4. Fill in the setup page. Leave "Load a made-up tournament" ticked.
-5. On the organiser desk, under "Try it with a made-up tournament", open **the ring 1 scorekeeper** and **the ring 1 scoreboard**. Put the two windows side by side.
+5. On the organiser desk's **Today** page, in the **Made-up tournament loaded** card, open ring 1's **Scorekeeper** and **Scoreboard**. Put the two windows side by side.
 6. Press **Start clock**, tap **Red scored**, tap **High**, tap **Confirm**. Watch the scoreboard follow.
 
 Then try [three rings and the overview](docs/USER-GUIDE.md#try-three-rings-and-the-overview), or [a division from the draw to the final](docs/USER-GUIDE.md#try-a-division-from-the-draw-to-the-final).

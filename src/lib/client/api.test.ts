@@ -87,14 +87,14 @@ describe("which requests are heavy", () => {
 
   it("gives the one-off actions the long wait: setup, the desk's actions, pools and brackets, the import, the planner, the website link", () => {
     expect(source("setup/SetupForm.tsx")).toMatch(/"\/api\/setup", \{[\s\S]{0,200}heavy: true/);
-    for (const file of ["desk/Desk.tsx", "desk/DivisionPage.tsx", "desk/Planner.tsx", "desk/WebsiteLink.tsx"]) {
+    for (const file of ["desk/use-desk.tsx", "desk/DivisionPage.tsx", "desk/Planner.tsx", "desk/WebsiteLink.tsx"]) {
       expect(source(file), file).toMatch(/\{ body, heavy: true \}/);
     }
     expect(source("desk/People.tsx").match(/heavy: true/g)).toHaveLength(2);
   });
 
   it("keeps the requests that keep pages fresh short, so a page notices quickly that the server is gone", () => {
-    for (const file of ["desk/Desk.tsx", "desk/DivisionPage.tsx", "desk/Planner.tsx", "desk/WebsiteLink.tsx"]) {
+    for (const file of ["desk/use-desk.tsx", "desk/DivisionPage.tsx", "desk/Planner.tsx", "desk/WebsiteLink.tsx"]) {
       const polls = source(file).match(/api<[^>]*>\([^,]+, \{ timeoutMs: (\d+) \}\)/g) ?? [];
       expect(polls.length, file).toBeGreaterThan(0);
       for (const poll of polls) expect(Number(/timeoutMs: (\d+)/.exec(poll)?.[1]), file).toBeLessThanOrEqual(DEFAULT_TIMEOUT_MS);

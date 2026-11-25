@@ -12,7 +12,9 @@ How to run an event with OpenRing, screen by screen. To build the kit for an eve
 - **Sudden death.** A bracket match or a tie-break match that is level when time runs out goes to sudden death: the first clean exchange wins. See [Sudden death](#sudden-death).
 - **Several rings at once.** Each ring has its own list of matches, its own scorekeeper and its own scoreboard. Nobody can be in a match on two rings at the same time: a ring passes over a match whose fighter is busy elsewhere and offers the next one that can start.
 - **Rest between fights.** A ring also passes over a match whose fighter has just finished another one, until the event's rest time is up (5 minutes unless you change it). The organiser can put a match on now anyway. See [Rest between fights](#rest-between-fights).
-- **Check-in and gear check.** A check-in page for a phone or a laptop at the door: find a person, check them in with one tap, then check their gear for each division they are entered in, against that division's checklist. The draw only takes people who are ready, and says who it left out and why. See [Check-in and gear](#check-in-and-gear).
+- **An organiser desk in pages.** Today (every ring at a glance and what needs attention), Rings and screens, Matches, Check-in, Day planner, Divisions, Fighters and Settings, in a side menu, or behind a Menu button on a phone. See [The organiser desk](#the-organiser-desk).
+- **Check-in and gear check.** A check-in page for a phone or a laptop at the door: find a person, filter by division, check them in with one tap, then check their gear for each division they are entered in, against that division's checklist. The draw only takes people who are ready, and says who it left out and why. See [Check-in and gear](#check-in-and-gear).
+- **Gear checked again at the ring.** A division can have the scorekeeper confirm each fighter's gear sticker, or run the whole gear checklist, before a match can start. A fighter with no sticker is sent to the gear table and the desk is told. See [Gear at the ring](#gear-at-the-ring).
 - **Withdrawals.** Injury, leaving, disqualification: the organiser withdraws a person with a private reason, and the app does the right thing for how far the division has got, in the pools and in a single or double elimination bracket. It can be taken back. See [Withdrawals](#withdrawals).
 - **Day planner.** Every ring's list as a timeline with rough start times, the bracket matches still to come marked "predicted", and a clash table of the people entered in several divisions. Matches can be moved from it. See [The day planner](#the-day-planner).
 - **Overview screen.** Every ring on one TV, laid out to fit however many rings are busy, turning its own pages to pool tables and brackets in sections big enough to read across a hall, announcing final calls and winners, and popping up each result as a scorecard. Each overview screen can be told from the desk what to show, so two or three TVs around the hall can show different parts.
@@ -34,12 +36,13 @@ Start with [Try it in a few minutes](../README.md#try-it-in-a-few-minutes) in th
 
 The made-up tournament has twelve invented fighters in two divisions, with matches waiting on rings 1, 2 and 3. Three of the fighters are in both divisions, which is what lets you see the rule about being in two places at once.
 
-1. From the same box on the desk, open **the ring 1, ring 2 and ring 3 scorekeepers**, each in its own window, and **the overview screen** in another. One computer can score all three rings for a try-out.
+1. On the desk's **Today** page, the **Made-up tournament loaded** card has a **Scorekeeper** and a **Scoreboard** button for rings 1, 2 and 3. Open the three scorekeepers, each in its own window, and **the overview screen** in another. One computer can score all three rings for a try-out.
 2. On ring 1, press **Start clock**. Now look at ring 2: its first match needs Marit Solberg, who is fighting on ring 1, so it says "Waiting for Marit Solberg, fighting on ring 1" and shows the next match that can start instead. Start that one too.
 3. Score a few hits on each. The overview follows all three rings, and every few seconds it turns to an "Up next" page and back.
 4. On ring 3, tap **Not here** beside a name. A 60 second countdown starts on the scorekeeper, and "Final call" appears on the overview. Cancel it, or wait for it to run out and give the match as a forfeit.
-5. Confirm the result on ring 1. The winner is announced on the overview. Ring 2 keeps passing over Marit Solberg's match while she rests (5 minutes in a new event), says "Marit Solberg is resting until" and the time, and goes back to it by itself when the rest is over. On the desk, **Put on now** beside that match starts it straight away.
-6. Open **the live page for phones** from the same box, type a few letters of a name into **Find a fighter**, and pick the person. You see only their matches, on every ring, and how many matches are ahead of each.
+5. Confirm the result on ring 1. The winner is announced on the overview. Ring 2 keeps passing over Marit Solberg's match while she rests (5 minutes in a new event), says "Marit Solberg is resting until" and the time, and goes back to it by itself when the rest is over. On the desk's **Matches** page, **Put on now** in that match's **More** menu starts it straight away.
+6. Ring 2 is the women's division, which checks the gear sticker at the ring. Before Start, tap **Sticker seen** for both fighters. Or tap **No sticker** for one: the ring moves on to the next match, and the desk's Today page shows who was sent to the gear table, with a **Gear passed** button that brings the match back.
+7. Open **the live page for phones** from the same card, type a few letters of a name into **Find a fighter**, and pick the person. You see only their matches, on every ring, and how many matches are ahead of each.
 
 To stop it, press Ctrl+C in the terminal. To start it in the background instead, use `docker compose up -d`, and `docker compose down` to stop.
 
@@ -49,15 +52,32 @@ There is nothing to configure for a try-out. The data file and the secret used t
 
 The made-up tournament has two divisions, each with a format and a look of its own: **Try-it longsword** (eight people from four clubs: two pools, then the best four in a bracket with a bronze match) and **Try-it women's longsword** (seven people, elimination only, no bronze match). Not everyone has arrived: Oscar Whitlow and Yuki Tanabe are not checked in yet, and Rowan Pike's mask needs fixing before his gear passes. The longsword division keeps the event's corners (red and blue unless you change them) with a shield logo. The women's division fights in black and white with a flower logo. Both logos are invented for the try-out. The eleven matches already on the rings were added by hand for scoring straight away. They count towards no pool and no bracket.
 
-1. On the desk, press **Check-in and gear**. Type "osc", press **Check in** for Oscar Whitlow, then **Passed** under his gear. Type "rowan" and press **Passed** for his gear too (or **Needs fixing** to see the note). Go back to the desk.
-2. Under "Try it with a made-up tournament", press **Run Try-it longsword**. The division's page opens. Under **Pools**, leave "2" pools and press **Show the draw**. If you skipped step 1, the draw has six people and says who was left out and why. Look at it: no pool has two people from the same club. Press **Draw again** for a different draw, or **Accept this draw**.
-3. Press **Put the pool matches on the rings**. Pool A goes on ring 1 and Pool B on ring 2, after the matches already there. Open **Day planner** from the desk to see them with rough times.
+1. In the desk's menu, choose **Check-in**. Type "osc", press **Check in** for Oscar Whitlow, then tap his name and press **Passed** under his gear. Type "rowan", tap his name and press **Passed** for his gear too (or **Needs fixing** to see the note).
+2. On **Today**, in the made-up tournament card, press **Run Try-it longsword**. The division's page opens. Under **Pools**, leave "2" pools and press **Show the draw**. If you skipped step 1, the draw has six people and says who was left out and why. Look at it: no pool has two people from the same club. Press **Draw again** for a different draw, or **Accept this draw**.
+3. Press **Put the pool matches on the rings**. Pool A goes on ring 1 and Pool B on ring 2, after the matches already there. Open **Day planner** from the desk's menu to see them with rough times.
 4. Score a pool match on a ring if you like (the scorekeeper says "Pool A" at the top), then press **Fill in the rest of this pool with made-up results** under each pool. That button exists only in the made-up tournament.
 5. Under **Who advances**, read the seeding order and how the cut was made. If people are level, the page says so and offers **Draw lots** (this rule set's last resort) or **Add tie-break matches**. Pick the ring or rings for the bracket and press **Confirm who advances and make the bracket**.
 6. Score the semi-finals on their rings. Let one run out of time level to see **Level at time. Go to sudden death**. When both are confirmed, the bronze match and the final appear by themselves. Score those too.
 7. The placings appear under **Placings and results**. Press **Mark this division final**, then **Download the results (.csv)**.
 
 The overview screen and the live page follow along: pool tables while the pools are on, then the bracket, then the placings.
+
+## The organiser desk
+
+`http://<server>:3400/desk`, with the organiser sign-in. The desk is a set of pages with a menu down the left side; on a phone the menu is behind the **Menu** button at the top. Each page starts with one line saying what it is for; the longer explanations are behind **How this works**.
+
+| Page | What is there |
+| --- | --- |
+| **Today** | Every ring as a small tile (screen connected, on now or next, how many waiting), four numbers (rings running, matches waiting, people checked in, gear to check), **Needs attention** (two screens on one ring, rings with matches and no screen, final calls, fighters busy or resting, people sent to the gear table), each division's progress, recent activity, and the made-up tournament while it is loaded. For a first event, a **Getting ready** list: event set up, divisions added, fighters added, rings set, ring screens joined, people checked in, pools drawn, each linking to its page. It folds away when everything is done, or with **Hide this list**. A calm note says when the server's storage is slow. |
+| **Rings and screens** | The start-up address and the event code, the number of rings (up to 20), every ring as a tile with its **Scorekeeper** and **Scoreboard**, the screens that entered the code (and what each overview screen shows), and the overview and live page addresses. |
+| **Matches** | One ring at a time from the tabs, or **All rings** as a short list. Each match has one **More** menu: Put on now, Move up, Move down, Move to ring, Remove (or Reopen once finished). **Add a match** is at the top. |
+| **Check-in** | See [Check-in and gear](#check-in-and-gear). |
+| **Day planner** | See [The day planner](#the-day-planner). |
+| **Divisions** | Each division with its status and progress, a button to open its page, its check-in, and **Add a division**. A division's rule set, what the scorekeeper records, its gear checklist and **Gear at the ring** are on the division's own page. |
+| **Fighters** | Find a person, show one division, the list, **Add one** and **Import from a spreadsheet**. |
+| **Settings** | Tabs for the event (name, code, rest time, the overview's timings), colours and logos, rule sets, the website link, backups, and the made-up tournament. |
+
+Old links still work: `/desk` is Today, and `/desk/check-in`, `/desk/planner` and `/desk/division/<id>` are where they were.
 
 ## Running a ring
 
@@ -66,31 +86,31 @@ A ring is always two separate pages on two separate screens.
 - **Scorekeeper:** `http://<server>:3400/start` on the screen at the table. It asks for the event code, then which ring it is. It remembers, so a restart goes straight back to the same ring.
 - **Scoreboard:** `http://<server>:3400/ring/1/board` (change the number for other rings) on the screen facing the fighters. It needs no clicks after it loads, shows "Reconnecting" if it loses the server, and recovers by itself.
 
-The **event code** is on the organiser desk. A screen cannot record scores until it has entered the code, so a spectator who finds the address cannot change a score. Scoreboards need no code: they only show.
+The **event code** is on the desk's **Rings and screens** page. A screen cannot record scores until it has entered the code, so a spectator who finds the address cannot change a score. Scoreboards need no code: they only show.
 
-The organiser desk lists every screen that has entered the code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring.
+The desk's **Rings and screens** page lists every screen that has entered the code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring, and so does Today.
 
 ## Several rings at once
 
-Set the number of rings under **Event settings** on the desk (up to 12). Every ring then has its own start-up button, its own list of matches, its own scorekeeper and its own scoreboard. What one ring does never changes another ring's score.
+Set the number of rings on the desk's **Rings and screens** page (up to 20). Every ring then has its own start-up button, its own list of matches, its own scorekeeper and its own scoreboard. What one ring does never changes another ring's score.
 
-- **Each ring at a glance.** Under **Ring screens**, the desk has a row for every ring: whether its screen is connected, the match that is on now (or the one that will start next), and how many are waiting.
-- **Moving matches.** Under **Matches**, a waiting match has **Up** and **Down** buttons and a **Move to ring** list. A moved match goes to the end of the other ring's list. A match that is on now stays where it is, and so does one with a final call out.
+- **Each ring at a glance.** **Today** and **Rings and screens** show every ring as a small tile: whether its screen is connected, the match that is on now (or the one that will start next), and how many are waiting. Twenty rings fit on a laptop screen.
+- **Moving matches.** On the **Matches** page, pick a ring from the tabs (or **All rings** for a short list of every ring). Each waiting match has one **More** menu with **Put on now**, **Move up**, **Move down**, **Move to ring** and **Remove**. A moved match goes to the end of the other ring's list. A match that is on now stays where it is, and so does one with a final call out.
 - **One person, one match at a time.** A person is stored once however many divisions they enter, so the app knows when the same fighter is wanted on two rings. A match cannot start while one of its fighters is in a match on another ring that has started and not finished.
 - **Skipped because busy.** When the next match on a ring needs a fighter who is busy, the scorekeeper sees it in plain words ("Waiting for Marit Solberg, fighting on ring 1") and is shown the next match on that ring that can start now. The skipped match keeps its place in the list and comes back by itself as soon as both of its fighters are free. If the ring has already started the other match, that one is finished first.
 - **Nothing on the ring can start.** If every waiting match needs a busy fighter, the scorekeeper and the scoreboard say who they are waiting for.
 
 ### Rest between fights
 
-- **The event's rest time** is under **Event settings** on the desk: "Rest between a person's fights, in minutes". A new event starts with 5. 0 turns it off. An event from an earlier version has it off until you set it.
+- **The event's rest time** is under **Settings**, on the **Event** tab: "Rest between a person's fights, in minutes". A new event starts with 5. 0 turns it off. An event from an earlier version has it off until you set it.
 - **A ring passes over a match whose fighter finished another match less than that long ago**, the same way it passes over a busy fighter, and comes back to it by itself when the rest is over. Only a match that was really fought counts: a forfeit before the start gives nobody rest.
 - **Everyone says so in plain words.** The scorekeeper: "Marit Solberg is resting until 10:42" in its own clock. The desk, the planner and the scoreboard: "Waiting for Marit Solberg, resting between fights". The live page says the same, without the time.
-- **Rest is never a reason to refuse a match.** A scorekeeper that starts a resting match anyway is not stopped. **Put on now**, beside a waiting match on the desk or the planner, makes it the next match on its ring and lets it start rested or not. A fighter who is in a match on another ring still holds it up.
+- **Rest is never a reason to refuse a match.** A scorekeeper that starts a resting match anyway is not stopped. **Put on now**, in a waiting match's **More** menu on the Matches page or beside it on the planner, makes it the next match on its ring and lets it start rested or not. A fighter who is in a match on another ring still holds it up.
 - **With no connection** the scorekeeper still knows when a rest ends, because it was sent the time, so the match comes back by itself.
 
 ### One computer, several rings
 
-A ring station is one ring. Choosing a ring on the start-up screen replaces whatever that screen was before. The links on the desk that say **Scorekeeper on this computer** work differently: each one adds its ring, so the organiser's computer can score several rings in several browser windows. That is meant for trying the app out, and for covering a ring whose station has failed. The desk then lists that one screen with every ring it holds.
+A ring station is one ring. Choosing a ring on the start-up screen replaces whatever that screen was before. The **Scorekeeper** buttons on the desk's ring tiles work differently: each one adds its ring, so the organiser's computer can score several rings in several browser windows. That is meant for trying the app out, and for covering a ring whose station has failed. The desk then lists that one screen with every ring it holds.
 
 ## The overview screen
 
@@ -100,16 +120,16 @@ Open `http://<server>:3400/overview` on a TV away from the rings, or choose **Ov
 - **Each panel** has the ring number, the division, both fighters in their colours, the score, the clock, and whether the clock is running, stopped, or the match is paused for a medical hold.
 - **A ring between matches** shows the result just finished and who is next.
 - **A ring whose screen has gone quiet** shows "Not connected" in place of its score, so nobody reads a stale score as the current one. If the overview itself loses the server it says "Reconnecting", shows every running match as not connected, and carries on by itself when the server is back.
-- **It turns its own pages.** After the rings comes an "Up next" page with the next few matches on each ring, then the rings again. How long each page stays up is **Overview screen: seconds on each page** under **Event settings** (12 seconds unless you change it). Every overview screen turns the page at the same moment.
+- **It turns its own pages.** After the rings comes an "Up next" page with the next few matches on each ring, then the rings again. How long each page stays up is **Overview screen: seconds on each page** under **Settings**, **Event** (12 seconds unless you change it). Every overview screen turns the page at the same moment.
 - **Announcements** run along the bottom: "Final call: Kaveh Darzi to ring 3" with its countdown, and the winner of a match for about fifteen seconds after the result is confirmed. With more than one thing to say, they take turns.
 
 - **Pool tables and brackets** join the rotation after the rings and "Up next", for every division whose pools are drawn or whose bracket is made: up to four pool tables on a page (two when a pool has more than six people), then the bracket in place of the pools once it is made. A division marked final stays in the rotation for ten minutes with its first three places, then drops out.
 - **Brackets in sections you can read across a hall.** A bracket of eight fits one page. A bigger one is shown in sections of at most four first-round matches, each followed for as long as its matches stay inside it, then a page with the closing rounds. When the bracket is shared by several rings, each ring's part is a section ("Open longsword bracket, ring 2"). On one ring it is cut into halves, quarters and so on. Names came out 53 pixels high on a ring's part on a 1080p TV. A page holds at most four matches in a column, so no page is much smaller.
-- **Scorecards.** When a result is confirmed, every overview screen showing that ring or that division pops up the match's scorecard: both fighters in their corner colours, the score, the winner, how it ended ("Sudden death", "Forfeit", "Winning lead"), and the division and stage. Several at once wait their turn. While the screen is showing a match under way, a card never covers it for longer than one card's time: the screen stays clear for that long before the next card. A result only pops up within a minute of being confirmed, so a screen switched on later does not replay old ones. How long a card stays up is **Overview screen: seconds a scorecard stays up** under **Event settings** (8 unless you change it, 0 turns scorecards off).
+- **Scorecards.** When a result is confirmed, every overview screen showing that ring or that division pops up the match's scorecard: both fighters in their corner colours, the score, the winner, how it ended ("Sudden death", "Forfeit", "Winning lead"), and the division and stage. Several at once wait their turn. While the screen is showing a match under way, a card never covers it for longer than one card's time: the screen stays clear for that long before the next card. A result only pops up within a minute of being confirmed, so a screen switched on later does not replay old ones. How long a card stays up is **Overview screen: seconds a scorecard stays up** under **Settings**, **Event** (8 unless you change it, 0 turns scorecards off).
 
 ### Telling each overview screen what to show
 
-An overview screen that was set up from the start-up page ("Overview screen") is listed on the desk under **Ring screens**, with what it shows now. Choose for each one, with no keyboard at the TV:
+An overview screen that was set up from the start-up page ("Overview screen") is listed on the desk's **Rings and screens** page, with what it shows now. Press **What it shows** beside it and choose, with no keyboard at the TV:
 
 - **Everything, in turn** (what every screen does until told otherwise).
 - **Chosen rings only:** their live panels, what is up next on them, the pools fought on them, the parts of a bracket they run, and only their final calls, winners and scorecards.
@@ -120,7 +140,7 @@ The screen picks the change up within about four seconds. A screen opened straig
 
 ## The live page for phones
 
-`http://<server>:3400/live` is for spectators and fighters. The desk shows the address under **Screens for everyone** so you can put it on a poster.
+`http://<server>:3400/live` is for spectators and fighters. The desk shows the address on the **Rings and screens** page, under **Screens for everyone**, so you can put it on a poster.
 
 - **On now:** every ring's current match and score.
 - **Up next:** the matches waiting on each ring, in order.
@@ -172,7 +192,7 @@ Keep a paper score sheet at every table anyway.
 
 ## Running a division: pools and a bracket
 
-Every division has a page of its own: on the desk, under **Divisions**, press **Pools and bracket** beside it. Everything for the division is there, from the draw to the results file, and the page says in one line what to do next.
+Every division has a page of its own: on the desk's **Divisions** page, press **Open the division**. Everything for the division is there, from its rule set and gear settings to the draw and the results file, and the page says in one line what to do next.
 
 ### Format
 
@@ -291,11 +311,11 @@ The second is **Fixed afterblow longsword**, in [`rulesets/fixed-afterblow-longs
 
 The priority targets rule set is now **version 4**, and the fixed afterblow one **version 2**: both added sudden death for matches that need a winner (rule set file format 3). Version 2 of priority targets added the 60 second final call, and version 3 added how pools are ranked. A rule set file from before sudden death existed has none, so it behaves as it always did. A data file from an earlier version keeps its older versions beside the new one, and its divisions and matches stay on them until you choose the newer version for a division on the desk. A rule set saved before rankings existed (file format 1) is ranked the usual way: wins, then points difference, then points scored, then head to head, then lots.
 
-To change the rules today: export the rule set from the organiser desk, edit the file in a text editor, raise its `version` number, and import it. The app checks the file and explains problems in plain words, including contradictions such as a points cap lower than the biggest single hit. Each match remembers the exact version it was fought under, so a later version never changes an old result. A form for editing rule sets in the browser is planned and not built.
+To change the rules today: export the rule set from the desk (**Settings**, **Rule sets**), edit the file in a text editor, raise its `version` number, and import it. The app checks the file and explains problems in plain words, including contradictions such as a points cap lower than the biggest single hit. Each match remembers the exact version it was fought under, so a later version never changes an old result. A form for editing rule sets in the browser is planned and not built.
 
 ### How much the scorekeeper records
 
-Referees do not all call a hit the same way, so each division chooses how much is entered for a hit:
+Referees do not all call a hit the same way, so each division chooses how much is entered for a hit, on its own page under **Rules and scoring**:
 
 - **Points only:** fighter, then the points.
 - **The call** (the default for the bundled rule set): fighter, then the category, such as High or Low.
@@ -305,7 +325,7 @@ The points are the same at every level, because the rule set maps a target to it
 
 ## Colours and logos
 
-On the desk, under **Colours and logos**.
+On the desk, under **Settings**, on the **Colours and logos** tab.
 
 - **The two corners.** Each has a name and a colour: "Red" and "Blue" in the colours the screens have always used, until you change them. Pick a ready-made pair (red and blue, black and white, yellow and blue, orange and blue, green and purple) or set your own names and colours with the colour picker. Every pair offered is checked to read on a TV and to stay easy to tell apart for the common kinds of colour blindness.
 - **Warnings, not refusals.** The desk says in plain words when two colours look alike, when they may look alike to people who are colour blind (red with green is the usual problem), or when a colour is a mid tone where neither black nor white writing stands out. It still saves them. Writing on each colour is made white or black, whichever reads better, and a colour as dark as the screens' background gets a light edge so it still shows as a box. Two corners with the same name are refused, because nobody could tell from the words which side is meant.
@@ -317,7 +337,7 @@ On the desk, under **Colours and logos**.
 
 ## People and divisions from a spreadsheet
 
-On the organiser desk, under **Fighters**, download the template. It has the right columns for your event:
+On the desk's **Fighters** page, press **Import from a spreadsheet**, or download the template from the bottom of the page. The template has the right columns for your event:
 
 | Column | Needed | What goes in it |
 | --- | --- | --- |
@@ -355,14 +375,33 @@ A person is stored once however many divisions they enter. That is what will let
 
 ## Check-in and gear
 
-On the desk, press **Check-in and gear** (`/desk/check-in`). It is made for a phone or a laptop at the door, and needs the organiser sign-in.
+In the desk's menu, choose **Check-in** (`/desk/check-in`). It is made for one person with a phone or a laptop at the door, and needs the organiser sign-in.
 
-- **Find a person** by typing part of a name or a club. **Not checked in** and **Gear to check** list only those.
-- **Check in** is one tap. It can be undone until the person's first match starts; after that they stay checked in.
-- **Gear is checked for each division** the person is entered in, because each weapon has its own kit. Tap **Show the checklist** to read it out, then **Passed**, **Needs fixing** or **Not yet**. **Needs fixing** asks what to fix: tap items from the checklist or write a short note. The note shows at the door and on the division's page, never on a public screen.
+- **Find a person** by typing part of a name or a club. Choose a **Division** to list only the people entered in it, and **Everyone**, **Not checked in** or **Gear to check**. The three work together: for example the women's division, gear to check. The line under the filters counts what is listed: people, checked in, gear passed and gear to check (for the chosen division, or all).
+- **One row per person**: their name, club, whether they are checked in, and their gear for each division (or the chosen one) as a short status. **Check in** is on the row itself: one tap. It can be undone until the person's first match starts; after that they stay checked in.
+- **Tap a person** to open their gear controls. Gear is checked for each division they are entered in, because each weapon has its own kit. **Show the checklist** reads it out, then **Passed**, **Needs fixing** or **Not yet**. **Needs fixing** asks what to fix: tap items from the checklist or write a short note. The note shows at the door and on the division's page, never on a public screen. The row also shows the last check (who and where) and the earlier ones.
 - **The checklist** is a division setting, edited on the division's page under **Check-in and gear**, one line each. Until it is changed it is the standard list: mask with a back of head cover, jacket, gloves, gorget, knee protection, elbow protection, groin protection, and the weapon checked. It is a division setting rather than part of the rule set because the same rules are fought with different kit.
-- **Counts** for each division (entered, checked in, gear passed) are at the top of the check-in page and beside each division on the desk.
-- **The draw.** The division's page has the switch **Only people who are checked in with their gear passed go into the draw** (on unless changed). Off, everyone entered is drawn as in earlier versions. It also applies to the seeding of a division with no pools.
+- **The draw.** The division's page has the switch **Only people who are checked in with their gear passed go into the draw** (on unless changed). Off, everyone entered is drawn as in earlier versions. It also applies to the seeding of a division with no pools. In a division that checks gear at the ring, the switch takes everyone who is checked in (see below).
+- A link such as `/desk/check-in?division=<id>&show=gearToCheck` opens the page already filtered. The desk's Divisions page has an **Its check-in** button for each division.
+
+## Gear at the ring
+
+Some events check gear at a table by the door and put a sticker on it; the ring then only looks for the sticker. Others check the whole kit at the ring. Each division chooses, on its own page under **Check-in and gear**, **Gear at the ring**:
+
+- **None:** gear is checked at the door only, as in earlier versions. A division from an earlier version is set to this.
+- **Check the sticker:** before every match, the scorekeeper confirms each fighter's gear shows the check sticker. One tap per fighter: **Sticker seen** or **No sticker**.
+- **Full check at the ring:** the scorekeeper runs the division's gear checklist for each fighter, with **Gear passed** or **Gear failed** (and, if wanted, what failed). A second choice says when: **First match only** (the usual choice: before each person's first match in the division, and again only if their gear fails) or **Every match**.
+
+How it works at the ring:
+
+- **The checks sit in the next match's panel, before Start**, not in a pop-up. Until both fighters are confirmed, Start, the scoring buttons and the clock adjustment wait. Once both are confirmed the panel folds to one line, with **Change** if a tap was wrong.
+- **No sticker, or a failed check, sends the fighter to the gear table.** The scorekeeper confirms it in one more tap. The match cannot start for now: it keeps its place, the ring offers the next match that can start (as it does for a fighter who is busy on another ring), and every match of that person in that division waits the same way. Their gear goes back to **Needs checking** with a note ("No sticker at ring 3").
+- **The desk is told.** Today shows "... was sent to the gear table" under **Needs attention**, with a **Gear passed** button, the Check-in menu item shows a count, and the person's row on the check-in page says **Sent back from a ring**. Once their gear is passed (on the check-in page or from Today), their matches come back by themselves, and the ring looks at their sticker again.
+- **Passing at the ring counts as passing**, as if checked at the table, and every check is kept with who made it (the ring screen's name), where ("Ring 3") and when. It shows on the check-in page, and the latest ones under **Recent activity** on Today.
+- **The draw does not wait for a table gear check** in a division that checks gear at the ring: with the draw switch on, everyone checked in goes in, because every match checks the gear before it starts. With **None**, the draw still takes only people checked in with their gear passed.
+- **Public screens never show why.** The scoreboard says "Up next: gear check" while the check is happening, and a match that waits for someone sent to the gear table only says "Waiting for" the name, on the scoreboard, the overview and the live page. Gear notes stay with the organiser.
+- **With no connection** the checks are entries in the match record, like a scored hit: they are kept on the device and sent when the connection returns, and a fighter sent to the gear table is held on the scorekeeper straight away. A ring with no connection cannot hear that someone's gear was passed again, so their match waits until it is back online. As with a busy fighter, a start that waited through a dropped connection is kept even if the server would have refused it.
+- In the made-up tournament, the women's division (ring 2) checks the sticker.
 
 ## Withdrawals
 
@@ -379,19 +418,19 @@ On the division's page, under **Withdrawals**, choose the person, why (injury, l
 
 ## The day planner
 
-On the desk, press **Day planner** (`/desk/planner`).
+In the desk's menu, choose **Day planner** (`/desk/planner`).
 
 - **Every ring's list as a timeline**, in the order the ring will take its matches, each with a rough start time and length. On a computer the rings sit side by side; on a phone, one under the other.
 - **The times are a guess**, worked out the way the rings really choose: a ring passes over a match whose fighter is due on another ring or resting, and comes back to it. Each match is planned at its division's **minutes per match** (4 unless changed on the division's page, including getting the next pair on). Once matches in the division have finished, it learns from them: their average length from the clock starting to the result, plus a minute to change over, with the starting guess counted as two matches so one odd match does not swing it.
 - **Predicted bracket matches.** A bracket match only exists once both fighters are known. The ones still to come are shown, dashed and marked "Predicted", on the ring the bracket will put them on, after the matches they wait for, with "Winner of semi-final 1" in place of a name. In double elimination this includes the losers bracket drop-ins, the grand final and its second match ("If needed").
 - **People in more than one division:** each with where and when every match of theirs is due, and a warning when one person is due on two rings less than 10 minutes apart. A ring never starts a match while one of its fighters is on another ring, so a warning means a wait, not a clash.
-- **Moving matches:** **Up**, **Down**, **Move to ring** and **Put on now**, the same as the desk's list. On a computer a waiting match can also be dragged onto another ring. The live page still never shows times.
+- **Moving matches:** **Up**, **Down**, **Move to ring** and **Put on now**, the same as the Matches page. On a computer a waiting match can also be dragged onto another ring. The live page still never shows times.
 
 ## Connecting to a club website
 
 A club website that implements the scoring link (version 1, written down in [`docs/website-link/SCORING-LINK-v1.md`](website-link/SCORING-LINK-v1.md)) can be linked to the event. **The link is optional.** It is off until an organiser sets it up, and everything in the hall works the same with it off, with the website down, or with no internet at all. The server always calls the website; the website never calls the hall.
 
-On the desk, under **Website link**:
+On the desk, under **Settings**, on the **Website link** tab:
 
 - **Settings.** The website's address (for example `https://club.example`), the **access code** an administrator made on the website for this tournament, and how often to send (every 15 seconds unless changed). The code is kept in the data file like a password: once saved it is never shown again, only "A code is saved". Paste a new one to replace it.
 - **Test the link** reads the tournament from the website and says what happened in plain words: "Connected to" the website's name for it, the code was not accepted, the website could not be reached, or the address does not answer as a scoring link version 1.
@@ -414,12 +453,12 @@ On the desk, under **Website link**:
 
 ## Your data
 
-- Everything is in one file: `data/scoring.db`. The organiser desk has a **Download a backup copy** button. Use it during the event and at the end.
+- Everything is in one file: `data/scoring.db`. The desk has a **Download a backup copy** button under **Settings**, on the **Backup** tab. Use it during the event and at the end.
 - To put a backup back: stop the app, replace `data/scoring.db` with your copy, start the app.
 - `data/secret.key` signs the sign-in cookies. Deleting it signs everyone out and a new one is made.
 - The organiser password is stored only as a salted hash. There is no way to recover it. If it is lost, the only way back in today is to start with an empty `data` folder.
 - Exchanges are never changed or deleted. An undo is a new entry that points at the one it takes back.
-- The app upgrades an older data file by itself when it starts. It makes a copy in `data/backups` first and leaves the file untouched if an upgrade fails. Data files from the first version (one ring), the second version (several rings), the third version (pools and brackets) and the fourth version (colours and logos) all upgrade to this one with their matches, scores, calls, rule sets, people, pools and screens intact: that is covered by tests that use real files written by each version's own code. Data files from the fifth version (sudden death and several rings per bracket), the sixth (double elimination) and the seventh (check-in, withdrawals, the day planner and rest) upgrade the same way. An upgrade from the seventh version or earlier leaves the website link off and not set up, with no division linked and nobody marked as coming from a website. **After an upgrade from the sixth version or earlier, everyone already on the list counts as checked in with their gear passed**, so an event under way is not held up; rest time is off until set; every division draws only checked-in people (which is everyone) and plans 4 minutes a match; and a person withdrawn by an earlier version stays withdrawn with "No reason recorded", and their matches stay as they were. Divisions from an earlier version get the usual format (pools, then elimination, the best 8 overall, a bronze match) with nothing drawn. An event from an earlier version keeps red and blue in the same colours, with no logo. A division from the fourth version keeps its bracket on its one ring and keeps clubmates apart as before, its matches stay on the rule set version they had (with no sudden death), and every overview screen shows everything until told otherwise.
+- The app upgrades an older data file by itself when it starts. It makes a copy in `data/backups` first and leaves the file untouched if an upgrade fails. Data files from the first version (one ring), the second version (several rings), the third version (pools and brackets) and the fourth version (colours and logos) all upgrade to this one with their matches, scores, calls, rule sets, people, pools and screens intact: that is covered by tests that use real files written by each version's own code. Data files from the fifth version (sudden death and several rings per bracket), the sixth (double elimination), the seventh (check-in, withdrawals, the day planner and rest) and the eighth (the website link, 0.1.1) upgrade the same way. After an upgrade from the eighth version or earlier, every division checks gear at the door only (**Gear at the ring: None**), nobody is held at the gear table, and there is no record of earlier gear checks beyond each person's current gear status. An upgrade from the seventh version or earlier leaves the website link off and not set up, with no division linked and nobody marked as coming from a website. **After an upgrade from the sixth version or earlier, everyone already on the list counts as checked in with their gear passed**, so an event under way is not held up; rest time is off until set; every division draws only checked-in people (which is everyone) and plans 4 minutes a match; and a person withdrawn by an earlier version stays withdrawn with "No reason recorded", and their matches stay as they were. Divisions from an earlier version get the usual format (pools, then elimination, the best 8 overall, a bronze match) with nothing drawn. An event from an earlier version keeps red and blue in the same colours, with no logo. A division from the fourth version keeps its bracket on its one ring and keeps clubmates apart as before, its matches stay on the rule set version they had (with no sudden death), and every overview screen shows everything until told otherwise.
 - This is still an early version: the layout of the data file may change again, and carrying data forward is checked one version at a time, not promised for ever.
 - Nothing private goes to a public screen. A note about an injury, a reason written against a penalty or a clock change, why someone withdrew, and a gear note are kept for the organiser. The scoreboards, the overview and the live page are never sent them.
 
