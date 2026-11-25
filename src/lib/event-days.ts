@@ -4,8 +4,9 @@
 // A one-day event has one day and none of this shows. A big event has
 // three or four, each with its own divisions, check-in and rings.
 //
-// Dates are plain calendar dates ("2026-11-21") in the server's own time,
-// so "today" is the date on the server's clock where the hall is.
+// Dates are plain calendar dates ("2026-11-21") in the event's time zone
+// (the hall's time, kept on the event: see eventZone), so "today" and the
+// clock times shown are the hall's even when the server runs on UTC.
 //
 // No server-only imports: used by pages in the browser as well.
 
@@ -31,42 +32,128 @@ export interface EventDay {
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
+// ---------------------------------------------------------------------------
+// The event's time zone
+// ---------------------------------------------------------------------------
+
+// Whether a name is a time zone this computer knows ("Europe/London").
+export function isTimeZone(zone: string): boolean {
+  if (!zone || zone.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// This computer's own time zone.
+export function ownTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
+// The zone an event's times are worked out in: the one the organiser set
+// (from the browser the event was set up on), or, for an event from an
+// earlier version with none, "fallback" (the server's own zone).
+export function eventZone(saved: string | null | undefined, fallback: string = ownTimeZone()): string {
+  return saved && isTimeZone(saved) ? saved : fallback;
+}
+
+// The zone a page shows clock times in when it is not told one: set once by
+// the desk's frame (see src/components/EventTimeZone.tsx) from the server,
+// so the server's first drawing and the browser's agree. Undefined: this
+// device's own zone.
+let shownZone: string | undefined;
+
+export function setShownTimeZone(zone: string | undefined): void {
+  shownZone = zone && isTimeZone(zone) ? zone : undefined;
+}
+
+export function shownTimeZone(): string | undefined {
+  return shownZone;
+}
+
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+// The calendar date and clock time of a moment in a zone, or in this
+// computer's own time when no zone is given.
+export function wallClock(ms: number, zone?: string): { year: number; month: number; day: number; hour: number; minute: number } {
+  if (!zone) {
+    const date = new Date(ms);
+    return { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate(), hour: date.getHours(), minute: date.getMinutes() };
+  }
+  let format = formatters.get(zone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-GB", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23" });
+    formatters.set(zone, format);
+  }
+  const parts: Record<string, number> = {};
+  for (const part of format.formatToParts(new Date(ms))) if (part.type !== "literal") parts[part.type] = Number(part.value);
+  return { year: parts.year, month: parts.month, day: parts.day, hour: parts.hour % 24, minute: parts.minute };
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+// "10:42": a moment's time of day, in the zone given, else the zone the
+// page was told (see setShownTimeZone), else this device's own.
+export function clockAt(ms: number, zone: string | undefined = shownZone): string {
+  const wall = wallClock(ms, zone);
+  return `${pad(wall.hour)}:${pad(wall.minute)}`;
+}
+
 export function isDate(text: string): boolean {
   const found = DATE.exec(text);
   if (!found) return false;
-  const day = new Date(Number(found[1]), Number(found[2]) - 1, Number(found[3]));
-  return day.getFullYear() === Number(found[1]) && day.getMonth() === Number(found[2]) - 1 && day.getDate() === Number(found[3]);
+  const day = new Date(Date.UTC(Number(found[1]), Number(found[2]) - 1, Number(found[3])));
+  return day.getUTCFullYear() === Number(found[1]) && day.getUTCMonth() === Number(found[2]) - 1 && day.getUTCDate() === Number(found[3]);
 }
 
 export function isTime(text: string): boolean {
   return TIME.test(text);
 }
 
-// The calendar date of a moment, in this computer's own time.
-export function localDate(ms: number): string {
-  const day = new Date(ms);
-  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+// The calendar date of a moment, in the zone given, or this computer's own
+// time.
+export function localDate(ms: number, zone?: string): string {
+  const wall = wallClock(ms, zone);
+  return `${wall.year}-${pad(wall.month)}-${pad(wall.day)}`;
 }
 
-// Today's date on this computer's clock.
-export function todayDate(): string {
-  return localDate(Date.now());
+// Today's date in the zone given, or on this computer's clock.
+export function todayDate(zone?: string): string {
+  return localDate(Date.now(), zone);
 }
 
-// The date "count" days after "date".
+// The date "count" days after "date". Calendar sums, the same in any zone.
 export function addDays(date: string, count: number): string {
   const found = DATE.exec(date);
   if (!found) return date;
-  const day = new Date(Number(found[1]), Number(found[2]) - 1, Number(found[3]) + count, 12);
-  return localDate(day.getTime());
+  const day = new Date(Date.UTC(Number(found[1]), Number(found[2]) - 1, Number(found[3]) + count));
+  return `${day.getUTCFullYear()}-${pad(day.getUTCMonth() + 1)}-${pad(day.getUTCDate())}`;
 }
 
-// A time of day on a date, as a moment in this computer's own time.
-export function momentOf(date: string, time: string): number | null {
+// A time of day on a date, as a moment, in the zone given, or this
+// computer's own time.
+export function momentOf(date: string, time: string, zone?: string): number | null {
   const day = DATE.exec(date);
   const clock = TIME.exec(time);
   if (!day || !clock) return null;
-  return new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]), Number(clock[1]), Number(clock[2])).getTime();
+  const [year, month, dayOfMonth, hour, minute] = [Number(day[1]), Number(day[2]), Number(day[3]), Number(clock[1]), Number(clock[2])];
+  if (!zone) return new Date(year, month - 1, dayOfMonth, hour, minute).getTime();
+  // The wall time as if it were UTC, then moved by the zone's offset at
+  // that moment. Twice, so a change of the clocks in between is caught.
+  const wanted = Date.UTC(year, month - 1, dayOfMonth, hour, minute);
+  let guess = wanted;
+  for (let step = 0; step < 2; step++) {
+    const wall = wallClock(guess, zone);
+    const shown = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute);
+    guess += wanted - shown;
+  }
+  return guess;
 }
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -75,8 +162,8 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 function partsOf(date: string): { weekday: string; day: number; month: string; year: number } | null {
   const found = DATE.exec(date);
   if (!found) return null;
-  const day = new Date(Number(found[1]), Number(found[2]) - 1, Number(found[3]), 12);
-  return { weekday: WEEKDAYS[day.getDay()], day: day.getDate(), month: MONTHS[day.getMonth()], year: day.getFullYear() };
+  const day = new Date(Date.UTC(Number(found[1]), Number(found[2]) - 1, Number(found[3]), 12));
+  return { weekday: WEEKDAYS[day.getUTCDay()], day: day.getUTCDate(), month: MONTHS[day.getUTCMonth()], year: day.getUTCFullYear() };
 }
 
 export function weekdayOf(date: string): string {

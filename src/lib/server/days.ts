@@ -13,6 +13,7 @@ import {
   currentDayOf,
   dayName,
   divisionDays,
+  eventZone,
   isDate,
   isTime,
   localDate,
@@ -32,6 +33,13 @@ export const DAY_LABEL_MAX = 40;
 
 type DayRow = { id: string; date: string; label: string; rings: string; hallCloses: string };
 
+// The event's time zone (see eventZone): the one saved with it, or the
+// server's own for an event from an earlier version.
+export async function loadEventZone(db: DbOrTx): Promise<string> {
+  const tournament = await db.tournament.findUnique({ where: { id: TOURNAMENT_ID }, select: { timeZone: true } });
+  return eventZone(tournament?.timeZone);
+}
+
 function dayOf(row: DayRow): EventDay {
   return { id: row.id, date: row.date, label: row.label, rings: readRings(row.rings), hallCloses: row.hallCloses };
 }
@@ -45,7 +53,7 @@ async function firstDayDate(db: DbOrTx, now: number): Promise<string> {
     select: { startedAt: true, finishedAt: true },
   });
   const at = first?.startedAt ?? first?.finishedAt ?? null;
-  return localDate(at ? at.getTime() : now);
+  return localDate(at ? at.getTime() : now, await loadEventZone(db));
 }
 
 // The event's days in date order. With none saved (an event from an
@@ -79,15 +87,21 @@ export async function createDays(tx: DbOrTx, date: string, count: number): Promi
 export interface DayContext {
   days: EventDay[];
   current: CurrentDay;
-  // Today's date on the server's clock.
+  // Today's date in the event's time zone.
   today: string;
+  // The event's time zone (see eventZone).
+  zone: string;
 }
 
 // The days and the one running now.
 export async function loadDayContext(db: DbOrTx, now = Date.now()): Promise<DayContext> {
-  const [days, tournament] = await Promise.all([loadDays(db, now), db.tournament.findUnique({ where: { id: TOURNAMENT_ID }, select: { currentDayId: true, currentDayOn: true } })]);
-  const today = localDate(now);
-  return { days, today, current: currentDayOf(days, today, tournament ? { dayId: tournament.currentDayId, on: tournament.currentDayOn } : null) };
+  const [days, tournament] = await Promise.all([
+    loadDays(db, now),
+    db.tournament.findUnique({ where: { id: TOURNAMENT_ID }, select: { currentDayId: true, currentDayOn: true, timeZone: true } }),
+  ]);
+  const zone = eventZone(tournament?.timeZone);
+  const today = localDate(now, zone);
+  return { days, today, zone, current: currentDayOf(days, today, tournament ? { dayId: tournament.currentDayId, on: tournament.currentDayOn } : null) };
 }
 
 // The day a match is fought on.
@@ -211,7 +225,7 @@ export async function setCurrentDay(db: Db, dayId: string, now = Date.now()): Pr
   const days = await loadDays(db, now);
   const day = days.find((item) => item.id === dayId);
   if (!day) throw new HttpError(404, "That day is no longer in the event.");
-  await db.tournament.update({ where: { id: TOURNAMENT_ID }, data: { currentDayId: dayId, currentDayOn: localDate(now) } });
+  await db.tournament.update({ where: { id: TOURNAMENT_ID }, data: { currentDayId: dayId, currentDayOn: localDate(now, await loadEventZone(db)) } });
   return `${dayName(day, days)} is running now. The rings offer its matches only.`;
 }
 

@@ -22,7 +22,9 @@ import {
   dayName,
   dayTitle,
   divisionDays,
+  eventZone,
   gearOnDay,
+  isTimeZone,
   localDate,
   matchDayId,
   ringsOfDay,
@@ -118,6 +120,9 @@ export interface SetupInput {
   // day, today.
   firstDay?: string;
   dayCount?: number;
+  // The time zone of the browser the event is set up on ("Europe/London").
+  // Left out or unknown: the server's own.
+  timeZone?: string;
 }
 
 // When setup is sent a second time after the first try worked (on a slow
@@ -136,15 +141,16 @@ export async function earlierSetup(db: Db, input: Pick<SetupInput, "organiserNam
 export async function setUpTournament(db: Db, input: SetupInput): Promise<{ staffId: string }> {
   const eventCode = checkCode(input.eventCode);
   const passwordHash = await hashPassword(input.password);
+  const zone = input.timeZone && isTimeZone(input.timeZone) ? input.timeZone : "";
   return db.$transaction(async (tx) => {
     if (await getTournament(tx)) throw new HttpError(409, "This server has already been set up. Sign in instead.");
     await tx.tournament.create({
       // A new event rests people 5 minutes between fights. An event from an
       // earlier version has no rest until the organiser sets it.
-      data: { id: TOURNAMENT_ID, name: input.eventName, eventCode, ringCount: 1, restSeconds: DEFAULT_REST_SECONDS },
+      data: { id: TOURNAMENT_ID, name: input.eventName, eventCode, ringCount: 1, restSeconds: DEFAULT_REST_SECONDS, timeZone: zone },
     });
     await ensureRings(tx, 1);
-    await createDays(tx, input.firstDay ?? localDate(Date.now()), input.dayCount ?? 1);
+    await createDays(tx, input.firstDay ?? localDate(Date.now(), eventZone(zone)), input.dayCount ?? 1);
     const rules = await defaultRuleSetRow(tx);
     await tx.event.create({
       data: { tournamentId: TOURNAMENT_ID, name: "Open", ruleSetId: rules.id, recordingLevel: defaultLevel(rules.config), dayId: FIRST_DAY_ID },
@@ -160,7 +166,7 @@ export async function setUpTournament(db: Db, input: SetupInput): Promise<{ staf
 
 export async function updateSettings(
   db: Db,
-  input: { name?: string; eventCode?: string; ringCount?: number; overviewPageSeconds?: number; scorecardSeconds?: number; restSeconds?: number },
+  input: { name?: string; eventCode?: string; ringCount?: number; overviewPageSeconds?: number; scorecardSeconds?: number; restSeconds?: number; timeZone?: string },
 ): Promise<void> {
   await db.$transaction(async (tx) => {
     const tournament = await requireTournament(tx);
@@ -172,8 +178,13 @@ export async function updateSettings(
       overviewPageSeconds?: number;
       scorecardSeconds?: number;
       restSeconds?: number;
+      timeZone?: string;
     } = {};
     if (input.name !== undefined) data.name = input.name;
+    if (input.timeZone !== undefined) {
+      if (!isTimeZone(input.timeZone)) throw new HttpError(400, "Choose a time zone from the list, such as Europe/London.");
+      data.timeZone = input.timeZone;
+    }
     if (input.restSeconds !== undefined) {
       const seconds = input.restSeconds;
       if (!Number.isInteger(seconds) || seconds < REST_SECONDS.min || seconds > REST_SECONDS.max) {
@@ -658,6 +669,11 @@ export interface DeskData {
     // Rest between a person's fights, in seconds. 0 is off.
     restSeconds: number;
     logo: string | null;
+    // The time zone the organiser chose, or empty for an event from an
+    // earlier version, and the zone clock times are shown in (that one, or
+    // the server's own).
+    timeZone: string;
+    zone: string;
   };
   // The event's days and the one running now. One day for a one-day event,
   // and then the desk shows nothing about days.
@@ -1011,6 +1027,8 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       scorecardSeconds: tournament.scorecardSeconds,
       restSeconds: tournament.restSeconds,
       logo: eventLook(tournament).logo,
+      timeZone: tournament.timeZone,
+      zone: eventZone(tournament.timeZone),
     },
     bracketSections: sectionList,
     days: {

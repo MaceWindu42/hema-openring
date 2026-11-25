@@ -11,7 +11,7 @@ import { loadCheckIn, setCheckedIn, setGear } from "./check-in";
 import { addDay, loadDayContext, removeDay, setCurrentDay, setDivisionDay, setGearEachDay, updateDay } from "./days";
 import { closeDb, type Db } from "./db";
 import { loadTwoDayDemo } from "./demo";
-import { loadDeskData, putMatchOnNow, setUpTournament } from "./desk";
+import { loadDeskData, putMatchOnNow, setUpTournament, updateSettings } from "./desk";
 import { loadDivisionView } from "./divisions";
 import { forgetPublicBody, loadPublicState } from "./public-state";
 import { receiveEntries } from "./receive";
@@ -58,6 +58,38 @@ describe("setting the event up", () => {
       ["2027-03-14", "Day 3"],
     ]);
     expect(desk.days.list[0].title).toBe("Day 1 of 3, Friday");
+  });
+
+  it("keeps the setup browser's time zone, and runs the day by the hall's calendar, not the server's", async () => {
+    db = await freshDb();
+    await setUpTournament(db, {
+      eventName: "Two days in California",
+      organiserName: "desk",
+      password: "correct horse battery",
+      eventCode: "RING42",
+      firstDay: "2026-11-20",
+      dayCount: 2,
+      timeZone: "America/Los_Angeles",
+    });
+    const desk = await loadDeskData(db, "desk");
+    expect(desk.tournament).toMatchObject({ timeZone: "America/Los_Angeles", zone: "America/Los_Angeles" });
+    // 03:00 UTC on the 21st is still the evening of the 20th in the hall:
+    // the first day is running, whatever zone the server keeps.
+    const evening = await loadDayContext(db, Date.UTC(2026, 10, 21, 3, 0));
+    expect(evening.today).toBe("2026-11-20");
+    expect(evening.current.dayId).toBe(FIRST_DAY_ID);
+    const morning = await loadDayContext(db, Date.UTC(2026, 10, 21, 17, 0));
+    expect(morning.today).toBe("2026-11-21");
+    expect(morning.current.dayId).toBe(morning.days[1].id);
+  });
+
+  it("ignores a time zone it does not know, and lets the organiser choose one", async () => {
+    db = await freshDb();
+    await setUpTournament(db, { eventName: "Somewhere", organiserName: "desk", password: "correct horse battery", eventCode: "RING42", timeZone: "Nowhere/At_All" });
+    expect((await loadDeskData(db, "desk")).tournament.timeZone).toBe("");
+    await expect(updateSettings(db, { timeZone: "Nowhere/At_All" })).rejects.toThrow(/time zone/);
+    await updateSettings(db, { timeZone: "Europe/Madrid" });
+    expect((await loadDeskData(db, "desk")).tournament.zone).toBe("Europe/Madrid");
   });
 });
 

@@ -52,6 +52,12 @@ model Tournament {
   // Gear checked again on each day a person fights. Off, a gear check
   // passed on one day still counts on the next.
   gearEachDay         Boolean  @default(false)
+  // The event's time zone, as an IANA name ("Europe/London"), taken from
+  // the browser the event was set up on. Clock times and "today" are
+  // worked out in it, so a server running on UTC agrees with the hall.
+  // Empty for an event from an earlier version: the server's own zone is
+  // used until the organiser chooses one under Settings, Event.
+  timeZone            String   @default("")
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 

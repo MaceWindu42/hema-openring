@@ -123,12 +123,12 @@ export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string |
   // A division's planned start that day, as a moment.
   const startOf = (eventId: string) => {
     const event = allEvents.find((item) => item.id === eventId);
-    return event?.startTime ? momentOf(day.date, event.startTime) : null;
+    return event?.startTime ? momentOf(day.date, event.startTime, context.zone) : null;
   };
   // The running day is planned from now. Another day from its first
   // planned start (or 9 in the morning), or from now once that has passed.
   const planned = events.map((event) => startOf(event.id)).filter((at): at is number => at !== null);
-  const startsAt = dayId === context.current.dayId ? now : Math.max(now, planned.length > 0 ? Math.min(...planned) : (momentOf(day.date, "09:00") ?? now));
+  const startsAt = dayId === context.current.dayId ? now : Math.max(now, planned.length > 0 ? Math.min(...planned) : (momentOf(day.date, "09:00", context.zone) ?? now));
 
   const lengths = new Map(
     events.map((event) => {
@@ -247,7 +247,7 @@ export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string |
   const fit = dayFit({
     freeAt: rings.map((number) => plan.rings.find((ring) => ring.number === number)?.freeAt ?? startsAt),
     extraMs,
-    closesAt: day.hallCloses ? momentOf(day.date, day.hallCloses) : null,
+    closesAt: day.hallCloses ? momentOf(day.date, day.hallCloses, context.zone) : null,
   });
 
   const dayFilter = { days, currentDayId: context.current.dayId };

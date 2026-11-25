@@ -29,6 +29,8 @@ const schema = z.object({
   loadDemo: z.boolean().optional(),
   firstDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date of the first day.").optional(),
   dayCount: z.number("Choose how many days.").int("Choose how many days.").min(1, "An event has at least 1 day.").max(MAX_DAYS, `An event can have at most ${MAX_DAYS} days.`).optional(),
+  // The setup browser's time zone. One the server does not know is ignored.
+  timeZone: z.string().max(64).optional(),
 });
 
 export const POST = route(async (request) => {

@@ -3,11 +3,11 @@
 // The first-run setup page: name the event, make the organiser sign-in and
 // choose the event code. Nothing about any club is built in.
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
 import { STILL_WORKING, useStillWorking } from "@/lib/client/still-working";
-import { MAX_DAYS, addDays, dateText, isDate } from "@/lib/event-days";
+import { MAX_DAYS, addDays, dateText, isDate, ownTimeZone, todayDate } from "@/lib/event-days";
 import { BrandLine } from "../OpenRingMark";
 import { Icon } from "../ui/icons";
 
@@ -25,6 +25,13 @@ export function SetupForm({ suggestedCode, today }: { suggestedCode: string; tod
   const [done, setDone] = useState<string | null>(null);
   const slow = useStillWorking(busy);
   const router = useRouter();
+  // The server may keep another time than the hall: once in the browser,
+  // start from the date here instead, unless one was already chosen.
+  useEffect(() => {
+    const here = todayDate(ownTimeZone());
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFirstDay((chosen) => (chosen === today ? here : chosen));
+  }, [today]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -32,7 +39,7 @@ export function SetupForm({ suggestedCode, today }: { suggestedCode: string; tod
     setError(null);
     try {
       const answer = await api<{ alreadySetUp?: boolean }>("/api/setup", {
-        body: { eventName, organiserName, password, eventCode, loadDemo, firstDay, dayCount },
+        body: { eventName, organiserName, password, eventCode, loadDemo, firstDay, dayCount, timeZone: ownTimeZone() },
         heavy: true,
       });
       if (answer?.alreadySetUp) {

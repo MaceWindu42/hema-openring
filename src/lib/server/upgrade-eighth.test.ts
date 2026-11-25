@@ -63,7 +63,7 @@ describe("the eighth-version data file", () => {
 describe("upgrading it", () => {
   it("applies the new layout once, and keeps a copy of the file from before", () => {
     const report = runMigrations(dbFile(), migrationsDir());
-    expect(report.applied).toEqual([THIS_LAYOUT, "20261129100000_next_step_guide", "20261130100000_event_days"]);
+    expect(report.applied).toEqual([THIS_LAYOUT, "20261129100000_next_step_guide", "20261130100000_event_days", "20261201100000_event_time_zone"]);
     expect(report.backupFile).toBe(path.join(path.dirname(dbFile()), "backups", `before-upgrade-from-${EIGHTH_SLICE_LAYOUT}.db`));
     expect(runMigrations(dbFile(), migrationsDir())).toEqual({ applied: [], backupFile: null });
   });

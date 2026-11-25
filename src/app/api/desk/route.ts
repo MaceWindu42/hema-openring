@@ -91,6 +91,7 @@ const action = z.discriminatedUnion("action", [
       .min(REST_SECONDS.min, "Enter 0 for no rest time.")
       .max(REST_SECONDS.max, `Rest can be at most ${REST_SECONDS.max / 60} minutes.`)
       .optional(),
+    timeZone: z.string("Choose a time zone.").trim().min(1, "Choose a time zone.").max(64, "Choose a time zone from the list.").optional(),
   }),
   z.object({
     action: z.literal("addDivision"),

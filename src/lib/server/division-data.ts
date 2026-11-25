@@ -15,7 +15,7 @@ import { advanceModeOf, formatOf } from "@/lib/tournament/formats";
 import { exchangeTally, type ExchangeTally } from "@/lib/tournament/match-facts";
 import { isStage, stageLabel } from "@/lib/tournament/stage";
 import type { MatchFacts } from "@/lib/tournament/standings";
-import { checkedInOn, daysFromRows, divisionDays, gearOnDay, localDate, type EventDay } from "@/lib/event-days";
+import { checkedInOn, daysFromRows, divisionDays, eventZone, gearOnDay, localDate, type EventDay } from "@/lib/event-days";
 import type { DbOrTx } from "./db";
 import { HttpError } from "./http";
 import { dbFile } from "./paths";
@@ -41,7 +41,7 @@ export type DivisionRow = Prisma.EventGetPayload<{ include: typeof divisionInclu
 // (or its whole bracket, with no pools): checked in that day, and the gear
 // check that counts that day.
 export function divisionDayOf(row: DivisionRow): { days: EventDay[]; dayId: string; bracketDayId: string } {
-  const days = daysFromRows(row.tournament.days, localDate(Date.now()));
+  const days = daysFromRows(row.tournament.days, localDate(Date.now(), eventZone(row.tournament.timeZone)));
   return { days, ...divisionDays(row, days) };
 }
 

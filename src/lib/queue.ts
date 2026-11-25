@@ -26,6 +26,7 @@
 // The server uses this to decide what the scoreboards, the overview and the
 // desk show, and the scorekeeper page uses the very same code so that it
 // agrees with them, with or without a connection. No server-only imports.
+import { clockAt, shownTimeZone } from "./event-days";
 import type { GearHold } from "./gear-at-ring";
 import type { Side } from "./scoring/score";
 
@@ -165,10 +166,12 @@ export function restingFighter(
   return found;
 }
 
-// "10:42", in the time of the device showing it.
-export function clockTime(at: number): string {
-  const date = new Date(at);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+// "10:42". On the desk, in the event's time zone (the desk's frame tells
+// the page which, so the server's first drawing and the browser's agree:
+// see setShownTimeZone in event-days.ts). Elsewhere, in the time of the
+// device showing it.
+export function clockTime(at: number, zone?: string): string {
+  return clockAt(at, zone ?? shownTimeZone());
 }
 
 // "Rowan Pike is resting until 10:42". "offsetMs" is the server's clock

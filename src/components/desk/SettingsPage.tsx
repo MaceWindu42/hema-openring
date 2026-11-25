@@ -12,6 +12,7 @@ import { Button, ButtonLink, Card, HowThisWorks, PageHeader } from "../ui/parts"
 import { DeskShell } from "./DeskShell";
 import { deskDayTitle } from "./days";
 import { EventDays } from "./EventDays";
+import { TimeZoneSetting } from "./TimeZoneSetting";
 import { Looks } from "./Looks";
 import { TryIt } from "./TryIt";
 import { Updates } from "./Updates";
@@ -50,6 +51,7 @@ export function SettingsPage({ initial, tab: firstTab }: { initial: DeskData; ta
       {tab === "event" && (
         <>
           <EventSettings data={data} act={act} busy={busy} />
+          <TimeZoneSetting data={data} act={act} busy={busy} />
           <EventDays data={data} act={act} busy={busy} />
         </>
       )}
