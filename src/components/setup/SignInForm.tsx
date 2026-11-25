@@ -83,9 +83,12 @@ export function SignInForm({ notice = null }: { notice?: string | null }) {
           {busy ? "Signing in" : "Sign in"}
         </button>
       </form>
-      <p className="mt-6 text-base text-soft">
-        Setting up a ring screen instead? <Link className="underline" href="/start">Go to ring screen start-up</Link>.
-      </p>
+      <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <p className="text-base text-soft">Setting up a ring screen instead?</p>
+        <Link className="btn btn-small" href="/start">
+          Go to ring screen start-up
+        </Link>
+      </div>
     </main>
   );
 }

@@ -7,6 +7,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { APP_NAME, APP_SHORT_NAME } from "@/lib/app";
 import { fingerprintStart, hostWithoutPort, readRootCertificate } from "@/lib/server/certificate";
+import { GuideLink } from "@/components/ui/parts";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Secure address" };
@@ -52,9 +53,12 @@ export default async function CertificatePage() {
           Nothing is lost: everything in {APP_SHORT_NAME} works at the plain address, <code>{plain}</code>.
         </p>
         <p className="hint mt-4">
-          The ready-made server stick has the secure address built in. For a server run with Docker by hand, see
-          &quot;The secure address&quot; in the server guide (docs/setup/2-server.md).
+          The ready-made server stick has the secure address built in. For a server run with Docker by hand, the server guide on the
+          project&apos;s website says how to add it.
         </p>
+        <GuideLink className="mt-3" page="setup/2-server.md" anchor="the-secure-address-optional">
+          The secure address, in the server guide
+        </GuideLink>
       </main>
     );
   }

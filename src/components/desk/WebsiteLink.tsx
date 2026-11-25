@@ -371,7 +371,7 @@ export function WebsiteLink({ onSaved }: { onSaved?: () => void }) {
             onChange={(event) => setAddress(event.target.value)}
             maxLength={300}
           />
-          <p className="hint">The club website&apos;s address. The part for scores (/api/scoring/v1) is added if it is left off.</p>
+          <p className="hint">The club website&apos;s address, such as its home page. The rest of the address is added for you.</p>
           {status.unprotected && (
             <p className="hint text-warn">This address starts with http, so the code crosses the internet unprotected. Use https if the website has it.</p>
           )}

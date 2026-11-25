@@ -186,9 +186,12 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
             Continue
           </button>
         </div>
-        <p className="text-base text-soft">
-          Only here to watch? Scoreboards need no code: <Link className="underline" href="/">see the list of screens</Link>.
-        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="text-base text-soft">Only here to watch? Scoreboards need no code.</p>
+          <Link className="btn btn-small" href="/">
+            See the list of screens
+          </Link>
+        </div>
       </form>,
     );
   }
@@ -259,8 +262,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
         </div>
       )}
       <p className="text-base text-soft">
-        The scoreboard for a ring is at <span className="font-semibold text-white">/ring/1/board</span> (change the number for other
-        rings), or at <span className="font-semibold text-white">/board</span> on the same device as this screen. An overview
+        Each ring&apos;s scoreboard has its own page: open Scoreboard for that ring on the desk&apos;s Rings and screens page. An overview
         screen shows every ring at once.
       </p>
     </>,
