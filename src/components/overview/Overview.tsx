@@ -279,7 +279,9 @@ function Tile({ tile, state, serverNow, lost, layout }: { tile: RingTile; state:
 
   let chip: { text: string; tone: StateTone } | null = null;
   if (notConnected) chip = { text: MATCH_STATE_WORDS.notConnected, tone: MATCH_STATE_TONE.notConnected };
-  else if (liveState && label) chip = { text: label, tone: MATCH_STATE_TONE[liveState] };
+  // "Result to be confirmed" is cut to "To confirm": it has to fit a tile
+  // one of twelve.
+  else if (liveState && label) chip = { text: liveState === "toConfirm" ? "To confirm" : label, tone: MATCH_STATE_TONE[liveState] };
   else if (main.kind === "finished") chip = { text: "Just finished", tone: "good" };
   else if (main.kind === "next" && !call) chip = { text: "Next, get ready", tone: "neutral" };
   else if (main.kind === "held") chip = { text: "Waiting", tone: "warn" };
@@ -347,7 +349,8 @@ function Tile({ tile, state, serverNow, lost, layout }: { tile: RingTile; state:
             data-ov-call
           >
             <span className="min-w-0 flex-1 truncate" title={finalCallText(call.name, tile.number)}>
-              Final call: {call.name}
+              {/* On a small tile the called fighter is ringed just below, so the chip has room for the countdown. */}
+              {clubs ? `Final call: ${call.name}` : "Final call"}
             </span>
             {call.endsAt !== null && (
               <span className="digits shrink-0">{call.endsAt > serverNow ? formatClock(call.endsAt - serverNow + 999) : "Time is up"}</span>
@@ -592,12 +595,43 @@ function PoolsPage({ page }: { page: Extract<OverviewPage, { kind: "pools" }> })
       <PageTitle division={page.division} what={page.part ? `pools ${page.part}` : "pools"} part={null} />
       <div className="flex min-h-0 flex-1" style={{ gap: px(16) }}>
         {page.stacks.map((stack) => (
-          <div key={stack.map((pool) => pool.number).join("-")} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ gap: px(16) }}>
+          <PoolStack key={stack.map((pool) => pool.number).join("-")}>
             {stack.map((pool) => (
               <PoolCardView key={pool.number} pool={pool} columns={page.columns} clubs={page.clubs} squeeze={page.squeeze} />
             ))}
-          </div>
+          </PoolStack>
         ))}
+      </div>
+    </div>
+  );
+}
+
+// A column of pool cards. The page is planned for the whole screen, so
+// when an announcement bar takes the bottom of it the column is drawn a
+// little smaller until the bar goes, rather than losing its last rows.
+function PoolStack({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const outer = box.current;
+    const content = inner.current;
+    if (!outer || !content || typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      const needed = content.scrollHeight;
+      const room = outer.clientHeight;
+      setScale(needed > room + 1 && needed > 0 ? Math.max(0.8, room / needed) : 1);
+    };
+    const watch = new ResizeObserver(fit);
+    watch.observe(outer);
+    watch.observe(content);
+    fit();
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div ref={box} className="min-h-0 min-w-0 flex-1 overflow-hidden">
+      <div ref={inner} className="flex h-full origin-top-left flex-col" style={{ gap: px(16), transform: scale < 1 ? `scale(${scale})` : undefined, width: scale < 1 ? `${100 / scale}%` : undefined }}>
+        {children}
       </div>
     </div>
   );
@@ -638,7 +672,7 @@ function PoolCardView({ pool, columns, clubs, squeeze }: { pool: PoolCard; colum
           )}
         </div>
         <div className="overflow-hidden rounded-full bg-raised" style={{ height: "0.22em", marginTop: "0.35em" }} aria-hidden="true">
-          <div className={`h-full rounded-full ${share >= 1 ? "bg-good" : "bg-accent"}`} style={{ width: `${Math.round(share * 100)}%` }} />
+          <div className={`h-full rounded-full ${share >= 1 ? "bg-good" : "bg-info"}`} style={{ width: `${Math.round(share * 100)}%` }} />
         </div>
         <table className="w-full border-collapse text-left" style={{ marginTop: "0.35em" }}>
           <caption className="sr-only">{pool.name} table</caption>

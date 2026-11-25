@@ -13,6 +13,16 @@ It runs a tournament from check-in to final placings: pools, single or double el
 
 This is an early version, free to use under the MIT licence. See [what is not built yet](docs/ROADMAP.md) and [what has been tested](docs/TESTING.md).
 
+## What it looks like
+
+| The organiser desk | The scorekeeper at the ring table |
+| --- | --- |
+| ![The organiser desk's Today page](docs/screenshots/tour-desk-today.png) | ![The scorekeeper's screen during a match](docs/screenshots/tour-scorekeeper.png) |
+| **The scoreboard facing the fighters** | **The overview TV with every ring** |
+| ![The scoreboard on a TV during a match](docs/screenshots/tour-scoreboard.png) | ![The overview screen showing every ring](docs/screenshots/tour-overview-rings.png) |
+
+More in [the tour](docs/TOUR.md): a division's page, a bracket on the overview and the live page on a phone.
+
 ## Try it in a few minutes
 
 You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows or macOS) or Docker Engine (Linux). Nothing else.
@@ -43,6 +53,7 @@ Then try [three rings and the overview](docs/USER-GUIDE.md#try-three-rings-and-t
 | Know what has been tried and what has not | [What was tested](docs/TESTING.md) |
 | See what is missing | [What is not built yet](docs/ROADMAP.md) |
 | Run it without Docker, or change the code | [Running and changing the code](docs/DEVELOPING.md) |
+| See every kind of screen before installing anything | [The tour](docs/TOUR.md) |
 | Make a screen look like the rest: colours, type, icons, words | [Design rules](docs/DESIGN.md) |
 | Build the ready-made images yourself | [Building the images](installer/README.md) |
 | Connect a club website | [The website link specification](docs/website-link/SCORING-LINK-v1.md) |
