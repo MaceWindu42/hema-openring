@@ -89,7 +89,7 @@
   --text-tv-score: min(22vw, 38vh);
   --text-tv-score--line-height: 0.82;
   /* A score with the sudden death band above the panels. */
-  --text-tv-score-compact: min(19vw, 32vh);
+  --text-tv-score-compact: min(17vw, 28vh);
   --text-tv-score-compact--line-height: 0.82;
 
   /* Small uppercase labels over a group. */

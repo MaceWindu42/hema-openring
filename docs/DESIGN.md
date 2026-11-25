@@ -80,7 +80,7 @@ TV (`text-tv-*`), sized to the screen so 1080p and 720p show the same picture. P
 | `tv-clock` | about 162px | the clock |
 | `tv-hero` | about 184px | the winner's name |
 | `tv-score` | about 410px | a score: the digits stand about 300px tall at 1080p, readable from 15 m on a 50 inch TV |
-| `tv-score-compact` | about 346px | a score while the sudden death band is showing |
+| `tv-score-compact` | about 302px | a score while the sudden death band is showing |
 
 Weights: 400 for sentences, 600 for labels and buttons, 700 for titles and names, 800 to 900 only for TV numbers and the winner.
 

@@ -348,13 +348,13 @@ function ScorePanel({
       className={`relative flex min-h-0 min-w-0 flex-col items-center overflow-hidden rounded-tv px-[1.6vw] pb-[1.2vh] pt-[1.6vh] text-center ${side === "red" ? "corner-red" : "corner-blue"}`}
       data-corner={side}
     >
-      <p className="text-tv-caption font-bold uppercase tracking-label">{corner}</p>
-      <p className="max-w-full truncate text-tv-name font-bold">{fighter.name}</p>
-      <p className="max-w-full truncate text-tv-body">{fighter.club || " "}</p>
-      <p className={`digits grid flex-1 place-items-center font-black ${compact ? "text-tv-score-compact" : "text-tv-score"}`} data-score>
+      <p className="shrink-0 text-tv-caption font-bold uppercase tracking-label">{corner}</p>
+      <p className="max-w-full shrink-0 truncate text-tv-name font-bold">{fighter.name}</p>
+      <p className="max-w-full shrink-0 truncate text-tv-body">{fighter.club || " "}</p>
+      <p className={`digits grid min-h-0 flex-1 place-items-center font-black ${compact ? "text-tv-score-compact" : "text-tv-score"}`} data-score>
         {score}
       </p>
-      <div className="flex min-h-[min(2.6vw,4.6vh)] items-center justify-center">
+      <div className="flex min-h-[min(2.6vw,4.6vh)] shrink-0 items-center justify-center">
         {penalties.calls > 0 && (
           <p className="flex items-center gap-[0.6vw] rounded-full bg-ink/85 px-[1vw] py-[0.3vh] text-tv-caption font-semibold text-white" data-penalties>
             <Icon name="penalty" className="h-[0.9em] w-[0.9em] text-danger" />
