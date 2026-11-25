@@ -8,7 +8,9 @@ import { setCheckedIn, setGear } from "./server/check-in";
 import { closeDb, type Db } from "./server/db";
 import { changeGuideStep, loadDeskData, noteDownload, removeDivision, updateSettings } from "./server/desk";
 import { markDivisionFinal, setDivisionCheckIn } from "./server/divisions";
-import { changeGuide, EMPTY_GUIDE, guideSteps, nextGuideStep, readGuideState } from "./guide";
+import { changeGuide, EMPTY_GUIDE, guideDayLines, guideSteps, nextGuideStep, readGuideState } from "./guide";
+import { loadTwoDayDemo } from "./server/demo";
+import { setDivisionDay } from "./server/days";
 
 let db: Db;
 const OPEN = "demo-division";
@@ -189,5 +191,55 @@ describe("the steps of an event", () => {
     // A step that is not optional cannot be skipped.
     await changeGuideStep(db, "checkIn", "skip");
     expect(await stateOf("checkIn")).toBe("todo");
+  });
+});
+
+describe("an event over two days", () => {
+  beforeEach(async () => {
+    await loadTwoDayDemo(db);
+  });
+
+  it("covers the whole event before the day and at the end, and the running day at the door and in the divisions", async () => {
+    const desk = await loadDeskData(db, "desk");
+    const [first, second] = desk.days.list;
+    const today = guideSteps(desk);
+    expect(today.filter((step) => step.stage === "before").map((step) => step.id)).toEqual(["event", "divisions", "fighters", "days", "rings", "website", "rehearsal"]);
+    expect(new Set(today.filter((step) => step.stage === "divisions").map((step) => step.division?.id))).toEqual(new Set([OPEN]));
+    // Check-in counts only the people fighting on the first day.
+    expect(today.find((step) => step.id === "checkIn")?.detail).toBe("7 of 8");
+    expect(today.find((step) => step.id === "checkIn")?.href).toBe(`/desk/check-in?show=notCheckedIn&day=${first.id}`);
+
+    const tomorrow = guideSteps(desk, second.id);
+    expect(new Set(tomorrow.filter((step) => step.stage === "divisions").map((step) => step.division?.id))).toEqual(new Set([WOMENS]));
+    // Nobody has checked in for the second day yet.
+    expect(tomorrow.find((step) => step.id === "checkIn")?.detail).toBe("0 of 7");
+    expect(tomorrow.filter((step) => step.stage === "end").map((step) => step.id)).toEqual(["results", "backup"]);
+  });
+
+  it("says in a line how far each other day has got", async () => {
+    const desk = await loadDeskData(db, "desk");
+    const [first, second] = desk.days.list;
+    expect(guideDayLines(desk)).toEqual([{ dayId: second.id, text: "Day 2: not started, 1 division, 0 of 7 people checked in" }]);
+    expect(guideDayLines(desk, second.id)).toEqual([{ dayId: first.id, text: "Day 1: not started, 1 division, 7 of 8 people checked in" }]);
+    await setCheckedIn(db, "demo-fighter-9", true, new Date(), second.id);
+    expect(guideDayLines(await loadDeskData(db, "desk"))[0].text).toBe("Day 2: not started, 1 division, 1 of 7 people checked in");
+  });
+
+  it("puts a division's pools on its own day and its bracket steps on the bracket's day", async () => {
+    const second = (await loadDeskData(db, "desk")).days.list[1];
+    await setDivisionDay(db, OPEN, { bracketDayId: second.id });
+    const desk = await loadDeskData(db, "desk");
+    const ids = (dayId: string) => guideSteps(desk, dayId).filter((step) => step.division?.id === OPEN).map((step) => step.id.split(":")[1]);
+    expect(ids(desk.days.list[0].id)).toEqual(["draw", "poolMatches", "poolsDone"]);
+    expect(ids(second.id)).toEqual(["advance", "finished", "final"]);
+  });
+
+  it("keeps a one-day event's guide exactly as before", async () => {
+    db = await freshDemo();
+    await removeDivision(db, (await db.event.findFirstOrThrow({ where: { name: "Open" } })).id);
+    const desk = await loadDeskData(db, "desk");
+    expect(guideSteps(desk).some((step) => step.id === "days")).toBe(false);
+    expect(guideDayLines(desk)).toEqual([]);
+    expect(guideSteps(desk).find((step) => step.id === "checkIn")?.href).toBe("/desk/check-in?show=notCheckedIn");
   });
 });

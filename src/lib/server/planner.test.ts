@@ -8,6 +8,9 @@ import { freshThreeRings } from "@/test/helpers";
 import { closeDb, type Db } from "./db";
 import { confirmAdvancement, setDivisionCheckIn, setDivisionFormat } from "./divisions";
 import { loadPlanner } from "./planner";
+import { loadTwoDayDemo } from "./demo";
+import { loadDayContext, setDivisionDay, updateDay } from "./days";
+import { momentOf } from "@/lib/event-days";
 
 let db: Db;
 const T = Date.UTC(2026, 10, 21, 9, 0, 0);
@@ -73,5 +76,43 @@ describe("the day planner", () => {
     await playMatch(db, first.id, { red: 3 });
     const after = await loadPlanner(db, T);
     expect(after.rings.flatMap((ring) => ring.matches).filter((match) => match.predicted).length).toBeLessThan(predicted.length);
+  });
+});
+
+describe("the day planner over two days", () => {
+  it("plans one day at a time: its own matches and rings, from its first planned start", async () => {
+    await loadTwoDayDemo(db);
+    const [first, second] = (await loadDayContext(db)).days;
+    const now = momentOf(first.date, "08:00") as number;
+    const today = await loadPlanner(db, now);
+    expect(today.dayId).toBe(first.id);
+    expect(today.days.map((day) => day.name)).toEqual(["Day 1", "Day 2"]);
+    const todayMatches = today.rings.flatMap((ring) => ring.matches);
+    expect(new Set(todayMatches.map((match) => match.divisionId))).toEqual(new Set(["demo-division"]));
+    // The longsword division is planned to start at 09:30.
+    expect(Math.min(...todayMatches.map((match) => match.start as number))).toBe(momentOf(first.date, "09:30"));
+    expect(today.timeline.find((item) => item.id === "demo-division")).toMatchObject({ startTime: "09:30", part: "Pools and bracket", matches: 7 });
+
+    const tomorrow = await loadPlanner(db, now, second.id);
+    expect(tomorrow.dayId).toBe(second.id);
+    expect(new Set(tomorrow.rings.flatMap((ring) => ring.matches).map((match) => match.divisionId))).toEqual(new Set(["demo-division-2"]));
+    expect(tomorrow.day.startsAt).toBe(momentOf(second.date, "10:00"));
+    // The women's division has no bracket yet: its matches are still to be
+    // made, and counted.
+    expect(tomorrow.timeline.find((item) => item.id === "demo-division-2")?.toMake).toBe(6);
+  });
+
+  it("warns when a day will run past the hall's closing time, and uses only that day's rings", async () => {
+    await loadTwoDayDemo(db);
+    const [first, second] = (await loadDayContext(db)).days;
+    const now = momentOf(first.date, "08:00") as number;
+    expect((await loadPlanner(db, now, second.id)).day.fit.overMs).toBeNull();
+    await updateDay(db, second.id, { hallCloses: "10:20", rings: [2] });
+    await setDivisionDay(db, "demo-division-2", { startTime: "10:00" });
+    const tomorrow = await loadPlanner(db, now, second.id);
+    expect(tomorrow.day.rings).toEqual([2]);
+    expect(tomorrow.rings.map((ring) => ring.number)).toEqual([2]);
+    expect(tomorrow.day.fit.closesAt).toBe(momentOf(second.date, "10:20"));
+    expect(tomorrow.day.fit.overMs).toBeGreaterThan(0);
   });
 });

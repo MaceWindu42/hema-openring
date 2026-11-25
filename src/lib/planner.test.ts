@@ -3,7 +3,7 @@
 // predicted bracket matches after the matches they wait for, and the clash
 // table.
 import { describe, expect, it } from "vitest";
-import { CHANGEOVER_MS, MINUTE_MS, clashTable, clashWarningText, matchLength, planDay, type PlanMatch } from "./planner";
+import { CHANGEOVER_MS, MINUTE_MS, clashTable, clashWarningText, matchLength, planDay, type PlanMatch, dayFinish, dayFit, dayFitWarning, plannedMatches } from "./planner";
 
 const T = Date.UTC(2026, 10, 21, 9, 0, 0);
 const FOUR = 4 * MINUTE_MS;
@@ -143,5 +143,46 @@ describe("the clash table", () => {
     });
     const table = clashTable(plan, [{ id: "marit", name: "Marit Solberg", divisions: ["Open", "Women's"] }]);
     expect(table[0].warnings).toEqual([]);
+  });
+});
+
+describe("a day of an event over several days", () => {
+  const at = (hours: number, minutes = 0) => Date.UTC(2026, 10, 22, hours, minutes);
+  const clock = (ms: number) => `${String(new Date(ms).getUTCHours()).padStart(2, "0")}:${String(new Date(ms).getUTCMinutes()).padStart(2, "0")}`;
+
+  it("counts the matches of pools and a bracket not made yet", () => {
+    const base = { entered: 12, advanceCount: 8, pooled: true, bracketType: "single" as const, bronzeMatch: true };
+    // Two pools of six: 15 matches each.
+    expect(plannedMatches("pools", base)).toBe(30);
+    // 13 people: two pools, of seven and six.
+    expect(plannedMatches("pools", { ...base, entered: 13 })).toBe(21 + 15);
+    // Eight in the bracket: 7 matches and the bronze match.
+    expect(plannedMatches("bracket", base)).toBe(8);
+    expect(plannedMatches("bracket", { ...base, pooled: false, bronzeMatch: false })).toBe(11);
+    expect(plannedMatches("bracket", { ...base, bracketType: "double" })).toBe(15);
+    expect(plannedMatches("pools", { ...base, entered: 1 })).toBe(0);
+  });
+
+  it("shares the matches still to be made over the day's rings, the ring free soonest first", () => {
+    expect(dayFinish([at(9), at(9)], 60 * MINUTE_MS)).toBe(at(9, 30));
+    // One ring busy until 10: the other takes the first hour alone.
+    expect(dayFinish([at(9), at(10)], 60 * MINUTE_MS)).toBe(at(10));
+    expect(dayFinish([at(9), at(10)], 120 * MINUTE_MS)).toBe(at(10, 30));
+    expect(dayFinish([at(9), at(12)], 0)).toBe(at(12));
+  });
+
+  it("warns when the day's matches will not fit before the hall closes, and not when they do", () => {
+    const fits = dayFit({ freeAt: [at(15), at(16)], extraMs: 0, closesAt: at(18) });
+    expect(fits.overMs).toBeNull();
+    expect(dayFitWarning("Day 2", fits, clock)).toBeNull();
+    // Four rings free at 16:00 with 10 hours of matches still to make: 18:30.
+    const late = dayFit({ freeAt: [at(16), at(16), at(16), at(16)], extraMs: 600 * MINUTE_MS, closesAt: at(18) });
+    expect(late).toEqual({ endsAt: at(18, 30), closesAt: at(18), overMs: 30 * MINUTE_MS });
+    expect(dayFitWarning("Day 2", late, clock)).toBe(
+      "Day 2: the matches are expected to end at 18:30, 30 minutes after the hall closes at 18:00. Start earlier, use more rings or move a division to another day.",
+    );
+    expect(dayFitWarning("Sunday", dayFit({ freeAt: [at(19, 15)], extraMs: 0, closesAt: at(18) }), clock)).toMatch(/1 hour 15 minutes after/);
+    // With no closing time there is nothing to warn about.
+    expect(dayFit({ freeAt: [at(23)], extraMs: 0, closesAt: null }).overMs).toBeNull();
   });
 });

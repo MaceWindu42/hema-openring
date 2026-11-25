@@ -10,6 +10,11 @@
 //                      advances, the bracket finished, marked final
 //   The end            results downloaded, a backup downloaded
 //
+// On an event of several days, "Before the day" and "The end" cover the
+// whole event, while "At the door" and "Running the divisions" are for one
+// day: the running day unless another is asked for. guideDayLines says in
+// a line how far each other day has got.
+//
 // Everything that can be known from the data is worked out from it. The
 // organiser ticks only what cannot be known (that the divisions' settings
 // and the number of rings are right, a rehearsal held some other way), and
@@ -96,9 +101,12 @@ function listNumbers(numbers: number[]): string {
   return `${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
 }
 
-// Every step of the event, in order.
-export function guideSteps(data: DeskData): GuideStep[] {
+// Every step of the event, in order, with the day's own steps for "dayId"
+// (the running day when left out).
+export function guideSteps(data: DeskData, dayId: string = data.days.currentId): GuideStep[] {
   const state = data.guide;
+  const multi = data.days.list.length > 1;
+  const day = data.days.list.find((item) => item.id === dayId) ?? data.days.list[0];
   const steps: GuideStep[] = [];
   const add = (step: Omit<GuideStep, "state" | "ticked" | "optional" | "tick"> & { done: boolean; optional?: boolean; tick?: string | null }) => {
     const { done, optional = false, tick = null, ...rest } = step;
@@ -109,9 +117,19 @@ export function guideSteps(data: DeskData): GuideStep[] {
 
   const divisions = data.divisions;
   const anyStarted = divisions.some((division) => division.run.started);
-  const withPeople = divisions.filter((division) => division.checkIn.entered > 0);
-  const allStarted = withPeople.length > 0 && withPeople.every((division) => division.run.started);
+  const everyWithPeople = divisions.filter((division) => division.checkIn.entered > 0);
+  // The day's own divisions: those with their pools (or their whole
+  // bracket) or their bracket on it.
+  const today = divisions.filter((division) => !multi || division.dayId === day.id || division.bracketDayId === day.id);
+  const withPeople = today.filter((division) => division.checkIn.entered > 0);
+  const poolsToday = (division: (typeof divisions)[number]) => !multi || division.dayId === day.id;
+  const bracketToday = (division: (typeof divisions)[number]) => !multi || division.bracketDayId === day.id;
+  // Started that day: the pools drawn on the pools' day, the bracket made
+  // on the bracket's own day.
+  const startedToday = (division: (typeof divisions)[number]) => (poolsToday(division) ? division.run.started : division.run.advanced);
+  const allStarted = withPeople.length > 0 && withPeople.every(startedToday);
   const ringCount = data.tournament.ringCount;
+  const dayRings = multi ? day.rings : Array.from({ length: ringCount }, (_, index) => index + 1);
   const screenRings = data.rings.filter((ring) => ring.status.screens > 0).map((ring) => ring.number);
 
   // Before the day.
@@ -152,6 +170,20 @@ export function guideSteps(data: DeskData): GuideStep[] {
     href: "/desk/fighters",
     action: "Open Fighters",
   });
+  if (multi) {
+    const empty = data.days.list.filter((item) => item.divisions === 0);
+    add({
+      id: "days",
+      stage: "before",
+      label: "Divisions on their days",
+      todo: "Put each division on its day, with its planned start, on Divisions. Then tick it here.",
+      detail: empty.length === 0 ? data.days.list.map((item) => `${item.name}: ${count(item.divisions, "division")}`).join(", ") : `Nothing on ${empty.map((item) => item.name).join(" or ")} yet`,
+      done: empty.length === 0 && anyStarted,
+      tick: "Each division is on the right day",
+      href: "/desk/divisions",
+      action: "Open Divisions",
+    });
+  }
   add({
     id: "rings",
     stage: "before",
@@ -189,13 +221,13 @@ export function guideSteps(data: DeskData): GuideStep[] {
   });
 
   // At the door.
-  const missingScreens = Array.from({ length: ringCount }, (_, index) => index + 1).filter((number) => !screenRings.includes(number));
+  const missingScreens = dayRings.filter((number) => !screenRings.includes(number));
   add({
     id: "ringScreens",
     stage: "door",
     label: "Ring screens joined",
     todo: `Open the start-up address on each ring's scorekeeper screen and enter the event code.${missingScreens.length > 0 ? ` Still to join: ${missingScreens.length === 1 ? "ring" : "rings"} ${listNumbers(missingScreens)}.` : ""}`,
-    detail: `${screenRings.length} of ${ringCount}`,
+    detail: `${dayRings.length - missingScreens.length} of ${dayRings.length}`,
     done: missingScreens.length === 0,
     href: "/desk/rings",
     action: "Open Rings and screens",
@@ -212,20 +244,22 @@ export function guideSteps(data: DeskData): GuideStep[] {
     href: "/desk/rings",
     action: "Open Rings and screens",
   });
-  const entered = data.fighters.filter((fighter) => fighter.divisions.length > 0);
-  const arrived = entered.filter((fighter) => fighter.checkedIn).length;
+  const entered = data.fighters.filter((fighter) => fighter.divisions.length > 0 && (!multi || fighter.dayIds.includes(day.id)));
+  const arrived = entered.filter((fighter) => (multi ? fighter.checkedInDays.includes(day.id) : fighter.checkedIn)).length;
+  const dayLink = multi ? `&day=${day.id}` : "";
   add({
     id: "checkIn",
     stage: "door",
     label: "People checked in",
-    todo: "Check people in at the door as they arrive.",
+    todo: multi ? `Check people in at the door as they arrive. Everyone fighting on ${day.name} checks in that day.` : "Check people in at the door as they arrive.",
     detail: `${arrived} of ${entered.length}`,
     done: (entered.length > 0 && arrived >= entered.length) || allStarted,
-    href: "/desk/check-in?show=notCheckedIn",
+    href: `/desk/check-in?show=notCheckedIn${dayLink}`,
     action: "Open Check-in",
   });
-  const atTheDoor = divisions.filter((division) => division.gearAtRing === "none");
-  const gearLeft = atTheDoor.reduce((sum, division) => sum + Math.max(0, division.checkIn.checkedIn - division.checkIn.gearPassed), 0);
+  const atTheDoor = today.filter((division) => division.gearAtRing === "none");
+  const onDay = (division: (typeof divisions)[number]) => (multi ? (division.checkInDays[day.id] ?? division.checkIn) : division.checkIn);
+  const gearLeft = atTheDoor.reduce((sum, division) => sum + Math.max(0, onDay(division).checkedIn - onDay(division).gearPassed), 0);
   add({
     id: "gear",
     stage: "door",
@@ -233,22 +267,24 @@ export function guideSteps(data: DeskData): GuideStep[] {
     todo: "Check each person's gear for each division they are in, at the gear table.",
     detail: atTheDoor.length === 0 ? "Every division checks gear at the ring" : gearLeft === 0 ? "All checked so far" : `${count(gearLeft, "check")} to do`,
     done: atTheDoor.length === 0 || (arrived > 0 && gearLeft === 0) || allStarted,
-    href: "/desk/check-in?show=gearToCheck",
+    href: `/desk/check-in?show=gearToCheck${dayLink}`,
     action: "Open Check-in",
   });
 
-  // Running the divisions.
+  // Running the divisions: the parts fought on the day.
   for (const division of withPeople) {
+    const pools = poolsToday(division);
+    const bracket = bracketToday(division);
     const run = division.run;
     const page = `/desk/division/${division.id}`;
     const own = { stage: "divisions" as const, division: { id: division.id, name: division.name } };
-    if (run.pooled) {
+    if (run.pooled && pools) {
       add({ ...own, id: `${division.id}:draw`, label: "Pools drawn", todo: "Draw the pools, look at the draw, and accept it.", detail: run.poolsDrawn ? "Drawn" : "Not drawn yet", done: run.poolsDrawn, href: `${page}#pools`, action: "Open the division" });
       add({ ...own, id: `${division.id}:poolMatches`, label: "Pool matches on the rings", todo: "Check each pool's ring, then put the pool matches on the rings.", detail: run.poolMatchesMade ? "On the rings" : "Not yet", done: run.poolMatchesMade, href: `${page}#pools`, action: "Open the division" });
-    } else {
+    } else if (!run.pooled) {
       add({ ...own, id: `${division.id}:draw`, label: "Seeding confirmed and bracket made", todo: "Check the seeding, choose the bracket's rings, and confirm it.", detail: run.advanced ? "Made" : "Not yet", done: run.advanced, href: `${page}#bracket`, action: "Open the division" });
     }
-    if (division.gearAtRing !== "none") {
+    if (division.gearAtRing !== "none" && pools) {
       const onRings = run.pooled ? run.poolMatchesMade : run.advanced;
       add({
         ...own,
@@ -261,12 +297,13 @@ export function guideSteps(data: DeskData): GuideStep[] {
         action: "Open Matches",
       });
     }
-    if (run.pooled) {
+    if (run.pooled && pools) {
       add({ ...own, id: `${division.id}:poolsDone`, label: "Pools finished", todo: "The pool matches are fought at the rings. The tables follow as results are confirmed.", detail: run.poolsComplete ? "Every pool match has a result" : run.poolMatchesMade ? `${division.stageFinished} of ${count(division.stageMatches, "match", "matches")} finished` : "Not started", done: run.poolsComplete, href: `/desk/brackets?division=${division.id}`, action: "Open Pools and brackets" });
-      if (run.bracketed) {
-        add({ ...own, id: `${division.id}:advance`, label: "Who advances confirmed", todo: "Check who advances and how the cut was made, settle any ties, then confirm to make the bracket.", detail: run.advanced ? "Bracket made" : "Not yet", done: run.advanced, href: `${page}#advance`, action: "Open the division" });
-      }
     }
+    if (run.pooled && run.bracketed && bracket) {
+      add({ ...own, id: `${division.id}:advance`, label: "Who advances confirmed", todo: "Check who advances and how the cut was made, settle any ties, then confirm to make the bracket.", detail: run.advanced ? "Bracket made" : "Not yet", done: run.advanced, href: `${page}#advance`, action: "Open the division" });
+    }
+    if (!bracket) continue;
     add({
       ...own,
       id: `${division.id}:finished`,
@@ -280,10 +317,10 @@ export function guideSteps(data: DeskData): GuideStep[] {
     add({ ...own, id: `${division.id}:final`, label: "Marked final", todo: "Check the placings, then mark the division final.", detail: run.final ? "Final" : "Provisional", done: run.final, href: `${page}#results`, action: "Open the division" });
   }
 
-  // The end.
-  const finals = withPeople.filter((division) => division.run.final);
+  // The end, for the whole event.
+  const finals = everyWithPeople.filter((division) => division.run.final);
   const notDownloaded = finals.filter((division) => (state.results[division.id] ?? 0) < (division.run.finalAt ?? 0));
-  const allFinal = withPeople.length > 0 && finals.length === withPeople.length;
+  const allFinal = everyWithPeople.length > 0 && finals.length === everyWithPeople.length;
   add({
     id: "results",
     stage: "end",
@@ -312,4 +349,25 @@ export function guideSteps(data: DeskData): GuideStep[] {
 // step is done or skipped.
 export function nextGuideStep(steps: readonly GuideStep[]): GuideStep | null {
   return steps.find((step) => step.state === "todo") ?? null;
+}
+
+// How far each day other than "dayId" has got, in a line each, for an
+// event of several days: "Day 1: finished, 4 of 4 divisions final",
+// "Day 3: not started, 6 divisions, 12 of 80 people checked in".
+export function guideDayLines(data: DeskData, dayId: string = data.days.currentId): { dayId: string; text: string }[] {
+  if (data.days.list.length < 2) return [];
+  return data.days.list
+    .filter((day) => day.id !== dayId)
+    .map((day) => {
+      const own = data.divisions.filter((division) => division.dayId === day.id || division.bracketDayId === day.id);
+      const people = data.fighters.filter((fighter) => fighter.divisions.length > 0 && fighter.dayIds.includes(day.id));
+      const here = people.filter((fighter) => fighter.checkedInDays.includes(day.id)).length;
+      // A division is through with a day once the part fought that day is.
+      const through = own.filter((division) => (division.bracketDayId === day.id ? division.run.final || division.run.complete : division.run.poolsComplete || division.run.advanced)).length;
+      const started = own.some((division) => (division.dayId === day.id ? division.run.started : division.run.advanced));
+      if (own.length === 0) return { dayId: day.id, text: `${day.name}: no divisions yet` };
+      if (through === own.length) return { dayId: day.id, text: `${day.name}: finished, ${through} of ${count(own.length, "division")} through` };
+      if (started) return { dayId: day.id, text: `${day.name}: under way, ${through} of ${count(own.length, "division")} through, ${here} of ${count(people.length, "person", "people")} checked in` };
+      return { dayId: day.id, text: `${day.name}: not started, ${count(own.length, "division")}, ${here} of ${count(people.length, "person", "people")} checked in` };
+    });
 }

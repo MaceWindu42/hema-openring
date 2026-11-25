@@ -236,6 +236,7 @@ export async function setDivisionDay(
     }
     if (input.bracketDayId !== undefined) {
       if (input.bracketDayId !== null && !days.some((day) => day.id === input.bracketDayId)) throw new HttpError(400, "Choose one of the event's days.");
+      if (input.bracketDayId !== null && event.format !== "poolsThenElimination") throw new HttpError(400, `${event.name} has no pools before its bracket, so it is fought on one day.`);
       data.bracketDayId = input.bracketDayId;
     }
     if (input.startTime !== undefined) {
