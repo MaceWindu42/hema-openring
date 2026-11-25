@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import { CORNER_NAME_MAX, CORNER_PRESETS, cornerWarnings, lookStyle, normaliseColour, type Corners, type Look } from "@/lib/look";
 import type { DeskData } from "@/lib/server/desk";
 import { Logo } from "../Logo";
+import { HowThisWorks } from "../ui/parts";
 
 type Act = (body: Record<string, unknown>, options?: { confirm?: string }) => Promise<boolean>;
 
@@ -20,12 +21,16 @@ export function Looks({ data, act, busy }: Props) {
   const { looks } = data;
   return (
     <section className="card" data-looks>
-      <h2 className="text-2xl font-bold">Colours and logos</h2>
-      <p className="mt-2 text-base text-soft">
-        What the two corners are called, their colours, and a logo. They show on the scorekeeper, the scoreboards, the overview,
-        the live page and the results file. Scores are kept the same way whatever the corners are called. A division can have
-        its own corners and logo: anything it does not set comes from the event.
-      </p>
+      <h2 className="text-xl font-bold">Colours and logos</h2>
+      <p className="mt-1 text-base text-soft">What the two corners are called, their colours, and a logo, for every screen.</p>
+      <div className="mt-3">
+        <HowThisWorks>
+          <p>
+            They show on the scorekeeper, the scoreboards, the overview, the live page and the results file. Scores are kept the same way
+            whatever the corners are called. A division can have its own corners and logo: anything it does not set comes from the event.
+          </p>
+        </HowThisWorks>
+      </div>
 
       <h3 className="mt-6 text-xl font-bold">The event</h3>
       <div className="mt-3 flex flex-col gap-4">
