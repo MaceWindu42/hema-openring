@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import Database from "better-sqlite3";
+import { makeStandalone, vacuumIntoSql } from "./backup";
 
 export interface MigrationReport {
   applied: string[];
@@ -27,6 +28,9 @@ export function runMigrations(dbPath: string, migrationsPath: string): Migration
   const existed = fs.existsSync(dbPath);
   const db = new Database(dbPath);
   try {
+    // WAL mode is kept in the file, so every later connection uses it. See
+    // db.ts for why.
+    db.pragma("journal_mode = WAL");
     db.exec(
       `CREATE TABLE IF NOT EXISTS "_app_migrations" (
         "name" TEXT NOT NULL PRIMARY KEY,
@@ -50,7 +54,10 @@ export function runMigrations(dbPath: string, migrationsPath: string): Migration
       // tried again does not pile up copies.
       const layout = [...done].sort().pop() ?? "start";
       backupFile = path.join(backups, `before-upgrade-from-${layout}.db`);
-      if (!fs.existsSync(backupFile)) db.exec(`VACUUM INTO '${backupFile.replace(/'/g, "''")}'`);
+      if (!fs.existsSync(backupFile)) {
+        db.exec(vacuumIntoSql(backupFile));
+        makeStandalone(backupFile);
+      }
     }
 
     // All the waiting upgrades are applied together or not at all, so a

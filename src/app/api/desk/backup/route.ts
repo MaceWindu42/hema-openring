@@ -1,10 +1,12 @@
 // Downloads a copy of the data file. The copy is made by the database itself
-// so that it is complete even while matches are being scored.
+// so that it is complete even while matches are being scored, including
+// the newest entries still in the -wal file (see backup.ts).
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { APP_SHORT_NAME } from "@/lib/app";
 import { requireOrganiser } from "@/lib/server/auth";
+import { writeBackup } from "@/lib/server/backup";
 import { getDb } from "@/lib/server/db";
 import { route } from "@/lib/server/http";
 import { dataDir } from "@/lib/server/paths";
@@ -16,7 +18,7 @@ export const GET = route(async (request) => {
   fs.mkdirSync(folder, { recursive: true });
   const temporary = path.join(folder, `download-${crypto.randomBytes(8).toString("hex")}.db`);
   try {
-    await db.$executeRawUnsafe(`VACUUM INTO '${temporary.replace(/'/g, "''")}'`);
+    await writeBackup(db, temporary);
     const bytes = fs.readFileSync(temporary);
     const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
     return new Response(new Uint8Array(bytes), {

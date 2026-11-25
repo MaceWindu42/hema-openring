@@ -12,6 +12,7 @@ import { playMatch, runDoubleToTheEnd, stageMatches, view } from "@/test/divisio
 import { freshThreeRings } from "@/test/helpers";
 import { GET, POST } from "@/app/api/desk/website-link/route";
 import { organiserCookie } from "./auth";
+import { writeBackup } from "./backup";
 import { setCheckedIn, setGear } from "./check-in";
 import { closeDb, getDb, type Db } from "./db";
 import { loadDeskData } from "./desk";
@@ -393,7 +394,9 @@ describe("results out", () => {
   it("keeps seqs rising across a restart, and starts above the website's numbers after a restore from an older backup", async () => {
     await round();
     const backup = path.join(path.dirname(dbFile()), "older-copy.db");
-    fs.copyFileSync(dbFile(), backup);
+    // The desk's backup copy: copying scoring.db itself while the app runs
+    // would miss what is still in the -wal file beside it.
+    await writeBackup(db, backup);
     await send("demo-match-1", [entry("demo-match-1", "clock_start"), entry("demo-match-1", "hit", { side: "blue", categoryId: "high", clockMs: 2_000 })]);
     await round();
     await send("demo-match-1", [entry("demo-match-1", "hit", { side: "blue", categoryId: "high", clockMs: 4_000 })]);
