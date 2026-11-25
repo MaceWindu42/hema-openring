@@ -72,7 +72,9 @@ export function AppShell({
                   >
                     {item.active && <span className="absolute left-0 top-2.5 h-7 w-1 rounded-r-full bg-accent" aria-hidden="true" />}
                     <Icon name={item.icon} className={`h-5 w-5 ${item.active ? "text-accent" : ""}`} />
-                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    <span className="min-w-0 flex-1 truncate" title={item.label}>
+                      {item.label}
+                    </span>
                     {item.badge !== undefined && item.badge !== null && item.badge !== "" && item.badge !== 0 && (
                       <span
                         className={`digits rounded-full px-2 text-sm font-bold ${item.badgeTone === "warn" ? "bg-warn text-ink" : "bg-raised text-soft ring-1 ring-line"}`}
@@ -122,7 +124,9 @@ export function AppShell({
                       /
                     </span>
                   )}
-                  <span className="truncate">{part}</span>
+                  <span className="truncate" title={part}>
+                    {part}
+                  </span>
                 </li>
               ))}
             </ol>

@@ -15,15 +15,43 @@ export interface TabItem {
 }
 
 // A row of tabs that wraps onto more lines when there are many (20 rings
-// fit at 375px wide), so the page never scrolls sideways.
-export function Tabs({ items, value, onChange, label }: { items: TabItem[]; value: string; onChange?: (id: string) => void; label: string }) {
+// fit at 375px wide), so the page never scrolls sideways. "pills" is the
+// smaller outer choice that sits above a row of tabs, such as the day, so
+// the two rows never look the same: rounded chips with their label before
+// them, and no bar behind.
+export function Tabs({
+  items,
+  value,
+  onChange,
+  label,
+  variant = "bar",
+  title,
+}: {
+  items: TabItem[];
+  value: string;
+  onChange?: (id: string) => void;
+  label: string;
+  variant?: "bar" | "pills";
+  // Shown before the pills, such as "Day".
+  title?: string;
+}) {
+  const pills = variant === "pills";
   return (
-    <div className="flex flex-wrap gap-1.5 rounded-2xl border border-line bg-panel p-1.5" role="tablist" aria-label={label}>
+    <div className={pills ? "flex flex-wrap items-center gap-2" : "flex flex-wrap gap-1.5 rounded-2xl border border-line bg-panel p-1.5"} role="tablist" aria-label={label}>
+      {pills && title && (
+        <span className="mr-1 text-sm font-semibold uppercase tracking-label text-faint" aria-hidden="true">
+          {title}
+        </span>
+      )}
       {items.map((item) => {
         const selected = item.id === value;
-        const look = `inline-flex min-h-12 items-center gap-2 rounded-xl px-4 text-base font-semibold ${
-          selected ? "bg-raised text-white shadow-tab" : "text-soft hover:bg-raised/60 hover:text-white"
-        }`;
+        const look = pills
+          ? `inline-flex min-h-12 items-center gap-2 rounded-full border-2 px-4 text-base font-semibold ${
+              selected ? "border-accent bg-accent-soft text-white" : "border-line text-soft hover:border-soft hover:text-white"
+            }`
+          : `inline-flex min-h-12 items-center gap-2 rounded-xl px-4 text-base font-semibold ${
+              selected ? "bg-raised text-white shadow-tab" : "text-soft hover:bg-raised/60 hover:text-white"
+            }`;
         const inner = (
           <>
             {item.label}

@@ -75,7 +75,9 @@ function Swatches({ look, small = false }: { look: Corners; small?: boolean }) {
     <div className={`grid grid-cols-2 gap-2 ${small ? "w-40 shrink-0" : ""}`} style={lookStyle(look)} aria-hidden={small}>
       {(["red", "blue"] as const).map((side) => (
         <div key={side} className={`corner-${side} min-w-0 rounded-lg ${small ? "px-2 py-1" : "px-3 py-2"}`}>
-          <p className={`truncate font-bold uppercase tracking-wide ${small ? "text-xs" : "text-sm"}`}>{look[side].name}</p>
+          <p className="truncate text-sm font-bold uppercase tracking-wide" title={look[side].name}>
+            {look[side].name}
+          </p>
           {!small && (
             <>
               <p className="truncate text-lg font-bold">{side === "red" ? "Aldous Venn" : "Marit Solberg"}</p>

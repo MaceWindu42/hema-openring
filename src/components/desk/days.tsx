@@ -45,7 +45,14 @@ export function DayPicker({ days, value, currentId, onChange, label = "Which day
   if (days.length < 2) return null;
   return (
     <div data-day-picker>
-      <Tabs label={label} value={value} onChange={onChange} items={days.map((day) => ({ id: day.id, label: day.name, badge: day.id === currentId ? "running" : undefined }))} />
+      <Tabs
+        variant="pills"
+        title="Day"
+        label={label}
+        value={value}
+        onChange={onChange}
+        items={days.map((day) => ({ id: day.id, label: day.name, badge: day.id === currentId ? "running" : undefined }))}
+      />
     </div>
   );
 }

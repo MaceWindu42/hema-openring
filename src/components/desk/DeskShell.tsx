@@ -84,13 +84,19 @@ export function DeskShell({
           <LogoOrMark src={logo} className="h-11 max-w-16 rounded-xl" />
           <span className="min-w-0">
             <span className="block text-sm font-semibold uppercase tracking-label text-faint">{APP_NAME} desk</span>
-            <span className="block truncate text-lg font-bold">{eventName ?? "Organiser desk"}</span>
+            <span className="line-clamp-2 break-words text-lg font-bold leading-snug" title={eventName ?? undefined}>
+              {eventName ?? "Organiser desk"}
+            </span>
           </span>
         </a>
       }
       footer={
         <div className="flex flex-col gap-2">
-          {organiser && <p className="truncate text-base text-soft">Signed in as {organiser}</p>}
+          {organiser && (
+            <p className="truncate text-base text-soft" title={`Signed in as ${organiser}`}>
+              Signed in as {organiser}
+            </p>
+          )}
           <Button small icon="signOut" onClick={signOut}>
             Sign out
           </Button>
