@@ -13,7 +13,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 export MSYS_NO_PATHCONV=1
 if pwd -W >/dev/null 2>&1; then repo_for_docker=$(cd "$repo" && pwd -W); else repo_for_docker=$repo; fi
-tests=${*:-stick install copy update interrupted nodisk bios secureboot}
+tests=${*:-stick install copy update interrupted nodisk bios secureboot slow}
 version=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "$repo/package.json" | head -n 1)
 
 # The update test needs an "update": the same app under a new name.
@@ -36,7 +36,8 @@ fi
 docker build -q -t openring-qemu-test "$repo_for_docker/installer/pc/test" >/dev/null
 status=0
 # shellcheck disable=SC2086 # $kvm and $tests are lists of words
-docker run --rm --name openring-qemu-test $kvm -p 127.0.0.1:18401:18500 -e OPENRING_VM_HOLD \
+docker run --rm --name openring-qemu-test $kvm -p 127.0.0.1:18401:18500 -e OPENRING_VM_HOLD -e OPENRING_VM_IMAGE \
+  -e OPENRING_SLOW_MINUTES -e OPENRING_SLOW_PHASES -e OPENRING_SLOW_BPS_WR -e OPENRING_SLOW_IOPS_WR -e OPENRING_SLOW_BPS_RD \
   -v "$repo_for_docker:/work" -v openring-vm:/vm \
   openring-qemu-test sh -c 'cp /work/installer/pc/test/vm-test.sh /tmp/vm-test.sh && exec bash /tmp/vm-test.sh "$@"' vm-test $tests || status=$?
 docker volume rm openring-vm >/dev/null

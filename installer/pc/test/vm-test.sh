@@ -27,6 +27,14 @@
 #                         screenshot of the message, for a person to read
 #   vm-test.sh bios       run from the stick on an old BIOS PC
 #   vm-test.sh secureboot run from the stick with UEFI Secure Boot on
+#   vm-test.sh slow       run from a stick slowed to a cheap USB 2 stick's
+#                         small-write speed, with three ring stations, an
+#                         overview and the desk asking at once (slow-load.py),
+#                         first at the pages' usual pace and then following
+#                         the server's suggested pace: 99% of requests within
+#                         1 second and none over 3 seconds. Also times the
+#                         data file's commits with synchronous FULL and
+#                         NORMAL. Results in installer/out/vm-slow-results.txt
 #
 # Screenshots go to /work/installer/out/vm-*.png. The virtual disks live in
 # /vm (a Docker volume) and are deleted by run-vm-tests.sh.
@@ -40,7 +48,9 @@ set -u
 shopt -s lastpipe
 
 version=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' /work/package.json | head -n 1)
-image=/work/installer/out/openring-server-$version.img.xz
+# OPENRING_VM_IMAGE tries another image, for example an older build kept
+# to compare the slow stick test before and after a change.
+image=${OPENRING_VM_IMAGE:-/work/installer/out/openring-server-$version.img.xz}
 out=/work/installer/out
 port=18400
 failures=0
@@ -558,6 +568,97 @@ test_nodisk() {
   shot nodisk nodisk-message
   stop_vm nodisk
   echo "LOOK: installer/out/vm-nodisk-message.png should say there is no drive to install on"
+}
+
+# A stick as slow as a cheap USB 2 stick at small writes: about 3 MB/s and
+# 80 write operations a second (reads about 25 MB/s). Set on QEMU's
+# drive after the first start, so the start itself is not part of it.
+SLOW_BPS_WR=${OPENRING_SLOW_BPS_WR:-3000000}
+SLOW_IOPS_WR=${OPENRING_SLOW_IOPS_WR:-80}
+SLOW_BPS_RD=${OPENRING_SLOW_BPS_RD:-25000000}
+
+# What QEMU's monitor answers: monitor_out NAME COMMAND
+monitor_out() { echo "$2" | socat -t 3 - "UNIX-CONNECT:/vm/$1.sock" 2>/dev/null | tr -d '\r' | grep -v '^(qemu)' ; }
+
+# Times 100 single-row commits in the data folder with each "synchronous"
+# setting, inside the app's own container, on the slowed stick.
+SYNC_BENCH='
+const Database = require("/app/node_modules/better-sqlite3");
+const fs = require("node:fs");
+for (const mode of ["FULL", "NORMAL"]) {
+  const file = "/data/sync-bench-" + mode + ".db";
+  const db = new Database(file);
+  db.pragma("journal_mode = WAL");
+  db.pragma("synchronous = " + mode);
+  db.exec("CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY, v TEXT)");
+  const insert = db.prepare("INSERT INTO t (v) VALUES (?)");
+  const took = [];
+  for (let i = 0; i < 100; i++) {
+    const start = process.hrtime.bigint();
+    insert.run("x".repeat(200));
+    took.push(Number(process.hrtime.bigint() - start) / 1e6);
+  }
+  db.close();
+  for (const end of ["", "-wal", "-shm"]) fs.rmSync(file + end, { force: true });
+  took.sort((a, b) => a - b);
+  const at = (share) => took[Math.min(took.length - 1, Math.floor(share * took.length))].toFixed(1);
+  console.log("SYNC " + mode + ": p50 " + at(0.5) + " ms, p90 " + at(0.9) + " ms, max " + took[took.length - 1].toFixed(1) + " ms per commit");
+}
+'
+
+# load_phase LABEL [--follow-hints]: runs slow-load.py and judges it
+load_phase() {
+  local name=$1 result p99 max over
+  shift
+  note "Load: $name, ${OPENRING_SLOW_MINUTES:-4} minutes"
+  python3 /work/installer/pc/test/slow-load.py "http://127.0.0.1:$port" "${OPENRING_SLOW_MINUTES:-4}" --label "$name" "$@" | tee "/vm/load-$name.txt"
+  cat "/vm/load-$name.txt" >> "$out/vm-slow-results.txt"
+  result=$(grep '^RESULT ' "/vm/load-$name.txt" | cut -d' ' -f2-)
+  [ -n "$result" ] || { fail "$name: the load did not finish"; return; }
+  p99=$(printf '%s' "$result" | python3 -c 'import json,sys; print(json.load(sys.stdin)["p99_ms"])')
+  max=$(printf '%s' "$result" | python3 -c 'import json,sys; print(json.load(sys.stdin)["max_ms"])')
+  over=$(printf '%s' "$result" | python3 -c 'import json,sys; print(json.load(sys.stdin)["over_3s"])')
+  [ "$p99" -lt 1000 ] && pass "$name: 99% of requests answered within 1 second (p99 $p99 ms)" \
+    || fail "$name: p99 was $p99 ms (should be under 1000)"
+  [ "$over" = 0 ] && pass "$name: no request took over 3 seconds (longest $max ms)" \
+    || fail "$name: $over request(s) took over 3 seconds (longest $max ms)"
+}
+
+test_slow() {
+  fresh_stick
+  # shellcheck disable=SC2046
+  start_vm slow uefi user $(stick_args)
+  wait_http 1800 || { fail "OpenRing did not answer from the stick"; stop_vm slow; return; }
+  monitor slow "block_set_io_throttle stick 0 $SLOW_BPS_RD $SLOW_BPS_WR 0 0 $SLOW_IOPS_WR"
+  note "Stick slowed: $(monitor_out slow 'info block stick' | grep -i 'throttl\|bps\|iops' | tr '\n' ' ')"
+  {
+    echo "== $(date -u +%Y-%m-%dT%H:%MZ) image $(basename "$image"), writes ${SLOW_BPS_WR} B/s and ${SLOW_IOPS_WR} a second"
+  } >> "$out/vm-slow-results.txt"
+  for phase in ${OPENRING_SLOW_PHASES:-plain hints}; do
+    case $phase in
+      plain) load_phase "$phase" ;;
+      hints) load_phase "$phase" --follow-hints ;;
+    esac
+  done
+  local health
+  health=$(curl -s --max-time 10 "http://127.0.0.1:$port/api/server-health")
+  note "Server health after the load: $health"
+  echo "server-health: $health" >> "$out/vm-slow-results.txt"
+
+  # The "synchronous" setting, measured on the slowed stick. Signs in with
+  # the first-time password and changes it, as the update test does.
+  local first new=Longsword2026 bench
+  first=$(debugfs -c -R "cat /var/lib/openring/admin-password" "/vm/stick.img?offset=$(system_offset /vm/stick.img)" 2>/dev/null | tr -d '\r\n ')
+  if [ -n "$first" ] && ssh_as "$first" true "Retype new password" "$new" "New password" "$new" "Current password" "$first" >/dev/null; then
+    bench=$(printf '%s' "$SYNC_BENCH" | base64 -w0)
+    ssh_as "$new" "echo $bench | base64 -d > /tmp/sync-bench.js && sudo docker cp /tmp/sync-bench.js openring:/tmp/sync-bench.js && sudo docker exec openring node /tmp/sync-bench.js" \
+      | tr -d '\r' | grep '^SYNC' | tee -a "$out/vm-slow-results.txt"
+  else
+    echo "LOOK: could not sign in over SSH, so the synchronous setting was not measured"
+  fi
+  shot slow slow-console
+  stop_vm slow
+  note "Results: installer/out/vm-slow-results.txt"
 }
 
 test_bios() {
