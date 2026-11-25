@@ -568,7 +568,7 @@ function PoolCardView({ pool, columns, rows }: { pool: PoolCard; columns: { labe
   const advancing = new Set(pool.advancing ?? []);
   const started = pool.rows.some((row) => row.fought > 0);
   const share = pool.total > 0 ? Math.min(1, pool.done / pool.total) : 0;
-  const num = "digits text-right";
+  const num = "digits w-[2.2em] whitespace-nowrap pl-[0.5em] text-right";
   return (
     <section
       className="ov-box min-h-0 min-w-0 overflow-hidden border border-line bg-panel shadow-[var(--shadow-card)]"
@@ -605,10 +605,10 @@ function PoolCardView({ pool, columns, rows }: { pool: PoolCard; columns: { labe
               <th scope="col" className="font-semibold">
                 <span style={{ fontSize: "0.68em" }}>Name</span>
               </th>
-              <th scope="col" className="w-[2.2em] text-right font-semibold" title="Wins">
+              <th scope="col" className="w-[2.2em] pl-[0.5em] text-right font-semibold" title="Wins">
                 <span style={{ fontSize: "0.68em" }}>W</span>
               </th>
-              <th scope="col" className="w-[2.2em] text-right font-semibold" title="Losses">
+              <th scope="col" className="w-[2.2em] pl-[0.5em] text-right font-semibold" title="Losses">
                 <span style={{ fontSize: "0.68em" }}>L</span>
               </th>
               {key && (
@@ -641,7 +641,7 @@ function PoolCardView({ pool, columns, rows }: { pool: PoolCard; columns: { labe
                   </td>
                   <td className={num}>{row.wins}</td>
                   <td className={num}>{row.losses}</td>
-                  {key && <td className={`${num} pl-[0.8em] font-semibold`}>{row.values[0] ?? ""}</td>}
+                  {key && <td className="digits whitespace-nowrap pl-[0.8em] text-right font-semibold">{row.values[0] ?? ""}</td>}
                 </tr>
               );
             })}
