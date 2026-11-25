@@ -185,9 +185,6 @@ table {
   .btn:active {
     @apply bg-line;
   }
-  .btn:disabled {
-    @apply cursor-not-allowed opacity-40;
-  }
   .btn-primary {
     @apply border-accent bg-accent text-on-accent;
   }
@@ -253,6 +250,22 @@ table {
   }
   .btn-small {
     @apply min-h-12 px-3 text-sm;
+  }
+  /* A button that cannot be pressed yet: grey words on the panel with a
+     dashed edge, never a dimmed colour, so it can not be taken for a live
+     button at arm's length. The words stay, so it is clear what will become
+     possible. Written last so it wins over every colour above. */
+  .btn:disabled,
+  .btn[aria-disabled="true"] {
+    @apply cursor-not-allowed border-dashed border-line bg-panel text-faint;
+    box-shadow: none;
+  }
+  .btn:disabled:hover,
+  .btn:disabled:active {
+    @apply border-line bg-panel;
+  }
+  .btn-quiet:disabled {
+    @apply border-transparent bg-transparent;
   }
 
   .field {

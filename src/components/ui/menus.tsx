@@ -101,7 +101,7 @@ export function MenuItem({ onSelect, disabled, danger, children }: { onSelect: (
       role="menuitem"
       disabled={disabled}
       onClick={onSelect}
-      className={`flex min-h-12 w-full items-center rounded-lg px-3 text-left text-base font-semibold hover:bg-raised disabled:cursor-not-allowed disabled:opacity-40 ${danger ? "text-danger" : "text-white"}`}
+      className={`flex min-h-12 w-full items-center rounded-lg px-3 text-left text-base font-semibold hover:bg-raised disabled:cursor-not-allowed disabled:text-faint disabled:hover:bg-transparent ${danger ? "text-danger" : "text-white"}`}
     >
       {children}
     </button>
