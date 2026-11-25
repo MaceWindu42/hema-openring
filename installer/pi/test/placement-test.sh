@@ -2,10 +2,12 @@
 # Tests the ring station kiosk script (openring-kiosk) on a virtual X
 # screen split into two pretend monitors: a 1280x800 touchscreen on the
 # left and a 1920x1080 TV on the right. Uses the same window manager and
-# browser as the Pi, and a stand-in server. The last part checks the
-# secure address in the real browser: a stand-in server with a throwaway
+# browser as the Pi, and a stand-in server. Part 8 checks the secure
+# address in the real browser: a stand-in server with a throwaway
 # certificate authority, trusted on first contact, then a new one accepted
-# with the keyboard, with no certificate warning at any point.
+# with the keyboard, with no certificate warning at any point. Part 9
+# checks that the screen says "Updating this station" while a ring station
+# update from the server is installed.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
@@ -111,6 +113,8 @@ EOF
   OPENRING_KIOSK_SECURE_PORT=${SECURE_PORT:-} \
   OPENRING_KIOSK_CA_INTERVAL=3 \
   OPENRING_KIOSK_CA_SECURE_INTERVAL=5 \
+  OPENRING_KIOSK_SHARE=${KIOSK_SHARE:-/usr/local/share/openring-kiosk} \
+  OPENRING_KIOSK_UPDATE_RESULT=${KIOSK_RESULT:-$T/no-result} \
     "$KIOSK" &
   kiosk_pid=$!
 }
@@ -280,6 +284,40 @@ fi
 expect_at "fake start page" "0 0 1280 800" "the scorekeeper page is back on the touchscreen"
 stop_kiosk
 kill "$plain_pid" "$secure_pid" 2>/dev/null
+
+echo "== 9. A ring station update from the server: the screen says the station is updating"
+# A station at 0.1.0 trusting a throwaway key, and a server offering 0.2.0
+# signed with it. This server has no secure address.
+rm -rf "$T/home/ca"
+mkdir -p "$T/share" "$T/update/stage/usr/local/share/openring-kiosk"
+echo 0.1.0 > "$T/share/VERSION"
+openssl genpkey -algorithm ed25519 -out "$T/update-key.pem" 2>/dev/null
+openssl pkey -in "$T/update-key.pem" -pubout -out "$T/share/release-key.pub"
+echo 0.2.0 > "$T/update/stage/usr/local/share/openring-kiosk/VERSION"
+tar -C "$T/update/stage" -czf "$T/update/kiosk.tar.gz" .
+printf 'openring-update 1\nkind ring-station\nversion 0.2.0\nmin-from 0.1.0\nbuilt 2026-11-25T10:00:00Z\npart %s kiosk.tar.gz\n' \
+  "$(sha256sum "$T/update/kiosk.tar.gz" | cut -d' ' -f1)" > "$T/update/manifest"
+openssl pkeyutl -sign -inkey "$T/update-key.pem" -rawin -in "$T/update/manifest" -out "$T/update/manifest.sig"
+kill "$server_pid" 2>/dev/null
+sleep 1
+FAKE_STATION_DIR=$T/update python3 /work/installer/pi/test/fake-server.py "$port" "$T/update.log" &
+server_pid=$!
+KIOSK_SHARE=$T/share KIOSK_RESULT=$T/update-result start_kiosk
+expect_at "OpenRing: updating this station" "0 0 1280 800" "\"Updating this station\" fills the touchscreen while the update is installed"
+[ -e "$T/home/update/ready" ] && cmp -s "$T/home/update/kiosk.tar.gz" "$T/update/kiosk.tar.gz" \
+  && pass "the checked update is left for root to install" || fail "the update was not left for root"
+sleep 2
+import -window root "$T/updating.png" 2>/dev/null && cp "$T/updating.png" /work/installer/out/test-updating.png
+# Root refuses it (in the real station openring-kiosk-update says so): the
+# kiosk carries on as before.
+echo "2026-11-25T10:00:00Z refused: a test" > "$T/update-result"
+if wait_for 30 sh -c "! xdotool search --onlyvisible --name 'OpenRing: updating this station'"; then
+  pass "when the update is refused, the station goes back to its pages"
+else
+  fail "\"Updating this station\" stayed after the update was refused"
+fi
+expect_at "fake start page" "0 0 1280 800" "the scorekeeper page is still on the touchscreen"
+stop_kiosk
 
 kill "$server_pid" 2>/dev/null
 echo

@@ -10,6 +10,10 @@ Environment, for the secure address tests:
   FAKE_TLS_CERT and FAKE_TLS_KEY
                      answer over https with this certificate and key
   FAKE_DATE_OFFSET   seconds added to the time in each answer's Date line
+And for the ring station update tests:
+  FAKE_STATION_DIR   a folder whose manifest, manifest.sig and kiosk.tar.gz
+                     are served at /station-update/...
+  FAKE_BUSY          "yes" to say a match is running on the station
 """
 import base64
 import email.utils
@@ -37,6 +41,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             name = path.strip("/")
             body = f"<!doctype html><title>fake {name} page</title><h1>{name}</h1>".encode()
             kind = "text/html"
+        elif path.startswith("/station-update/") and os.environ.get("FAKE_STATION_DIR"):
+            name = path[len("/station-update/"):]
+            file = os.path.join(os.environ["FAKE_STATION_DIR"], name)
+            if name not in ("manifest", "manifest.sig", "kiosk.tar.gz") or not os.path.isfile(file):
+                self.send_error(404)
+                return
+            with open(file, "rb") as source:
+                body = source.read()
+            kind = "application/octet-stream"
         elif path == "/certificate/openring-ca.pem" and os.environ.get("FAKE_CA_PEM"):
             with open(os.environ["FAKE_CA_PEM"], "rb") as source:
                 body = source.read()
@@ -47,6 +60,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
+        if path == "/station-update/manifest":
+            self.send_header("X-OpenRing-Busy", "yes" if os.environ.get("FAKE_BUSY") == "yes" else "no")
         self.end_headers()
         self.wfile.write(body)
 
@@ -58,7 +73,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         if len(sys.argv) > 2:
             with open(sys.argv[2], "a") as log:
-                log.write(self.path.split("?")[0] + "\n")
+                # The station's own report (?station=...&version=...) is kept.
+                full = self.path.startswith("/station-update/manifest?")
+                log.write((self.path if full else self.path.split("?")[0]) + "\n")
 
 
 server = http.server.ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1])), Handler)

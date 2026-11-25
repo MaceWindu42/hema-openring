@@ -2,10 +2,13 @@
 # Runs shellcheck on every installer script (and the secure address's
 # caddy-run), then the ring station's unit tests (the server address typed
 # on the station, the different network hint, the browser profile's in-use
-# marks, the secure address and the clock) and its window placement test,
+# marks, the secure address and the clock), its update tests (updates from
+# the server, installing them, going back) and its window placement test,
 # in a throwaway container. From the repository folder:
 #
 #   sh installer/pi/test/run-tests.sh
+#
+# OPENRING_PI_TESTS=unit,update runs only those (unit, update, placement).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
@@ -15,12 +18,13 @@ mkdir -p "$repo/installer/out"
 
 docker build -q -t openring-kiosk-test "$repo_for_docker/installer/pi/test" >/dev/null
 docker run --rm --name openring-kiosk-test --shm-size=1g -v "$repo_for_docker:/work" \
+  -e OPENRING_PI_TESTS="${OPENRING_PI_TESTS:-unit,update,placement}" \
   openring-kiosk-test sh -c '
     cd /work/installer
     status=0
     echo "== shellcheck"
     if shellcheck -x \
-      build.sh pc/build.sh pc/grub-stick-menu pi/build.sh \
+      build.sh make-bundles.sh pc/build.sh pc/grub-stick-menu pi/build.sh \
       pc/rootfs/usr/local/sbin/openring-* \
       pc/rootfs/usr/local/lib/openring/common.sh \
       pc/test/*.sh \
@@ -28,6 +32,7 @@ docker run --rm --name openring-kiosk-test --shm-size=1g -v "$repo_for_docker:/w
       pi/stage-openring/00-kiosk/files/openring-kiosk \
       pi/stage-openring/00-kiosk/files/openring-kiosk-session \
       pi/stage-openring/00-kiosk/files/openring-kiosk-boot \
+      pi/stage-openring/00-kiosk/files/openring-kiosk-update \
       pi/test/*.sh \
       ../docker/https/caddy-run
     then echo "shellcheck: no problems"
@@ -35,9 +40,10 @@ docker run --rm --name openring-kiosk-test --shm-size=1g -v "$repo_for_docker:/w
     fi
     echo "== the ring station helper (python)"
     python3 -c "import ast, sys; ast.parse(open(sys.argv[1]).read())" pi/stage-openring/00-kiosk/files/openring-kiosk-helper && echo "helper: no problems" || status=1
-    cp /work/installer/pi/test/unit-test.sh /tmp/unit-test.sh
-    su tester -c "bash /tmp/unit-test.sh" || status=1
-    cp /work/installer/pi/test/placement-test.sh /tmp/placement-test.sh
-    su tester -c "bash /tmp/placement-test.sh" || status=1
+    for test in unit update placement; do
+      case ",$OPENRING_PI_TESTS," in *",$test,"*) ;; *) continue ;; esac
+      cp "/work/installer/pi/test/$test-test.sh" "/tmp/$test-test.sh"
+      su tester -c "bash /tmp/$test-test.sh" || status=1
+    done
     exit $status
   '
