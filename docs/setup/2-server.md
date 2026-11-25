@@ -92,6 +92,38 @@ If that name does not open, find the server's number with `hostname -I` on the s
 
 You should see the OpenRing setup page. **Do not fill it in yet** if this server is going to an event: do that on event day, or the evening before, with the real event name and code. To have a look now, fill it in with made-up values, then reset the server as shown below before the event.
 
+## The secure address (optional)
+
+OpenRing works fully at the plain address, `http://openring.local:3400`. A secure address, `https://openring.local` (or `https://` and the server's number), can run beside it. Today every page works the same at both; the secure address is for what browsers only allow on a secure address, which later versions will use: the scorekeeper page opening again with no connection, and the check-in page using a phone's camera. The ready-made server stick has it built in. This section sets up the same thing on a server you made by hand.
+
+It uses [Caddy](https://caddyserver.com/), in its own container, in front of OpenRing. The first time Caddy starts, it makes a small certificate authority of its own, and from then on it makes a certificate for whatever address a browser used: one of the server's numbers, `openring.local` or `localhost`. When the server's number changes, the certificate follows by itself. Caddy renews everything by itself, with no internet; the authority's root lasts 10 years.
+
+Caddy shares the server's own network (Docker's host network), so that it sees which of the server's numbers each browser used. That works on Linux, which this page uses. (Docker Desktop on Windows or macOS needs host networking turned on in its settings first.) Port 443 must be free on the server.
+
+1. From `~/hema-openring`, start OpenRing with the `https` profile:
+
+   ```
+   docker compose --profile https up -d
+   ```
+
+   The plain address keeps working as before. Use the same command after updating, so Caddy keeps running.
+
+2. If the server has a firewall, allow port 443 as well as 3400 (with ufw: `sudo ufw allow 443/tcp`).
+3. Check it: `docker compose --profile https ps` shows `openring-caddy` running, and on another computer `http://openring.local:3400/certificate` shows a certificate and its fingerprint.
+4. On each device that needs the secure address, open `http://openring.local:3400/certificate` (or with the server's number), download the certificate and follow the steps for that device on the page. Ring stations made from the ready-made card do this by themselves.
+
+To check the fingerprint on the server itself:
+
+```
+openssl x509 -in caddy/public/openring-ca.pem -noout -fingerprint -sha256
+```
+
+**Keep the `caddy` folder** next to `docker-compose.yml`. It holds the certificate authority, and if it is deleted, Caddy makes a new one and every device has to trust the new one. Copy it along with `data` when you move the server. It also holds the authority's private key: anyone with that file could make certificates your devices would believe, so keep it as safe as the server itself.
+
+Other ports: `OPENRING_HTTPS_PORT=8443 docker compose --profile https up -d` puts the secure address on port 8443; `OPENRING_PORT` changes the plain one, as before, and Caddy follows it.
+
+A certificate that no device warns about, for a domain you own, is described in [The network: the secure address](3-network.md#the-secure-address-https). It is not built in.
+
 ## Where things are on the server
 
 | What | Where |
@@ -99,6 +131,7 @@ You should see the OpenRing setup page. **Do not fill it in yet** if this server
 | The app | `~/hema-openring` |
 | Everything entered (the data file, logos, the sign-in secret) | `~/hema-openring/data` |
 | Automatic copies made before an upgrade | `~/hema-openring/data/backups` |
+| The secure address's certificate authority (with the `https` profile) | `~/hema-openring/caddy` |
 
 ## Useful commands
 

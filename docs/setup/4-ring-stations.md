@@ -105,6 +105,8 @@ Change `YOUR-USER-NAME`, save, and restart the Pi.
 
 Why two separate browser profiles: each page keeps its own settings, and the scorekeeper's waiting entries stay safe in its own profile across restarts.
 
+The plain address works for everything. To use the server's secure address instead (see [The network: the secure address](3-network.md#the-secure-address-https)), open `http://openring.local:3400/certificate` on the Pi first and follow the Chromebook steps there in Chromium (`chrome://certificate-manager`, import it as an authority and trust it for websites), then change the two pages the script opens to `https://openring.local/start` and `https://openring.local/ring/$RING/board` (the `curl` line can stay on the plain address). The ready-made ring station card does all of this by itself.
+
 ### 5. Join the event
 
 The first time, the scorekeeper page asks for the **event code** and then **which ring** it is. Tap the ring that matches `RING` in the script and the label on the case. It remembers both, so after a restart it goes straight back to scoring. The scoreboard needs no code: it only shows.

@@ -99,6 +99,9 @@ When it is ready, the server's screen shows something like:
   HEMA OpenRing server, version 0.1.1 (built on Debian)
 
   Server address: http://192.168.1.23:3400   (also http://openring.local:3400)
+  Secure address: https://192.168.1.23   (also https://openring.local)
+  To trust it on a device, open http://192.168.1.23:3400/certificate
+  Certificate fingerprint begins: 3F:A2:17:C4:5B:0E:91:D8
 
   OpenRing is running. Open the server address above from a computer on the
   same network.
@@ -129,6 +132,29 @@ If it says "Authentication token manipulation error", the password was not chang
 From now on, switching the PC on is all it takes: OpenRing starts by itself. To make it start when the power comes on, set the PC's firmware as in [The server, step 2](2-server.md#2-set-the-pc-to-switch-itself-on).
 
 The server needs no internet, before, during or after an event.
+
+### The secure address (https)
+
+The server can be opened two ways:
+
+- the **server address**, such as `http://192.168.1.23:3400`, which works on every device with nothing to set up. Spectators use this one.
+- the **secure address**, such as `https://192.168.1.23` or `https://openring.local`. Today every page works the same at both. The secure address is there so that later versions can do what browsers only allow on a secure address: the scorekeeper page opening again even with no connection, and the check-in page using a phone's camera.
+
+The server makes the certificate for the secure address itself, from a small certificate authority it creates the first time it starts. There is nothing to look after: it needs no internet, follows the server's address when it changes, and its root lasts 10 years. But a device only trusts it once it has been told to; until then the browser shows a warning such as "Your connection is not private". **Do not click through that warning.** Trust the certificate instead, once on each device that needs the secure address:
+
+1. On the device, open the address the server's screen shows after "To trust it on a device", for example `http://192.168.1.23:3400/certificate`.
+2. Check that the fingerprint at the top of that page starts the same as "Certificate fingerprint begins" on the server's own screen.
+3. Press **Download the certificate** and follow the steps on that page for the device: Windows, Mac, iPhone or iPad, Android, or Chromebook.
+
+**Ring stations do this by themselves.** The first time a station reaches the server, it fetches the certificate over the plain address, trusts it, and opens its pages at the secure address from then on. This is "trust on first use": the station believes the first OpenRing server it finds on the scoring network, which is fine on your own network with its own Wi-Fi password. If the server's certificate changes later, the station does not trust the new one by itself (see [When a station says the server's certificate has changed](#when-a-station-says-the-servers-certificate-has-changed)).
+
+**The certificate stays the same** through restarts, power cuts and updates. "Copy everything on this stick to this computer's drive" takes it along. A fresh install on a drive, or writing the stick again, makes a new one, and then every device has to trust the new one.
+
+**The clocks must be right.** A certificate is only good from the moment it was made, so a device whose date is wrong shows a warning. Ring stations take the time from the server when they have no internet. The server keeps the PC's own clock: if that is wrong, set it in the PC's firmware settings.
+
+**Keep the server safe.** A device that trusts the certificate would believe any address the server vouches for. If the stick or the server is lost, remove "HEMA OpenRing server CA" from the devices that trusted it.
+
+For what else is possible, such as a certificate that no device warns about, see [The network: the secure address](3-network.md#the-secure-address-https).
 
 ### Updating the server
 
@@ -181,6 +207,8 @@ The field names can differ a little between Imager versions; the five things to 
 
 After a restart, both screens go straight back to the same ring. If the TV is plugged in after the Pi has started, the scoreboard appears on it within a few seconds.
 
+The first time the station reaches the server, it trusts the server's certificate and a few seconds later, opens its pages again at the secure address (see [The secure address](#the-secure-address-https)). If the event code was typed before that, the station may ask for it once more.
+
 ### An overview screen from the same card
 
 Write the card the same way (name it `overview1`). Use a Pi with only a TV, no touchscreen. The TV shows the start page: plug in a mouse and keyboard once, enter the event code, click **Overview screen**, and unplug them. After that it starts as an overview screen by itself.
@@ -199,7 +227,18 @@ Plug a USB keyboard into the station.
 - **After 20 seconds** a box appears: **Server address**, filled in with the current one. Type the server's number as shown on the server's own screen, for example `192.168.10.111` (or `192.168.10.111:3400`, or the whole `http://` address), and press **Enter** or **Save**. The station tries the new address at once and opens the pages there.
 - **If the station found a server, but the wrong one**, press **Ctrl+Alt+S**. The same page opens on the touchscreen with the box ready. Press Ctrl+Alt+S again to close it without changing anything.
 
+A secure address such as `https://192.168.1.10` is accepted too. Either way, the station uses the server's secure address by itself once it trusts the server's certificate.
+
 What you type is kept on the station and also written into `openring.txt` on the card, so the card always shows the address in use. Leave the box empty and save to go back to what `openring.txt` says. If someone later changes `openring.txt` on a computer, the card wins at the next start. When the address changes, the station opens its pages again at the new address; scores still waiting to be sent to the old server stay on the station and are sent if it is set back.
+
+### When a station says the server's certificate has changed
+
+The station shows "The server's certificate has changed" over the scorekeeper page, with two fingerprints: the one it trusts and the one the server now offers. That is expected when the server was installed fresh or its stick written again, or when the station was moved to another server. Meanwhile the station keeps working at the plain address, so scoring carries on.
+
+1. Check that the start of the new fingerprint matches "Certificate fingerprint begins" on the server's own screen.
+2. Plug a USB keyboard into the station and press **Enter**. The station trusts the new certificate and opens its pages at the secure address again.
+
+Tapping the screen does not trust it, only a keyboard does, so a passer-by cannot. To decide later, tap **Not now**: the station asks again at its next start, and **Ctrl+Alt+S** shows it at any time.
 
 ## When it does not work
 
@@ -220,6 +259,10 @@ What you type is kept on the station and also written into `openring.txt` on the
 | A ring station opened the wrong server, or an old address | Plug in a USB keyboard and press **Ctrl+Alt+S**. Type the right address and press Enter. |
 | Windows shows no **bootfs** drive for the SD card | Give it a drive letter in Disk Management: see [Changing a station's settings later](#changing-a-stations-settings-later). Or set the address on the station with Ctrl+Alt+S. |
 | Screens say "Slow connection", or the desk is slow, while the server runs from a USB stick | The stick is slow at small writes. The server already asks screens to check in less often. Fewer screens help; for real events, use a solid-state drive (the PC's own drive, or a USB SSD). See [A stick can make the server slow](#two-ways-to-use-the-stick). |
+| A browser says "Your connection is not private" or similar at the secure address (`https://...`) | That device does not trust the server's certificate yet. Open the address the server's screen shows after "To trust it on a device" and follow the steps there, or use the plain server address instead. See [The secure address](#the-secure-address-https). |
+| The secure address still warns after trusting the certificate | Check the date and time on the device and on the server. Close and reopen the browser. On an iPhone, also turn the certificate on under Settings, General, About, Certificate Trust Settings. |
+| The server's screen says "Secure address (https): not working just now" | The plain server address still works, so scoring is not affected. Restart the computer once when it suits you. |
+| A ring station says "The server's certificate has changed" | See [When a station says the server's certificate has changed](#when-a-station-says-the-servers-certificate-has-changed). |
 | A screen says "Reconnecting" or "Offline" | Several requests in a row got no answer, or nothing for 10 seconds or more. Check the Wi-Fi and that the server is on. A scorekeeper keeps every entry and sends it when the server answers again. |
 | The touchscreen stays black | Check the ribbon cable and the power lead between the screen and the Pi, as in Waveshare's instructions. If the screen is on the Pi's other display connector, see the note at the end of `config.txt` on the bootfs drive. |
 | The touchscreen picture is sideways or upside down | Change `touchscreen_rotation` in `openring.txt` to `left`, `right`, `normal` or `inverted`. |

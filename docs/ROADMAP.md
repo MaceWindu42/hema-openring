@@ -16,7 +16,9 @@
 - **Trying the ready-made images on real hardware.** The server stick has run only in virtual PCs, and the ring station image has never run on a real Raspberry Pi 5 or the real touchscreen (see [Ready-made images](setup/0-easy-install.md)).
 - **An on-screen keyboard** on the ring station, so the event code can be typed on the touchscreen without plugging in a keyboard.
 - **A package registry** for the app image, so a server with internet can update itself without a file from the release page.
-- Opening the scorekeeper page with **no connection at all** (see above).
+- Opening the scorekeeper page with **no connection at all** (see above). The secure address (https, see [The network](setup/3-network.md#the-secure-address-https)) is what browsers require for the service worker that would do it.
+- **The check-in page using a phone's camera**, for example to read a code. Browsers only allow the camera on a secure address, which the server now has.
+- **A real certificate for a domain the club owns**, so no device warns about the secure address at all. Written up in [The network](setup/3-network.md#2-a-real-certificate-for-a-domain-you-own-not-built), not built.
 - Changing or resetting the organiser password, and more than one organiser.
 - Dragging matches into order within a ring. There are up and down buttons; dragging works between rings on the planner.
 - A guest Wi-Fi network for spectators. The live page is ready for one, but setting the network up is outside the app.
