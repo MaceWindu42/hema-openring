@@ -37,6 +37,7 @@ import { Icon, type IconName } from "../ui/icons";
 import { Skeleton } from "../ui/parts";
 import { ClockAdjust } from "./ClockAdjust";
 import { GearRoundBar, GearRoundPanel, gearRoundCounts } from "./GearRoundPanel";
+import { MATCH_STATE_TONE, STATE_TONE_CLASSES } from "@/lib/match-state-tone";
 import { useRing, type LinkState, type NewEntry } from "./use-ring";
 
 // A scoring entry that has been chosen but not yet confirmed.
@@ -131,6 +132,11 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
           <div className="m-auto max-w-xl p-6">
             <Refused message={ring.refusedMessage} />
           </div>
+        ) : ring.link === "connecting" ? (
+          // The first answer has not come yet: the shape of the screen and
+          // the "Connecting" chip, no warning. The warning waits until the
+          // link is known to be down.
+          <LoadingMatch />
         ) : (
           <>
             <div className="mx-auto w-full max-w-7xl px-4 pt-4">
@@ -148,6 +154,23 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
       </Shell>
     );
   }
+
+  // The gear check round's list. It opens by itself only when it is the
+  // thing to do: before a match is offered, or while the offered match has
+  // not started and no fighter is being called. It sits under the scores,
+  // never above them, so the match and a final call stay on the first
+  // screen, and its list scrolls inside a capped height.
+  const roundOfGear = view.gearRound ?? [];
+  const gearToCheck = gearRoundCounts(roundOfGear).toCheck > 0;
+  const callOut = current !== null && !current.state.started && current.state.call !== null && current.state.call !== undefined;
+  const gearListOpen = gearToCheck && (gearListChoice ?? (!current || (!current.state.started && !callOut)));
+  const waitingOnlyForGearChecks =
+    view.skipped.length === 0 && view.resting.length === 0 && (view.gearHeld ?? []).every((item) => item.hold.waiting === "check");
+  const gearRound = !gearToCheck ? null : gearListOpen ? (
+    <GearRoundPanel round={roundOfGear} record={recordFor} onHide={() => setGearListChoice(false)} capped={current !== null} />
+  ) : (
+    <GearRoundBar round={roundOfGear} onOpen={() => setGearListChoice(true)} />
+  );
 
   return (
     <Shell
@@ -172,62 +195,74 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
               {ring.rejected.length === 1 ? "One entry was not saved" : `${ring.rejected.length} entries were not saved`}
               : {ring.rejected[ring.rejected.length - 1].reason}
             </p>
-            <button type="button" className="btn btn-small" onClick={ring.dismissRejected}>
+            <button type="button" className="btn btn-small text-ring-label" onClick={ring.dismissRejected}>
               OK
             </button>
           </div>
         )}
 
-        <Skipped
-          skipped={view.skipped}
-          resting={view.resting}
-          gearHeld={view.gearHeld ?? []}
-          offsetMs={ring.offsetMs}
-          offered={current !== null}
-          onOpenGear={() => setGearListChoice(true)}
-        />
-
-        {gearRoundCounts(view.gearRound ?? []).toCheck > 0 &&
-          ((gearListChoice ?? !current?.state.started) ? (
-            <GearRoundPanel round={view.gearRound ?? []} record={recordFor} onHide={() => setGearListChoice(false)} />
-          ) : (
-            <GearRoundBar round={view.gearRound ?? []} onOpen={() => setGearListChoice(true)} />
-          ))}
-
         {current ? (
-          <MatchPanel
-            current={current}
-            ringNumber={ringNumber}
-            now={now}
-            flow={flow}
-            setFlow={setFlow}
-            record={record}
-            beginCall={beginCall}
-            callUp={callUpLines(view, current.match.division)}
-            gearChecksHere={view.gearChecksHere}
-            onOpenGear={() => setGearListChoice(true)}
-          />
+          <>
+            <Skipped
+              skipped={view.skipped}
+              resting={view.resting}
+              gearHeld={view.gearHeld ?? []}
+              offsetMs={ring.offsetMs}
+              offered
+              gearRoundShown={gearToCheck}
+              onOpenGear={() => setGearListChoice(true)}
+            />
+            <MatchPanel
+              current={current}
+              ringNumber={ringNumber}
+              now={now}
+              flow={flow}
+              setFlow={setFlow}
+              record={record}
+              beginCall={beginCall}
+              callUp={callUpLines(view, current.match.division)}
+              gearChecksHere={view.gearChecksHere}
+              onOpenGear={() => setGearListChoice(true)}
+              afterScores={gearRound}
+            />
+          </>
         ) : view.skipped.length > 0 || view.resting.length > 0 || (view.gearHeld ?? []).length > 0 ? (
-          <div className="m-auto flex max-w-2xl flex-col items-center py-10 text-center">
-            <span className="grid h-16 w-16 place-items-center rounded-full bg-raised text-soft">
-              <Icon name="wait" className="h-8 w-8" />
-            </span>
-            <h1 className="mt-4 text-ring-title font-bold">Nothing on this ring can start yet</h1>
-            <p className="mt-3 text-ring-body text-soft">
-              {(view.gearHeld ?? []).length > 0 && view.skipped.length === 0 && view.resting.length === 0
-                ? (view.gearHeld ?? []).some((item) => item.hold.waiting === "check")
-                  ? "Every match that is waiting here needs a fighter whose gear has not been checked yet. Check them in the gear check list: a match can start as soon as both of its fighters are checked."
-                  : "Every match that is waiting here needs a fighter who was sent to the gear table. A match comes back here by itself once that fighter's gear is passed again at the gear table or on the desk."
-                : view.resting.length > 0 && view.skipped.length === 0
-                ? "Every match that is waiting here has a fighter who is resting after their last fight. The next one appears here by itself when the rest is over."
-                : view.resting.length > 0
-                  ? "Every match that is waiting here needs a fighter who is in a match on another ring or resting after a fight. The next one appears here by itself as soon as both of its fighters are free."
-                  : "Every match that is waiting here needs a fighter who is in a match on another ring. The next one appears here by itself as soon as both of its fighters are free."}
-            </p>
-            {view.resting.length > 0 && (
-              <p className="mt-3 text-ring-label text-soft">The organiser can put a match on now from the desk if it should not wait.</p>
-            )}
-          </div>
+          gearListOpen && waitingOnlyForGearChecks ? (
+            // Only the gear check round holds this ring up, and its list is
+            // open: the list is the thing to do, so nothing else is said.
+            gearRound
+          ) : (
+            <>
+              {gearRound}
+              <div className="m-auto flex w-full max-w-3xl flex-col items-center py-8 text-center" data-nothing-can-start>
+                <span className="grid h-16 w-16 place-items-center rounded-full bg-raised text-soft">
+                  <Icon name="wait" className="h-8 w-8" />
+                </span>
+                <h1 className="mt-4 text-ring-title font-bold">Nothing on this ring can start yet</h1>
+                <div className="mt-4 w-full text-left">
+                  <Skipped
+                    skipped={view.skipped}
+                    resting={view.resting}
+                    gearHeld={view.gearHeld ?? []}
+                    offsetMs={ring.offsetMs}
+                    offered={false}
+                    gearRoundShown={gearToCheck}
+                    onOpenGear={() => setGearListChoice(true)}
+                    plain
+                  />
+                </div>
+                {waitingOnlyForGearChecks && (
+                  <p className="text-ring-body text-soft">
+                    Every match waiting here needs a fighter whose gear has not been checked yet. Open the gear check list above: a match
+                    can start as soon as both of its fighters are checked.
+                  </p>
+                )}
+                {view.resting.length > 0 && (
+                  <p className="mt-4 text-ring-label text-soft">The organiser can put a match on now from the desk if it should not wait.</p>
+                )}
+              </div>
+            </>
+          )
         ) : (
           <div className="m-auto flex max-w-xl flex-col items-center py-10 text-center">
             <span className="grid h-16 w-16 place-items-center rounded-full bg-raised text-soft">
@@ -275,20 +310,28 @@ function Skipped({
   gearHeld,
   offsetMs,
   offered,
+  gearRoundShown,
   onOpenGear,
+  plain = false,
 }: {
   skipped: RingView["skipped"];
   resting: RingView["resting"];
   gearHeld: NonNullable<RingView["gearHeld"]>;
   offsetMs: number;
   offered: boolean;
+  // The gear check round is on the screen, open or folded to one line: it
+  // says who is still to check, so the line about it here is left out.
+  gearRoundShown: boolean;
   onOpenGear: () => void;
+  // Inside "Nothing on this ring can start yet": the lines alone, with no
+  // warning box round them.
+  plain?: boolean;
 }) {
-  if (skipped.length === 0 && resting.length === 0 && gearHeld.length === 0) return null;
-  const toCheck = gearHeld.filter((item) => item.hold.waiting === "check");
+  const toCheck = gearRoundShown ? [] : gearHeld.filter((item) => item.hold.waiting === "check");
   const atTable = gearHeld.filter((item) => item.hold.waiting !== "check");
+  if (skipped.length === 0 && resting.length === 0 && atTable.length === 0 && toCheck.length === 0) return null;
   return (
-    <div className="notice notice-warn flex flex-col gap-1" role="status">
+    <div className={plain ? "flex flex-col gap-2" : "notice notice-warn flex flex-col gap-1"} role="status">
       {skipped.map(({ match, busy }) => (
         <p key={match.id} className="text-ring-body">
           <span className="font-bold">{waitingForText(busy)}.</span> {match.red.name} against {match.blue.name} keeps its place and
@@ -315,13 +358,13 @@ function Skipped({
               ? `${toCheck[0].match.red.name} against ${toCheck[0].match.blue.name} keeps its place and can start once both fighters are checked.`
               : `${toCheck.length} matches keep their places and can start once both of their fighters are checked.`}
           </p>
-          <button type="button" className="btn btn-small" onClick={onOpenGear}>
+          <button type="button" className="btn btn-small text-ring-label" onClick={onOpenGear}>
             <Icon name="gear" className="h-5 w-5" />
             Open the gear check list
           </button>
         </div>
       )}
-      {offered && <p className="mt-1 text-base text-soft">Meanwhile, the next match that can start now is below.</p>}
+      {offered && <p className="mt-1 text-ring-label text-soft">Meanwhile, the next match that can start now is below.</p>}
     </div>
   );
 }
@@ -354,14 +397,14 @@ function Shell({
           <OpenRingMark className="h-9 w-9" />
           <p className="digits text-ring-title font-bold">Ring {ringNumber}</p>
         </div>
-        {title && <p className="min-w-0 flex-1 truncate text-ring-label text-soft">{title}</p>}
+        {title && <p className="min-w-0 flex-1 truncate text-ring-label text-soft" title={title}>{title}</p>}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <LinkPill link={link} slow={slow} pendingCount={pendingCount} />
-          <button type="button" className="btn btn-small" onClick={openBoard} title="Opens this ring's scoreboard in a new window, ready to drag onto the TV">
+          <button type="button" className="btn btn-small text-ring-label" onClick={openBoard} title="Opens this ring's scoreboard in a new window, ready to drag onto the TV">
             <Icon name="screen" className="h-5 w-5" />
             Open the scoreboard
           </button>
-          <Link href="/start?change=1" className="btn btn-small">
+          <Link href="/start?change=1" className="btn btn-small text-ring-label">
             <Icon name="rings" className="h-5 w-5" />
             Change ring
           </Link>
@@ -377,7 +420,7 @@ function Shell({
 function LinkPill({ link, slow, pendingCount }: { link: LinkState; slow: boolean; pendingCount: number }) {
   const waiting = pendingCount === 1 ? "1 entry" : `${pendingCount} entries`;
   const chip = (look: string, icon: IconName, iconColour: string, text: string) => (
-    <p className={`flex min-h-12 items-center gap-2 rounded-full border-2 px-4 text-base font-semibold ${look}`} role="status" data-link={link}>
+    <p className={`flex min-h-12 items-center gap-2 rounded-full border-2 px-4 text-ring-label font-semibold ${look}`} role="status" data-link={link}>
       <Icon name={icon} className={`h-5 w-5 ${iconColour}`} />
       {text}
     </p>
@@ -433,6 +476,7 @@ function MatchPanel({
   callUp,
   gearChecksHere,
   onOpenGear,
+  afterScores,
 }: {
   current: CurrentMatch;
   ringNumber: number;
@@ -445,6 +489,8 @@ function MatchPanel({
   callUp: string[];
   gearChecksHere?: ReadonlyMap<string, boolean>;
   onOpenGear: () => void;
+  // Shown just under the scores: the gear check round, folded or open.
+  afterScores?: React.ReactNode;
 }) {
   const { match, rules, state, entries } = current;
   // A picture saved on this device by an older version may lack this.
@@ -552,7 +598,13 @@ function MatchPanel({
             </p>
             <p
               className={`mt-1 text-ring-label ${
-                state.onHold ? "font-bold text-info" : state.phase === "suddenDeath" ? "font-bold uppercase text-accent" : state.timeUp ? "font-bold text-accent" : "text-soft"
+                state.onHold
+                  ? `font-bold ${STATE_TONE_CLASSES[MATCH_STATE_TONE.medicalHold].text}`
+                  : state.phase === "suddenDeath"
+                    ? `font-bold ${STATE_TONE_CLASSES[MATCH_STATE_TONE.suddenDeath].text}`
+                    : state.timeUp
+                      ? `font-bold ${STATE_TONE_CLASSES[MATCH_STATE_TONE.timeUp].text}`
+                      : "text-soft"
               }`}
             >
               {state.onHold
@@ -561,7 +613,7 @@ function MatchPanel({
                   ? "Overtime"
                   : state.phase === "suddenDeath" || state.suddenDeath
                     ? state.suddenDeath && limitMs === null
-                      ? "Sudden death, time so far"
+                      ? "Sudden death: time so far"
                       : "Sudden death"
                     : state.timeUp
                       ? "Time is up"
@@ -586,7 +638,7 @@ function MatchPanel({
               Start clock
             </button>
           )}
-          <button type="button" className="btn btn-small w-44 text-base md:w-full" disabled={state.onHold || gearBlocks} onClick={() => setFlow({ step: "clock" })}>
+          <button type="button" className="btn btn-small text-ring-label w-44 md:w-full" disabled={state.onHold || gearBlocks} onClick={() => setFlow({ step: "clock" })}>
             <Icon name="timer" className="h-5 w-5" />
             Adjust clock
           </button>
@@ -601,6 +653,10 @@ function MatchPanel({
           onNotHere={canMarkNotHere ? () => notHere("blue") : undefined}
         />
       </section>
+
+      {/* With a fighter being called, the call comes first and the gear
+          check round goes to the bottom. */}
+      {!call && afterScores}
 
       {/* What to enter next */}
       <section className="flex flex-1 flex-col gap-4">
@@ -639,7 +695,7 @@ function MatchPanel({
             </p>
             <button
               type="button"
-              className="btn btn-primary mt-6 min-h-20 w-full text-ring-action sm:w-auto sm:px-12"
+              className="btn btn-danger mt-6 min-h-20 w-full text-ring-action sm:w-auto sm:px-12"
               disabled={!callRunOut}
               onClick={() => setFlow({ step: "forfeit", side: call.side })}
             >
@@ -680,7 +736,7 @@ function MatchPanel({
                 ? gearWaitText({ name: names[gearWaitingFor], waiting: "table" })
                 : gearWaitText({ name: names[gearWaitingFor], waiting: "check" })}
             </p>
-            <button type="button" className="btn btn-small" onClick={onOpenGear}>
+            <button type="button" className="btn btn-small text-ring-label" onClick={onOpenGear}>
               <Icon name="gear" className="h-5 w-5" />
               Open the gear check list
             </button>
@@ -696,7 +752,7 @@ function MatchPanel({
                     <Icon name="suddenDeath" className="h-6 w-6 text-accent" />
                     {fromTheStart ? "This tie-break is a sudden death match" : "Level at time. Go to sudden death"}
                   </p>
-                  <p className="text-base text-soft">
+                  <p className="text-ring-label text-soft">
                     The first clean exchange wins: a hit with no afterblow. Doubles and afterblows score nothing and the match goes on.
                     {fromTheStart ? " Starting sudden death also starts the clock." : " Start the clock when the referee says fight."}
                   </p>
@@ -760,7 +816,7 @@ function MatchPanel({
                 onClick={() => start({ step: "hit", side: "red", modifiers: [] })}
               >
                 {corners.red} scored
-                <span className="max-w-full truncate text-ring-label font-normal">{match.red.name}</span>
+                <span className="max-w-full truncate text-ring-label font-normal" title={match.red.name}>{match.red.name}</span>
               </button>
               <button
                 type="button"
@@ -768,7 +824,7 @@ function MatchPanel({
                 onClick={() => start({ step: "hit", side: "blue", modifiers: [] })}
               >
                 {corners.blue} scored
-                <span className="max-w-full truncate text-ring-label font-normal">{match.blue.name}</span>
+                <span className="max-w-full truncate text-ring-label font-normal" title={match.blue.name}>{match.blue.name}</span>
               </button>
             </div>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -849,7 +905,7 @@ function MatchPanel({
                 ))}
               </div>
             </div>
-            {rules.notes && <p className="text-base text-soft">Notes: {rules.notes}</p>}
+            {rules.notes && <p className="text-ring-label text-soft">Notes: {rules.notes}</p>}
           </>
         )}
 
@@ -1188,7 +1244,7 @@ function MatchPanel({
             <p className="digits mt-2 text-ring-body">
               {corners.red} {state.score.red}, {corners.blue} {state.score.blue}
             </p>
-            <label className="label mt-4" htmlFor="endNote">
+            <label className="label mt-4 text-ring-label" htmlFor="endNote">
               Private note for the organiser (optional)
             </label>
             <textarea
@@ -1219,6 +1275,8 @@ function MatchPanel({
           </Step>
         )}
       </section>
+
+      {call && afterScores}
     </div>
   );
 }
@@ -1255,7 +1313,7 @@ function FighterCard({
       <div className={`flex min-h-8 flex-wrap items-center justify-between gap-2 ${mirror ? "flex-row-reverse" : ""}`}>
         <p className="text-ring-label font-bold uppercase tracking-label">{corner}</p>
         {penalties.calls > 0 && (
-          <p className="flex items-center gap-1.5 rounded-full bg-ink/85 px-3 py-0.5 text-base font-semibold text-white" data-penalties>
+          <p className="flex items-center gap-1.5 rounded-full bg-ink/85 px-3 py-0.5 text-ring-label font-semibold text-white" data-penalties>
             <Icon name="penalty" className="h-4 w-4 text-danger" />
             Penalties: <span className="digits">{penalties.calls}</span>
             <span className="text-soft">(last: {penalties.lastLabel ?? ""})</span>
@@ -1264,10 +1322,10 @@ function FighterCard({
       </div>
       <div className={`flex flex-1 items-end justify-between gap-3 ${mirror ? "flex-row-reverse text-right" : ""}`}>
         <div className={`flex min-w-0 flex-col ${mirror ? "items-end" : "items-start"}`}>
-          <p className="max-w-full truncate text-xl font-bold md:text-ring-name">{name}</p>
-          <p className="max-w-full truncate text-base md:text-ring-label">{club || " "}</p>
+          <p className="max-w-full truncate text-xl font-bold md:text-ring-name" title={name}>{name}</p>
+          <p className="max-w-full truncate text-ring-label" title={club || undefined}>{club || " "}</p>
           {onNotHere && (
-            <button type="button" className="btn btn-small mt-2 border-ink bg-ink/85 text-white hover:border-white" onClick={onNotHere}>
+            <button type="button" className="btn btn-small text-ring-label mt-2 border-ink bg-ink/85 text-white hover:border-white" onClick={onNotHere}>
               <Icon name="notHere" className="h-5 w-5 text-danger" />
               Not here
             </button>

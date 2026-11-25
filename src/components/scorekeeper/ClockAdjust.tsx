@@ -68,7 +68,7 @@ export function ClockAdjust({
 
       <div className="mt-3 flex flex-wrap items-end gap-4">
         <div>
-          <label className="label" htmlFor="clockMinutes">
+          <label className="label text-ring-label" htmlFor="clockMinutes">
             Minutes
           </label>
           <input
@@ -83,7 +83,7 @@ export function ClockAdjust({
           />
         </div>
         <div>
-          <label className="label" htmlFor="clockSeconds">
+          <label className="label text-ring-label" htmlFor="clockSeconds">
             Seconds
           </label>
           <input
@@ -115,12 +115,12 @@ export function ClockAdjust({
 
       <div className="mt-3 flex flex-wrap items-end gap-4">
         <div className="min-w-64 flex-1">
-          <label className="label" htmlFor="clockReason">
+          <label className="label text-ring-label" htmlFor="clockReason">
             Reason (optional)
           </label>
           <input
             id="clockReason"
-            className="field"
+            className="field min-h-14 text-ring-label"
             value={reason}
             maxLength={200}
             onChange={(event) => setReason(event.target.value)}

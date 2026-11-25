@@ -45,7 +45,7 @@ export function GearRoundBar({ round, onOpen }: { round: readonly GearRoundView[
         Gear check: {checked} of {total} checked. {toCheck === 1 ? "1 fighter still to check." : `${toCheck} fighters still to check.`}
         </span>
       </p>
-      <button type="button" className="btn btn-small" onClick={onOpen}>
+      <button type="button" className="btn btn-small text-ring-label" onClick={onOpen}>
         Open the gear check list
       </button>
     </section>
@@ -56,10 +56,14 @@ export function GearRoundPanel({
   round,
   record,
   onHide,
+  capped = false,
 }: {
   round: readonly GearRoundView[];
   record: (matchId: string, entry: NewEntry) => boolean;
   onHide: () => void;
+  // Under a match: the list scrolls inside a capped height, so the match
+  // and anything after it stay on the first screen.
+  capped?: boolean;
 }) {
   const { checked, total } = gearRoundCounts(round);
   return (
@@ -75,16 +79,18 @@ export function GearRoundPanel({
             left for later.
           </p>
         </div>
-        <button type="button" className="btn btn-small" onClick={onHide}>
+        <button type="button" className="btn btn-small text-ring-label" onClick={onHide}>
           Hide the list
         </button>
       </div>
       <p className="digits mt-3 text-ring-body font-bold" data-gear-round-progress>
         {checked} of {total} checked
       </p>
-      {round.map((division) => (
-        <Division key={division.divisionId} division={division} record={record} showName={round.length > 1} />
-      ))}
+      <div className={capped ? "max-h-[40vh] overflow-y-auto overscroll-contain pr-1" : ""} data-gear-round-list>
+        {round.map((division) => (
+          <Division key={division.divisionId} division={division} record={record} showName={round.length > 1} />
+        ))}
+      </div>
     </section>
   );
 }
@@ -100,8 +106,8 @@ function Division({ division, record, showName }: { division: GearRoundView; rec
       )}
       {!sticker && division.checklist.length > 0 && (
         <details className="mt-2 rounded-xl border border-line p-3">
-          <summary className="min-h-12 cursor-pointer py-2 text-ring-label font-semibold">The checklist for each fighter</summary>
-          <ul className="list-disc pl-6 text-base">
+          <summary className="min-h-14 cursor-pointer py-3 text-ring-label font-semibold">The checklist for each fighter</summary>
+          <ul className="list-disc pl-6 text-ring-label">
             {division.checklist.map((line) => (
               <li key={line}>{line}</li>
             ))}
@@ -139,8 +145,8 @@ function PersonRow({ person, division, record }: { person: Person; division: Gea
     <li className={`rounded-xl border p-3 ${state === "done" ? "border-good" : state === "held" ? "border-warn" : "border-line"}`} data-gear-person={person.personId} data-gear-state={state}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="min-w-0">
-          <span className="block truncate text-ring-body font-bold">{person.name}</span>
-          {person.club && <span className="block truncate text-sm text-soft">{person.club}</span>}
+          <span className="block break-words text-ring-body font-bold">{person.name}</span>
+          {person.club && <span className="block break-words text-ring-label text-soft">{person.club}</span>}
         </p>
         <p className={`flex items-center gap-1.5 font-semibold ${state === "done" ? "text-good" : state === "held" ? "text-warn" : "text-soft"}`}>
           <Icon name={state === "done" ? "done" : state === "held" ? "alert" : "wait"} className="h-5 w-5" />
@@ -149,10 +155,10 @@ function PersonRow({ person, division, record }: { person: Person; division: Gea
       </div>
       {failing ? (
         <div className="mt-3 flex flex-col gap-2">
-          <p className="text-base">Send {person.name} to the gear table? Their matches wait and the desk is told.</p>
+          <p className="text-ring-label">Send {person.name} to the gear table? Their matches wait and the desk is told.</p>
           {!sticker && division.checklist.length > 0 && (
             <>
-              <p className="text-sm text-soft">Tap what failed (optional).</p>
+              <p className="text-ring-label text-soft">Tap what failed (optional).</p>
               <div className="flex flex-wrap gap-2">
                 {division.checklist.map((line) => {
                   const on = items.includes(line);
@@ -161,7 +167,7 @@ function PersonRow({ person, division, record }: { person: Person; division: Gea
                       key={line}
                       type="button"
                       aria-pressed={on}
-                      className={`btn btn-small ${on ? "btn-primary" : ""}`}
+                      className={`btn btn-small text-ring-label ${on ? "btn-primary" : ""}`}
                       onClick={() => setItems(on ? items.filter((item) => item !== line) : [...items, line])}
                     >
                       {line}
@@ -197,11 +203,11 @@ function PersonRow({ person, division, record }: { person: Person; division: Gea
           </button>
         </div>
       ) : state === "done" ? (
-        <button type="button" className="btn btn-small mt-2" onClick={() => setChanging(true)}>
+        <button type="button" className="btn btn-small text-ring-label mt-2" onClick={() => setChanging(true)}>
           Change
         </button>
       ) : (
-        <p className="mt-2 text-sm text-soft">Their matches wait until the gear table passes their gear. Then check them here again.</p>
+        <p className="mt-2 text-ring-label text-soft">Their matches wait until the gear table passes their gear. Then check them here again.</p>
       )}
     </li>
   );
