@@ -16,6 +16,7 @@ import { formatClock } from "@/lib/scoring/describe";
 import { FullScreenButton } from "../FullScreenButton";
 import { LogoOrMark, OpenRingMark } from "../OpenRingMark";
 import { Icon, type IconName } from "../ui/icons";
+import { MATCH_STATE_TONE, STATE_TONE_CLASSES, matchStateOf } from "@/lib/match-state-tone";
 
 // How long the last action stays in the bar before it fades.
 export const LAST_ACTION_MS = 6_000;
@@ -37,8 +38,8 @@ export function BoardScreen({
       <Frame>
         <div className="m-auto flex flex-col items-center text-center">
           <OpenRingMark className="h-[min(8vw,14vh)] w-[min(8vw,14vh)]" />
-          <p className="digits mt-[3vh] text-[min(20vw,36vh)] font-black leading-none">Ring {board.ringNumber}</p>
-          <p className="mt-[2vh] text-tv-body text-soft">This screen is the scoreboard for ring {board.ringNumber}</p>
+          <p className="digits mt-[3vh] pb-[0.08em] text-[min(18vw,32vh)] font-black leading-[1.15]">Ring {board.ringNumber}</p>
+          <p className="mt-[3vh] text-tv-body text-soft">This screen is the scoreboard for ring {board.ringNumber}</p>
         </div>
       </Frame>
     );
@@ -163,8 +164,17 @@ function TopBand({ board, match, middle }: { board: BoardState; match?: BoardMat
       <div className="flex min-w-0 items-center gap-[1vw]">
         <LogoOrMark src={logo} className="h-[min(4.2vw,7.5vh)] max-w-[12vw] rounded-[0.5vw]" />
         <div className="min-w-0">
-          <p className="truncate text-tv-body font-bold">{division ? division.division : board.tournamentName}</p>
-          <p className="truncate text-tv-caption text-soft">{division ? (division.stage ?? board.tournamentName) : "Scoreboard"}</p>
+          <p className="truncate text-tv-body font-bold" title={division ? division.division : board.tournamentName}>
+            {division ? division.division : board.tournamentName}
+          </p>
+          {/* The stage, when the match has one. A match added by hand has
+              none, and the line is left out rather than filled with the
+              event's name, so the line always means the same thing. */}
+          {(division ? division.stage : "Scoreboard") && (
+            <p className="truncate text-tv-caption text-soft" title={(division ? division.stage : "Scoreboard") ?? undefined}>
+              {division ? division.stage : "Scoreboard"}
+            </p>
+          )}
         </div>
       </div>
       <div className="flex justify-center">{middle}</div>
@@ -197,20 +207,19 @@ function GetReady({ board, match, serverNow, marks }: { board: BoardState; match
         board={board}
         match={match}
         middle={
-          <p className="flex items-center gap-[0.8vw] rounded-full bg-accent px-[1.6vw] py-[0.6vh] text-tv-body font-bold text-on-accent">
+          <p
+            className={`flex items-center gap-[0.8vw] rounded-full px-[1.6vw] py-[0.6vh] text-tv-body font-bold ${
+              STATE_TONE_CLASSES[match.gearCheck ? MATCH_STATE_TONE.gearCheck : "accent"].band
+            }`}
+          >
             <Icon name={match.gearCheck ? "gear" : "timer"} className="h-[1em] w-[1em]" />
             {match.gearCheck ? "Up next: gear check" : "Get ready"}
           </p>
         }
       />
-      {board.lastResult && (
-        <div className="text-center">
-          <ResultLine last={board.lastResult} />
-        </div>
-      )}
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-[1.4vw]" style={lookStyle(match.look)}>
+      <div className="grid min-h-0 flex-[3] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-[1.4vw]" style={lookStyle(match.look)}>
         <NextFighter side="red" corner={match.look.red.name} fighter={match.red} />
-        <p className="self-center text-tv-body font-bold text-faint">against</p>
+        <p className="self-center text-tv-body font-bold text-soft">against</p>
         <NextFighter side="blue" corner={match.look.blue.name} fighter={match.blue} />
       </div>
       {call && (
@@ -227,12 +236,32 @@ function GetReady({ board, match, serverNow, marks }: { board: BoardState; match
         </div>
       )}
       {!call && board.waitingFor && <p className="text-center text-tv-body text-soft">An earlier match is on hold. {board.waitingFor}.</p>}
-      {board.onDeck && (
-        <p className="truncate text-center text-tv-caption text-soft">
-          On deck: <span className="text-white">{pairText(board.onDeck, match.division)}</span>
-        </p>
+      {/* What else is worth knowing while the fighters get ready: the last
+          result here and who is on deck, large enough to read across the
+          hall, in the room the corner blocks no longer need. */}
+      {(board.lastResult || board.onDeck) && (
+        <div className={`grid min-h-0 flex-1 gap-[1.4vw] ${board.lastResult && board.onDeck ? "grid-cols-2" : "grid-cols-1"}`} data-get-ready-info>
+          {board.lastResult && (
+            <InfoPanel label="Last match">
+              {board.lastResult.text},{" "}
+              <span className="digits">
+                {board.lastResult.score.red} to {board.lastResult.score.blue}
+              </span>
+            </InfoPanel>
+          )}
+          {board.onDeck && <InfoPanel label="On deck">{pairText(board.onDeck, match.division)}</InfoPanel>}
+        </div>
       )}
     </Frame>
+  );
+}
+
+function InfoPanel({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section className="flex min-h-0 min-w-0 flex-col justify-center gap-[0.6vh] rounded-tv border border-line bg-panel px-[2vw] py-[1.2vh]">
+      <p className="text-tv-caption font-semibold text-soft">{label}</p>
+      <p className="break-words text-tv-body font-semibold">{children}</p>
+    </section>
   );
 }
 
@@ -269,6 +298,9 @@ function LiveMatch({
   const shown = match.timeLimitMs === null ? Math.max(0, reading - (match.suddenDeathFromMs ?? 0)) : match.timeLimitMs - reading;
   const timeUp = match.timeLimitMs !== null && reading >= match.timeLimitMs;
   const suddenDeath = match.phase === "suddenDeath" && !match.finishText && !match.onHold;
+  // The state the clock's words are coloured by. A result waiting to be
+  // confirmed is shown in the bar below, not by the clock.
+  const stateKey = matchStateOf({ onHold: match.onHold, phase: match.phase, timeUp });
 
   const [clockIcon, clockLabel]: [IconName, string] = match.onHold
     ? ["medical", "Medical hold"]
@@ -284,9 +316,11 @@ function LiveMatch({
 
   const clock = (
     <div className="flex flex-col items-center" data-board-clock>
-      <p className={`digits text-tv-clock font-black ${match.onHold ? "text-info" : timeUp ? "text-accent" : ""}`}>{formatClock(shown)}</p>
+      <p className={`digits text-tv-clock font-black ${stateKey === "medicalHold" || stateKey === "timeUp" ? STATE_TONE_CLASSES[MATCH_STATE_TONE[stateKey]].text : ""}`}>
+        {formatClock(shown)}
+      </p>
       <div className="mt-[0.4vh] flex items-center gap-[0.8vw]">
-        <p className={`flex items-center gap-[0.5vw] text-tv-caption font-semibold ${match.onHold ? "text-info" : timeUp || match.phase !== "regular" ? "text-accent" : "text-soft"}`}>
+        <p className={`flex items-center gap-[0.5vw] text-tv-caption font-semibold ${stateKey ? STATE_TONE_CLASSES[MATCH_STATE_TONE[stateKey]].text : "text-soft"}`}>
           <Icon name={clockIcon} className="h-[0.9em] w-[0.9em]" />
           {clockLabel}
         </p>
@@ -302,9 +336,12 @@ function LiveMatch({
     <Frame marks={marks}>
       <TopBand board={board} match={match} middle={clock} />
       {suddenDeath && (
-        <p className="flex items-center justify-center gap-[1.2vw] rounded-tv bg-accent px-[2vw] py-[0.8vh] text-on-accent" data-sudden-death>
+        <p
+          className={`flex items-center justify-center gap-[1.2vw] rounded-tv px-[2vw] py-[0.8vh] ${STATE_TONE_CLASSES[MATCH_STATE_TONE.suddenDeath].band}`}
+          data-sudden-death
+        >
           <Icon name="suddenDeath" className="h-[min(3vw,5.4vh)] w-[min(3vw,5.4vh)]" />
-          <span className="text-tv-name font-black uppercase tracking-label">Sudden death</span>
+          <span className="text-tv-name font-black">Sudden death</span>
           <span className="text-tv-body font-bold">The first clean hit wins</span>
         </p>
       )}
@@ -371,7 +408,7 @@ function ScorePanel({
 
 // The slim bar under the panels. A medical hold, a result waiting to be
 // confirmed and a clock adjustment stay while they last. The last action
-// shows for a few seconds, then fades, leaving the space so nothing jumps.
+// shows brightly for a few seconds, then stays in grey until the next one.
 function ActionBar({ match, serverNow, actionAgeMs }: { match: BoardMatch; serverNow: number; actionAgeMs: number }) {
   const clockNotice = match.clockNotice && serverNow < match.clockNotice.until ? match.clockNotice.text : null;
   const action = match.lastAction?.text ?? match.lastExchange;
@@ -379,13 +416,15 @@ function ActionBar({ match, serverNow, actionAgeMs }: { match: BoardMatch; serve
   let icon: IconName | null = null;
   let label: string | null = null;
   let text: string | null = null;
-  let fading = false;
+  // After a few seconds the last action stays, in quieter words, so the bar
+  // never stands empty between exchanges and the layout never jumps.
+  let quiet = false;
   if (match.onHold) {
-    look = "border-info bg-info text-on-accent";
+    look = `${STATE_TONE_CLASSES[MATCH_STATE_TONE.medicalHold].border} ${STATE_TONE_CLASSES[MATCH_STATE_TONE.medicalHold].band}`;
     icon = "medical";
     text = "Medical hold: the match is paused";
   } else if (match.finishText) {
-    look = "border-accent bg-accent text-on-accent";
+    look = `${STATE_TONE_CLASSES[MATCH_STATE_TONE.toConfirm].border} ${STATE_TONE_CLASSES[MATCH_STATE_TONE.toConfirm].band}`;
     icon = "done";
     label = "Result to be confirmed";
     text = match.finishText;
@@ -394,13 +433,18 @@ function ActionBar({ match, serverNow, actionAgeMs }: { match: BoardMatch; serve
     text = clockNotice;
   } else if (action) {
     text = action;
-    fading = actionAgeMs >= LAST_ACTION_MS;
+    quiet = actionAgeMs >= LAST_ACTION_MS;
+    if (quiet) {
+      look = "border-line bg-panel text-soft";
+      label = "Last action";
+    }
   }
   return (
     <div
-      className={`flex min-h-[min(4.6vw,8.2vh)] items-center justify-center gap-[1vw] rounded-tv border-2 px-[2vw] py-[0.8vh] text-center ${look} ${text && !fading ? "" : "fade-away"}`}
+      className={`flex min-h-[min(4.6vw,8.2vh)] items-center justify-center gap-[1vw] rounded-tv border-2 px-[2vw] py-[0.8vh] text-center transition-colors duration-[1200ms] ${look}`}
       role="status"
       data-action-bar
+      {...(quiet ? { "data-action-quiet": true } : {})}
     >
       {icon && <Icon name={icon} className="h-[min(2.4vw,4.2vh)] w-[min(2.4vw,4.2vh)]" />}
       {label && <span className="text-tv-body font-bold">{label}:</span>}

@@ -106,17 +106,34 @@ describe("the scoreboard's corner panels", () => {
 });
 
 describe("the scoreboard's last action bar", () => {
-  it("names the fighter and fades after a few seconds", () => {
+  it("names the fighter, then keeps the action in quieter words so the bar is never empty", () => {
     const fresh = draw(board(match(GOLD_AND_BLACK)), 0);
     expect(fresh).toContain("Freya Lindqvist: high, 3 points");
-    expect(fresh).not.toMatch(/fade-away[^>]*data-action-bar/);
+    expect(fresh).not.toContain("data-action-quiet");
     const old = draw(board(match(GOLD_AND_BLACK)), LAST_ACTION_MS + 1);
-    expect(old).toMatch(/fade-away[^>]*data-action-bar/);
+    expect(old).toContain("data-action-quiet");
+    expect(old).toContain("Last action");
+    expect(old).toContain("Freya Lindqvist: high, 3 points");
   });
 
-  it("keeps a medical hold showing however old it is", () => {
+  it("keeps a medical hold showing however old it is, in the info colour", () => {
     const html = draw(board(match(GOLD_AND_BLACK, { onHold: true })), LAST_ACTION_MS * 10);
     expect(html).toContain("Medical hold: the match is paused");
-    expect(html).not.toMatch(/fade-away[^>]*data-action-bar/);
+    expect(html).not.toContain("data-action-quiet");
+    expect(html).toMatch(/border-info bg-info[^"]*"[^>]*data-action-bar/);
+  });
+});
+
+describe("the scoreboard's words", () => {
+  it("writes sudden death in sentence case", () => {
+    const html = draw(board(match(GOLD_AND_BLACK, { phase: "suddenDeath" })), 0);
+    expect(html).toContain("data-sudden-death");
+    expect(html).toMatch(/<span class="text-tv-name font-black">Sudden death<\/span>/);
+  });
+
+  it("shows the stage under the division, and no event name in its place when there is no stage", () => {
+    expect(draw(board(match(GOLD_AND_BLACK)), 0)).toContain("Pool B");
+    const handMade = draw(board(match(GOLD_AND_BLACK, { stage: null })), 0);
+    expect(handMade).not.toContain("Spring Open");
   });
 });

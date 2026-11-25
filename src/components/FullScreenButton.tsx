@@ -4,13 +4,14 @@
 // shown while the page is not already full screen, and the Esc key leaves
 // full screen again. Nothing else on a scoreboard or overview needs a click.
 //
-// With "fadeAfterMs", the button also goes away by itself when the mouse has
-// been still for that long, and comes back when it moves. That suits a TV
-// that nobody is sitting at.
+// It goes away by itself when the mouse has been still for "fadeAfterMs"
+// (6 seconds unless told otherwise), and comes back when it moves. That
+// suits a TV that nobody is sitting at. It is only on the TV pages, so its
+// words are the TV's caption size.
 import { useEffect, useState } from "react";
 import { Icon } from "./ui/icons";
 
-export function FullScreenButton({ fadeAfterMs }: { fadeAfterMs?: number }) {
+export function FullScreenButton({ fadeAfterMs = 6000 }: { fadeAfterMs?: number }) {
   const [available, setAvailable] = useState(false);
   const [full, setFull] = useState(false);
   const [awake, setAwake] = useState(true);
@@ -46,10 +47,10 @@ export function FullScreenButton({ fadeAfterMs }: { fadeAfterMs?: number }) {
   return (
     <button
       type="button"
-      className="btn btn-small fixed bottom-3 right-3 z-20 opacity-80"
+      className="btn fixed bottom-[1.4vh] right-[1.4vh] z-20 min-h-[min(3.4vw,6vh)] gap-[0.5vw] px-[1vw] py-[0.4vh] text-tv-caption"
       onClick={() => void document.documentElement.requestFullscreen().catch(() => undefined)}
     >
-      <Icon name="fullScreen" className="h-4 w-4" />
+      <Icon name="fullScreen" className="h-[1em] w-[1em]" />
       Full screen
     </button>
   );
