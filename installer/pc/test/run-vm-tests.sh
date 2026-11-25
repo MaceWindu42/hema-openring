@@ -13,7 +13,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 export MSYS_NO_PATHCONV=1
 if pwd -W >/dev/null 2>&1; then repo_for_docker=$(cd "$repo" && pwd -W); else repo_for_docker=$repo; fi
-tests=${*:-stick install copy update nodisk bios secureboot}
+tests=${*:-stick install copy update interrupted nodisk bios secureboot}
 version=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "$repo/package.json" | head -n 1)
 
 # The update test needs an "update": the same app under a new name.

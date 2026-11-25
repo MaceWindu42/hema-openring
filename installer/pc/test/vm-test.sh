@@ -3,15 +3,26 @@
 # openring-qemu-test container (see run-vm-tests.sh).
 #
 #   vm-test.sh stick      run from the stick, with a blank drive beside it:
-#                         OpenRing answers, setup works, the data survives a
-#                         clean restart and a power cut, the drive stays blank
-#   vm-test.sh install    the install choice, with no network: the drive
-#                         then starts OpenRing on its own
+#                         OpenRing answers quickly on the first start (the
+#                         app is already in Docker), setup works, the data
+#                         survives a clean restart and a power cut, the
+#                         drive stays blank
+#   vm-test.sh install    the install choice, with no network, from the
+#                         stick used in "stick" when there is one: the drive
+#                         then starts OpenRing on its own, empty, with no
+#                         app file to load
 #   vm-test.sh copy       the copy choice, using the stick from "stick": the
 #                         drive starts with the stick's event data
 #   vm-test.sh update     using the stick from "stick": sign in over SSH with
-#                         the first-time password (and change it), then
-#                         openring-update from a second USB stick and back
+#                         the first-time password (a wrong one first, then
+#                         changing it), check the first start loaded
+#                         nothing, then openring-update from a second USB
+#                         stick and back, and what the screen says while
+#                         setting up, starting, running and failing, and
+#                         with a damaged app image that keeps stopping
+#   vm-test.sh interrupted  a stick whose Docker lost the app, with the app's
+#                         file to load: the power is pulled twice while it
+#                         loads, and the third start must run OpenRing
 #   vm-test.sh nodisk     the install choice on a PC with no drive: a
 #                         screenshot of the message, for a person to read
 #   vm-test.sh bios       run from the stick on an old BIOS PC
@@ -24,6 +35,9 @@
 # always succeeds, so "check && pass || fail" is safe.
 # shellcheck disable=SC2317,SC2054,SC2015
 set -u
+# "... | expect" counts its failures: the last part of a pipeline runs in
+# this shell, not in a subshell.
+shopt -s lastpipe
 
 version=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' /work/package.json | head -n 1)
 image=/work/installer/out/openring-server-$version.img.xz
@@ -108,13 +122,15 @@ wait_exit() {
   return 1
 }
 
+waited=0
 wait_http() {
-  # wait_http SECONDS: true once OpenRing answers 200
+  # wait_http SECONDS: true once OpenRing answers 200; sets waited
   local limit=$1 start
   start=$(date +%s)
   while [ $(( $(date +%s) - start )) -lt "$limit" ]; do
     if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$port/api/device/me")" = 200 ]; then
-      note "OpenRing answered after $(( $(date +%s) - start )) seconds"
+      waited=$(( $(date +%s) - start ))
+      note "OpenRing answered after $waited seconds"
       return 0
     fi
     sleep 5
@@ -162,7 +178,15 @@ test_stick() {
   blank_drive drive.img
   # shellcheck disable=SC2046
   start_vm stick uefi user $(stick_args) $(drive_args drive.img d0)
+  (sleep 40 && shot stick stick-first-start) &
   if wait_http 1800; then pass "OpenRing answers from the stick, with no menu choice"; else fail "OpenRing did not answer from the stick"; shot stick stick-failed; stop_vm stick; return; fi
+  # The app is already in the stick's Docker, so the first start only grows
+  # the stick and makes the password. This counts from switching on, with
+  # the start menu's 15 seconds.
+  if [ "$accel" = kvm ]; then
+    [ "$waited" -le 150 ] && pass "the first start took $waited seconds (no more than 150)" \
+      || fail "the first start took $waited seconds (more than 150)"
+  fi
   check_setup_page
   ssh_answers && pass "SSH answers, for looking after the server" || fail "SSH does not answer"
   # The relay must answer from outside this container too, which is how
@@ -231,8 +255,21 @@ install_to_drive() {
   start_vm "$name" uefi-keep user $(drive_args "$name.img" d0)
 }
 
+# How many app files there are in /opt/openring/images on a disk image.
+image_files() {
+  debugfs -c -R "ls -l /opt/openring/images" "$1?offset=$(system_offset "$1")" 2>/dev/null | grep -c 'tar' || true
+}
+
 test_install() {
-  fresh_stick
+  # From a stick that has already run OpenRing, when there is one, so the
+  # stick's own container and event must not come along.
+  if [ -s /vm/stick-with-event.img ]; then
+    note "Using the stick from the stick test"
+    cp --sparse=always /vm/stick-with-event.img /vm/stick.img
+  else
+    fresh_stick
+  fi
+  [ "$(image_files /vm/stick.img)" = 0 ] && pass "the stick holds no app file to load" || fail "the stick still holds an app file"
   install_to_drive install home down ret || return
   if wait_http 1800; then pass "the installed server answers by itself after the restart"; else fail "the installed server did not answer"; shot install install-failed; stop_vm install; return; fi
   check_setup_page
@@ -241,6 +278,9 @@ test_install() {
   sleep 20
   shot install install-console
   stop_vm install
+  # So it ran the app from Docker's data folder, copied from the stick.
+  [ "$(image_files /vm/install.img)" = 0 ] && pass "the drive runs OpenRing from Docker's copied data folder, with no app file" \
+    || fail "the drive has an app file in /opt/openring/images"
 }
 
 test_copy() {
@@ -248,7 +288,7 @@ test_copy() {
   cp --sparse=always /vm/stick-with-event.img /vm/stick.img
   install_to_drive copy end ret || return
   if wait_http 1800 && device_info | grep -q 'Stick Test Open'; then
-    pass "the drive starts with the stick's event data"
+    pass "the drive starts OpenRing with the stick's event data"
   else
     fail "the copied drive does not have the stick's event: $(device_info)"
   fi
@@ -264,6 +304,28 @@ ssh_as() {
   python3 /work/installer/pc/test/ssh-drive.py 18422 openring "$command" "$@" "password" "$password"
 }
 
+# What vm-screen-check.sh printed for one state: section NAME < output
+section() {
+  tr -d '\r' | awk -v name="== $1" '$0 == name { on = 1; next } $0 == "== end" { on = 0 } on'
+}
+
+# Runs vm-screen-check.sh from the update stick, as root: screen_check STATE
+screen_check() {
+  ssh_as "$new" "sudo mkdir -p /mnt/openring-test && sudo mount -o ro LABEL=UPDATE /mnt/openring-test && sudo sh /mnt/openring-test/vm-screen-check.sh $1; sudo umount /mnt/openring-test"
+}
+
+# expect TEXT WHAT < screen: pass when the screen has the text
+expect() {
+  if grep -qF -- "$1"; then pass "$2"; else fail "$2: the screen does not say \"$1\""; fi
+}
+
+# expect_address WHEN < screen: the address with numbers and port, and the
+# name, at the top of the screen whatever the state. QEMU's network gives
+# the virtual PC 10.0.2.15.
+expect_address() {
+  expect "Server address: http://10.0.2.15:3400   (also http://openring.local:3400)" "the screen shows the server's address $1"
+}
+
 # The byte where the stick's system partition starts (the third GPT entry).
 system_offset() {
   python3 - "$1" <<'EOF'
@@ -276,30 +338,67 @@ EOF
 
 test_update() {
   [ -s /vm/stick-with-event.img ] || { fail "run the stick test first"; return; }
-  local update first new=vm-test-New-pass-4821 out_log
+  # A password a club might choose.
+  local update first new=Longsword2026 out_log screen
   update=/work/installer/out/cache/openring-server-$version-update-test-amd64.tar.gz
   [ -s "$update" ] || { fail "no update file at $update (run-vm-tests.sh makes it)"; return; }
   cp --sparse=always /vm/stick-with-event.img /vm/stick.img
   # The first-time password, as the server's screen shows it.
-  first=$(debugfs -R "cat /var/lib/openring/admin-password" "/vm/stick.img?offset=$(system_offset /vm/stick.img)" 2>/dev/null | tr -d '\r\n ')
+  first=$(debugfs -c -R "cat /var/lib/openring/admin-password" "/vm/stick.img?offset=$(system_offset /vm/stick.img)" 2>/dev/null | tr -d '\r\n ')
   [ -n "$first" ] || { fail "could not read the first-time password from the stick"; return; }
   # A second USB stick holding the update file.
   rm -rf /vm/update-files /vm/update.img
   mkdir -p /vm/update-files
   cp "$update" /vm/update-files/
+  cp /work/installer/pc/test/vm-screen-check.sh /vm/update-files/
   mke2fs -q -t ext4 -L UPDATE -d /vm/update-files /vm/update.img 1G
   # shellcheck disable=SC2046
   start_vm update uefi user $(stick_args) -drive if=none,id=upd,format=raw,file=/vm/update.img -device usb-storage,bus=xhci.0,drive=upd
   wait_http 900 || { fail "OpenRing did not answer"; stop_vm update; return; }
 
+  # What the screen says about signing in, before the password is changed.
+  screen=$(debugfs -c -R "cat /etc/issue" "/vm/stick.img?offset=$(system_offset /vm/stick.img)" 2>/dev/null | tr '\n' ' ' | tr -s ' ')
+  printf '%s' "$screen" | expect "first asked for the first-time password again, then for a new password twice." "the screen explains the password change"
+  printf '%s' "$screen" | expect "Choose at least 8 characters" "the screen gives the password length"
+
+  # The mistake from the first real test: the new password typed where the
+  # first-time one is asked for again.
+  out_log=$(ssh_as "$first" true "Retype new password" "$new" "New password" "$new" "Current password" "$new")
+  printf '%s' "$out_log" | expect "first type the current one" "the sign-in explains the steps before asking"
+  printf '%s' "$out_log" | tr '\r\n' '  ' | tr -s ' ' | expect "what was typed there was not the current password" "a wrong first-time password at \"Current password\" is explained"
+
   out_log=$(ssh_as "$first" true "Retype new password" "$new" "New password" "$new" "Current password" "$first")
   if printf '%s' "$out_log" | grep -qi "updated successfully"; then
-    pass "the first-time password signs in and must be changed at once"
+    pass "the first-time password signs in and must be changed at once, to $new"
   else
     fail "the first-time password did not work as expected: $out_log"
   fi
   sleep 15
   shot update update-console-password-changed
+
+  # The stick's first start (in the stick test) loaded nothing into Docker.
+  out_log=$(ssh_as "$new" "sudo journalctl -u openring-setup.service -o cat --no-pager")
+  if ! printf '%s' "$out_log" | grep -q "Making room for event data"; then
+    fail "the journal does not reach back to the first start: $out_log"
+  elif printf '%s' "$out_log" | grep -q "Loading"; then
+    fail "the first start loaded the app into Docker: $(printf '%s' "$out_log" | grep Loading)"
+  else
+    pass "the first start loaded nothing into Docker (no \"Loading\" in openring-setup's journal)"
+  fi
+  screen=$(screen_check running)
+  printf '%s' "$screen" | section running | expect "OpenRing is running." "the screen says OpenRing is running"
+  printf '%s' "$screen" | section running | expect_address "while running"
+  screen=$(screen_check storage)
+  if printf '%s' "$screen" | section storage | grep -q '^overlay2 ' && ! printf '%s' "$screen" | section storage | grep -q 'containerd'; then
+    pass "the stick's Docker uses overlay2, as set in /etc/docker/daemon.json"
+  else
+    fail "the stick's Docker does not use the overlay2 storage: $(printf '%s' "$screen" | section storage)"
+  fi
+  if printf '%s' "$screen" | section running | grep -q "First-time password"; then
+    fail "the screen still shows the first-time password"
+  else
+    pass "the screen stopped showing the first-time password"
+  fi
 
   out_log=$(ssh_as "$new" "sudo openring-update")
   printf '%s\n' "$out_log" | tail -n 5
@@ -308,10 +407,146 @@ test_update() {
     && pass "OpenRing now runs the updated image" || fail "OpenRing is not running the updated image"
   device_info | grep -q 'Stick Test Open' && pass "the event is still there after the update" || fail "the event was lost in the update"
 
+  screen=$(screen_check starting)
+  printf '%s' "$screen" | section starting | expect "OpenRing is starting." "the screen says OpenRing is starting while its container starts"
+  printf '%s' "$screen" | section starting | expect_address "while starting"
+  if printf '%s' "$screen" | section starting | grep -q "Restart"; then fail "the screen suggests a restart while starting"; fi
+
+  screen=$(screen_check stopping)
+  printf '%s' "$screen" | section check | expect "refused" "the image check refuses an app image with no node user"
+  printf '%s' "$screen" | section stopping | expect "OpenRing keeps stopping." "the screen says when OpenRing keeps stopping"
+  printf '%s' "$screen" | section stopping | expect "Restart the computer once" "and to restart once"
+  printf '%s' "$screen" | section stopping | expect_address "while it keeps stopping"
+  printf '%s' "$screen" | section logs | expect "this copy of the OpenRing app is damaged" "the app's log says plainly that the image is damaged"
+  wait_http 300 || fail "OpenRing did not come back after the damaged image"
+
+  note "Taking the app image out of Docker, as on a stick whose Docker lost it"
+  screen=$(screen_check setup)
+  printf '%s\n' "$screen" | section setup
+  printf '%s' "$screen" | section setup | expect "Setting up for the first time. This can take up to 20 minutes on a slow USB stick." "the screen says it is setting up, and how long it can take"
+  printf '%s' "$screen" | section setup | expect "Do not switch off." "the screen says not to switch off while setting up"
+  printf '%s' "$screen" | section setup | expect_address "while setting up"
+  printf '%s' "$screen" | section setup | expect "Now: Loading the OpenRing app into Docker" "the screen says what setup is doing"
+  printf '%s' "$screen" | section setup | expect "since the computer started." "the screen says how long it has been"
+  if printf '%s' "$screen" | section setup | grep -q "Restart"; then fail "the screen suggests a restart while setting up"; fi
+  printf '%s' "$screen" | section "setup journal" | expect "Loading the OpenRing app into Docker" "openring-setup loads a missing app image from /opt/openring/images"
+  if wait_http 600 && device_info | grep -q 'Stick Test Open'; then
+    pass "OpenRing answers again after loading the image, with the event"
+  else
+    fail "OpenRing did not come back after loading the image"
+  fi
+
   out_log=$(ssh_as "$new" "sudo openring-update --back")
   printf '%s' "$out_log" | grep -q "Your event data was kept" && pass "openring-update --back went back" || fail "openring-update --back did not finish"
   device_info | grep -q 'Stick Test Open' && pass "the event is still there after going back" || fail "the event was lost going back"
+
+  screen=$(screen_check failed)
+  printf '%s\n' "$screen" | section failed
+  printf '%s' "$screen" | section failed | expect "Something went wrong while starting OpenRing." "the screen says when setup has failed"
+  printf '%s' "$screen" | section failed | expect "Restart the computer once" "the screen then says to restart once"
+  printf '%s' "$screen" | section failed | expect_address "after a failure"
+  printf '%s' "$screen" | section failed | expect "write the USB stick again or try another stick," "and what to do if it happens again"
+  printf '%s' "$screen" | section failed | grep -q "Something went wrong" || printf '%s\n' "$screen" | section "failed details"
+  screen=$(screen_check diskerror)
+  printf '%s' "$screen" | section diskerror | expect "The USB stick has a problem: write it again or use another stick." "the screen reports disk errors on the stick"
+  screen=$(screen_check readonly)
+  printf '%s' "$screen" | section readonly | expect "The USB stick has a problem: write it again or use another stick." "the screen reports a read-only stick, written straight to the screen"
+  sleep 3
+  shot update update-console-read-only
   stop_vm update
+}
+
+test_interrupted() {
+  local base=/work/installer/out/cache/openring-server-$version-amd64.tar.gz
+  local first new=Longsword2026 out_log step n caught files
+  [ -s "$base" ] || { fail "no app file at $base (sh installer/build.sh pc makes it)"; return; }
+  fresh_stick
+  rm -rf /vm/files /vm/files.img
+  mkdir -p /vm/files
+  cp "$base" /work/installer/pc/test/vm-screen-check.sh /vm/files/
+  mke2fs -q -t ext4 -L UPDATE -d /vm/files /vm/files.img 1G
+  files="-drive if=none,id=upd,format=raw,file=/vm/files.img -device usb-storage,bus=xhci.0,drive=upd"
+  # shellcheck disable=SC2046,SC2086
+  start_vm interrupted uefi user $(stick_args) $files
+  wait_http 900 || { fail "OpenRing did not answer"; stop_vm interrupted; return; }
+  note "Switching off cleanly, to read the first-time password"
+  monitor interrupted system_powerdown
+  wait_exit 300 || stop_vm interrupted
+  first=$(debugfs -c -R "cat /var/lib/openring/admin-password" "/vm/stick.img?offset=$(system_offset /vm/stick.img)" 2>/dev/null | tr -d '\r\n ')
+  # shellcheck disable=SC2046,SC2086
+  start_vm interrupted uefi-keep user $(stick_args) $files
+  wait_http 900 || { fail "OpenRing did not answer"; stop_vm interrupted; return; }
+  ssh_as "$first" true "Retype new password" "$new" "New password" "$new" "Current password" "$first" >/dev/null
+  note "Taking the app out of Docker, putting its file in /opt/openring/images, and switching off"
+  ssh_as "$new" "sudo mkdir -p /mnt/openring-test && sudo mount -o ro LABEL=UPDATE /mnt/openring-test && sudo sh /mnt/openring-test/vm-screen-check.sh wipe" >/dev/null
+  wait_exit 300 || { fail "it did not switch itself off"; stop_vm interrupted; }
+
+  for n in 1 2; do
+    # shellcheck disable=SC2046,SC2086
+    start_vm interrupted uefi-keep user $(stick_args) $files
+    caught=""
+    for _ in $(seq 1 300); do
+      if ssh_answers; then
+        step=$(ssh_as "$new" "cat /run/openring/setup-step 2>/dev/null; echo" 2>/dev/null | tr -d '\r')
+        case $step in
+          *Loading*) caught=loading; break ;;
+          *"Checking the OpenRing app"*) caught=checking; break ;;
+        esac
+      fi
+      if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:$port/api/device/me")" = 200 ]; then
+        caught=answered
+        break
+      fi
+      sleep 1
+    done
+    case $caught in
+      loading|checking)
+        sleep $((n * 3))
+        note "Pulling the power while openring-setup is $caught ($n of 2)"
+        stop_vm interrupted
+        [ "$caught" = loading ] && pass "the load into Docker was cut short by a power cut ($n of 2)" \
+          || note "this start was checking an image the last load had finished; cut short anyway" ;;
+      answered)
+        note "OpenRing answered before a load could be cut short ($n of 2)"
+        stop_vm interrupted ;;
+      *)
+        fail "openring-setup was never seen loading ($n of 2)"
+        shot interrupted interrupted-not-loading
+        stop_vm interrupted
+        return ;;
+    esac
+  done
+
+  # shellcheck disable=SC2046,SC2086
+  start_vm interrupted uefi-keep user $(stick_args) $files
+  if wait_http 1800; then
+    pass "OpenRing runs after the power was pulled twice during its load"
+  else
+    fail "OpenRing did not answer after the power cuts"
+    shot interrupted interrupted-failed
+  fi
+  out_log=$(ssh_as "$new" "sudo journalctl -u openring-docker-repair.service -u openring-setup.service -b -o cat --no-pager | tail -n 12; sudo docker exec openring id node")
+  printf '%s\n' "$out_log" | grep -v -i password | tail -n 13
+  printf '%s' "$out_log" | grep -q "uid=" && pass "the app in Docker is complete (it has its node user)" \
+    || fail "the app in Docker is not complete"
+  sleep 10
+  shot interrupted interrupted-console
+
+  # The other thing a power cut did in testing: a damaged Docker record
+  # that stops dockerd every time. Docker must repair itself.
+  note "Damaging Docker's build cache records"
+  ssh_as "$new" "sudo mkdir -p /mnt/openring-test && sudo mount -o ro LABEL=UPDATE /mnt/openring-test && sudo sh /mnt/openring-test/vm-screen-check.sh breakdocker" >/dev/null
+  sleep 5
+  if wait_http 600; then
+    pass "OpenRing answers again after Docker's records were damaged"
+  else
+    fail "OpenRing did not come back after Docker's records were damaged"
+    shot interrupted interrupted-docker-broken
+  fi
+  out_log=$(ssh_as "$new" "sudo journalctl -u openring-docker-repair.service -b -o cat --no-pager")
+  printf '%s' "$out_log" | grep -q "Docker started again" && pass "openring-docker-repair cleared the damaged records and started Docker" \
+    || fail "openring-docker-repair did not run: $out_log"
+  stop_vm interrupted
 }
 
 test_nodisk() {
