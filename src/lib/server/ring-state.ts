@@ -520,6 +520,9 @@ export function boardMatch(row: QueuedRow, now: number, tournament: Tournament):
     suddenDeathFromMs,
     clockNotice,
     lastExchange: state.last ? describeScored(rules, state.last, corners) : null,
+    // The same, with the fighters' names in place of the corners', for the
+    // scoreboard's last action bar. The id tells the board when it is new.
+    lastAction: state.last ? { id: state.last.entry.id, text: describeScored(rules, state.last, names) } : null,
     finishText: state.finish ? describeFinish(rules, state.finish, names, corners) : null,
     phase: state.phase,
     onHold: state.onHold,

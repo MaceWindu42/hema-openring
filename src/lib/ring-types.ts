@@ -135,6 +135,10 @@ export interface BoardMatch {
   // limit, the clock then shows the time spent in sudden death.
   suddenDeathFromMs: number | null;
   lastExchange: string | null;
+  // The last exchange with the fighters' names, "Freya Lindqvist: high, 3
+  // points", and the id of its entry, so the scoreboard can show it for a
+  // few seconds when it is new. Missing from an older server's answer.
+  lastAction?: { id: string; text: string } | null;
   // A short line to show for a few seconds after the clock was adjusted,
   // such as "Clock set to 1:12", with the server time it should go away.
   clockNotice: { text: string; until: number } | null;

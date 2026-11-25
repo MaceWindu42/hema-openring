@@ -1,0 +1,460 @@
+// What a ring's scoreboard draws, from the board state and the time. No
+// fetching and no timers here: Board.tsx does that. Kept apart so a test
+// can draw every state.
+//
+// Broadcast style for a TV across a hall: a band along the top with the
+// logo, the division, the stage, the clock and the ring; two large panels
+// in the corners' colours with the names and scores; a slim bar under them
+// with the last action in plain words. Sizes are the TV steps in
+// docs/DESIGN.md (text-tv-*), so 1920 by 1080 and 1280 by 720 match.
+import type { ReactNode } from "react";
+import type { LinkStatus } from "@/lib/client/link-health";
+import { lookOr, lookStyle, type Look } from "@/lib/look";
+import { NO_MORE_MATCHES, pairText, scoreboardOnDeck } from "@/lib/on-deck";
+import { WINNER_VIEW_MS, type BoardMatch, type BoardState, type FighterInfo, type LastResult } from "@/lib/ring-types";
+import { formatClock } from "@/lib/scoring/describe";
+import { FullScreenButton } from "../FullScreenButton";
+import { LogoOrMark, OpenRingMark } from "../OpenRingMark";
+import { Icon, type IconName } from "../ui/icons";
+
+// How long the last action stays in the bar before it fades.
+export const LAST_ACTION_MS = 6_000;
+
+export function BoardScreen({
+  board,
+  serverNow,
+  link,
+  actionAgeMs,
+}: {
+  board: BoardState;
+  serverNow: number;
+  link: LinkStatus;
+  // How long ago this screen first saw the last action.
+  actionAgeMs: number;
+}) {
+  if (board.splashUntil !== null && serverNow < board.splashUntil) {
+    return (
+      <Frame>
+        <div className="m-auto flex flex-col items-center text-center">
+          <OpenRingMark className="h-[min(8vw,14vh)] w-[min(8vw,14vh)]" />
+          <p className="digits mt-[3vh] text-[min(20vw,36vh)] font-black leading-none">Ring {board.ringNumber}</p>
+          <p className="mt-[2vh] text-tv-body text-soft">This screen is the scoreboard for ring {board.ringNumber}</p>
+        </div>
+      </Frame>
+    );
+  }
+
+  const marks = <Marks link={link} scorekeeperConnected={board.scorekeeperConnected} />;
+
+  // For a few seconds after a result is confirmed, show who won. It clears
+  // by itself when the time is up, when the next match starts, or when the
+  // organiser reopens the match (the result is then no longer the last one).
+  const justFinished =
+    board.lastResult !== null &&
+    serverNow - board.lastResult.finishedAt < WINNER_VIEW_MS &&
+    (board.current === null || !board.current.started);
+  if (justFinished && board.lastResult) {
+    return (
+      <Frame marks={marks}>
+        <TopBand board={board} />
+        <WinnerView last={board.lastResult} fallback={board.look} />
+      </Frame>
+    );
+  }
+
+  if (!board.current) {
+    const [icon, title, detail]: [IconName | null, string, string | null] = board.gearRound
+      ? ["gear", "Gear check", "The first match starts once its fighters have had their gear checked."]
+      : board.waitingFor
+        ? ["wait", board.waitingFor, "The next match here starts when they are free."]
+        : [null, NO_MORE_MATCHES, null];
+    return (
+      <Frame marks={marks}>
+        <TopBand board={board} />
+        <div className="m-auto flex max-w-[80vw] flex-col items-center gap-[2.5vh] text-center" data-board-idle>
+          {icon ? (
+            <span className={`grid h-[min(9vw,16vh)] w-[min(9vw,16vh)] place-items-center rounded-full ${board.gearRound ? "bg-info-soft text-info" : "bg-raised text-soft"}`}>
+              <Icon name={icon} className="h-1/2 w-1/2" />
+            </span>
+          ) : (
+            <LogoOrMark src={board.look?.logo} className="h-[min(10vw,18vh)] max-w-[30vw] rounded-tv" />
+          )}
+          <p className={`text-tv-title font-bold ${board.gearRound ? "text-info" : ""}`} {...(board.gearRound ? { "data-board-gear-round": true } : {})}>
+            {title}
+          </p>
+          {detail && <p className="text-tv-body text-soft">{detail}</p>}
+          {board.lastResult && <ResultLine last={board.lastResult} />}
+        </div>
+      </Frame>
+    );
+  }
+
+  if (!board.current.started) return <GetReady board={board} match={board.current} serverNow={serverNow} marks={marks} />;
+
+  return (
+    <LiveMatch board={board} match={board.current} serverNow={serverNow} marks={marks} actionAgeMs={actionAgeMs} />
+  );
+}
+
+// Before the first answer from the server: the ring, and that it is
+// connecting, or that the ring does not exist.
+export function ConnectingScreen({ ringNumber, missing }: { ringNumber: number; missing: boolean }) {
+  return (
+    <Frame>
+      <div className="m-auto flex flex-col items-center gap-[2.5vh] p-[3vw] text-center" role="status">
+        <OpenRingMark className="h-[min(8vw,14vh)] w-[min(8vw,14vh)]" />
+        <p className="text-tv-title font-bold">Ring {ringNumber}</p>
+        <p className="flex items-center gap-[1vw] text-tv-body text-soft">
+          {missing ? (
+            <>
+              <Icon name="alert" className="h-[1em] w-[1em] text-warn" />
+              This ring is not set up. Ask the organiser how many rings there are.
+            </>
+          ) : (
+            "Connecting to the server"
+          )}
+        </p>
+      </div>
+    </Frame>
+  );
+}
+
+function Frame({ children, marks }: { children: ReactNode; marks?: ReactNode }) {
+  return (
+    <div className="relative flex h-dvh flex-col gap-[1.4vh] overflow-hidden bg-ink p-[1.4vh]">
+      <FullScreenButton />
+      {marks}
+      {children}
+    </div>
+  );
+}
+
+// Connection trouble, small in the bottom left corner: a TV should not
+// shout about it, but nobody should trust an old score either.
+function Marks({ link, scorekeeperConnected }: { link: LinkStatus; scorekeeperConnected: boolean | null }) {
+  const stale = link === "offline";
+  const chips: { key: string; icon: IconName; text: string; tone: string }[] = [];
+  if (stale) chips.push({ key: "offline", icon: "reconnecting", text: "Reconnecting", tone: "border-warn text-white" });
+  if (link === "slow") chips.push({ key: "slow", icon: "reconnecting", text: "Slow connection", tone: "border-line text-soft" });
+  if (!stale && scorekeeperConnected === false) {
+    chips.push({ key: "scorekeeper", icon: "alert", text: "Scorekeeper not connected: score may be behind", tone: "border-warn text-white" });
+  }
+  if (chips.length === 0) return null;
+  return (
+    <div className="pointer-events-none absolute bottom-[1.4vh] left-[1.4vh] z-10 flex flex-col items-start gap-[0.8vh]">
+      {chips.map((chip) => (
+        <p key={chip.key} className={`flex items-center gap-[0.6vw] rounded-full border-2 bg-panel/95 px-[1vw] py-[0.5vh] text-tv-caption font-semibold ${chip.tone}`} role="status">
+          <Icon name={chip.icon} className="h-[1em] w-[1em] text-warn" />
+          {chip.text}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+// The band along the top: the logo (the division's, the event's, or the
+// OpenRing mark), the division and the stage, something in the middle (the
+// clock while a match is on) and the ring.
+function TopBand({ board, match, middle }: { board: BoardState; match?: BoardMatch; middle?: ReactNode }) {
+  const logo = (match ?? board.current)?.look.logo ?? board.look?.logo ?? null;
+  const division = match ?? board.current;
+  return (
+    <header className="grid min-h-[9vh] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-[2vw] rounded-tv border border-line bg-panel px-[1.4vw] py-[1vh] shadow-card">
+      <div className="flex min-w-0 items-center gap-[1vw]">
+        <LogoOrMark src={logo} className="h-[min(4.2vw,7.5vh)] max-w-[12vw] rounded-[0.5vw]" />
+        <div className="min-w-0">
+          <p className="truncate text-tv-body font-bold">{division ? division.division : board.tournamentName}</p>
+          <p className="truncate text-tv-caption text-soft">{division ? (division.stage ?? board.tournamentName) : "Scoreboard"}</p>
+        </div>
+      </div>
+      <div className="flex justify-center">{middle}</div>
+      <div className="flex justify-end">
+        <p className="digits rounded-full bg-raised px-[1.4vw] py-[0.6vh] text-tv-body font-bold">Ring {board.ringNumber}</p>
+      </div>
+    </header>
+  );
+}
+
+function ResultLine({ last }: { last: LastResult }) {
+  return (
+    <p className="text-tv-body">
+      <span className="text-soft">Last match: </span>
+      {last.text}, <span className="digits">{last.score.red} to {last.score.blue}</span>
+    </p>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Get ready: the next pair, a final call and who is on deck
+// ---------------------------------------------------------------------------
+
+function GetReady({ board, match, serverNow, marks }: { board: BoardState; match: BoardMatch; serverNow: number; marks: ReactNode }) {
+  const call = match.call;
+  const callLeft = call && call.endsAt !== null ? Math.max(0, call.endsAt - serverNow) : null;
+  return (
+    <Frame marks={marks}>
+      <TopBand
+        board={board}
+        match={match}
+        middle={
+          <p className="flex items-center gap-[0.8vw] rounded-full bg-accent px-[1.6vw] py-[0.6vh] text-tv-body font-bold text-on-accent">
+            <Icon name={match.gearCheck ? "gear" : "timer"} className="h-[1em] w-[1em]" />
+            {match.gearCheck ? "Up next: gear check" : "Get ready"}
+          </p>
+        }
+      />
+      {board.lastResult && (
+        <div className="text-center">
+          <ResultLine last={board.lastResult} />
+        </div>
+      )}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-[1.4vw]" style={lookStyle(match.look)}>
+        <NextFighter side="red" corner={match.look.red.name} fighter={match.red} />
+        <p className="self-center text-tv-body font-bold text-faint">against</p>
+        <NextFighter side="blue" corner={match.look.blue.name} fighter={match.blue} />
+      </div>
+      {call && (
+        <div className="flex items-center justify-between gap-[2vw] rounded-tv bg-accent px-[2vw] py-[1.4vh] text-on-accent" role="status" data-final-call>
+          <p className="flex min-w-0 items-center gap-[1vw] text-tv-name font-black">
+            <Icon name="call" className="h-[1em] w-[1em]" />
+            <span className="min-w-0 break-words">
+              Final call: {call.name} to ring {board.ringNumber}
+            </span>
+          </p>
+          {callLeft !== null && (
+            <p className="digits shrink-0 text-tv-clock font-black">{callLeft > 0 ? formatClock(callLeft + 999) : "Time is up"}</p>
+          )}
+        </div>
+      )}
+      {!call && board.waitingFor && <p className="text-center text-tv-body text-soft">An earlier match is on hold. {board.waitingFor}.</p>}
+      {board.onDeck && (
+        <p className="truncate text-center text-tv-caption text-soft">
+          On deck: <span className="text-white">{pairText(board.onDeck, match.division)}</span>
+        </p>
+      )}
+    </Frame>
+  );
+}
+
+function NextFighter({ side, corner, fighter }: { side: "red" | "blue"; corner: string; fighter: FighterInfo }) {
+  return (
+    <section className={`flex min-w-0 flex-col items-center justify-center gap-[1.2vh] rounded-tv p-[2vw] text-center ${side === "red" ? "corner-red" : "corner-blue"}`} data-corner={side}>
+      <p className="text-tv-caption font-bold uppercase tracking-label">{corner}</p>
+      <p className="max-w-full break-words text-tv-title font-bold">{fighter.name}</p>
+      <p className="max-w-full break-words text-tv-body">{fighter.club}</p>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The match under way
+// ---------------------------------------------------------------------------
+
+function LiveMatch({
+  board,
+  match,
+  serverNow,
+  marks,
+  actionAgeMs,
+}: {
+  board: BoardState;
+  match: BoardMatch;
+  serverNow: number;
+  marks: ReactNode;
+  actionAgeMs: number;
+}) {
+  let reading = match.clock.elapsedMs;
+  if (match.clock.running && match.clock.anchorAt !== null) reading += Math.max(0, serverNow - match.clock.anchorAt);
+  if (match.timeLimitMs !== null) reading = Math.min(reading, match.timeLimitMs);
+  const shown = match.timeLimitMs === null ? Math.max(0, reading - (match.suddenDeathFromMs ?? 0)) : match.timeLimitMs - reading;
+  const timeUp = match.timeLimitMs !== null && reading >= match.timeLimitMs;
+  const suddenDeath = match.phase === "suddenDeath" && !match.finishText && !match.onHold;
+
+  const [clockIcon, clockLabel]: [IconName, string] = match.onHold
+    ? ["medical", "Medical hold"]
+    : match.phase === "overtime"
+      ? ["timer", "Overtime"]
+      : match.phase === "suddenDeath"
+        ? ["suddenDeath", "Sudden death"]
+        : timeUp
+          ? ["timer", "Time is up"]
+          : match.clock.running
+            ? ["start", "Clock running"]
+            : ["stop", "Clock stopped"];
+
+  const clock = (
+    <div className="flex flex-col items-center" data-board-clock>
+      <p className={`digits text-tv-clock font-black ${match.onHold ? "text-info" : timeUp ? "text-accent" : ""}`}>{formatClock(shown)}</p>
+      <div className="mt-[0.4vh] flex items-center gap-[0.8vw]">
+        <p className={`flex items-center gap-[0.5vw] text-tv-caption font-semibold ${match.onHold ? "text-info" : timeUp || match.phase !== "regular" ? "text-accent" : "text-soft"}`}>
+          <Icon name={clockIcon} className="h-[0.9em] w-[0.9em]" />
+          {clockLabel}
+        </p>
+        <p className="flex items-center gap-[0.5vw] rounded-full bg-raised px-[0.8vw] text-tv-caption text-soft" data-board-doubles>
+          <Icon name="double" className="h-[0.9em] w-[0.9em]" />
+          Doubles <span className="digits font-bold text-white">{match.doubles}</span>
+        </p>
+      </div>
+    </div>
+  );
+
+  return (
+    <Frame marks={marks}>
+      <TopBand board={board} match={match} middle={clock} />
+      {suddenDeath && (
+        <p className="flex items-center justify-center gap-[1.2vw] rounded-tv bg-accent px-[2vw] py-[0.8vh] text-on-accent" data-sudden-death>
+          <Icon name="suddenDeath" className="h-[min(3vw,5.4vh)] w-[min(3vw,5.4vh)]" />
+          <span className="text-tv-name font-black uppercase tracking-label">Sudden death</span>
+          <span className="text-tv-body font-bold">The first clean hit wins</span>
+        </p>
+      )}
+      <ScorePanels match={match} compact={suddenDeath} />
+      <ActionBar match={match} serverNow={serverNow} actionAgeMs={actionAgeMs} />
+      <p className="truncate px-[16vw] text-center text-tv-caption text-soft" data-on-deck>
+        {scoreboardOnDeck(board, match.division)}
+      </p>
+    </Frame>
+  );
+}
+
+// The two corners side by side, coloured by the division's look.
+export function ScorePanels({ match, compact = false }: { match: BoardMatch; compact?: boolean }) {
+  return (
+    <div className="grid min-h-0 flex-1 grid-cols-2 gap-[1.4vh]" style={lookStyle(match.look)} data-score-panels>
+      <ScorePanel side="red" corner={match.look.red.name} fighter={match.red} score={match.score.red} penalties={match.penalties.red} compact={compact} />
+      <ScorePanel side="blue" corner={match.look.blue.name} fighter={match.blue} score={match.score.blue} penalties={match.penalties.blue} compact={compact} />
+    </div>
+  );
+}
+
+function ScorePanel({
+  side,
+  corner,
+  fighter,
+  score,
+  penalties,
+  compact,
+}: {
+  side: "red" | "blue";
+  corner: string;
+  fighter: FighterInfo;
+  score: number;
+  penalties: { calls: number; lastLabel: string | null };
+  // Smaller digits, to leave room for the sudden death band.
+  compact: boolean;
+}) {
+  return (
+    <section
+      className={`relative flex min-h-0 min-w-0 flex-col items-center overflow-hidden rounded-tv px-[1.6vw] pb-[1.2vh] pt-[1.6vh] text-center ${side === "red" ? "corner-red" : "corner-blue"}`}
+      data-corner={side}
+    >
+      <p className="text-tv-caption font-bold uppercase tracking-label">{corner}</p>
+      <p className="max-w-full truncate text-tv-name font-bold">{fighter.name}</p>
+      <p className="max-w-full truncate text-tv-body">{fighter.club || " "}</p>
+      <p className={`digits grid flex-1 place-items-center font-black ${compact ? "text-tv-score-compact" : "text-tv-score"}`} data-score>
+        {score}
+      </p>
+      <div className="flex min-h-[min(2.6vw,4.6vh)] items-center justify-center">
+        {penalties.calls > 0 && (
+          <p className="flex items-center gap-[0.6vw] rounded-full bg-ink/85 px-[1vw] py-[0.3vh] text-tv-caption font-semibold text-white" data-penalties>
+            <Icon name="penalty" className="h-[0.9em] w-[0.9em] text-danger" />
+            {penalties.calls === 1 ? "1 penalty" : `${penalties.calls} penalties`}
+            {penalties.lastLabel && <span className="text-soft">, last: {penalties.lastLabel}</span>}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+// The slim bar under the panels. A medical hold, a result waiting to be
+// confirmed and a clock adjustment stay while they last. The last action
+// shows for a few seconds, then fades, leaving the space so nothing jumps.
+function ActionBar({ match, serverNow, actionAgeMs }: { match: BoardMatch; serverNow: number; actionAgeMs: number }) {
+  const clockNotice = match.clockNotice && serverNow < match.clockNotice.until ? match.clockNotice.text : null;
+  const action = match.lastAction?.text ?? match.lastExchange;
+  let look = "border-line bg-panel text-white";
+  let icon: IconName | null = null;
+  let label: string | null = null;
+  let text: string | null = null;
+  let fading = false;
+  if (match.onHold) {
+    look = "border-info bg-info text-on-accent";
+    icon = "medical";
+    text = "Medical hold: the match is paused";
+  } else if (match.finishText) {
+    look = "border-accent bg-accent text-on-accent";
+    icon = "done";
+    label = "Result to be confirmed";
+    text = match.finishText;
+  } else if (clockNotice) {
+    icon = "clock";
+    text = clockNotice;
+  } else if (action) {
+    text = action;
+    fading = actionAgeMs >= LAST_ACTION_MS;
+  }
+  return (
+    <div
+      className={`flex min-h-[min(4.6vw,8.2vh)] items-center justify-center gap-[1vw] rounded-tv border-2 px-[2vw] py-[0.8vh] text-center ${look} ${text && !fading ? "" : "fade-away"}`}
+      role="status"
+      data-action-bar
+    >
+      {icon && <Icon name={icon} className="h-[min(2.4vw,4.2vh)] w-[min(2.4vw,4.2vh)]" />}
+      {label && <span className="text-tv-body font-bold">{label}:</span>}
+      <span className="min-w-0 text-tv-body font-semibold">{text ?? " "}</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The winner
+// ---------------------------------------------------------------------------
+
+// Who won, large and in their colour. A forfeit or a match stopped because
+// a fighter could not continue is stated plainly instead, with no fanfare.
+function WinnerView({ last, fallback }: { last: LastResult; fallback: Look | undefined }) {
+  const score = `${last.score.red} to ${last.score.blue}`;
+  const plain = last.reason === "forfeit" || last.reason === "couldNotContinue" || last.winner === "doubleLoss";
+  if (plain) {
+    return (
+      <div className="winner-in m-auto flex max-w-[86vw] flex-col items-center gap-[3vh] text-center" data-winner="plain">
+        <p className="text-tv-title font-bold">{last.text}</p>
+        {last.reason !== "forfeit" && <p className="digits text-tv-name text-soft">Score: {score}</p>}
+      </div>
+    );
+  }
+  if (last.winner === "draw") {
+    return (
+      <div className="winner-in m-auto flex flex-col items-center gap-[2vh] text-center" data-winner="draw">
+        <p className="text-tv-hero font-black">Draw</p>
+        <p className="digits text-tv-title font-bold">{score}</p>
+        <p className="text-tv-body text-soft">
+          {last.red.name} and {last.blue.name}
+        </p>
+      </div>
+    );
+  }
+  const side = last.winner === "red" ? "red" : "blue";
+  const winner = side === "red" ? last.red : last.blue;
+  const own = side === "red" ? last.score.red : last.score.blue;
+  const other = side === "red" ? last.score.blue : last.score.red;
+  const look = lookOr(last.look ?? fallback);
+  return (
+    <div
+      className={`winner-in flex min-h-0 flex-1 flex-col items-center justify-center gap-[2.4vh] rounded-tv px-[4vw] text-center ${side === "red" ? "corner-red" : "corner-blue"}`}
+      style={lookStyle(look)}
+      data-winner={side}
+    >
+      <p className="flex items-center gap-[1vw] text-tv-name font-bold uppercase tracking-label">
+        <Icon name="winner" className="h-[0.9em] w-[0.9em]" />
+        Winner
+      </p>
+      <p className="max-w-full break-words text-tv-hero font-black">{winner.name}</p>
+      {winner.club && <p className="max-w-full break-words text-tv-body">{winner.club}</p>}
+      <p className="digits text-tv-title font-black">
+        {own} to {other}
+      </p>
+    </div>
+  );
+}

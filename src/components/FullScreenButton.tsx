@@ -8,6 +8,7 @@
 // been still for that long, and comes back when it moves. That suits a TV
 // that nobody is sitting at.
 import { useEffect, useState } from "react";
+import { Icon } from "./ui/icons";
 
 export function FullScreenButton({ fadeAfterMs }: { fadeAfterMs?: number }) {
   const [available, setAvailable] = useState(false);
@@ -48,6 +49,7 @@ export function FullScreenButton({ fadeAfterMs }: { fadeAfterMs?: number }) {
       className="btn btn-small fixed bottom-3 right-3 z-20 opacity-80"
       onClick={() => void document.documentElement.requestFullscreen().catch(() => undefined)}
     >
+      <Icon name="fullScreen" className="h-4 w-4" />
       Full screen
     </button>
   );

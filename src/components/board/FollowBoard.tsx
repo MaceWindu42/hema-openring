@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { POLL_HEADER, pollWaitMs } from "@/lib/poll-hint";
 import type { DeviceInfo } from "@/lib/ring-types";
+import { OpenRingMark } from "../OpenRingMark";
 import { Board } from "./Board";
 
 export function FollowBoard() {
@@ -41,12 +42,15 @@ export function FollowBoard() {
   if (ringNumber) return <Board key={ringNumber} ringNumber={ringNumber} />;
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center p-8 text-center">
-      <p className="text-[clamp(1.5rem,4vw,4rem)] font-bold">{APP_NAME}</p>
-      <p className="mt-6 text-[clamp(1.5rem,5vw,5rem)] font-bold text-accent">
+    <div className="flex min-h-dvh flex-col items-center justify-center p-[3vw] text-center">
+      <div className="flex items-center gap-[1.2vw]">
+        <OpenRingMark className="h-[min(5vw,9vh)] w-[min(5vw,9vh)]" />
+        <p className="text-tv-name font-bold">{APP_NAME}</p>
+      </div>
+      <p className="mt-[5vh] text-tv-title font-bold text-accent">
         {info?.device?.role === "overview" ? "This station is set as an overview screen" : "Waiting for this station to choose its ring"}
       </p>
-      <p className="mt-6 max-w-4xl text-[clamp(1rem,2.2vw,2.2rem)] text-soft">
+      <p className="mt-[3vh] max-w-[70vw] text-tv-body text-soft">
         {info && !info.setUp
           ? "The server has not been set up yet. The organiser does that first."
           : "On the touchscreen, enter the event code from the tournament desk, then tap the ring. The scoreboard appears here by itself."}
