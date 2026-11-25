@@ -1,12 +1,14 @@
-Ready-made images for HEMA OpenRing. How to use them, step by step: [the easy install guide](https://github.com/MaceWindu42/hema-openring/blob/main/docs/setup/0-easy-install.md).
+Ready-made images and update files for HEMA OpenRing. How to use them, step by step: [the easy install guide](https://github.com/MaceWindu42/hema-openring/blob/main/docs/setup/0-easy-install.md), and for updating, [updates and backups](https://github.com/MaceWindu42/hema-openring/blob/main/docs/setup/8-updates-and-backups.md).
 
 | File | What it is |
 |---|---|
 | `openring-server-VERSION.img.xz` | **The server.** Write it to a USB stick with balenaEtcher or Raspberry Pi Imager. Start a PC from the stick to run OpenRing from the stick, or to install it on the PC's drive. HEMA OpenRing server (built on Debian). |
 | `openring-ring-station-VERSION.img.xz` | **A ring station.** Write it to a Raspberry Pi's SD card with Raspberry Pi Imager. HEMA OpenRing ring station (built on Raspberry Pi OS). |
 | `openring-ring-station-VERSION.rpi-imager-manifest` | Open this in Raspberry Pi Imager to write the ring station with Imager's Wi-Fi, name and user settings. |
-| `openring-server-VERSION-amd64.tar.gz` | The app alone, to update a server you already have: put it on a USB stick and run `sudo openring-update`. |
-| `*.sha256` | Checksums, to check a download is complete. |
+| `openring-server-update-VERSION.tar.gz` | **The update** for a server you already have, at home before an event. With internet, the organiser desk finds and installs it by itself (Settings, Updates). With no internet, put this file on a USB stick, plug it into the server and choose Update from a USB stick. The ring stations then update themselves from the server. Signed with the OpenRing release key. |
+| `openring-ring-station-update-VERSION.tar.gz` | The ring station update alone. It is already inside the server update: ring stations fetch it from the server, never from the internet. |
+| `openring-server-VERSION-amd64.tar.gz` | The app alone, for servers from before the update files: put it on a USB stick and run `sudo openring-update`. |
+| `SHA256SUMS`, `*.sha256` | Checksums, to check a download is complete. |
 
 The ring station image has never run on a real Raspberry Pi 5 or on the real touchscreen yet. Try it at a club night before an event depends on it.
 

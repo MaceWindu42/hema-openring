@@ -1,13 +1,23 @@
-# Builds the two ready-made images and puts them on a GitHub Release:
-#   openring-server-VERSION.img.xz          the PC server USB stick
-#   openring-server-VERSION-amd64.tar.gz    the app alone, for openring-update
-#   openring-ring-station-VERSION.img.xz    the Raspberry Pi ring station SD card
+# Builds the two ready-made images and the update files, and puts them on a
+# GitHub Release:
+#   openring-server-VERSION.img.xz                  the PC server USB stick
+#   openring-ring-station-VERSION.img.xz            the Raspberry Pi ring station SD card
 #   openring-ring-station-VERSION.rpi-imager-manifest
+#   openring-server-update-VERSION.tar.gz           the signed server update (app,
+#                                                   Caddy, the server's own files and
+#                                                   the ring station update)
+#   openring-ring-station-update-VERSION.tar.gz     the signed ring station update
+#   openring-server-VERSION-amd64.tar.gz            the app alone, for older servers
+#   SHA256SUMS                                      every file's SHA-256
+#
+# The update files are signed with the repository secret
+# OPENRING_RELEASE_SIGNING_KEY, whose public half is installer/release-key.pub
+# (built into both images). Without them the build stops at once: see
+# installer/README.md, "Signing the updates".
 #
 # Runs when a tag such as v0.2.0 is pushed (the tag must match the version
 # in package.json), or by hand from the Actions tab. Files go straight to a
-# draft release rather than to workflow artifacts, which on a private
-# repository would use up the small free storage allowance:
+# draft release rather than to workflow artifacts:
 #   - a tag push publishes the release when both images are built;
 #   - a run by hand leaves a draft named "Test build ..." to look at, and
 #     to delete afterwards.
@@ -36,6 +46,26 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check the signing key
+        env:
+          OPENRING_SIGNING_KEY: ${{ secrets.OPENRING_RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$OPENRING_SIGNING_KEY" ]; then
+            echo "::error::The repository secret OPENRING_RELEASE_SIGNING_KEY is missing, so the update files cannot be signed. See installer/README.md, \"Signing the updates\"."
+            exit 1
+          fi
+          if [ ! -s installer/release-key.pub ]; then
+            echo "::error::installer/release-key.pub is missing. Commit the public half of the signing key. See installer/README.md, \"Signing the updates\"."
+            exit 1
+          fi
+          printf '%s\n' "$OPENRING_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          if ! openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout 2>/dev/null | cmp -s - installer/release-key.pub; then
+            rm -f "$RUNNER_TEMP/key.pem"
+            echo "::error::The secret OPENRING_RELEASE_SIGNING_KEY does not match installer/release-key.pub (or is not an Ed25519 key in PEM form)."
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/key.pem"
+          echo "The signing key matches installer/release-key.pub."
       - name: Read the version
         id: version
         run: |
@@ -73,15 +103,23 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
-      - name: Build the PC server stick image
+      - name: Build the PC server stick image and the signed update files
+        env:
+          OPENRING_SIGNING_KEY: ${{ secrets.OPENRING_RELEASE_SIGNING_KEY }}
         run: sh installer/build.sh pc
-      - name: Add it to the release
+      - name: Add them to the release
         run: |
           v=${{ needs.prepare.outputs.version }}
+          (cd installer/out/cache && sha256sum "openring-server-$v-amd64.tar.gz" > "openring-server-$v-amd64.tar.gz.sha256")
           gh release upload "${{ needs.prepare.outputs.tag }}" --clobber \
             "installer/out/openring-server-$v.img.xz" \
             "installer/out/openring-server-$v.img.xz.sha256" \
-            "installer/out/cache/openring-server-$v-amd64.tar.gz"
+            "installer/out/openring-server-update-$v.tar.gz" \
+            "installer/out/openring-server-update-$v.tar.gz.sha256" \
+            "installer/out/openring-ring-station-update-$v.tar.gz" \
+            "installer/out/openring-ring-station-update-$v.tar.gz.sha256" \
+            "installer/out/cache/openring-server-$v-amd64.tar.gz" \
+            "installer/out/cache/openring-server-$v-amd64.tar.gz.sha256"
 
   pi:
     needs: prepare
@@ -100,6 +138,7 @@ jobs:
       - name: Build the ring station image
         env:
           OPENRING_RELEASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ needs.prepare.outputs.tag }}
+          OPENRING_SIGNING_KEY: ${{ secrets.OPENRING_RELEASE_SIGNING_KEY }}
         run: sh installer/build.sh pi
       - name: Add it to the release
         run: |
@@ -109,8 +148,23 @@ jobs:
             "installer/out/openring-ring-station-$v.img.xz.sha256" \
             "installer/out/openring-ring-station-$v.rpi-imager-manifest"
 
-  publish:
+  # One SHA256SUMS for the whole release, from each file's .sha256, which
+  # openring-update checks a download against.
+  sums:
     needs: [prepare, pc, pi]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Make SHA256SUMS
+        run: |
+          tag=${{ needs.prepare.outputs.tag }}
+          mkdir -p sums
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.sha256' --dir sums
+          cat sums/*.sha256 | sed 's/ \*/  /' | sort -k 2 > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber SHA256SUMS
+
+  publish:
+    needs: [prepare, sums]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     steps:
