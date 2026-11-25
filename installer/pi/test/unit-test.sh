@@ -1,0 +1,181 @@
+#!/bin/bash
+# Tests the parts of the ring station scripts that need no screen: the
+# server address typed on the station (tidying it, saving it through the
+# helper, writing it into openring.txt), the "different network" hint, the
+# station's addresses for the waiting page, and clearing the browser
+# profile's in-use marks.
+#
+# Run inside the openring-kiosk-test container (see run-tests.sh), as an
+# ordinary user. Prints PASS or FAIL for each check and exits non-zero on
+# any failure.
+# pass always succeeds, so "check && pass || fail" is safe.
+# shellcheck disable=SC2015
+set -u
+
+FILES=/work/installer/pi/stage-openring/00-kiosk/files
+HELPER=$FILES/openring-kiosk-helper
+T=$(mktemp -d)
+failures=0
+
+pass() { echo "PASS: $*"; }
+fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
+
+echo "== The server address, as typed"
+expect_address() {
+  local got
+  got=$(python3 "$HELPER" --normalise "$1" 2>/dev/null)
+  [ "$got" = "$2" ] && pass "\"$1\" is $2" || fail "\"$1\" should be $2, got \"$got\""
+}
+expect_address "192.168.10.111" "http://192.168.10.111:3400"
+expect_address " 192.168.10.111:3400 " "http://192.168.10.111:3400"
+expect_address "http://192.168.10.111" "http://192.168.10.111:3400"
+expect_address "http://192.168.10.111:3400/" "http://192.168.10.111:3400"
+expect_address "http://192.168.10.111:3400/start" "http://192.168.10.111:3400"
+expect_address "HTTP://OpenRing.local:3400" "http://openring.local:3400"
+expect_address "openring.local" "http://openring.local:3400"
+expect_address "192.168.10.111:8080" "http://192.168.10.111:8080"
+expect_address "https://scores.example.org" "https://scores.example.org"
+expect_address "[fd00::5]:3400" "http://[fd00::5]:3400"
+expect_address "" ""
+for bad in "192.168.10" "300.1.1.1" "192.168.1.10:99999" "ftp://192.168.1.10" "http://a b" \
+  "192.168.1.10;reboot" "http://user@192.168.1.10" "http://192.168.1.10/?x=1" '"><script>' "-bad-.local"; do
+  if python3 "$HELPER" --normalise "$bad" >/dev/null 2>"$T/why"; then
+    fail "\"$bad\" was taken as an address"
+  else
+    [ -s "$T/why" ] && pass "\"$bad\" is refused, with a reason" || fail "\"$bad\" is refused without a reason"
+  fi
+done
+
+echo "== This station's addresses and the different network hint"
+# What the kiosk's functions see, with made-up network commands.
+cat > "$T/ip" <<'EOF'
+#!/bin/sh
+cat <<'END'
+2: eth0    inet 192.168.10.37/24 brd 192.168.10.255 scope global dynamic eth0\       valid_lft 86000sec preferred_lft 86000sec
+3: wlan0    inet 192.168.20.14/24 brd 192.168.20.255 scope global dynamic noprefixroute wlan0\       valid_lft 86000sec preferred_lft 86000sec
+END
+EOF
+printf '#!/bin/sh\necho "*:Home \\\\: \\"upstairs\\""\necho " :Neighbours"\n' > "$T/wifi"
+chmod +x "$T/ip" "$T/wifi"
+mkdir -p "$T/home" "$T/run"
+printf 'server=http://192.168.30.5:3400\n' > "$T/conf"
+kiosk() {
+  OPENRING_KIOSK_SOURCE_ONLY=1 OPENRING_KIOSK_CONF=$T/conf OPENRING_KIOSK_HOME=$T/home OPENRING_KIOSK_RUN=$T/run \
+  OPENRING_KIOSK_ADDRESSES_COMMAND=$T/ip OPENRING_KIOSK_WIFI_COMMAND=$T/wifi \
+    sh -c '. "$0"; '"$1" "$FILES/openring-kiosk"
+}
+got=$(kiosk 'station_addresses' | tr '\t' '|')
+want=$(printf '192.168.10.37|cable\n192.168.20.14|Wi-Fi Home : "upstairs"')
+[ "$got" = "$want" ] && pass "the station lists its cable and Wi-Fi addresses with the network's name" || fail "station addresses: $got"
+expect_other() {
+  local got
+  got=$(kiosk "other_network '$1' '$2'")
+  [ "$got" = "$3" ] && pass "server $1, station $2: different network is $3" || fail "server $1, station $2: wanted $3, got $got"
+}
+expect_other "http://192.168.10.111:3400" "192.168.20.14 192.168.10.37" no
+expect_other "http://192.168.30.5:3400" "192.168.20.14 192.168.10.37" yes
+expect_other "http://192.168.30.5" "192.168.30.200" no
+expect_other "http://openring.local:3400" "192.168.20.14" no
+expect_other "http://192.168.30.5:3400" "" no
+kiosk 'TOKEN=abc; write_station'
+if grep -qF '"addresses": "192.168.10.37 (cable) / 192.168.20.14 (Wi-Fi Home : \"upstairs\")"' "$T/run/station.js" \
+  && grep -qF '"otherNetwork": true' "$T/run/station.js" && grep -qF '"server": "http://192.168.30.5:3400"' "$T/run/station.js"; then
+  pass "station.js tells the waiting page this station's addresses, and that the server is on another network"
+else
+  fail "station.js: $(cat "$T/run/station.js")"
+fi
+before=$(stat -c %Y.%i "$T/run/station.js")
+sleep 1.1
+kiosk 'TOKEN=abc; write_station'
+[ "$(stat -c %Y.%i "$T/run/station.js")" = "$before" ] && pass "station.js is only written when something changed" || fail "station.js was written again with nothing new"
+echo "http://192.168.20.9:3400" > "$T/home/server-address"
+[ "$(kiosk current_server)" = "http://192.168.20.9:3400" ] && pass "an address typed on the station counts before openring.txt" || fail "the typed address was not used: $(kiosk current_server)"
+echo "http://bad address" > "$T/home/server-address"
+[ "$(kiosk current_server)" = "http://192.168.30.5:3400" ] && pass "a damaged typed address is ignored" || fail "a damaged typed address was used"
+rm -f "$T/home/server-address"
+
+echo "== The browser profile's in-use marks"
+profile=$T/home/browser
+mkdir -p "$profile"
+ln -s "openring-ring-1234" "$profile/SingletonLock"
+ln -s "/tmp/gone/SingletonSocket" "$profile/SingletonSocket"
+ln -s "/tmp/gone/SingletonCookie" "$profile/SingletonCookie"
+# A browser with this profile is running: the marks are its own, so stay.
+bash -c 'sleep 30; true' "--user-data-dir=$profile" &
+browser=$!
+sleep 0.5
+kiosk clear_profile_lock
+[ -L "$profile/SingletonLock" ] && pass "the marks stay while the browser runs" || fail "the marks were removed while the browser ran"
+kill "$browser" 2>/dev/null
+wait "$browser" 2>/dev/null
+kiosk clear_profile_lock
+if [ ! -e "$profile/SingletonLock" ] && [ ! -L "$profile/SingletonLock" ] && [ ! -L "$profile/SingletonSocket" ] && [ ! -L "$profile/SingletonCookie" ]; then
+  pass "the marks left by another computer name are removed before the browser starts"
+else
+  fail "the marks are still there: $(ls -la "$profile")"
+fi
+grep -q "Removed the browser's old SingletonLock" "$T/home/kiosk.log" && pass "the kiosk's log says so" || fail "the log does not mention the marks"
+
+echo "== Saving an address through the helper"
+port=18499
+token=0123456789abcdef0123456789abcdef
+printf '%s\n' "$token" > "$T/run/token"
+python3 "$HELPER" --serve --port "$port" --token-file "$T/run/token" --state "$T/home" --run "$T/run" 2>"$T/helper.log" &
+helper=$!
+# Wait until it listens.
+for _ in $(seq 1 30); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/server")" = 405 ] && break
+  sleep 0.5
+done
+post() { curl -s -o "$T/answer" -w '%{http_code}' -H 'Content-Type: text/plain' -H 'Origin: null' "$@"; }
+code=$(post --data-binary "wrong
+192.168.10.111" "http://127.0.0.1:$port/server")
+[ "$code" = 403 ] && [ ! -e "$T/home/server-address" ] && pass "a wrong token is refused" || fail "a wrong token answered $code"
+code=$(post --data-binary "$token
+192.168.10.111" -H "Host: evil.example:$port" "http://127.0.0.1:$port/server")
+[ "$code" = 403 ] && pass "a request under another name is refused" || fail "another Host answered $code"
+code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/server")
+[ "$code" = 405 ] && pass "only saving is possible" || fail "GET answered $code"
+code=$(post --data-binary "$token
+192.168.10" "http://127.0.0.1:$port/server")
+[ "$code" = 400 ] && grep -q "four parts" "$T/answer" && pass "a half address is refused with a reason" || fail "a half address answered $code: $(cat "$T/answer")"
+code=$(post -D "$T/headers" --data-binary "$token
+192.168.10.111" "http://127.0.0.1:$port/server")
+if [ "$code" = 200 ] && [ "$(cat "$T/home/server-address")" = "http://192.168.10.111:3400" ] && grep -q '"server": "http://192.168.10.111:3400"' "$T/answer"; then
+  pass "a good address is saved as http://192.168.10.111:3400"
+else
+  fail "saving answered $code: $(cat "$T/answer")"
+fi
+grep -qi '^Access-Control-Allow-Origin: null' "$T/headers" && pass "the waiting page (a local file) may read the answer" || fail "no Access-Control-Allow-Origin for the local page"
+[ -s "$T/run/saved" ] && pass "the kiosk is told something was saved" || fail "no saved mark for the kiosk"
+code=$(post --data-binary "$token
+" "http://127.0.0.1:$port/server")
+[ "$code" = 200 ] && [ ! -e "$T/home/server-address" ] && pass "an empty box goes back to openring.txt" || fail "clearing answered $code"
+kill "$helper" 2>/dev/null
+
+echo "== openring.txt and the typed address at start-up"
+cp "$FILES/openring.txt" "$T/openring.txt"
+printf 'http://192.168.10.111:3400\n' > "$T/home/server-address"
+boot() {
+  OPENRING_TXT=$T/openring.txt OPENRING_KIOSK_CONF=$T/boot.conf OPENRING_KIOSK_STATE=$T/home OPENRING_KIOSK_HELPER=$HELPER \
+    sh "$FILES/openring-kiosk-boot" "$@" >"$T/boot.log" 2>&1
+}
+boot --save-server
+grep -qx 'server=http://192.168.10.111:3400' "$T/openring.txt" && pass "the typed address is written into openring.txt's server line" || fail "openring.txt: $(grep '^server' "$T/openring.txt")"
+[ "$(grep -c '^server=' "$T/openring.txt")" = 1 ] && grep -q "^# The OpenRing server" "$T/openring.txt" && pass "and the rest of the file is kept" || fail "openring.txt was spoiled"
+boot
+[ -e "$T/home/server-address" ] && grep -qx 'server=http://192.168.10.111:3400' "$T/boot.conf" && pass "at the next start the typed address is kept" || fail "the typed address was lost at start-up"
+sed -i 's|^server=.*|server=192.168.40.2|' "$T/openring.txt"
+boot
+if [ ! -e "$T/home/server-address" ] && grep -qx 'server=http://192.168.40.2:3400' "$T/boot.conf"; then
+  pass "openring.txt changed by hand on a computer wins over the typed address"
+else
+  fail "a hand-made change to openring.txt was ignored: $(cat "$T/boot.conf")"
+fi
+printf 'server=http://bad address\n' > "$T/openring.txt"
+boot
+grep -qx 'server=http://openring.local:3400' "$T/boot.conf" && pass "a damaged address in openring.txt falls back to openring.local" || fail "boot.conf: $(cat "$T/boot.conf")"
+
+echo
+echo "$failures failure(s)"
+exit "$failures"

@@ -1,0 +1,6 @@
+[Unit]
+Description=Write the server address typed on this station into openring.txt
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/openring-kiosk-boot --save-server

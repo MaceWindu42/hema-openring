@@ -1,2 +1,2 @@
 xserver-xorg-core xserver-xorg-input-libinput xinit xauth x11-xserver-utils x11-utils xinput
-openbox chromium unclutter-xfixes xdotool wmctrl fonts-dejavu-core curl
+openbox chromium unclutter-xfixes xdotool wmctrl fonts-dejavu-core curl python3 procps

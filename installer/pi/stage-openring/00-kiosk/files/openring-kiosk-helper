@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Saves the server address typed on a ring station's own screen.
+
+The "Looking for the OpenRing server" page is a file on the station, so it
+cannot save anything itself. This tiny helper does that one job for it:
+
+  openring-kiosk-helper --serve --port 3499 --token-file FILE --state DIR --run DIR
+      Listens on 127.0.0.1 only. Accepts one thing: POST /server with the
+      body "TOKEN<newline>ADDRESS", where TOKEN is the random word the kiosk
+      made at start-up (only the station's own local pages can read it).
+      The address is checked and tidied (see normalise), then saved in
+      DIR/server-address, where the kiosk and the start-up script read it.
+      An empty address removes that file, so openring.txt counts again.
+      Anything else is refused.
+
+  openring-kiosk-helper --normalise ADDRESS
+      Prints the tidied address, or a reason and exit code 2. Used by the
+      start-up script for the address in openring.txt, and by the tests.
+
+It runs as the kiosk's own user. Writing the address into openring.txt on
+the card's FAT partition is done by openring-kiosk-server.service as root,
+which reads DIR/server-address and checks it again.
+"""
+import hmac
+import ipaddress
+import json
+import os
+import re
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+PORT = 3400
+HOST_NAME = re.compile(r"^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")
+ADDRESS = re.compile(r"^(?:(?P<scheme>[A-Za-z]+)://)?(?P<host>\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::(?P<port>[0-9]{1,5}))?(?P<path>/[A-Za-z0-9._~/-]*)?$")
+PLAIN = "That does not look like a server address. Type its number, for example 192.168.1.10 or 192.168.1.10:3400."
+
+
+def normalise(text):
+    """The address as http://HOST:PORT, filling in http:// and :3400.
+
+    Accepts 192.168.10.111, 192.168.10.111:3400, openring.local, or a full
+    http:// or https:// address (anything after the host and port, such as
+    /start, is dropped). An empty text gives an empty answer. Raises
+    ValueError with a sentence for the screen when it is not an address.
+    """
+    text = (text or "").strip()
+    if not text:
+        return ""
+    match = ADDRESS.match(text)
+    if not match:
+        raise ValueError(PLAIN)
+    scheme = (match.group("scheme") or "http").lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("The address must start with http:// or https://, or with the server's number.")
+    host = match.group("host").lower()
+    if host.startswith("["):
+        try:
+            ipaddress.IPv6Address(host[1:-1])
+        except ValueError:
+            raise ValueError(PLAIN) from None
+    elif re.fullmatch(r"[0-9.]+", host):
+        try:
+            ipaddress.IPv4Address(host)
+        except ValueError:
+            raise ValueError("That number is not a whole address. It has four parts, for example 192.168.1.10.") from None
+    elif not HOST_NAME.match(host):
+        raise ValueError(PLAIN)
+    port = match.group("port")
+    if port is not None:
+        if not 1 <= int(port) <= 65535:
+            raise ValueError("The number after the colon is the port, usually 3400.")
+        port = str(int(port))
+    elif scheme == "http":
+        port = str(PORT)
+    return f"{scheme}://{host}" + (f":{port}" if port else "")
+
+
+def save(state, run, value):
+    """Keeps the address for the kiosk, or forgets it when value is empty."""
+    target = os.path.join(state, "server-address")
+    if value:
+        temporary = target + ".new"
+        with open(temporary, "w", encoding="utf-8") as out:
+            out.write(value + "\n")
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, target)
+    elif os.path.exists(target):
+        os.remove(target)
+    # Tells the kiosk that something was saved, even the same address again.
+    with open(os.path.join(run, "saved"), "w", encoding="utf-8") as out:
+        out.write(str(time.time_ns()) + "\n")
+
+
+def serve(port, token, state, run):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "openring-kiosk-helper"
+        sys_version = ""
+
+        def answer(self, status, body):
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            # The waiting page is a local file, whose origin is "null".
+            if self.headers.get("Origin") == "null":
+                self.send_header("Access-Control-Allow-Origin", "null")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def refuse(self):
+            self.answer(405, {"ok": False, "error": "Only saving the server address is possible here."})
+
+        do_GET = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_HEAD = refuse
+
+        def do_POST(self):
+            # Only this address, only by its number (a page from elsewhere
+            # cannot rename itself 127.0.0.1), and only a short body.
+            if self.path != "/server" or self.headers.get("Host") != f"127.0.0.1:{port}":
+                self.answer(403, {"ok": False, "error": "Refused."})
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                length = -1
+            if not 0 < length <= 1024:
+                self.answer(400, {"ok": False, "error": "Refused."})
+                return
+            body = self.rfile.read(length).decode("utf-8", "replace")
+            given, _, address = body.partition("\n")
+            if not hmac.compare_digest(given.strip().encode(), token.encode()):
+                self.answer(403, {"ok": False, "error": "Refused."})
+                return
+            try:
+                value = normalise(address)
+            except ValueError as problem:
+                self.answer(400, {"ok": False, "error": str(problem)})
+                return
+            try:
+                save(state, run, value)
+            except OSError:
+                self.answer(500, {"ok": False, "error": "This station could not save the address. Restart it and try again."})
+                return
+            sys.stderr.write(f"Saved the server address {value or '(cleared)'}\n")
+            self.answer(200, {"ok": True, "server": value})
+
+        def log_message(self, *args):
+            pass
+
+    HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+
+
+def main(argv):
+    if len(argv) == 3 and argv[1] == "--normalise":
+        try:
+            print(normalise(argv[2]))
+        except ValueError as problem:
+            print(problem, file=sys.stderr)
+            return 2
+        return 0
+    if len(argv) == 10 and argv[1] == "--serve" and argv[2] == "--port" and argv[4] == "--token-file" and argv[6] == "--state" and argv[8] == "--run":
+        with open(argv[5], encoding="utf-8") as source:
+            token = source.read().strip()
+        if len(token) < 16:
+            print("openring-kiosk-helper: the token is missing", file=sys.stderr)
+            return 1
+        serve(int(argv[3]), token, argv[7], argv[9])
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -5,6 +5,6 @@ FROM debian:trixie
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     xvfb x11-xserver-utils x11-utils xinput xdotool wmctrl openbox \
-    chromium fonts-dejavu-core python3 shellcheck procps imagemagick ca-certificates \
+    chromium fonts-dejavu-core python3 shellcheck procps imagemagick ca-certificates curl \
   && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home tester

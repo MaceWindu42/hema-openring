@@ -1,6 +1,8 @@
 #!/bin/sh
-# Runs shellcheck on every installer script, then the ring station window
-# placement test, in a throwaway container. From the repository folder:
+# Runs shellcheck on every installer script, then the ring station's unit
+# tests (the server address typed on the station, the different network
+# hint, the browser profile's in-use marks) and its window placement test,
+# in a throwaway container. From the repository folder:
 #
 #   sh installer/pi/test/run-tests.sh
 set -eu
@@ -29,6 +31,10 @@ docker run --rm --name openring-kiosk-test --shm-size=1g -v "$repo_for_docker:/w
     then echo "shellcheck: no problems"
     else echo "shellcheck: problems found, see above"; status=1
     fi
+    echo "== the ring station helper (python)"
+    python3 -c "import ast, sys; ast.parse(open(sys.argv[1]).read())" pi/stage-openring/00-kiosk/files/openring-kiosk-helper && echo "helper: no problems" || status=1
+    cp /work/installer/pi/test/unit-test.sh /tmp/unit-test.sh
+    su tester -c "bash /tmp/unit-test.sh" || status=1
     cp /work/installer/pi/test/placement-test.sh /tmp/placement-test.sh
     su tester -c "bash /tmp/placement-test.sh" || status=1
     exit $status

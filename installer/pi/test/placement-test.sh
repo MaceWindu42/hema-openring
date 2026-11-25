@@ -98,6 +98,7 @@ EOF
   OPENRING_KIOSK_CONF=$T/conf \
   OPENRING_KIOSK_HOME=$T/home \
   OPENRING_KIOSK_WAITING=$FILES/waiting.html \
+  OPENRING_KIOSK_HELPER=$FILES/openring-kiosk-helper \
   OPENRING_KIOSK_SCREENS_COMMAND="cat $T/screens" \
   OPENRING_KIOSK_SET_UP_SCREENS=0 \
   OPENRING_KIOSK_TOUCH_DEVICES=${1:-7} \
@@ -159,7 +160,34 @@ win=$(xdotool search --onlyvisible --name "fake start page" | head -n 1)
 wmctrl -i -r "$win" -b remove,fullscreen
 xdotool windowmove "$win" 300 300
 expect_at "fake start page" "0 0 1280 800" "the scorekeeper page went back to full screen"
+
+echo "== 5b. Ctrl+Alt+S: the server address is changed on the station itself"
+# A second stand-in server, at the address that will be typed.
+python3 /work/installer/pi/test/fake-server.py 18432 "$T/second.log" &
+second_pid=$!
+xdotool key ctrl+alt+s
+expect_at "OpenRing: server address" "0 0 1280 800" "Ctrl+Alt+S opens the server address page on the touchscreen"
+sleep 2
+# The box has the keyboard, with the old address selected: typing replaces
+# it, and Enter saves.
+xdotool type --delay 50 "$address:18432"
+xdotool key Return
+if wait_for 20 grep -qx "http://$address:18432" "$T/home/server-address"; then
+  pass "the address typed in the box is saved, with http:// added"
+else
+  fail "the typed address was not saved: $(cat "$T/home/server-address" 2>/dev/null)"
+fi
+wait_for 20 grep -q "The server address is now http://$address:18432" "$T/home/kiosk.log"   && pass "the kiosk opens the pages again at the new address" || fail "the kiosk did not move to the new address"
+if wait_for 30 sh -c "! xdotool search --onlyvisible --name 'OpenRing: server address'"; then
+  pass "the server address page closed after saving"
+else
+  fail "the server address page is still open"
+fi
+expect_at "fake start page" "0 0 1280 800" "the scorekeeper page is back on the touchscreen"
+wait_for 20 grep -qx /start "$T/second.log" && pass "and it comes from the new address" || fail "the new address was not asked for /start"
 stop_kiosk
+kill "$second_pid" 2>/dev/null
+rm -f "$T/home/server-address"
 
 echo "== 6. A TV and no touchscreen (an overview screen)"
 monitors "HDMI-A-1=1920/510x1080/290+0+0" "SPARE=1280/217x1080/290+1920+0"

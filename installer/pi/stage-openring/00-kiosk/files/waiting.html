@@ -8,40 +8,170 @@
   main { min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 4vh 6vw; box-sizing: border-box; }
   h1 { font-size: clamp(28px, 5vw, 72px); margin: 0 0 3vh; }
   p { font-size: clamp(18px, 2.6vw, 36px); color: #b8c0cc; max-width: 60em; margin: 1vh 0; }
-  #help { display: none; }
+  #help, #box, #other { display: none; }
   code { color: #f2f4f7; }
+  #other { color: #0b0f14; background: #f5b83d; font-weight: bold; padding: 1vh 2vw; border-radius: 12px; }
+  form { margin-top: 3vh; display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: center; }
+  label { font-size: clamp(18px, 2.6vw, 36px); width: 100%; }
+  input { font: inherit; font-size: clamp(20px, 3vw, 40px); padding: 10px 16px; min-height: 48px; width: min(80vw, 18em); border-radius: 10px; border: 2px solid #b8c0cc; background: #f2f4f7; color: #0b0f14; }
+  button { font: inherit; font-size: clamp(20px, 3vw, 40px); font-weight: bold; padding: 10px 28px; min-height: 48px; border-radius: 10px; border: 0; background: #3d8bf5; color: #fff; }
+  #said { min-height: 1.5em; color: #f2f4f7; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Looking for the OpenRing server</h1>
-  <p>at <code id="server"></code></p>
-  <p>This screen opens by itself when it finds it.</p>
+  <h1 id="title">Looking for the OpenRing server</h1>
+  <p id="at">at <code id="server"></code></p>
+  <p id="opens">This screen opens by itself when it finds it.</p>
+  <p id="station"></p>
+  <p id="other">The server is on a different network from this station. Put both on the same network, or check the address.</p>
   <div id="help">
     <p>Taking a while? Check that the server is switched on, and that this station is on the scoring Wi-Fi.</p>
-    <p>If the server has no name on this network, put its number in the file openring.txt on this station's SD card.</p>
+    <p>If the server has no name on this network, type its number in the box below.</p>
+  </div>
+  <div id="box">
+    <form id="form" autocomplete="off">
+      <label for="address">Server address</label>
+      <input id="address" name="address" inputmode="url" spellcheck="false" autocapitalize="off">
+      <button type="submit">Save</button>
+    </form>
+    <p>For example 192.168.1.10. The http:// and :3400 are added for you. Leave it empty to use the address in openring.txt.</p>
+    <p id="said" role="status"></p>
+    <p id="again">Press Ctrl+Alt+S again to close this without changing anything.</p>
   </div>
 </main>
 <script>
   // Shown while the server cannot be reached. It asks for a small picture
   // from the server every few seconds, and opens the real page as soon as
-  // one arrives. Opened as waiting.html?next=<the page to open>.
-  var next = new URLSearchParams(location.search).get("next") || "";
+  // one arrives. Opened as
+  //   waiting.html?next=<the page to open>&station=<station.js>[&settings=1]
+  // station.js is written by the kiosk (openring-kiosk): this station's own
+  // addresses, whether the server is on another network, and how to reach
+  // the helper that saves a new server address (openring-kiosk-helper).
+  // After 20 seconds without the server, a box offers to change the
+  // address. With settings=1 (Ctrl+Alt+S) the page shows the box at once
+  // and never opens the server's page itself, for a station that found a
+  // server but the wrong one.
+  var query = new URLSearchParams(location.search);
+  var next = query.get("next") || "";
+  var stationFile = query.get("station") || "";
+  var settings = query.get("settings") === "1";
   var origin = "";
   try { origin = new URL(next).origin; } catch (e) { origin = ""; }
-  document.getElementById("server").textContent = origin.replace(/^https?:\/\//, "") || "(no address set)";
   var started = Date.now();
+  var found = false;
+  var boxShown = false;
+  var $ = function (id) { return document.getElementById(id); };
+  var bare = function (address) { return address.replace(/^https?:\/\//, ""); };
+
+  function sayWhere(before, after) {
+    $("at").textContent = "";
+    var code = document.createElement("code");
+    code.textContent = bare(origin) || "(no address set)";
+    $("at").append(before, code, after);
+  }
+  sayWhere("at ", "");
+  if (settings) {
+    document.title = "OpenRing: server address";
+    $("title").textContent = "Server address for this station";
+    $("opens").style.display = "none";
+    sayWhere("Now: ", "");
+    showBox();
+  } else {
+    $("again").style.display = "none";
+  }
+
+  function showBox() {
+    if (boxShown) return;
+    boxShown = true;
+    $("box").style.display = "block";
+    $("address").value = origin;
+    $("address").focus();
+    $("address").select();
+  }
+
+  // What the kiosk says about this station, read again every few seconds.
+  function readStation() {
+    if (!stationFile) return;
+    var old = document.getElementById("station-js");
+    if (old) old.remove();
+    var script = document.createElement("script");
+    script.id = "station-js";
+    script.src = "file://" + stationFile + "?" + Date.now();
+    script.onload = showStation;
+    document.head.appendChild(script);
+  }
+  function showStation() {
+    var station = window.openringStation;
+    if (!station) return;
+    $("station").textContent = station.addresses
+      ? "This station: " + station.addresses
+      : "This station has no network address yet. Check the Wi-Fi or the cable.";
+    $("other").style.display = station.otherNetwork && station.server === origin ? "block" : "none";
+  }
+  readStation();
+  setInterval(readStation, 3000);
+
   function check() {
-    if (!origin) return;
+    if (!origin || found) return;
     var probe = new Image();
-    probe.onload = function () { location.replace(next); };
+    var tried = origin;
+    probe.onload = function () {
+      if (tried !== origin) return;
+      if (settings) {
+        sayWhere("Now: ", ", which answers.");
+        setTimeout(check, 5000);
+        return;
+      }
+      found = true;
+      location.replace(next);
+    };
     probe.onerror = function () {
-      if (Date.now() - started > 30000) document.getElementById("help").style.display = "block";
+      if (tried !== origin) return;
+      var waited = Date.now() - started;
+      if (settings) sayWhere("Now: ", ", which does not answer.");
+      if (waited > 20000) showBox();
+      if (waited > 30000) $("help").style.display = "block";
       setTimeout(check, 3000);
     };
     probe.src = origin + "/favicon.ico?openring-kiosk=" + Date.now();
   }
   check();
+
+  // Saving: Enter in the box, or the Save button.
+  $("form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var station = window.openringStation;
+    if (!station || !station.helper) {
+      $("said").textContent = "This station cannot save the address just now. Change it in openring.txt on the SD card instead.";
+      return;
+    }
+    $("said").textContent = "Saving.";
+    fetch(station.helper, { method: "POST", body: station.token + "\n" + $("address").value })
+      .then(function (response) { return response.json(); })
+      .then(function (answer) {
+        if (!answer.ok) {
+          $("said").textContent = answer.error || "That address could not be saved.";
+          $("address").focus();
+          return;
+        }
+        if (!answer.server) {
+          $("said").textContent = "Saved. This station uses the address in openring.txt again.";
+          return;
+        }
+        $("said").textContent = "Saved. Trying " + bare(answer.server) + " now.";
+        // Try the new address at once. The kiosk also opens the pages again
+        // there within a few seconds.
+        try { next = answer.server + new URL(next).pathname; } catch (e) { next = answer.server + "/start"; }
+        origin = answer.server;
+        sayWhere("at ", "");
+        started = Date.now();
+        check();
+      })
+      .catch(function () {
+        $("said").textContent = "This station could not save the address just now. Wait a moment and press Save again.";
+      });
+  });
 </script>
 </body>
 </html>

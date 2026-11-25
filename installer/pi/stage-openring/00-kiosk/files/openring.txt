@@ -7,7 +7,10 @@
 
 # The OpenRing server. Leave this alone unless the stations cannot find the
 # server by its name. Then put the server's number here instead, for
-# example:  server=http://192.168.1.10:3400
+# example:  server=192.168.1.10   (http:// and :3400 are added for you)
+# It can also be typed on the station itself: the "Looking for the server"
+# screen offers a box after 20 seconds, and Ctrl+Alt+S on a keyboard opens
+# it at any time. What is typed there is written back into this line.
 server=http://openring.local:3400
 
 # The scoring Wi-Fi. Only needed if you did not set the Wi-Fi in Raspberry

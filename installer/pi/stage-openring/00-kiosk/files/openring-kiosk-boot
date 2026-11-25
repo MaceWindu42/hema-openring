@@ -2,13 +2,26 @@
 # Runs as root at every start, before the kiosk. Reads openring.txt from
 # the card's FAT partition and:
 #  - writes the kiosk's settings to /run/openring-kiosk.conf,
+#  - forgets a server address typed on the station if openring.txt has
+#    been changed by hand since (the card wins),
 #  - joins the Wi-Fi named there, if any, and then removes the password
 #    from the file,
 #  - sets the station's network name, if one is given.
+#
+#   openring-kiosk-boot --save-server
+#      Run by openring-kiosk-server.path whenever an address is typed on
+#      the station (openring-kiosk-helper saves it in the kiosk's folder):
+#      writes it into openring.txt's server= line, so the card stays the
+#      truth.
 set -u
 
 file=${OPENRING_TXT:-/boot/firmware/openring.txt}
 out=${OPENRING_KIOSK_CONF:-/run/openring-kiosk.conf}
+state=${OPENRING_KIOSK_STATE:-/var/lib/openring-kiosk}
+helper=${OPENRING_KIOSK_HELPER:-/usr/local/bin/openring-kiosk-helper}
+# The address typed on the station, and the last one written to the card.
+typed=$state/server-address
+written=$state/server-written
 
 # The value of a setting, without Windows line endings or spaces around it.
 get() {
@@ -19,17 +32,43 @@ get() {
     | sed 's/[[:space:]]*$//'
 }
 
-server=$(get server)
-case $server in
-  http://*|https://*) ;;
-  *) server=http://openring.local:3400 ;;
-esac
-# Only characters that belong in an address.
-if ! printf '%s' "$server" | grep -Eq '^https?://[][A-Za-z0-9.:_-]+(/[A-Za-z0-9._~/-]*)?$'; then
-  echo "openring.txt: the server address \"$server\" does not look right, using the default" >&2
-  server=http://openring.local:3400
+# An address as http://HOST:PORT (192.168.1.10 gives
+# http://192.168.1.10:3400), or nothing and a reason when it is not one.
+normalise() {
+  python3 "$helper" --normalise "$1"
+}
+
+# ---- The server address, typed on the station --------------------------
+if [ "${1:-}" = "--save-server" ]; then
+  [ -f "$typed" ] || exit 0
+  value=$(normalise "$(head -n 1 "$typed")") || exit 1
+  [ -n "$value" ] || exit 0
+  # Only characters that belong in an address, whatever the file says.
+  printf '%s' "$value" | grep -Eq '^https?://[][A-Za-z0-9.:-]+$' || exit 1
+  if grep -q '^[[:space:]]*server[[:space:]]*=' "$file"; then
+    sed -i "s|^[[:space:]]*server[[:space:]]*=.*\$|server=$value|" "$file"
+  else
+    printf '\nserver=%s\n' "$value" >> "$file"
+  fi
+  printf '%s\n' "$value" > "$written"
+  sync
+  echo "Wrote the server address $value into openring.txt"
+  exit 0
 fi
-server=${server%/}
+
+server=$(get server)
+server=$(normalise "$server") || {
+  echo "openring.txt: the server address \"$(get server)\" does not look right, using the default" >&2
+  server=""
+}
+server=${server:-http://openring.local:3400}
+
+# openring.txt changed by hand since an address was typed on the station
+# (and written into it): the card wins.
+if [ -f "$typed" ] && [ -f "$written" ] && [ "$(head -n 1 "$written")" != "$server" ]; then
+  echo "openring.txt has a new server address, $server: using it instead of the one typed on the station"
+  rm -f "$typed" "$written"
+fi
 
 touchscreen=$(get touchscreen)
 printf '%s' "$touchscreen" | grep -Eq '^[A-Za-z0-9-]+$' || touchscreen=auto

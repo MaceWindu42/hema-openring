@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for a server address typed on this OpenRing station
+
+[Path]
+PathChanged=/var/lib/openring-kiosk/server-address
+Unit=openring-kiosk-server.service
+
+[Install]
+WantedBy=multi-user.target
