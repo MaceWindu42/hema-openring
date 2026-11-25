@@ -181,7 +181,7 @@ export function guideSteps(data: DeskData): GuideStep[] {
     stage: "before",
     label: "Rehearsal",
     todo: `Score a test match on every ring, with its scorekeeper and scoreboard where they will be on the day.${notRehearsed.length > 0 ? ` Still to do: ${notRehearsed.length === 1 ? "ring" : "rings"} ${listNumbers(notRehearsed)}.` : ""}`,
-    detail: `A match scored on ${rehearsed.length} of ${count(ringCount, "ring")}`,
+    detail: notRehearsed.length > 0 && anyStarted ? "The divisions have started" : `A match scored on ${rehearsed.length} of ${count(ringCount, "ring")}`,
     done: notRehearsed.length === 0 || anyStarted,
     tick: "We rehearsed",
     href: "/desk/rings",
@@ -262,7 +262,7 @@ export function guideSteps(data: DeskData): GuideStep[] {
       });
     }
     if (run.pooled) {
-      add({ ...own, id: `${division.id}:poolsDone`, label: "Pools finished", todo: "The pool matches are fought at the rings. The tables follow as results are confirmed.", detail: run.poolsComplete ? "Every pool match has a result" : `${division.stageFinished} of ${count(division.stageMatches, "match", "matches")} finished`, done: run.poolsComplete, href: `/desk/brackets?division=${division.id}`, action: "Open Pools and brackets" });
+      add({ ...own, id: `${division.id}:poolsDone`, label: "Pools finished", todo: "The pool matches are fought at the rings. The tables follow as results are confirmed.", detail: run.poolsComplete ? "Every pool match has a result" : run.poolMatchesMade ? `${division.stageFinished} of ${count(division.stageMatches, "match", "matches")} finished` : "Not started", done: run.poolsComplete, href: `/desk/brackets?division=${division.id}`, action: "Open Pools and brackets" });
       if (run.bracketed) {
         add({ ...own, id: `${division.id}:advance`, label: "Who advances confirmed", todo: "Check who advances and how the cut was made, settle any ties, then confirm to make the bracket.", detail: run.advanced ? "Bracket made" : "Not yet", done: run.advanced, href: `${page}#advance`, action: "Open the division" });
       }
