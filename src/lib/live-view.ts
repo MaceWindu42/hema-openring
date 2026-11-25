@@ -218,7 +218,8 @@ export interface FighterDivision {
   pool: {
     pool: PublicPool;
     row: PublicTableRow;
-    // "2nd of 5 in Pool B", or "2nd equal of 5 in Pool B".
+    // "2nd of 5 in Pool B", or "2nd equal of 5 in Pool B". "In Pool B, with
+    // 4 others" before any match in the pool.
     standing: string;
   } | null;
   // Their seed in the bracket, when they are in it.
@@ -270,7 +271,10 @@ export function fighterDivisions(state: PublicState, fighterId: string): Fighter
     for (const table of division.pools) {
       const row = table.rows.find((item) => item.fighter.id === fighterId);
       if (!row) continue;
-      inPool = { pool: table, row, standing: `${ordinal(row.rank)}${row.tied ? " equal" : ""} of ${table.rows.length} in ${table.name}` };
+      // Before any match in the pool, everyone is level: no place yet.
+      const started = table.rows.some((item) => item.fought > 0);
+      const standing = started ? `${ordinal(row.rank)}${row.tied ? " equal" : ""} of ${table.rows.length} in ${table.name}` : `In ${table.name}, with ${table.rows.length - 1} ${table.rows.length === 2 ? "other" : "others"}`;
+      inPool = { pool: table, row, standing };
     }
     const path: BracketStep[] = [];
     let seed: number | null = null;
@@ -495,7 +499,8 @@ export function ringsNow(state: Pick<PublicState, "rings">): RingNow[] {
 
 export interface NextItem {
   match: PublicCurrent | PublicWaiting;
-  // True for the first match still to start on the ring.
+  // True for the first match on the ring that can start next. A pair held
+  // back for a busy, resting or unchecked fighter is passed over.
   onDeck: boolean;
   // Why the match is being passed over for now, or null.
   held: string | null;
@@ -519,7 +524,9 @@ export function ringsNext(state: Pick<PublicState, "rings">, perRing = 3): RingN
       const list: NextItem[] = [];
       if (ring.current && !ring.current.started) list.push({ match: ring.current, onDeck: false, held: null });
       for (const match of ring.waiting) list.push({ match, onDeck: false, held: match.waitingFor });
-      if (list[0]) list[0].onDeck = true;
+      // On deck is the first that can start: a pair held back is passed over.
+      const deck = list.find((item) => item.held === null);
+      if (deck) deck.onDeck = true;
       const shown = perRing > 0 ? list.slice(0, perRing) : list;
       return { ringNumber: ring.number, items: shown, more: list.length - shown.length };
     });

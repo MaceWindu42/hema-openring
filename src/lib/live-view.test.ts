@@ -244,7 +244,8 @@ describe("a person's pool standing and path through the bracket", () => {
     ]);
     expect(fighterDivisions(two, VENN.id).map((item) => [item.name, item.pool?.standing])).toEqual([
       ["Longsword", "1st of 3 in Pool A"],
-      ["Sabre", "1st of 2 in Pool A"],
+      // No match fought in that pool yet, so no place.
+      ["Sabre", "In Pool A, with 1 other"],
     ]);
     expect(fighterDivisions(two, "nobody")).toEqual([]);
   });

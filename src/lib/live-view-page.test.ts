@@ -9,6 +9,7 @@ import {
   OLD_FOLLOW_KEY,
   STARS_KEY,
   divisionEntries,
+  fighterDivisions,
   finalCalls,
   finishShort,
   fightingNow,
@@ -114,6 +115,13 @@ describe("Next: each ring's list", () => {
     // The match about to start is on deck, not the match on now.
     expect(lists[2].items.map((item) => item.match.id)).toEqual(["next3"]);
     expect(lists[3].items[0].held).toBe("Waiting for Aldous Venn, fighting on ring 2");
+    // A held pair is never on deck: the ring passes over it.
+    expect(lists[3].items[0].onDeck).toBe(false);
+    const held = publicState([ring(1, { waiting: [waiting("h", PIKE, DARZI, "Waiting for Rowan Pike, fighting on ring 2"), waiting("free", VENN, SOLBERG)] })]);
+    expect(ringsNext(held)[0].items.map((item) => [item.match.id, item.onDeck])).toEqual([
+      ["h", false],
+      ["free", true],
+    ]);
     expect(ringsNext(state, 0)[1].items).toHaveLength(3);
   });
 });
@@ -179,6 +187,11 @@ describe("My fighters: when and where they fight next", () => {
     expect(nextFor(state, PIKE.id).text).toBe("Next on ring 3");
     const later = publicState([ring(3, { current: current("c", VENN, SOLBERG), waiting: [waiting("a", PIKE, DARZI), waiting("b", ACHTERBERG, CARVALHO)] })]);
     expect(nextFor(later, CARVALHO.id)).toEqual({ text: "Ring 3, 2 matches before theirs", tone: "later", ringNumber: 3 });
+  });
+
+  it("gives no place in a pool before any match in it is fought", () => {
+    const fresh = publicState([ring(1)], [], 12, [division("d", { pools: [pool(1, [PIKE, DARZI, VENN])] })]);
+    expect(fighterDivisions(fresh, DARZI.id)[0].pool?.standing).toBe("In Pool A, with 2 others");
   });
 
   it("says plainly when nothing is waiting", () => {
