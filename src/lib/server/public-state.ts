@@ -47,11 +47,14 @@ import {
   loadRingLinks,
   queuedInclude,
   queuedOrder,
+  ringPicksOf,
   rulesFromConfig,
   stageOf,
   toLogEntry,
   type QueuedRow,
+  type RingQueue,
 } from "./ring-state";
+import { markDivisionsNext } from "@/lib/bracket-next";
 
 const publicFighter = (row: { id: string; name: string; club: string }): PublicFighter => ({
   id: row.id,
@@ -191,6 +194,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
   };
 
   const rings: PublicRing[] = [];
+  const queues: RingQueue[] = [];
   for (let number = 1; number <= tournament.ringCount; number++) {
     const queue = arrangeQueue(
       number,
@@ -199,6 +203,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       rest,
       dayFilter,
     );
+    queues.push(queue);
     const waiting: PublicWaiting[] = queue.waiting.map((row) => {
       const busy = queue.busy.get(row.id);
       const resting = queue.rest.get(row.id);
@@ -230,7 +235,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     scorecardSeconds: tournament.scorecardSeconds,
     rings,
     finished: results,
-    divisions,
+    divisions: markDivisionsNext(divisions, ringPicksOf(queues)),
     allDivisions: events.map((event) => {
       const item = { id: event.id, name: event.name, format: formatLabel(event.format, event.bracketType) };
       if (!multi) return item;

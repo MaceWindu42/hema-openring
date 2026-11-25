@@ -361,6 +361,10 @@ describe("private fields", () => {
         "bracketDayId",
         "startTime",
         "entrants",
+        // Which bracket match its ring is offering now, and whether a final
+        // call is out for it (see src/lib/bracket-next.ts).
+        "upNext",
+        "called",
       ].sort(),
     );
   });

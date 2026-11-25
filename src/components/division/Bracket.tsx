@@ -18,7 +18,7 @@
 // drawn against whom in src/lib/tournament/bracket.ts. The two lines of a
 // match are its upper and lower place in the bracket, drawn in the first and
 // second corner's colours (see look.ts and lookStyle).
-import { useRef, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { TREE, layoutTree, type PlacedMatch } from "@/lib/bracket-tree";
 import type { PublicBracket, PublicBracketMatch, PublicBracketRound, PublicBracketSide } from "@/lib/public-types";
 import { BRONZE_NAME } from "@/lib/tournament/bracket";
@@ -27,7 +27,7 @@ import { NO_MATCH_TEXT } from "@/lib/tournament/words";
 const em = (value: number) => `${value}em`;
 // The round names and the bronze heading are drawn at this share of the
 // tree's text size, so their own "em" is smaller by the same share.
-const SMALL = 0.7;
+const SMALL = 0.875;
 const small = (value: number) => em(value / SMALL);
 
 function sideText(side: PublicBracketSide): string {
@@ -35,14 +35,26 @@ function sideText(side: PublicBracketSide): string {
 }
 
 // The small line on top of a match: its ring, and a chip for how it stands.
-function statusOf(match: PublicBracketMatch): { where: string; chip: string | null; tone: "on" | "done" | "quiet" } {
+// "Next" is only on the match its ring is offering now (upNext, see
+// src/lib/bracket-next.ts), and "Final call" on the one being called. Other
+// matches that are ready just say their ring.
+export function statusOf(match: PublicBracketMatch): { where: string; chip: string | null; tone: "on" | "call" | "next" | "done" | "quiet" } {
   const where = match.ringNumber ? `Ring ${match.ringNumber}` : "";
   if (match.status === "on") return { where, chip: "On now", tone: "on" };
   if (match.status === "finished") return { where: "", chip: match.winner === null ? "No winner yet" : "Finished", tone: "done" };
   if (match.status === "bye") return { where: "", chip: "Bye", tone: "quiet" };
-  if (match.status === "ready") return { where, chip: where ? "Next" : null, tone: "quiet" };
-  return { where: "", chip: null, tone: "quiet" };
+  if (match.status === "ready" && where && match.called) return { where, chip: "Final call", tone: "call" };
+  if (match.status === "ready" && where && match.upNext) return { where, chip: "Next", tone: "next" };
+  return { where: match.status === "ready" ? where : "", chip: null, tone: "quiet" };
 }
+
+const CHIP: Record<ReturnType<typeof statusOf>["tone"], string> = {
+  on: "bg-accent text-black",
+  call: "bg-accent text-black",
+  next: "border border-soft text-white",
+  done: "bg-raised text-soft",
+  quiet: "border border-line text-soft",
+};
 
 function SideRow({
   side,
@@ -62,21 +74,24 @@ function SideRow({
   const known = side.fighter !== null;
   return (
     <div
-      className={`flex min-h-0 min-w-0 flex-1 items-center gap-[0.4em] pr-[0.5em] ${picked ? "bg-raised" : ""} ${lost ? "opacity-45" : ""}`}
+      className={`flex min-h-0 min-w-0 flex-1 items-center gap-[0.4em] pr-[0.5em] ${picked ? "bg-raised" : ""} ${lost ? "text-faint" : ""}`}
       data-side={corner}
       data-won={won || undefined}
     >
       <span className={`h-full w-[0.22em] shrink-0 ${known ? (corner === "red" ? "dot-red" : "dot-blue") : "bg-line"}`} aria-hidden="true" />
-      {side.seed !== null && known && <span className="digits w-[1.2em] shrink-0 text-right text-[0.62em] text-faint">{side.seed}</span>}
-      <span className={`min-w-0 flex-1 truncate ${known ? (won ? "font-black" : "font-semibold") : "text-[0.78em] italic text-faint"} ${picked ? "text-accent" : ""}`}>
+      {side.seed !== null && known && <span className={`digits w-[1.3em] shrink-0 text-right text-[0.875em] ${lost ? "text-faint" : "text-soft"}`}>{side.seed}</span>}
+      <span
+        className={`min-w-0 flex-1 truncate ${known ? (won ? "font-black" : lost ? "font-normal" : "font-semibold") : "text-[0.875em] italic text-soft"} ${picked ? "text-accent" : ""}`}
+        title={sideText(side)}
+      >
         {sideText(side)}
       </span>
       {won && (
-        <span className="shrink-0 text-[0.55em] text-accent" aria-label="Winner">
+        <span className="shrink-0 text-[0.875em] text-accent" aria-label="Winner">
           {"◀"}
         </span>
       )}
-      {score !== null && <span className={`digits w-[1.3em] shrink-0 text-right ${won ? "font-black text-accent" : "text-soft"}`}>{score}</span>}
+      {score !== null && <span className={`digits w-[1.3em] shrink-0 text-right ${won ? "font-black text-accent" : lost ? "text-faint" : "text-soft"}`}>{score}</span>}
     </div>
   );
 }
@@ -87,21 +102,17 @@ export function MatchCard({ match, highlight, style }: { match: PublicBracketMat
   const status = statusOf(match);
   const picked = (side: PublicBracketSide) => Boolean(highlight) && side.fighter?.id === highlight;
   const frame = `absolute flex flex-col overflow-hidden rounded-[0.45em] ${
-    match.status === "on"
+    match.status === "on" || status.tone === "call"
       ? "border-[0.12em] border-accent bg-panel shadow-[0_0_0_0.25em_var(--color-accent-soft)]"
       : match.status === "bye"
         ? "border border-dashed border-line"
         : "border border-line bg-panel"
   }`;
   const top = (
-    <div className="flex h-[2.1em] shrink-0 items-center justify-between gap-[0.4em] px-[0.6em] text-[0.62em] leading-none">
-      <span className={`truncate ${status.tone === "on" ? "font-bold text-accent" : "text-faint"}`}>{status.where}</span>
+    <div className="flex h-[1.5em] shrink-0 items-center justify-between gap-[0.4em] px-[0.6em] text-[0.875em] leading-none">
+      <span className={`truncate ${status.tone === "on" || status.tone === "call" ? "font-bold text-accent" : "text-soft"}`}>{status.where}</span>
       {status.chip && (
-        <span
-          className={`shrink-0 rounded-full px-[0.6em] py-[0.2em] font-bold ${
-            status.tone === "on" ? "bg-accent text-black" : status.tone === "done" ? "bg-raised text-soft" : "border border-line text-faint"
-          }`}
-        >
+        <span className={`shrink-0 rounded-full px-[0.5em] py-[0.1em] font-bold ${CHIP[status.tone]}`}>
           {status.chip}
         </span>
       )}
@@ -113,7 +124,7 @@ export function MatchCard({ match, highlight, style }: { match: PublicBracketMat
       return (
         <div className={frame} style={style} data-bracket-match={mark}>
           {top}
-          <p className="flex flex-1 items-center px-[0.6em] text-[0.75em] italic text-faint">{NO_MATCH_TEXT}</p>
+          <p className="flex flex-1 items-center px-[0.6em] text-[0.875em] italic text-soft">{NO_MATCH_TEXT}</p>
         </div>
       );
     }
@@ -122,7 +133,7 @@ export function MatchCard({ match, highlight, style }: { match: PublicBracketMat
       <div className={frame} style={style} data-bracket-match={mark}>
         {top}
         <SideRow side={through} score={null} won={false} lost={false} corner={through === match.red ? "red" : "blue"} picked={picked(through)} />
-        <p className="flex flex-1 items-center px-[0.6em] text-[0.7em] text-faint">Straight to the next round</p>
+        <p className="flex flex-1 items-center px-[0.6em] text-[0.875em] text-soft">Straight to the next round</p>
       </div>
     );
   }
@@ -161,6 +172,7 @@ export function BracketTree({
           key={column.x}
           className="absolute top-0 truncate font-bold uppercase tracking-wider text-soft"
           style={{ fontSize: em(SMALL), left: small(column.x), width: small(TREE.cardWidth), lineHeight: small(TREE.header - 0.4) }}
+          title={column.name}
         >
           {column.name}
         </p>
@@ -217,30 +229,78 @@ export function treeSize(rounds: PublicBracketRound[], bronze: PublicBracketMatc
   return { width: layout.width, height: layout.height };
 }
 
-// A tree in a box of its own that scrolls sideways when it is wider than
-// the page. On a phone, two buttons move it a round back or on.
+// The text size a tree is drawn at on the desk and the live page: as large
+// as the box allows, so a small bracket on a wide screen is not drawn tiny,
+// but names never under 16px and never over 22px. A tree wider than the box
+// at 16px scrolls sideways instead.
+export const TREE_TEXT = { min: 16, max: 22 };
+
+export function fitTreeText(boxWidth: number, treeWidthEm: number): number {
+  if (!(boxWidth > 0) || !(treeWidthEm > 0)) return TREE_TEXT.min;
+  return Math.min(TREE_TEXT.max, Math.max(TREE_TEXT.min, Math.floor(boxWidth / treeWidthEm)));
+}
+
+// A tree in a box of its own, sized to the box (see fitTreeText), that
+// scrolls sideways when it is still wider than the page. A fade on the edge
+// shows there is more, and two buttons move it a round back or on.
 function ScrollingTree({ rounds, bronze, highlight, label }: { rounds: PublicBracketRound[]; bronze: PublicBracketMatch | null; highlight?: string | null; label: string }) {
   const box = useRef<HTMLDivElement>(null);
+  // Null until the box is measured in the browser, so the server and the
+  // first paint agree.
+  const [textSize, setTextSize] = useState<number | null>(null);
+  const [more, setMore] = useState({ before: false, after: false });
+  const width = treeSize(rounds, bronze).width;
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const measure = () => {
+      const style = getComputedStyle(element);
+      const inner = element.clientWidth - parseFloat(style.paddingLeft || "0") - parseFloat(style.paddingRight || "0");
+      setTextSize(fitTreeText(inner, width));
+      setMore({ before: element.scrollLeft > 2, after: element.scrollLeft + element.clientWidth < element.scrollWidth - 2 });
+    };
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(element);
+    element.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      watcher.disconnect();
+      element.removeEventListener("scroll", measure);
+    };
+  }, [width]);
   const move = (direction: -1 | 1) => {
     const element = box.current;
     if (!element) return;
-    const size = parseFloat(getComputedStyle(element).fontSize) || 16;
+    const size = parseFloat(getComputedStyle(element).fontSize) || TREE_TEXT.min;
     element.scrollBy({ left: direction * (TREE.cardWidth + TREE.gapX) * size, behavior: "smooth" });
   };
+  const scrolls = more.before || more.after;
   return (
     <div className="min-w-0">
-      {rounds.length > 1 && (
-        <div className="mb-2 flex justify-between gap-2 md:hidden">
-          <button type="button" className="btn btn-small" onClick={() => move(-1)}>
+      {rounds.length > 1 && scrolls && (
+        <div className="mb-2 flex justify-between gap-2">
+          <button type="button" className="btn btn-small" onClick={() => move(-1)} disabled={!more.before}>
             Earlier rounds
           </button>
-          <button type="button" className="btn btn-small" onClick={() => move(1)}>
+          <button type="button" className="btn btn-small" onClick={() => move(1)} disabled={!more.after}>
             Later rounds
           </button>
         </div>
       )}
-      <div ref={box} className="overflow-x-auto rounded-xl border border-line bg-ink/40 p-3" role="region" aria-label={label} tabIndex={0}>
-        <BracketTree rounds={rounds} bronze={bronze} highlight={highlight} />
+      <div className="relative">
+        <div
+          ref={box}
+          className="overflow-x-auto rounded-xl border border-line bg-ink/40 p-3"
+          style={{ fontSize: `${textSize ?? TREE_TEXT.min}px` }}
+          role="region"
+          aria-label={label}
+          tabIndex={0}
+          data-tree-text={textSize ?? undefined}
+        >
+          <BracketTree rounds={rounds} bronze={bronze} highlight={highlight} />
+        </div>
+        {more.after && <div className="pointer-events-none absolute inset-y-px right-px w-12 rounded-r-xl bg-gradient-to-l from-ink to-transparent" aria-hidden="true" />}
+        {more.before && <div className="pointer-events-none absolute inset-y-px left-px w-12 rounded-l-xl bg-gradient-to-r from-ink to-transparent" aria-hidden="true" />}
       </div>
     </div>
   );

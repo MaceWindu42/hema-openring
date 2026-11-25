@@ -56,7 +56,8 @@ import { keyOfRow, makeBracketMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
 import { computeRow, divisionDayOf, divisionInclude, entryOnDay, labelOf, loadDivision, matchStatus, talliesFor, type DivisionMatchRow, type DivisionRow, type LoadedDivision } from "./division-data";
 import { HttpError } from "./http";
-import { recordingLevelFor } from "./ring-state";
+import { loadRingPicks, recordingLevelFor } from "./ring-state";
+import { markBracketNext } from "@/lib/bracket-next";
 import { recordingChoices, type RecordingChoice } from "@/lib/scoring/recording-words";
 import { readChanges, settleWithdrawnMatches } from "./withdrawn-matches";
 
@@ -955,6 +956,9 @@ function bracketFor(computed: { bracket: BracketView | null; double: DoubleView 
       ringNumber: match && status !== "finished" ? match.ring.number : null,
       score,
       winner,
+      // Set by markBracketNext once the rings' picks are known.
+      upNext: false,
+      called: false,
     };
   };
   const plan = readRingPlan(row.bracketRings, row.bracketRing, MAX_RING_NUMBER);
@@ -1283,7 +1287,8 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
   const loaded = await loadDivision(db, eventId);
   const { row, rules, computed } = loaded;
   const corners = namesOf(divisionLook(tournament, row));
-  const shown = publicDivision(loaded);
+  const unmarked = publicDivision(loaded);
+  const shown = { ...unmarked, bracket: markBracketNext(unmarked.bracket, await loadRingPicks(db, now)) };
   const format = formatOf(row.format);
   const nameOf = nameLookup(row);
   const entryOf = new Map(row.entries.map((entry) => [entry.personId, entry]));

@@ -206,6 +206,13 @@ export interface PublicBracketMatch {
   score: Points | null;
   // Null for a match with no winner yet, and for one confirmed with none.
   winner: "red" | "blue" | null;
+  // True only for the match its ring is offering now (see
+  // src/lib/bracket-next.ts), so "Next" is on one match per ring, not on
+  // every match that is ready. Missing from a picture sent by an older
+  // version.
+  upNext?: boolean;
+  // True while a final call is out for one of its fighters.
+  called?: boolean;
 }
 
 export interface PublicBracketRound {

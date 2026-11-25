@@ -395,6 +395,38 @@ export function callInfo(rules: RuleSet, state: MatchState, names: { red: string
   };
 }
 
+// What each ring is offering now, by match id, for the bracket's "Next" and
+// "Final call" chips (see src/lib/bracket-next.ts): each ring's current
+// match from pickCurrent, while it has not started.
+export function ringPicksOf(queues: readonly RingQueue[]): Map<string, { called: boolean }> {
+  const picks = new Map<string, { called: boolean }>();
+  for (const queue of queues) {
+    const row = queue.current;
+    if (!row || row.startedAt !== null) continue;
+    const state = computeMatchState(rulesFromConfig(row.ruleSet.config), row.exchanges.map(toLogEntry));
+    if (state.started) continue;
+    picks.set(row.id, { called: state.call !== null && state.call !== undefined });
+  }
+  return picks;
+}
+
+// The same, read from the data file, for a page that has no queues of its own.
+export async function loadRingPicks(db: DbOrTx, now = Date.now()): Promise<Map<string, { called: boolean }>> {
+  const tournament = await getTournament(db);
+  if (!tournament) return new Map();
+  const [queued, live, rest, dayFilter] = await Promise.all([
+    db.match.findMany({ where: { status: "queued", ring: { number: { lte: tournament.ringCount } } }, orderBy: queuedOrder, include: queuedInclude }),
+    loadLiveFighters(db),
+    loadRestInfo(db, tournament.restSeconds, now),
+    loadDayFilter(db, now),
+  ]);
+  const queues: RingQueue[] = [];
+  for (let number = 1; number <= tournament.ringCount; number++) {
+    queues.push(arrangeQueue(number, queued.filter((row) => row.ring.number === number), live, rest, dayFilter));
+  }
+  return ringPicksOf(queues);
+}
+
 // Whether a ring's scorekeeper has been heard from lately, and whether a
 // screen has only just claimed the ring.
 export interface RingLink {
