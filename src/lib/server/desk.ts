@@ -10,8 +10,9 @@ import { deviceSeenAt, ringSeenAt } from "./presence";
 import { DEFAULT_RULESET } from "@/lib/scoring/bundled";
 import { parseRuleSet, type RecordingLevel, type RuleSet } from "@/lib/scoring/ruleset-schema";
 import { describeFinish } from "@/lib/scoring/describe";
-import { computeMatchState, type FinishReason, type Side, type Winner } from "@/lib/scoring/score";
+import { computeMatchState, type FinishReason, type MatchState, type Side, type Winner } from "@/lib/scoring/score";
 import { resultWords } from "@/lib/live-view";
+import { matchStateOf, type MatchStateKey } from "@/lib/match-state-tone";
 import { DEFAULT_FORMAT, formatLabel, isFormat } from "@/lib/tournament/formats";
 import { bracketSections } from "@/lib/overview";
 import { describeOverviewView, readOverviewView, writeOverviewView, type OverviewView } from "@/lib/overview-view";
@@ -804,7 +805,11 @@ export interface DeskData {
     //   onNow             the match under way, as "A against B", or null
     //   next              the match that will start next, when none is on
     //   waiting           matches that have not started
-    status: { screens: number; connectedScreens: number; onNow: string | null; next: string | null; waiting: number };
+    //   state             what the match on now, or the one called, is in
+    //                     that the desk should know: a medical hold, sudden
+    //                     death, time up, a result to confirm, a final call
+    //                     (see src/lib/match-state-tone.ts for its colour)
+    status: { screens: number; connectedScreens: number; onNow: string | null; next: string | null; waiting: number; state: MatchStateKey | null };
     // Whether the ring is in use on the running day.
     inUseToday: boolean;
     matches: {
@@ -829,6 +834,8 @@ export interface DeskData {
       canPutOnNow: boolean;
       // Set while a final call is out, as "Final call for Rowan Pike".
       call: string | null;
+      // A state worth pointing out (see status.state above), or null.
+      state: MatchStateKey | null;
       score: { red: number; blue: number } | null;
       winner: string | null;
       // How the match ended, in plain words, with the organiser's private note.
@@ -958,12 +965,14 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
         if (status === "waiting" && queue.current?.id === match.id) status = "next";
         let score: { red: number; blue: number } | null = null;
         let call: string | null = null;
+        let state: MatchStateKey | null = null;
         if (finished) {
           score = { red: match.redScore ?? 0, blue: match.blueScore ?? 0 };
         } else if (match.exchanges.length > 0) {
-          const state = computeMatchState(rulesFromConfig(match.ruleSet.config), match.exchanges.map(toLogEntry));
-          if (state.started) score = state.score;
-          if (state.call) call = `Final call for ${state.call.side === "red" ? match.red.name : match.blue.name}`;
+          const worked = computeMatchState(rulesFromConfig(match.ruleSet.config), match.exchanges.map(toLogEntry));
+          if (worked.started) score = worked.score;
+          if (worked.call) call = `Final call for ${worked.call.side === "red" ? match.red.name : match.blue.name}`;
+          state = deskMatchState(worked, now);
         }
         const busy = queue.busy.get(match.id);
         const resting = queue.rest.get(match.id);
@@ -983,6 +992,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
           restingUntil: !busy && !gearHold && resting ? resting.until : null,
           canPutOnNow: place !== -1 && (place > 0 || resting !== undefined),
           call,
+          state,
           score,
           winner: match.winner,
           ending:
@@ -1012,6 +1022,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
         onNow: current && current.startedAt !== null ? against(current) : null,
         next: current && current.startedAt === null ? against(current) : null,
         waiting: queue.rows.filter((match) => match.startedAt === null).length,
+        state: (current && rows.find((row) => row.id === current.id)?.state) ?? null,
       },
       matches: rows,
     });
@@ -1191,6 +1202,18 @@ export async function noteDownload(db: Db, what: { results: string } | { backup:
   } catch {
     // The guide only asks again.
   }
+}
+
+// What a match not yet confirmed is in that the desk should know about,
+// most important first: a medical hold, a result to confirm, sudden death,
+// overtime, time up, or a final call out before it starts. "now" is on the
+// server's clock, for a clock still running.
+export function deskMatchState(state: MatchState, now: number): MatchStateKey | null {
+  if (!state.started) return state.call ? "finalCall" : null;
+  let elapsed = state.clock.elapsedMs;
+  if (state.clock.running && state.clock.anchorAt !== null) elapsed += Math.max(0, now - state.clock.anchorAt);
+  const timeUp = state.clockLimitMs !== null && elapsed >= state.clockLimitMs;
+  return matchStateOf({ onHold: state.onHold, phase: state.phase, finishText: state.finish ? "finished" : null, timeUp });
 }
 
 // A confirmed result in the words the public screens use (resultWords in

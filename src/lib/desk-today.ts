@@ -12,9 +12,9 @@ export function ringList(numbers: readonly number[]): string {
 }
 
 export interface Alert {
-  // "warn" needs doing now. "accent" is happening now. "neutral" is worth
-  // knowing.
-  tone: "warn" | "accent" | "neutral";
+  // "warn" needs doing now. "accent" is happening now. "info" is a state
+  // to know about, such as a medical hold. "neutral" is worth knowing.
+  tone: "warn" | "accent" | "info" | "neutral";
   text: string;
   // The page that deals with it.
   href: string;
@@ -53,13 +53,16 @@ export function deskAlerts(data: DeskData): Alert[] {
     alerts.push({ tone: "warn", text: `${ringList(quiet)}: the screen is not connected.`, href: "/desk/rings" });
   }
   for (const ring of data.rings) {
+    // A fighter being seen by first aid: the organiser should know.
+    const held = ring.matches.find((match) => match.status === "on now" && match.state === "medicalHold");
+    if (held) alerts.push({ tone: "info", text: `Ring ${ring.number}: medical hold. ${held.red} against ${held.blue} is paused.`, href: `/desk/matches?ring=${ring.number}` });
     for (const match of ring.matches) {
       if (match.call) alerts.push({ tone: "accent", text: `Ring ${ring.number}: ${match.call}.`, href: `/desk/matches?ring=${ring.number}` });
     }
     // The first match on the ring that is being passed over, and why.
-    const held = ring.matches.find((match) => match.status === "waiting" && match.waitingFor !== null);
-    if (held && !data.gearHolds.some((hold) => held.waitingFor?.includes(hold.name))) {
-      alerts.push({ tone: "neutral", text: `Ring ${ring.number}: ${held.waitingFor}. ${held.red} against ${held.blue} keeps its place.`, href: `/desk/matches?ring=${ring.number}` });
+    const passed = ring.matches.find((match) => match.status === "waiting" && match.waitingFor !== null);
+    if (passed && !data.gearHolds.some((hold) => passed.waitingFor?.includes(hold.name))) {
+      alerts.push({ tone: "neutral", text: `Ring ${ring.number}: ${passed.waitingFor}. ${passed.red} against ${passed.blue} keeps its place.`, href: `/desk/matches?ring=${ring.number}` });
     }
   }
   return alerts;
