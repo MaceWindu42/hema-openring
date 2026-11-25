@@ -32,6 +32,7 @@ import type { Tournament } from "@/generated/prisma/client";
 import { getTournament } from "./auth";
 import type { DbOrTx } from "./db";
 import { divisionLook, eventLook, namesOf } from "./looks";
+import { ringSeenAt } from "./presence";
 
 // How many waiting matches a scorekeeper is sent, so it can carry on offline.
 const UPCOMING = 8;
@@ -331,7 +332,7 @@ export async function loadRingLinks(db: DbOrTx, codeEpoch: number, now: number):
   const links = new Map<number, RingLink>();
   for (const claim of claims) {
     const link = links.get(claim.ringNumber) ?? { connected: false, splashUntil: null };
-    if (now - claim.lastSeenAt.getTime() < DEVICE_ONLINE_MS) link.connected = true;
+    if (now - ringSeenAt(claim) < DEVICE_ONLINE_MS) link.connected = true;
     const until = claim.claimedAt.getTime() + RING_SPLASH_MS;
     if (until > now && (link.splashUntil === null || until > link.splashUntil)) link.splashUntil = until;
     links.set(claim.ringNumber, link);

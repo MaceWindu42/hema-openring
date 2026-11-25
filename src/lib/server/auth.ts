@@ -6,6 +6,7 @@
 import type { Device, Tournament } from "@/generated/prisma/client";
 import { getDb, type DbOrTx } from "./db";
 import { HttpError } from "./http";
+import { deviceSeenAt, noteDeviceSeen, noteRingSeen } from "./presence";
 import { getSecret } from "./secret";
 import { signToken, verifyToken } from "./tokens";
 
@@ -67,13 +68,10 @@ export async function deviceFromToken(token: string | null | undefined, touch = 
   const db = await getDb();
   const [device, tournament] = await Promise.all([db.device.findUnique({ where: { id: data.id } }), getTournament(db)]);
   if (!device || !tournament || device.codeEpoch !== tournament.codeEpoch) return null;
-  // Note that the device is alive, at most once a second.
-  if (touch && Date.now() - device.lastSeenAt.getTime() > 1000) {
-    const lastSeenAt = new Date();
-    await db.device.update({ where: { id: device.id }, data: { lastSeenAt } }).catch(() => null);
-    return { ...device, lastSeenAt };
-  }
-  return device;
+  // Note that the device is alive. This is kept in memory, never written
+  // to the data file: see presence.ts.
+  if (touch) noteDeviceSeen(device.id);
+  return { ...device, lastSeenAt: new Date(deviceSeenAt(device)) };
 }
 
 export function organiserFromRequest(request: Request) {
@@ -98,8 +96,8 @@ export async function deviceHasRing(db: DbOrTx, deviceId: string, ringNumber: nu
 }
 
 // The device, if it entered the event code and has claimed this ring. Asking
-// also notes that this ring's scorekeeper is alive, at most once a second,
-// which is what the scoreboards and the overview go by.
+// also notes, in memory, that this ring's scorekeeper is alive, which is
+// what the scoreboards and the overview go by.
 export async function requireRingDevice(request: Request, ringNumber: number): Promise<Device> {
   const device = await deviceFromRequest(request);
   if (!device) throw new HttpError(401, "This screen needs the event code before it can score.");
@@ -109,10 +107,6 @@ export async function requireRingDevice(request: Request, ringNumber: number): P
   if (!claim) {
     throw new HttpError(403, `This screen is not set as the scorekeeper for ring ${ringNumber}.`);
   }
-  if (Date.now() - claim.lastSeenAt.getTime() > 1000) {
-    await db.deviceRing
-      .update({ where: { deviceId_ringNumber: { deviceId: device.id, ringNumber } }, data: { lastSeenAt: new Date() } })
-      .catch(() => null);
-  }
+  noteRingSeen(device.id, ringNumber);
   return device;
 }

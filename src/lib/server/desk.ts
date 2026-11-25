@@ -4,6 +4,7 @@
 import { gearAtRingOf, gearWaitText, type GearAtRing } from "@/lib/gear-at-ring";
 import { waitingForText } from "@/lib/queue";
 import { DEVICE_ONLINE_MS } from "@/lib/ring-types";
+import { deviceSeenAt, ringSeenAt } from "./presence";
 import { DEFAULT_RULESET } from "@/lib/scoring/bundled";
 import { parseRuleSet, type RecordingLevel, type RuleSet } from "@/lib/scoring/ruleset-schema";
 import { describeFinish } from "@/lib/scoring/describe";
@@ -747,8 +748,8 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     role: device.role,
     ringNumber: device.ringNumber,
     ringNumbers: device.role === "ring" ? device.rings.map((claim) => claim.ringNumber).sort((a, b) => a - b) : [],
-    connected: now - device.lastSeenAt.getTime() < DEVICE_ONLINE_MS,
-    lastSeenAt: device.lastSeenAt.getTime(),
+    connected: now - deviceSeenAt(device) < DEVICE_ONLINE_MS,
+    lastSeenAt: deviceSeenAt(device),
     overviewView: readOverviewView(device.overviewView),
     overviewText: describeOverviewView(readOverviewView(device.overviewView), viewNames),
   }));
@@ -759,7 +760,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     for (const claim of device.rings) {
       const count = claims.get(claim.ringNumber) ?? { screens: 0, connected: 0 };
       count.screens += 1;
-      if (now - claim.lastSeenAt.getTime() < DEVICE_ONLINE_MS) count.connected += 1;
+      if (now - ringSeenAt(claim) < DEVICE_ONLINE_MS) count.connected += 1;
       claims.set(claim.ringNumber, count);
     }
   }
