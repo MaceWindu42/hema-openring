@@ -14,6 +14,7 @@ import {
   finishShort,
   fightingNow,
   isWithdrawn,
+  liveDayItems,
   loadStars,
   nextFor,
   resultWords,
@@ -295,3 +296,24 @@ describe("stars kept on the phone", () => {
   });
 });
 
+
+describe("the live page's day picker", () => {
+  const days = [
+    { id: "day-1", name: "Day 1", date: "2026-11-25" },
+    { id: "day-2", name: "Day 2", date: "2026-11-26" },
+  ];
+  it("shows each day once, the running day marked as today", () => {
+    expect(liveDayItems({ days, currentDayId: "day-1" })).toEqual([
+      { id: "today", label: "Day 1 (today)" },
+      { id: "day-2", label: "Day 2" },
+    ]);
+    expect(liveDayItems({ days, currentDayId: "day-2" })).toEqual([
+      { id: "day-1", label: "Day 1" },
+      { id: "today", label: "Day 2 (today)" },
+    ]);
+  });
+
+  it("shows nothing on a one-day event", () => {
+    expect(liveDayItems({ days: [days[0]], currentDayId: "day-1" })).toEqual([]);
+  });
+});

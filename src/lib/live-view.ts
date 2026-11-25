@@ -10,7 +10,7 @@
 // are ahead of it on its ring, never when it will start.
 //
 // No server-only imports: this runs in the browser.
-import { nextDayLine } from "./public-days";
+import { nextDayLine, publicDays, runningDayId } from "./public-days";
 import type { PublicBracket, PublicBracketMatch, PublicCurrent, PublicDivision, PublicFighter, PublicPlacing, PublicPool, PublicResult, PublicRing, PublicState, PublicTableRow, PublicWaiting } from "./public-types";
 import { BRONZE_NAME, roundName } from "./tournament/bracket";
 import { partMatchName } from "./tournament/double-elimination";
@@ -428,6 +428,14 @@ export function finishShort(match: Pick<PublicCurrent, "red" | "blue" | "score" 
 // "Match over: Rowan Pike wins by 8. Waiting for the table to confirm."
 export function overText(match: Parameters<typeof finishShort>[0]): string {
   return `Match over: ${finishShort(match)}. Waiting for the table to confirm.`;
+}
+
+// The buttons of the day picker on an event of several days: one per day,
+// the running day named "Day 1 (today)" and picked by "today", so no two
+// buttons show the same day. None on a one-day event.
+export function liveDayItems(state: Pick<PublicState, "days" | "currentDayId">): { id: string; label: string }[] {
+  const running = runningDayId(state);
+  return publicDays(state).map((day) => (day.id === running ? { id: "today", label: `${day.name} (today)` } : { id: day.id, label: day.name }));
 }
 
 // The word beside the clock of a match that is on, or null when the clock

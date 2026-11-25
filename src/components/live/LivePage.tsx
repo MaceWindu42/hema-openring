@@ -32,6 +32,7 @@ import {
 import type { PublicFighter } from "@/lib/public-types";
 import type { LinkStatus } from "@/lib/client/link-health";
 import { Logo } from "../Logo";
+import { Skeleton } from "../ui/parts";
 import { linkStatusOf, useNow, usePublicState } from "../use-public-state";
 import { MineTab } from "./MineTab";
 import { NextTab, NowTab } from "./NowNext";
@@ -131,9 +132,27 @@ export function LivePage() {
   if (!state) {
     return (
       <Shell title="Live scores" logo={null} status={live.notSetUp ? null : link} heardAt={live.heardAt} now={now}>
-        <p className="card text-lg">
-          {live.notSetUp ? "This event has not been set up yet. Check back soon." : "Connecting. This page keeps trying by itself."}
-        </p>
+        {live.notSetUp ? (
+          <p className="card text-lg">This event has not been set up yet. Check back soon.</p>
+        ) : (
+          // The shape of the page while the first answer comes: the tabs and
+          // three ring cards.
+          <div className="flex flex-col gap-4" role="status" aria-live="polite" data-live-loading>
+            <span className="sr-only">Loading the live scores</span>
+            <div className="grid grid-cols-5 gap-0.5 rounded-2xl border border-line bg-panel p-0.5 min-[400px]:gap-1 min-[400px]:p-1">
+              {LIVE_TABS.map((item) => (
+                <Skeleton key={item.id} className="h-12 rounded-xl" />
+              ))}
+            </div>
+            {[0, 1, 2].map((index) => (
+              <div key={index} className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-3 sm:p-4">
+                <Skeleton className="h-6 w-1/3" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+            ))}
+          </div>
+        )}
       </Shell>
     );
   }
@@ -148,7 +167,7 @@ export function LivePage() {
       <Shell title={state.tournamentName} logo={state.look?.logo ?? null} status={link} heardAt={live.heardAt} now={now}>
         <div ref={tabsHome} aria-hidden="true" />
         <div className="sticky top-0 z-20 -mx-4 -mt-3 bg-ink/95 px-4 py-2 backdrop-blur">
-          <div className="grid grid-cols-5 gap-1 rounded-2xl border border-line bg-panel p-1" role="tablist" aria-label="Live page">
+          <div className="grid grid-cols-5 gap-0.5 rounded-2xl border border-line bg-panel p-0.5 min-[400px]:gap-1 min-[400px]:p-1" role="tablist" aria-label="Live page">
             {LIVE_TABS.map((item) => {
               const selected = item.id === tab;
               const count = item.id === "mine" && stars.length > 0 ? stars.length : null;
@@ -160,7 +179,7 @@ export function LivePage() {
                   id={`tab-${item.id}`}
                   aria-selected={selected}
                   aria-controls="live-panel"
-                  className={`flex min-h-12 min-w-0 items-center justify-center rounded-xl px-0.5 text-center text-[13px] font-semibold leading-tight min-[400px]:text-sm sm:text-base ${
+                  className={`flex min-h-12 min-w-0 items-center justify-center rounded-xl px-0.5 text-center text-sm font-semibold leading-tight tracking-tight min-[400px]:tracking-normal sm:text-base ${
                     selected ? "bg-raised text-white shadow-[inset_0_-3px_0_var(--color-accent)]" : "text-soft hover:bg-raised/60 hover:text-white"
                   }`}
                   onClick={() => choose(item.id)}

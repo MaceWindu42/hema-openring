@@ -8,7 +8,7 @@
 // On an event of several days both tabs have a day picker, "Today" first,
 // and a match on now is listed above whatever day is picked.
 import { useState } from "react";
-import { divisionEntries, finalPlacings, fightingNow, resultsFor, type DivisionEntry } from "@/lib/live-view";
+import { divisionEntries, finalPlacings, fightingNow, liveDayItems, resultsFor, type DivisionEntry } from "@/lib/live-view";
 import { divisionOnDay, publicDays, resultOnDay, runningDayId } from "@/lib/public-days";
 import type { PublicState } from "@/lib/public-types";
 import { BracketParts } from "../division/Bracket";
@@ -19,12 +19,11 @@ import { Panel, Quiet, ResultRow, useLookStyle } from "./parts";
 // How many results show before "Show more".
 const FIRST_ROWS = 20;
 
-// "Today" and each day of an event of several days. "today" is the
-// running day. Nothing on a one-day event.
+// Each day of an event of several days, the running one marked "(today)"
+// and picked at first. Nothing on a one-day event.
 function LiveDayPicker({ state, value, onChange }: { state: PublicState; value: string; onChange: (value: string) => void }) {
-  const days = publicDays(state);
-  if (days.length === 0) return null;
-  const items = [{ id: "today", label: "Today" }, ...days.map((day) => ({ id: day.id, label: day.name }))];
+  const items = liveDayItems(state);
+  if (items.length === 0) return null;
   return (
     <div role="group" aria-label="Which day" className="flex flex-wrap gap-2" data-live-days>
       {items.map((item) => (

@@ -5,6 +5,7 @@
 // scorecard, and the context that gives each division its own corners.
 import { createContext, useContext, useState, type CSSProperties, type ReactNode } from "react";
 import { matchStateWord, resultParts } from "@/lib/live-view";
+import { MATCH_STATE_TONE, STATE_TONE_CLASSES, matchStateOf } from "@/lib/match-state-tone";
 import { DEFAULT_LOOK, lookStyle, type Look } from "@/lib/look";
 import { clockShown } from "@/lib/overview";
 import { lookForDivision, type PublicCurrent, type PublicFighter, type PublicResult, type PublicScorecard, type PublicState } from "@/lib/public-types";
@@ -96,6 +97,9 @@ export function LiveMatch({
   const style = useLookStyle(match.divisionId);
   const shown = clockShown(match, serverNow);
   const word = matchStateWord(match, shown.timeUp);
+  // The same colour for each state as on every other screen: a medical
+  // hold is blue, sudden death yellow.
+  const stateKey = matchStateOf({ onHold: match.onHold, phase: match.phase, timeUp: shown.timeUp });
   return (
     <div style={style}>
       <ScoreLine corner="red" fighter={match.red} score={connected ? match.score.red : null} divisionId={match.divisionId} />
@@ -109,9 +113,11 @@ export function LiveMatch({
       ) : (
         <p className="mt-2 flex flex-wrap items-baseline gap-x-3">
           <span className="digits text-3xl font-black">{formatClock(shown.ms)}</span>
-          <span className="text-base text-soft">{match.timeLimitMs === null ? "gone" : "left"}</span>
+          <span className="text-base text-soft">{match.timeLimitMs === null ? "so far" : "left"}</span>
           {word ? (
-            <span className={`rounded-lg px-2 py-0.5 text-base font-bold ${match.onHold ? "bg-warn text-black" : "bg-accent text-black"}`}>{word}</span>
+            <span className={`rounded-lg px-2 py-0.5 text-base font-bold ${STATE_TONE_CLASSES[stateKey ? MATCH_STATE_TONE[stateKey] : "accent"].band}`} data-state={stateKey ?? undefined}>
+              {word}
+            </span>
           ) : (
             !match.clock.running && <span className="text-base text-soft">Clock stopped</span>
           )}
@@ -158,13 +164,21 @@ export function ResultRow({ result, lead }: { result: PublicResult; lead?: strin
 
   return (
     <div className="rounded-xl border border-line bg-panel" style={style} data-result={result.id}>
-      <button type="button" className="flex min-h-12 w-full flex-col items-start gap-1 p-3 text-left" aria-expanded={open} onClick={toggle}>
-        {lead && <span className="text-base font-bold text-accent">{lead}</span>}
-        <ResultLine result={result} />
-        <span className="text-sm text-soft">
-          Ring {result.ringNumber}. {divisionAndStage(result.division, result.stage)}.
+      {/* The whole card opens its scorecard. The plus at the right says so, as
+          on every folded part of the app, instead of a line of words under
+          every result. */}
+      <button type="button" className="flex min-h-12 w-full items-center gap-3 p-3 text-left" aria-expanded={open} onClick={toggle}>
+        <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+          {lead && <span className="text-base font-bold text-accent">{lead}</span>}
+          <ResultLine result={result} />
+          <span className="text-sm text-soft">
+            Ring {result.ringNumber}. {divisionAndStage(result.division, result.stage)}.
+          </span>
         </span>
-        <span className="text-sm font-semibold text-accent">{open ? "Hide the scorecard" : "Tap for the scorecard"}</span>
+        <span className="sr-only">{open ? "Hide the scorecard" : "Show the scorecard"}</span>
+        <span className={`shrink-0 text-2xl leading-none text-soft transition-transform ${open ? "rotate-45" : ""}`} aria-hidden="true">
+          +
+        </span>
       </button>
       {open && (
         <div className="border-t border-line p-3" data-scorecard>
@@ -175,13 +189,20 @@ export function ResultRow({ result, lead }: { result: PublicResult; lead?: strin
               <div className="grid grid-cols-2 gap-2">
                 {(["red", "blue"] as const).map((corner) => (
                   <div key={corner} className="min-w-0 rounded-lg border border-line bg-raised p-2">
-                    <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide">
+                    <p className="flex items-center gap-1.5 text-sm font-bold uppercase tracking-label">
                       <Swatch corner={corner} name={look[corner].name} />
                       {look[corner].name}
                       {card.result.winner === corner ? ": winner" : ""}
                     </p>
-                    <p className="truncate font-bold">{card.result[corner].name}</p>
-                    <p className="digits text-3xl font-black">{card.result.score[corner]}</p>
+                    <p className="break-words font-bold">{card.result[corner].name}</p>
+                    {/* A forfeit has no score: say so instead of two big zeros. */}
+                    {card.result.reason === "forfeit" ? (
+                      <p className="mt-1 text-base font-semibold text-soft" data-forfeit>
+                        {card.result.winner === corner ? "Won by forfeit" : "Forfeited"}
+                      </p>
+                    ) : (
+                      <p className="digits text-3xl font-black">{card.result.score[corner]}</p>
+                    )}
                   </div>
                 ))}
               </div>
