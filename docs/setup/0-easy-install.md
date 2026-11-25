@@ -4,7 +4,7 @@ This page sets up OpenRing by writing one file to a USB stick (for the server) a
 
 The longer pages in this guide ([the server](2-server.md), [ring stations](4-ring-stations.md)) do the same by hand. Use them if something here does not work for you.
 
-**Be aware:** the ring station image has never been tried on a real Raspberry Pi 5 or on the real touchscreen yet. The server stick has only been tried in virtual computers. Try both at a club night before an event depends on them, and tell us how it went.
+**Be aware:** the ring station image has never been tried on a real Raspberry Pi 5 or on the real touchscreen yet. The server stick has been tried once on a real PC (version 0.1.0, running from a USB stick); what that showed is fixed in 0.1.1, which so far has only been tried in virtual computers. Try both at a club night before an event depends on them, and tell us how it went.
 
 ## What you need
 
@@ -87,25 +87,42 @@ If you chose to install: the screen shows which drive will be erased, with its m
 
 ### The first start
 
-The first start takes a few minutes longer than later ones. Then the server's screen shows something like:
+The first start takes longer than later ones: usually a few minutes, but **up to 20 minutes on a slow USB stick**. While it works, the screen says "Setting up for the first time", what it is doing and how many minutes have passed. **Do not switch off while it says this.** The screen only asks you to restart the computer if something has really gone wrong.
+
+While the PC starts, a few lines of computer text may flash past, such as `DMAR: [Firmware Bug]: ...` or `SGX disabled or unsupported by BIOS`. They are harmless notes about the PC's firmware and can be ignored.
+
+When it is ready, the server's screen shows something like:
 
 ```
-  HEMA OpenRing server, version 0.1.0 (built on Debian)
+  HEMA OpenRing server, version 0.1.1 (built on Debian)
 
-  OpenRing is running.
-  Open http://openring.local:3400 from a computer on the same network,
-  or http://192.168.1.23:3400
+  Server address: http://192.168.1.23:3400   (also http://openring.local:3400)
+
+  OpenRing is running. Open the server address above from a computer on the
+  same network.
 
   To switch off: press the power button once and wait until the computer is off.
 
+  Running from the USB stick. Never pull the stick out while the server is on.
+
   To look after this server, sign in as: openring
   First-time password: abcd-efgh-jkmn
-  You will be asked to choose a new password. Write it down and keep it with the kit.
+  When you sign in, you are first asked for the first-time password again,
+  then for a new password twice. Choose at least 8 characters, not the same
+  as the first-time password. Write it down and keep it with the kit.
 ```
 
-1. On a laptop on the same network, open the address shown (`http://openring.local:3400`, or the one with numbers if the name does not open).
+1. On a laptop on the same network, open the server address shown at the top of the server's screen (the one with numbers, or `http://openring.local:3400`). The address is shown from the moment the PC has one, even while OpenRing is still starting, so you can already note it for the ring stations.
 2. You see the OpenRing setup page. Fill it in when you set up a real event. See [Try it in a few minutes](../../README.md#try-it-in-a-few-minutes) to have a look first.
 3. The sign-in on the server's own screen is only for looking after the server (for example updating it). You do not need it to run events. Each server has its own first-time password; once someone has signed in and chosen a new one, the screen stops showing it.
+
+**Signing in the first time** (on the server's own keyboard, or from a laptop with `ssh openring@openring.local`):
+
+1. At `login:` type `openring`. At `Password:` type the first-time password from the screen, with its dashes. Nothing shows while you type a password: that is normal.
+2. It says the password must be changed now. At `Current password:` type **the first-time password again**.
+3. At `New password:` type your new password: at least 8 characters, not the same as the first-time one. At `Retype new password:` type it again, exactly the same.
+
+If it says "Authentication token manipulation error", the password was not changed. The line above it says why: usually something other than the first-time password was typed at `Current password:`, or the two new passwords were not the same. Sign in again with the first-time password and repeat the steps.
 
 From now on, switching the PC on is all it takes: OpenRing starts by itself. To make it start when the power comes on, set the PC's firmware as in [The server, step 2](2-server.md#2-set-the-pc-to-switch-itself-on).
 
@@ -117,7 +134,7 @@ Each release also has a file `openring-server-VERSION-amd64.tar.gz`. Your event 
 
 1. Copy that file onto any USB stick (not the server's own stick).
 2. Plug it into the server. Sign in on the server's screen as `openring`.
-3. Type `sudo openring-update` and press Enter. It finds the file, loads it and restarts OpenRing. It takes a few minutes.
+3. Type `sudo openring-update` and press Enter. It finds the file, loads it and restarts OpenRing. It takes a few minutes, and up to 20 when the server runs from a slow USB stick.
 
 If the new version is not right, `sudo openring-update --back` goes back to the one before. With internet, `sudo openring-update` followed by the file's web address downloads it instead.
 
@@ -177,8 +194,12 @@ Put its SD card in any computer and open **openring.txt** on the **bootfs** driv
 | The PC does not show the OpenRing menu, it starts as before | Use the boot menu key again and pick the stick. Some PCs list it twice: try the one starting "UEFI". In the PC's firmware settings, check that booting from USB is allowed. |
 | The PC says "Secure Boot violation" or similar | The stick supports Secure Boot, but some PCs refuse it anyway. Turn Secure Boot off in the PC's firmware settings. |
 | The install says there is no drive to install on | The PC has no drive OpenRing can use (it needs 16 GB or more, not a USB drive). Run from the stick instead. |
-| The server's screen keeps saying "OpenRing is starting" for more than ten minutes | Restart it with the power button. If it happens again, write the stick again. |
-| The server's screen says it has no network address | Check the network cable and that the router is on. |
+| The server's screen says "Setting up for the first time" for a long time | Wait: on a slow USB stick this can take up to 20 minutes. Do not switch off. The screen shows the minutes that have passed, and says so if something goes wrong. A USB 3 stick in a blue USB 3 socket is much quicker. |
+| The server's screen says "Something went wrong while starting OpenRing", "OpenRing keeps stopping" or "OpenRing has made no progress for 30 minutes" | Restart the computer once: press the power button, wait until it is off, and switch it on again. If the message comes back, write the stick again or try another stick, preferably in a blue USB 3 socket. |
+| The server's screen says "The USB stick has a problem" | The stick cannot save any more. If the organiser desk still opens, download a backup copy first. Then write the stick again or use another stick. |
+| Lines such as `DMAR: [Firmware Bug]` or `SGX disabled or unsupported by BIOS` flash past when the PC starts | Harmless notes about the PC's firmware. Ignore them. |
+| Signing in says "Authentication token manipulation error" | The password was not changed. At `Current password:` type the first-time password again, then the new password twice, the same both times and at least 8 characters. See [Signing in the first time](#the-first-start). |
+| The server's screen says "Server address: none yet" | Check the network cable and that the router is on. |
 | `http://openring.local:3400` does not open | Use the address with numbers shown on the server's screen. Some Windows PCs and Android phones do not understand `.local` names. |
 | A ring station says "Looking for the OpenRing server" | Check the server is on, and the station is on the scoring Wi-Fi. If the name does not work on your network, put the server's number in `openring.txt`. |
 | The touchscreen stays black | Check the ribbon cable and the power lead between the screen and the Pi, as in Waveshare's instructions. If the screen is on the Pi's other display connector, see the note at the end of `config.txt` on the bootfs drive. |

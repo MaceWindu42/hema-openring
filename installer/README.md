@@ -38,14 +38,15 @@ Nothing in `installer/out/` is ever committed (it is git-ignored).
 1. builds the OpenRing app image for `linux/amd64` from this repository (`openring-server:VERSION`) and saves it with `docker save`, because there is no registry yet;
 2. builds a complete Debian 13 system with `mmdebstrap` from Debian's own archive and Docker's official Debian repository (`packages.txt`). apt checks every package against the Debian archive keys, and the script checks Docker's key fingerprint;
 3. adds the OpenRing files from `installer/pc/rootfs`;
-4. makes a GPT disk image (BIOS boot, EFI, and the system), installs GRUB for UEFI (with Secure Boot, through Debian's signed shim and GRUB) and for older BIOS computers, and compresses it with xz.
+4. loads the app image into the new system's own Docker data folder (`/var/lib/docker`), by starting the new system's own `dockerd` in a chroot with the new system's `/etc/docker/daemon.json`, so the layout is exactly what the stick's Docker expects. That file pins Docker's classic `overlay2` storage on ext4 (not the containerd image store that Docker 29 uses by default, which 0.1.0 used because its `daemon.json` set no storage), which keeps everything in one folder and the layers stored once. A throwaway container then checks the image (the `node` user and `/app/server.js` must be there), and its ID goes in `/var/lib/openring/image-checked`. No network and no firewall rules are set up for this; Docker's identity and network state are removed afterwards, so each server makes its own. The stick then needs no app file of its own;
+5. makes a GPT disk image (BIOS boot, EFI, and the system), installs GRUB for UEFI (with Secure Boot, through Debian's signed shim and GRUB) and for older BIOS computers, and compresses it with xz.
 
 ### Why a disk image and not an installer ISO
 
 The stick has to do two jobs: **run OpenRing straight from the stick**, keeping event data on it, and **install OpenRing on a computer's drive**. A disk image does both with one system:
 
 - Running from the stick is simply a normal Debian system on an ext4 partition, with journaling, so it survives power cuts like an installed one. On first start it grows to fill the stick.
-- Installing to a drive copies that same system to the drive and makes the drive start by itself. It needs no network, because everything is already on the stick.
+- Installing to a drive copies that same system to the drive, Docker's data folder with the app included, and makes the drive start by itself. It needs no network, because everything is already on the stick, and nothing is loaded on the drive's first start. A fresh install takes no containers from the stick (Compose makes a new one).
 - "Copy everything on this stick to this computer's drive" is the same copy with the event data and Docker's images included, so a club can start on the stick and move to a drive later.
 
 An ISO with the Debian installer could only install; running from it would have needed a second, live system with its own way of keeping data.
@@ -68,16 +69,19 @@ After installing, it asks for the stick to be taken out and restarts by itself w
 |---|---|
 | OpenRing's Compose file and version | `/opt/openring/compose.yaml`, `/opt/openring/.env`, `/opt/openring/VERSION` |
 | Event data, logos, the sign-in secret | `/opt/openring/data` |
-| App images that can be loaded | `/opt/openring/images` |
+| The app image | In Docker (`/var/lib/docker`), put there when the image is built |
+| App files to load if Docker ever loses the app image (empty on a new stick) | `/opt/openring/images` |
 | Scripts | `/usr/local/sbin/openring-*`, `/usr/local/lib/openring/common.sh` |
 
 - **Name**: `openring`, announced by avahi as `openring.local`. Wired network cards ask for an address (systemd-networkd) and fall back to a 169.254 address when there is no router.
-- **Start-up**: `openring-setup.service` loads the app image into Docker the first time (and grows the stick), then `openring.service` runs `docker compose up -d`. The Compose file also says `restart: unless-stopped`, so Docker restarts the app if it ever stops. Both together: systemd makes sure it starts at boot even after someone ran `docker compose stop`, and Docker looks after crashes.
+- **Start-up**: `openring-setup.service` grows the stick and makes the admin password the first time, and checks Docker has the app image named in `.env`. An image not yet checked on this server (its ID is not in `/var/lib/openring/image-checked`) is checked with a throwaway container that must find the `node` user and `/app/server.js`. Only if the image is missing or damaged is it removed and loaded from a file in `/opt/openring/images`, checked again, and loaded once more if it is still damaged (what a load cut short by switching off left behind can spoil the first try). If that fails too, setup fails with a plain sentence for the screen. `openring-update` checks a loaded image the same way before it switches to it. Then `openring.service` runs `docker compose up -d`. The Compose file also says `restart: unless-stopped`, so Docker restarts the app if it ever stops. Both together: systemd makes sure it starts at boot even after someone ran `docker compose stop`, and Docker looks after crashes.
+- **Docker repair**: a power cut while Docker writes can damage one of its small record files so that `dockerd` stops at once at every start (seen in the VM test after the power was pulled during a load: a damaged build cache file). When `docker.service` fails after its own three tries, `openring-docker-repair.service` (through `OnFailure=` in `/etc/systemd/system/docker.service.d/openring-repair.conf`) clears the records Docker or Compose rebuild (build cache, networks, the volume list, the containers and their layers), starts Docker again and then OpenRing. It runs at most once per start. App images and `/opt/openring/data` are not touched.
 - **Port**: 3400.
-- **Screen**: `openring-console` writes `/etc/issue` every 10 seconds: whether OpenRing answers, `http://openring.local:3400` and `http://<address>:3400`.
-- **Admin user**: `openring`, in the `sudo` and `docker` groups. Each server makes its own random password on first start, shows it on the server's own screen, and requires it to be changed at the first sign-in; after that the screen stops showing it. There is no shared default password. SSH keys and the machine identity are also made on first start, never baked into the image.
+- **Screen**: `openring-console` writes `/etc/issue` every 10 seconds. At the top, whatever the state, it shows every address the computer has with the port (`Server address: http://192.168.1.23:3400   (also http://openring.local:3400)`), or that it has none yet. Below that it says, most important first: that the stick (or drive) has a problem, when the system has become read-only or the kernel logged I/O errors on it (written straight to the screen if `/etc/issue` cannot be written); that something went wrong, with "restart once, and if it comes back write the stick again or try another stick", only when `openring-setup` or `openring.service` failed or nothing moved on for 30 minutes; "Setting up for the first time. This can take up to 20 minutes on a slow USB stick. Do not switch off.", with what `openring-setup` is doing (from `/run/openring/setup-step`) and the minutes since the computer started; "OpenRing is running"; "OpenRing keeps stopping" with the same restart advice, when Docker has restarted the container three times or more and it does not answer; or "OpenRing is starting". The app's entrypoint also stops with a plain message if the image has no `node` user, instead of a puzzling `setpriv` error.
+- **Quiet start**: the kernel runs with `loglevel=3` (on the stick's menu and in `/etc/default/grub` on a drive), so harmless firmware warnings such as `DMAR: [Firmware Bug]` or `SGX disabled` stay off the screen. They are still in the journal. Critical messages still show; ordinary disk errors do not, but `openring-console` looks for them itself.
+- **Admin user**: `openring`, in the `sudo` and `docker` groups. Each server makes its own random password on first start, shows it on the server's own screen, and requires it to be changed at the first sign-in; after that the screen stops showing it. Changing it asks for the current (first-time) password again, then the new one twice. `pam_unix` is set to `minlen=8` in `/etc/pam.d/common-password` (its `obscure` checks in Debian 13 only refuse the same password again), and `pam_echo` explains the steps before the prompts and explains a wrong current password, which PAM otherwise only reports as "Authentication token manipulation error" (texts in `/usr/local/lib/openring/password-*.txt`). There is no shared default password. SSH keys and the machine identity are also made on first start, never baked into the image.
 - **Offline**: nothing waits for the internet at start-up, and nothing needs it.
-- **Updates**: `sudo openring-update` loads a newer app image from a USB stick (the release's `openring-server-VERSION-amd64.tar.gz`), or `sudo openring-update URL` downloads it. Only the image changes; `/opt/openring/data` is never touched, and the app copies its data file before upgrading it. `sudo openring-update --back` returns to the previous version.
+- **Updates**: `sudo openring-update` loads a newer app image from a USB stick (the release's `openring-server-VERSION-amd64.tar.gz`), or `sudo openring-update URL` downloads it. Only the image changes; `/opt/openring/data` is never touched, and the app copies its data file before upgrading it. `sudo openring-update --back` returns to the previous version, which is still in Docker. No copy of the update file is kept: install and copy take Docker's data folder to the drive.
 
 ### Testing it in virtual PCs
 
@@ -86,7 +90,7 @@ sh installer/pc/test/run-vm-tests.sh                   # all of them
 sh installer/pc/test/run-vm-tests.sh stick install     # some
 ```
 
-QEMU runs in the `openring-qemu-test` container, with KVM when Docker offers it. OpenRing inside the virtual PC is forwarded to `http://localhost:18401` on this computer while a test runs. Screenshots of each virtual screen go to `installer/out/vm-*.png`. The virtual disks are deleted afterwards. See `installer/pc/test/vm-test.sh` for what each test checks.
+QEMU runs in the `openring-qemu-test` container, with KVM when Docker offers it. OpenRing inside the virtual PC is forwarded to `http://localhost:18401` on this computer while a test runs. Screenshots of each virtual screen go to `installer/out/vm-*.png`. The virtual disks are deleted afterwards. See `installer/pc/test/vm-test.sh` for what each test checks. The `update` and `interrupted` tests sign in over SSH and run `installer/pc/test/vm-screen-check.sh` inside the virtual PC (from a second virtual USB stick) to put the server into each state the screen describes; `interrupted` pulls the power twice during a load and damages Docker's records on purpose. The app file for `interrupted` is `installer/out/cache/openring-server-VERSION-amd64.tar.gz`, which `sh installer/build.sh pc` makes.
 
 ## The Raspberry Pi ring station image
 
@@ -155,10 +159,10 @@ Measured on a 12-core Windows 11 PC with 16 GB of memory and Docker Desktop:
 
 | Image | Download (.img.xz) | Written | Build time |
 |---|---|---|---|
-| PC server stick | 427 MB | 2.2 GB, grows to fill the stick on first start | About 8 minutes with the download caches filled, about 20 the first time |
+| PC server stick | 390 MB (0.1.1) | 2.4 GB, grows to fill the stick on first start | About 8 minutes with the download caches filled, about 20 the first time |
 | Raspberry Pi ring station | 837 MB | 4.5 GB, grows to fill the card on first start | About 2 hours 50 minutes, almost all of it arm64 emulation (about 45 minutes of that was a changelog step the stage now removes, so expect a little over 2 hours) |
 
-The PC tests take about 30 minutes with KVM. The ring station placement test takes about 10 minutes.
+The PC tests take about 50 minutes with KVM. The ring station placement test takes about 10 minutes.
 
 ## What was tested
 
