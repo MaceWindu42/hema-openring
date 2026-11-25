@@ -4,6 +4,7 @@
 // tested without a browser.
 //
 // No server-only imports: this runs in the browser.
+import { todaysDivisions } from "./public-days";
 import { EVERYTHING, type OverviewView } from "./overview-view";
 import type { FinishReason } from "./scoring/score";
 import { sectionsOfFirstRound } from "./tournament/bracket-rings";
@@ -619,7 +620,12 @@ const PAGE_MAKERS: PageMaker[] = [ringPages, poolPages, bracketPages];
 
 // The pages for one screen. "view" is what the organiser set for it on the
 // desk (see overview-view.ts). Left out, everything.
-export function buildPages(state: PublicState, now: number, view: OverviewView = EVERYTHING): OverviewPage[] {
+//
+// On an event of several days, "everything" and "rings" show the running
+// day's pools and brackets only. A screen set to chosen divisions, or one
+// part of a bracket, shows them whatever the day.
+export function buildPages(all: PublicState, now: number, view: OverviewView = EVERYTHING): OverviewPage[] {
+  const state = view.show === "everything" || view.show === "rings" ? { ...all, divisions: todaysDivisions(all) } : all;
   switch (view.show) {
     case "everything":
       return PAGE_MAKERS.flatMap((make) => make(state, now));

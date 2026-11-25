@@ -11,6 +11,7 @@ import { freshDb, freshThreeRings, ringDevice } from "@/test/helpers";
 import { closeDb, type Db } from "./db";
 import { addMatch, loadDeskData, updateSettings } from "./desk";
 import { markDivisionFinal } from "./divisions";
+import { addDay, loadDayContext, setDivisionDay } from "./days";
 import { PUBLIC_CACHE_MS, forgetPublicBody, loadPublicState, publicBody } from "./public-state";
 import { receiveEntries } from "./receive";
 
@@ -194,7 +195,13 @@ describe("private fields", () => {
     const added = await db.match.findFirstOrThrow({ where: { stage: null, status: "queued", ring: { number: 1 } }, orderBy: { createdAt: "desc" } });
     await send(1, [entry(added.id, "clock_start")]);
     await addMatch(db, { ringNumber: 1, eventId: "demo-division", redFighterId: "demo-fighter-5", blueFighterId: "demo-fighter-6" });
+    // And a second day, with the event's empty "Open" division on it, so
+    // the days are in the picture too.
+    await addDay(db, {});
+    const open = await db.event.findFirstOrThrow({ where: { name: "Open" } });
+    await setDivisionDay(db, open.id, { dayId: (await loadDayContext(db)).days[1].id, startTime: "09:30" });
     const state = (await loadPublicState(db, NOW)) as PublicState;
+    expect(state.days).toHaveLength(2);
     expect(state.divisions[0].pools).toHaveLength(2);
     expect(state.divisions[0].bracket?.bronze?.status).toBe("finished");
     expect(state.divisions[0].placings).toHaveLength(8);
@@ -344,6 +351,16 @@ describe("private fields", () => {
         "advancePerPool",
         // How long the overview pops up a scorecard.
         "scorecardSeconds",
+        // An event over several days: the days by name and date, the
+        // running day, each division's day, its bracket's day, its planned
+        // start and who is entered (person ids only), and each result's day.
+        "days",
+        "date",
+        "currentDayId",
+        "dayId",
+        "bracketDayId",
+        "startTime",
+        "entrants",
       ].sort(),
     );
   });

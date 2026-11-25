@@ -72,6 +72,8 @@ export interface PublicResult extends PublicMatchBase {
   text: string;
   // When the result was confirmed, on the server's clock.
   finishedAt: number;
+  // The day the match was fought on, on an event of several days.
+  dayId?: string;
 }
 
 export interface PublicRing {
@@ -110,7 +112,17 @@ export interface PublicState {
   // Every division of the event, in the desk's order, including those with
   // no pools or bracket yet, so the live page can list them all. Missing
   // from a picture sent by an older version.
-  allDivisions?: { id: string; name: string; format: string }[];
+  //
+  // On an event of several days, each also says its day, its bracket's
+  // day, its planned start ("09:30" or empty) and who is entered (person
+  // ids only, so a starred person's next day can be found before the
+  // draw).
+  allDivisions?: { id: string; name: string; format: string; dayId?: string; bracketDayId?: string; startTime?: string; entrants?: string[] }[];
+  // The event's days and the one running, on an event of several days
+  // only. "name" is "Day 2" or the organiser's own name for it, "date" the
+  // calendar date ("2026-11-21").
+  days?: { id: string; name: string; date: string }[];
+  currentDayId?: string;
 }
 
 // A finished match's scorecard on the live page: the result and every

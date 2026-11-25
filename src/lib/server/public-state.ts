@@ -31,6 +31,8 @@ import type { RuleSet } from "@/lib/scoring/ruleset-schema";
 import { formatLabel } from "@/lib/tournament/formats";
 import { computeMatchState, type FinishReason, type Side, type Winner } from "@/lib/scoring/score";
 import { getTournament } from "./auth";
+import { dayName, divisionDays } from "@/lib/event-days";
+import { dayOfMatch } from "./days";
 import type { Db } from "./db";
 import { loadPublicDivisions } from "./divisions";
 import { divisionLook, eventLook, namesOf } from "./looks";
@@ -134,7 +136,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     loadLiveFighters(db),
     loadRingLinks(db, tournament.codeEpoch, now),
     loadPublicDivisions(db),
-    db.event.findMany({ where: { tournamentId: tournament.id }, orderBy: { createdAt: "asc" } }),
+    db.event.findMany({ where: { tournamentId: tournament.id }, orderBy: { createdAt: "asc" }, include: { entries: { where: { status: "entered" }, select: { personId: true } } } }),
     loadRestInfo(db, tournament.restSeconds, now),
     loadDayFilter(db, now),
   ]);
@@ -154,10 +156,14 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     return rules;
   };
 
+  // The days, on an event of several days only: a one-day event's picture
+  // is exactly as before.
+  const multi = dayFilter.days.length > 1;
   const results: PublicResult[] = [];
   for (const row of finished) {
     if (!row.winner) continue;
-    results.push(publicResult(row, rulesOf(row), cornersOf(row.eventId)));
+    const result = publicResult(row, rulesOf(row), cornersOf(row.eventId));
+    results.push(multi ? { ...result, dayId: dayOfMatch(row, dayFilter.days) } : result);
   }
 
   const current = (row: QueuedRow): PublicCurrent => {
@@ -225,7 +231,15 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     rings,
     finished: results,
     divisions,
-    allDivisions: events.map((event) => ({ id: event.id, name: event.name, format: formatLabel(event.format, event.bracketType) })),
+    allDivisions: events.map((event) => {
+      const item = { id: event.id, name: event.name, format: formatLabel(event.format, event.bracketType) };
+      if (!multi) return item;
+      const own = divisionDays(event, dayFilter.days);
+      return { ...item, dayId: own.dayId, bracketDayId: own.bracketDayId, startTime: event.startTime, entrants: event.entries.map((entry) => entry.personId) };
+    }),
+    ...(multi
+      ? { days: dayFilter.days.map((day) => ({ id: day.id, name: dayName(day, dayFilter.days), date: day.date })), currentDayId: dayFilter.currentDayId }
+      : {}),
   };
 }
 

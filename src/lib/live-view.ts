@@ -10,6 +10,7 @@
 // are ahead of it on its ring, never when it will start.
 //
 // No server-only imports: this runs in the browser.
+import { nextDayLine } from "./public-days";
 import type { PublicBracket, PublicBracketMatch, PublicCurrent, PublicDivision, PublicFighter, PublicPlacing, PublicPool, PublicResult, PublicRing, PublicState, PublicTableRow, PublicWaiting } from "./public-types";
 import { BRONZE_NAME, roundName } from "./tournament/bracket";
 import { partMatchName } from "./tournament/double-elimination";
@@ -719,6 +720,10 @@ export function nextFor(state: PublicState, fighterId: string): NextFor {
     if (next.ahead <= 0) return { text: `Next on ring ${next.ringNumber}`, tone: "soon", ringNumber: next.ringNumber };
     return { text: `Ring ${next.ringNumber}, ${beforeTheirs(next.ahead)}`, tone: next.ahead === 1 ? "soon" : "later", ringNumber: next.ringNumber };
   }
+  // Nothing on the rings today: on an event of several days, the day and
+  // division they fight in next.
+  const later = nextDayLine(state, fighterId);
+  if (later) return { text: later, tone: "later", ringNumber: null };
   return { text: "No match waiting just now", tone: "none", ringNumber: null };
 }
 
