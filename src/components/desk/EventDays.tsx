@@ -9,6 +9,7 @@ import { useState } from "react";
 import { dateText, isDate, isTime } from "@/lib/event-days";
 import type { DeskDay } from "@/lib/server/desk";
 import { Badge, Button, Card } from "../ui/parts";
+import { TimeField } from "../ui/TimeField";
 import { RunningDay } from "./days";
 import type { DeskSection } from "./use-desk";
 
@@ -139,14 +140,14 @@ function DayRow({ day, data, act, busy }: DeskSection & { day: DeskDay }) {
             Date
           </label>
           <input id={`dayDate-${day.id}`} className="field" type="date" value={date} disabled={day.played} onChange={(event) => setDate(event.target.value)} required />
-          {day.played && <p className="hint">Matches have been fought on this day, so the date stays.</p>}
+          <p className="hint">{isDate(date) ? dateText(date) : "Choose the date."}{day.played ? " Matches have been fought on this day, so the date stays." : ""}</p>
         </div>
         <div>
           <label className="label" htmlFor={`dayCloses-${day.id}`}>
             Hall open until (optional)
           </label>
-          <input id={`dayCloses-${day.id}`} className="field" type="time" value={hallCloses} onChange={(event) => setHallCloses(event.target.value)} />
-          <p className="hint">The planner warns when the day&apos;s matches will not fit.</p>
+          <TimeField id={`dayCloses-${day.id}`} value={hallCloses} onChange={setHallCloses} />
+          <p className="hint">24-hour, such as 18:00. The planner warns when the day&apos;s matches will not fit.</p>
         </div>
         <fieldset className="md:col-span-3">
           <legend className="label">Rings in use</legend>

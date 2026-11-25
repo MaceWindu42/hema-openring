@@ -14,6 +14,7 @@ import type { DeskData } from "@/lib/server/desk";
 import { DEFAULT_FORMAT, FORMATS } from "@/lib/tournament/formats";
 import { MenuItem, MoreMenu } from "../ui/menus";
 import { Badge, Button, ButtonLink, Card, EmptyState, HowThisWorks, PageHeader, ProgressBar } from "../ui/parts";
+import { TimeField } from "../ui/TimeField";
 import { DeskShell } from "./DeskShell";
 import { deskDayTitle } from "./days";
 import { divisionTone } from "./TodayPage";
@@ -88,7 +89,7 @@ export function DivisionsPage({ initial }: { initial: DeskData }) {
                   <ButtonLink href={`/desk/division/${division.id}`} data-division-link={division.id}>
                     Open the division
                   </ButtonLink>
-                  <ButtonLink small variant="quiet" href={`/desk/check-in?division=${division.id}`}>
+                  <ButtonLink small href={`/desk/check-in?division=${division.id}`}>
                     Its check-in
                   </ButtonLink>
                   {division.matches === 0 && (
@@ -143,8 +144,10 @@ function Count({ label, value }: { label: string; value: number }) {
 }
 
 // A division's day, planned start and, for pools then a bracket, the day
-// of its bracket.
+// of its bracket: one line of text, with a button that opens the form, so
+// the cards stay short.
 function DivisionDay({ division, data, act, busy }: DeskSection & { division: DeskData["divisions"][number] }) {
+  const [editing, setEditing] = useState(false);
   const [dayId, setDayId] = useState(division.dayId);
   const [startTime, setStartTime] = useState(division.startTime);
   const [bracketDayId, setBracketDayId] = useState(division.bracketDayId);
@@ -153,35 +156,52 @@ function DivisionDay({ division, data, act, busy }: DeskSection & { division: De
   const later = days.slice(Math.max(0, days.findIndex((day) => day.id === dayId)));
   const bracket = later.some((day) => day.id === bracketDayId) ? bracketDayId : dayId;
   const changed = dayId !== division.dayId || startTime !== division.startTime || (splits && bracket !== division.bracketDayId);
+  const nameOf = (id: string) => days.find((day) => day.id === id)?.name ?? "No day";
+  const summary = `${splits ? "Pools on " : ""}${nameOf(division.dayId)}${division.startTime ? `, from ${division.startTime}` : ""}.${
+    splits && division.bracketDayId !== division.dayId ? ` Bracket on ${nameOf(division.bracketDayId)}.` : ""
+  }`;
+  if (!editing) {
+    return (
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2" data-division-day={division.id}>
+        <p className="text-base">{summary}</p>
+        <Button small onClick={() => setEditing(true)}>
+          Edit day
+        </Button>
+      </div>
+    );
+  }
   return (
     <form
-      className="mt-3 grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-2"
-      onSubmit={(event) => {
+      className="mt-3 flex flex-col gap-3 rounded-xl border border-line p-3"
+      onSubmit={async (event) => {
         event.preventDefault();
-        void act({ action: "setDivisionDay", eventId: division.id, dayId, startTime, ...(splits ? { bracketDayId: bracket === dayId ? null : bracket } : {}) });
+        if (await act({ action: "setDivisionDay", eventId: division.id, dayId, startTime, ...(splits ? { bracketDayId: bracket === dayId ? null : bracket } : {}) })) setEditing(false);
       }}
       data-division-day={division.id}
     >
-      <div>
-        <label className="label" htmlFor={`day-${division.id}`}>
-          {splits ? "Pools on" : "Day"}
-        </label>
-        <select id={`day-${division.id}`} className="field" value={dayId} onChange={(event) => setDayId(event.target.value)}>
-          {days.map((day) => (
-            <option key={day.id} value={day.id}>
-              {day.name}, {shortDateText(day.date)}
-            </option>
-          ))}
-        </select>
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
+        <div className="min-w-0">
+          <label className="label" htmlFor={`day-${division.id}`}>
+            {splits ? "Pools on" : "Day"}
+          </label>
+          <select id={`day-${division.id}`} className="field" value={dayId} onChange={(event) => setDayId(event.target.value)}>
+            {days.map((day) => (
+              <option key={day.id} value={day.id}>
+                {day.name}, {shortDateText(day.date)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor={`start-${division.id}`}>
+            Planned start
+          </label>
+          <TimeField id={`start-${division.id}`} value={startTime} onChange={setStartTime} />
+        </div>
       </div>
-      <div>
-        <label className="label" htmlFor={`start-${division.id}`}>
-          Planned start (optional)
-        </label>
-        <input id={`start-${division.id}`} className="field" type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} />
-      </div>
+      <p className="hint -mt-1">The planned start is optional, on the 24-hour clock, such as 09:30.</p>
       {splits && (
-        <div className="sm:col-span-2">
+        <div>
           <label className="label" htmlFor={`bracketDay-${division.id}`}>
             Bracket on
           </label>
@@ -194,9 +214,12 @@ function DivisionDay({ division, data, act, busy }: DeskSection & { division: De
           </select>
         </div>
       )}
-      <div className="sm:col-span-2">
-        <Button small type="submit" disabled={busy || !changed}>
+      <div className="flex flex-wrap gap-2">
+        <Button small type="submit" variant="primary" disabled={busy || !changed}>
           Save the day
+        </Button>
+        <Button small onClick={() => setEditing(false)}>
+          Cancel
         </Button>
       </div>
     </form>
