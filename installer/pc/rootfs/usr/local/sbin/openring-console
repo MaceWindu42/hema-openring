@@ -114,7 +114,7 @@ restart_advice() {
 address_lines() {
   local_name="(also http://openring.local:$OPENRING_PORT)"
   if [ -z "$addresses" ]; then
-    echo "  Server address: none yet. Plug in the network cable.   $local_name"
+    echo "  Server address: none yet. Plug in the network cable."
     return
   fi
   label="Server address:"
@@ -199,7 +199,10 @@ address_lines() {
     echo
   fi
   if [ -e "$OPENRING_STATE/admin-password" ]; then
-    if chage -l openring 2>/dev/null | grep -q 'must be changed'; then
+    # "password must be changed", or the date it was last changed. Only a
+    # date counts as changed: if chage could not be read, keep the password.
+    last_change=$(chage -l openring 2>/dev/null | sed -n 's/^Last password change[[:space:]]*:[[:space:]]*//p')
+    if [ -z "$last_change" ] || [ "$last_change" = "password must be changed" ]; then
       echo "  To look after this server, sign in as: openring"
       echo "  First-time password: $(cat "$OPENRING_STATE/admin-password")"
       echo "  When you sign in, you are first asked for the first-time password again,"
