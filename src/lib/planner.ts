@@ -327,3 +327,25 @@ export function dayFitWarning(dayName: string, fit: DayFit, when: (at: number) =
   const over = [hours > 0 ? (hours === 1 ? "1 hour" : `${hours} hours`) : "", rest > 0 ? (rest === 1 ? "1 minute" : `${rest} minutes`) : ""].filter(Boolean).join(" ");
   return `${dayName}: the matches are expected to end at ${when(fit.endsAt)}, ${over} after the hall closes at ${when(fit.closesAt)}. Start earlier, use more rings or move a division to another day.`;
 }
+
+// The line under a division on the planner's timeline, after its part:
+// "7 matches listed, about 09:30 to 10:40." Once its matches have started
+// before the planned start, it says so instead of printing both times
+// ("From 09:30" beside "about 08:25" read as a mistake). "clock" writes a
+// moment as "10:42".
+export function timelineLine(
+  item: { matches: number; firstStart: number | null; lastEnd: number | null; plannedStart: number | null; started: boolean; toMake: number },
+  clock: (at: number) => string,
+): string {
+  const parts: string[] = [];
+  const count = item.matches === 1 ? "1 match" : `${item.matches} matches`;
+  if (item.matches > 0 && item.firstStart !== null && item.lastEnd !== null) {
+    const early = item.plannedStart !== null && item.firstStart < item.plannedStart - 60_000;
+    if (early && item.started) parts.push(`Started early. ${count} listed, expected to end about ${clock(item.lastEnd)}.`);
+    else if (early) parts.push(`${count} listed, about ${clock(item.firstStart)} to ${clock(item.lastEnd)}: the rings can start ${item.matches === 1 ? "it" : "them"} before the planned time.`);
+    else parts.push(`${count} listed, about ${clock(item.firstStart)} to ${clock(item.lastEnd)}.`);
+  }
+  if (item.toMake > 0) parts.push(`About ${item.toMake === 1 ? "1 match" : `${item.toMake} matches`} still to be drawn.`);
+  return parts.join(" ");
+}
+

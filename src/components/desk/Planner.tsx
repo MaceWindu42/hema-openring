@@ -15,7 +15,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
 import { StillWorking } from "@/lib/client/still-working";
-import { MINUTE_MS, clashWarningText, dayFitWarning } from "@/lib/planner";
+import { MINUTE_MS, clashWarningText, dayFitWarning, timelineLine } from "@/lib/planner";
 import { clockTime } from "@/lib/queue";
 import type { PlannerData, PlannerMatch } from "@/lib/server/planner";
 import { PageHeader } from "../ui/parts";
@@ -145,11 +145,7 @@ export function Planner({ initial }: { initial: PlannerData }) {
                       {item.name}
                     </a>
                     <span className="block text-sm text-soft">
-                      {item.part}.{" "}
-                      {item.matches > 0 && item.firstStart !== null && item.lastEnd !== null
-                        ? `${item.matches === 1 ? "1 match" : `${item.matches} matches`} listed, about ${clockTime(item.firstStart)} to ${clockTime(item.lastEnd)}.`
-                        : ""}{" "}
-                      {item.toMake > 0 ? `About ${item.toMake === 1 ? "1 match" : `${item.toMake} matches`} still to be drawn.` : ""}
+                      {item.part}. {timelineLine(item, clockTime)}
                     </span>
                   </span>
                 </li>

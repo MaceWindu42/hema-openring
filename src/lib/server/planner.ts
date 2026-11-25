@@ -56,7 +56,20 @@ export interface PlannerData {
   // fought that day, its planned start ("09:30" or empty), when its
   // matches are expected to start and end, and how many are still to be
   // made (pools not drawn, a bracket not made yet).
-  timeline: { id: string; name: string; part: string; startTime: string; firstStart: number | null; lastEnd: number | null; matches: number; toMake: number }[];
+  // "plannedStart" is the planned start as a moment, and "started" is true
+  // once one of its matches has started (see timelineLine).
+  timeline: {
+    id: string;
+    name: string;
+    part: string;
+    startTime: string;
+    plannedStart: number | null;
+    started: boolean;
+    firstStart: number | null;
+    lastEnd: number | null;
+    matches: number;
+    toMake: number;
+  }[];
   // How long each division's matches are planned to take, and from what.
   divisions: { id: string; name: string; lengthMs: number; guessMinutes: number; finished: number }[];
   rings: { number: number; freeAt: number; matches: PlannerMatch[] }[];
@@ -237,6 +250,11 @@ export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string |
       name: event.name,
       part: parts.length === 2 ? "Pools and bracket" : parts[0] === "pools" ? "Pools" : pooled ? "Bracket" : "Bracket",
       startTime: event.startTime,
+      plannedStart: startOf(event.id),
+      // A match of it under way, or fought within half a day of its start.
+      started:
+        own2.some((match) => match.startedAt !== null) ||
+        finished.some((match) => match.eventId === event.id && match.startedAt !== null && match.startedAt.getTime() > (startOf(event.id) ?? 0) - 12 * 60 * 60_000),
       firstStart: starts.length > 0 ? Math.min(...starts) : startOf(event.id),
       lastEnd: ends.length > 0 ? Math.max(...ends) : null,
       matches: own2.length,

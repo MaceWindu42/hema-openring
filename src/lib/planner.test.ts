@@ -3,7 +3,7 @@
 // predicted bracket matches after the matches they wait for, and the clash
 // table.
 import { describe, expect, it } from "vitest";
-import { CHANGEOVER_MS, MINUTE_MS, clashTable, clashWarningText, matchLength, planDay, type PlanMatch, dayFinish, dayFit, dayFitWarning, plannedMatches } from "./planner";
+import { CHANGEOVER_MS, MINUTE_MS, clashTable, clashWarningText, matchLength, planDay, type PlanMatch, dayFinish, dayFit, dayFitWarning, plannedMatches, timelineLine } from "./planner";
 
 const T = Date.UTC(2026, 10, 21, 9, 0, 0);
 const FOUR = 4 * MINUTE_MS;
@@ -184,5 +184,23 @@ describe("a day of an event over several days", () => {
     expect(dayFitWarning("Sunday", dayFit({ freeAt: [at(19, 15)], extraMs: 0, closesAt: at(18) }), clock)).toMatch(/1 hour 15 minutes after/);
     // With no closing time there is nothing to warn about.
     expect(dayFit({ freeAt: [at(23)], extraMs: 0, closesAt: null }).overMs).toBeNull();
+  });
+});
+
+describe("the timeline line for a division", () => {
+  const clock = (at: number) => `${String(new Date(at).getUTCHours()).padStart(2, "0")}:${String(new Date(at).getUTCMinutes()).padStart(2, "0")}`;
+  const at = (hour: number, minute = 0) => Date.UTC(2026, 10, 25, hour, minute);
+
+  it("gives the times when the division keeps to its planned start", () => {
+    expect(timelineLine({ matches: 7, firstStart: at(9, 30), lastEnd: at(10, 40), plannedStart: at(9, 30), started: false, toMake: 0 }, clock)).toBe("7 matches listed, about 09:30 to 10:40.");
+  });
+
+  it("says it started early instead of a time before its planned start", () => {
+    expect(timelineLine({ matches: 4, firstStart: at(8, 25), lastEnd: at(8, 33), plannedStart: at(9, 30), started: true, toMake: 2 }, clock)).toBe(
+      "Started early. 4 matches listed, expected to end about 08:33. About 2 matches still to be drawn.",
+    );
+    expect(timelineLine({ matches: 1, firstStart: at(8, 25), lastEnd: at(8, 33), plannedStart: at(9, 30), started: false, toMake: 0 }, clock)).toBe(
+      "1 match listed, about 08:25 to 08:33: the rings can start it before the planned time.",
+    );
   });
 });
