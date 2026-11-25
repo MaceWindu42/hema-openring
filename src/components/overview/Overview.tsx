@@ -41,21 +41,14 @@ import { Logo } from "../Logo";
 import { BracketDiagram } from "../division/Bracket";
 import { placeText } from "../division/Placings";
 import { PoolTable, poolProgress } from "../division/PoolTable";
-import { useNow, usePublicState } from "../use-public-state";
-
-const POLL_MS = 1000;
-// Show the "reconnecting" mark once the server has been silent this long.
-const STALE_MS = 4000;
-// After this much silence no score on the screen can be trusted, so every
-// ring is shown as not connected until the server answers again.
-const LOST_MS = 12_000;
+import { linkStatusOf, useNow, usePublicState } from "../use-public-state";
 
 // How often the screen checks in, which is also how soon it picks up a new
 // setting from the desk.
 const CHECK_IN_MS = 4000;
 
 export function Overview() {
-  const live = usePublicState(POLL_MS);
+  const live = usePublicState("overview");
   const now = useNow(250);
   const [view, setView] = useState<OverviewView>(EVERYTHING);
 
@@ -64,7 +57,11 @@ export function Overview() {
   // says what the organiser set this screen to show. A screen opened
   // without start-up has no setting and shows everything.
   useEffect(() => {
-    const ping = () =>
+    // Never a second check-in while one is still waiting for its answer.
+    let waiting = false;
+    const ping = () => {
+      if (waiting) return;
+      waiting = true;
       void fetch("/api/device/me", { cache: "no-store", credentials: "same-origin" })
         .then((response) => (response.ok ? response.json() : null))
         .then((info: { device?: { role?: string; overviewView?: unknown } | null } | null) => {
@@ -72,7 +69,11 @@ export function Overview() {
           const next = info.device?.role === "overview" && info.device.overviewView ? readOverviewView(JSON.stringify(info.device.overviewView)) : EVERYTHING;
           setView((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => {
+          waiting = false;
+        });
+    };
     ping();
     const timer = setInterval(ping, CHECK_IN_MS);
     return () => clearInterval(timer);
@@ -104,9 +105,13 @@ export function Overview() {
   }
 
   const serverNow = now + live.offsetMs;
-  const silence = live.heardAt === null ? 0 : now - live.heardAt;
-  const stale = silence > STALE_MS;
-  const lost = silence > LOST_MS;
+  // One slow answer is "slow connection". Only after several answers in a
+  // row are missing (see link-health.ts) does the screen say it is
+  // reconnecting, and then no score on it can be trusted, so every ring is
+  // shown as not connected until the server answers again.
+  const link = linkStatusOf(live, now);
+  const stale = link === "offline";
+  const lost = stale;
 
   const pages = buildPages(state, serverNow, view);
   const index = pageIndexAt(pages.length, serverNow, state.pageSeconds);
@@ -133,6 +138,11 @@ export function Overview() {
         {stale && (
           <p className="shrink-0 rounded-full bg-warn px-[1.2vw] py-[0.3vh] font-bold text-black" role="status">
             Reconnecting
+          </p>
+        )}
+        {link === "slow" && (
+          <p className="shrink-0 rounded-full border-2 border-warn px-[1.2vw] py-[0.3vh] font-bold" role="status">
+            Slow connection
           </p>
         )}
         {pages.length > 1 && (

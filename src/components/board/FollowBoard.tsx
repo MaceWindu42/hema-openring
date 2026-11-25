@@ -7,6 +7,7 @@
 // (two windows of the same browser on one device).
 import { useEffect, useState } from "react";
 import { APP_NAME } from "@/lib/app";
+import { POLL_HEADER, pollWaitMs } from "@/lib/poll-hint";
 import type { DeviceInfo } from "@/lib/ring-types";
 import { Board } from "./Board";
 
@@ -16,14 +17,18 @@ export function FollowBoard() {
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // One request at a time; the server may ask for a longer wait while
+    // its storage is slow.
     const poll = async () => {
+      let waitMs = pollWaitMs("device", null);
       try {
         const response = await fetch("/api/device/me", { cache: "no-store", credentials: "same-origin" });
+        waitMs = pollWaitMs("device", response.headers.get(POLL_HEADER));
         if (response.ok && !stopped) setInfo((await response.json()) as DeviceInfo);
       } catch {
         // Try again shortly.
       }
-      if (!stopped) timer = setTimeout(poll, 1500);
+      if (!stopped) timer = setTimeout(poll, waitMs);
     };
     void poll();
     return () => {

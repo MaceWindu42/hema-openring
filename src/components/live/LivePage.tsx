@@ -31,10 +31,8 @@ import { Placings, placeText } from "../division/Placings";
 import { PoolTable, poolProgress } from "../division/PoolTable";
 import { formatClock } from "@/lib/scoring/describe";
 import { Logo } from "../Logo";
-import { useNow, usePublicState } from "../use-public-state";
+import { linkStatusOf, useNow, usePublicState } from "../use-public-state";
 
-const POLL_MS = 5000;
-const STALE_MS = 15_000;
 const STORAGE_KEY = "openring.live.fighter";
 // How many rows a long list shows before "Show more".
 const FIRST_ROWS = 20;
@@ -49,7 +47,7 @@ function useLookStyle(divisionId: string | null | undefined): React.CSSPropertie
 }
 
 export function LivePage() {
-  const live = usePublicState(POLL_MS, { pauseWhenHidden: true });
+  const live = usePublicState("live", { pauseWhenHidden: true });
   const now = useNow(1000);
   const [fighterId, setFighterId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -89,7 +87,9 @@ export function LivePage() {
   }
 
   const serverNow = now + live.offsetMs;
-  const stale = live.heardAt !== null && now - live.heardAt > STALE_MS;
+  // Several answers missing in a row (see link-health.ts), not just one.
+  const link = linkStatusOf(live, now);
+  const stale = link === "offline";
   const calls = announcementsAt(state, serverNow).filter((item) => item.kind === "finalCall");
   const followed = fighterId ? fighterMatches(state, fighterId) : null;
   const followedDivisions = fighterId ? fighterDivisions(state, fighterId) : [];
@@ -102,6 +102,11 @@ export function LivePage() {
       {stale && (
         <p className="notice notice-warn" role="status">
           No news from the server for a moment. This page keeps trying by itself. Check you are still on the hall&apos;s Wi-Fi.
+        </p>
+      )}
+      {link === "slow" && (
+        <p className="notice" role="status">
+          The server is slow to answer at the moment, so scores may be a few seconds behind.
         </p>
       )}
 

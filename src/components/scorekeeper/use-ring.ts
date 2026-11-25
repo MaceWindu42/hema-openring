@@ -6,9 +6,16 @@
 // One loop runs for as long as the page is open. Each turn it either sends
 // the oldest waiting entries or, when nothing is waiting, asks for the latest
 // picture of the ring. Only one request is ever in flight, so answers cannot
-// arrive out of order.
+// arrive out of order, and requests never pile up behind a slow server.
+//
+// The connection is only called offline after several requests in a row
+// got no answer, or nothing was heard for 10 seconds (see link-health.ts).
+// A request that takes more than 3 seconds makes it "slow" instead, and
+// the page carries on as before.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { storageKeys } from "@/lib/client/api";
+import { freshLink, linkAnswered, linkFailed, linkSent, linkStatus, type LinkFacts } from "@/lib/client/link-health";
+import { POLL_BOUNDS, POLL_HEADER, pollWaitMs } from "@/lib/poll-hint";
 import { newEntryId, OfflineQueue, type RejectedEntry, type SendOutcome } from "@/lib/offline-queue";
 import { MAX_BATCH, type ReceiveResponse, type RingSnapshot, type WireEntry } from "@/lib/ring-types";
 import { buildRingView, type RingView } from "@/lib/ring-view";
@@ -16,9 +23,10 @@ import { clockReadingMs, type LogEntry } from "@/lib/scoring/score";
 
 export type LinkState = "connecting" | "online" | "offline" | "refused";
 
-// How often to ask the server for news when nothing is waiting.
-const IDLE_MS = 2000;
+// How long one request may wait for its answer.
 const REQUEST_TIMEOUT_MS = 8000;
+// How often the connection's state is looked at again while waiting.
+const LOOK_EVERY_MS = 500;
 
 interface Saved {
   snapshot: RingSnapshot;
@@ -64,6 +72,9 @@ export function useRing(ringNumber: number) {
   const [saved, setSaved] = useState<Saved | null>(null);
   const [pending, setPending] = useState<WireEntry[]>([]);
   const [link, setLink] = useState<LinkState>("connecting");
+  // True while the server is answering, but slowly. The link stays
+  // "online" then: entries are still being sent.
+  const [slow, setSlow] = useState(false);
   const [refusedMessage, setRefusedMessage] = useState<string | null>(null);
   const [rejected, setRejected] = useState<RejectedEntry[]>([]);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -87,6 +98,27 @@ export function useRing(ringNumber: number) {
     let running = false;
     let runAgain = false;
     let online = false;
+    // How long to wait before asking again when nothing is waiting to be
+    // sent: 2 seconds, or up to 3 when the server asks for longer.
+    let idleMs: number = POLL_BOUNDS.score.fastMs;
+    let facts: LinkFacts = freshLink(Date.now());
+    let refused = false;
+
+    // Shows what the facts say now. Called after every request and on a
+    // timer, so a request that is still waiting turns the link "slow" and
+    // then "offline" while it waits.
+    const show = () => {
+      if (stopped) return;
+      if (refused) {
+        setSlow(false);
+        setLink("refused");
+        return;
+      }
+      const status = linkStatus(facts, Date.now());
+      setSlow(status === "slow");
+      setLink(status === "slow" ? "online" : status);
+    };
+    const looking = setInterval(show, LOOK_EVERY_MS);
 
     const applySnapshot = (snapshot: RingSnapshot, sentAt: number, receivedAt: number) => {
       // The server's clock minus this device's clock, taking the middle of
@@ -101,23 +133,33 @@ export function useRing(ringNumber: number) {
       }
     };
 
+    const markSent = () => {
+      facts = linkSent(facts, Date.now());
+    };
     const markOnline = () => {
       online = true;
-      setLink("online");
+      refused = false;
+      facts = linkAnswered(facts, Date.now());
       setRefusedMessage(null);
+      show();
     };
     const markOffline = () => {
       online = false;
-      setLink("offline");
+      facts = linkFailed(facts);
+      show();
     };
     const markRefused = (message: string) => {
       online = false;
-      setLink("refused");
+      refused = true;
+      // The server did answer: it is reachable, but will not take this screen.
+      facts = linkAnswered(facts, Date.now());
       setRefusedMessage(message);
+      show();
     };
 
     const send = async (entries: WireEntry[]): Promise<SendOutcome> => {
       const sentAt = Date.now();
+      markSent();
       let response: Response;
       try {
         response = await request(`/api/rings/${ringNumber}/exchanges`, {
@@ -151,8 +193,10 @@ export function useRing(ringNumber: number) {
 
     const refresh = async () => {
       const sentAt = Date.now();
+      markSent();
       try {
         const response = await request(`/api/rings/${ringNumber}/score`);
+        idleMs = pollWaitMs("score", response.headers.get(POLL_HEADER));
         if (response.status >= 400 && response.status < 500) {
           markRefused(await errorMessage(response));
           return;
@@ -201,10 +245,10 @@ export function useRing(ringNumber: number) {
       }
       if (stopped) return;
       // Go straight round again if something is waiting and the server is
-      // answering. Otherwise wait a moment.
+      // answering: entries are never held back. Otherwise wait a moment.
       const soon = runAgain || (queue.size > 0 && online);
       runAgain = false;
-      timer = setTimeout(run, soon ? 0 : IDLE_MS);
+      timer = setTimeout(run, soon ? 0 : idleMs);
     };
     kickRef.current = () => void run();
 
@@ -222,6 +266,7 @@ export function useRing(ringNumber: number) {
     return () => {
       stopped = true;
       if (timer) clearTimeout(timer);
+      clearInterval(looking);
       window.removeEventListener("online", wake);
       document.removeEventListener("visibilitychange", wake);
     };
@@ -278,6 +323,9 @@ export function useRing(ringNumber: number) {
     offsetMs: saved?.offsetMs ?? 0,
     pendingCount: pending.length,
     link,
+    // True while the link is "online" but answers are taking more than 3
+    // seconds, or one or two in a row went missing: show "Slow connection".
+    slow,
     refusedMessage,
     rejected,
     dismissRejected,

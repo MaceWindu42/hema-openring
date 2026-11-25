@@ -6,8 +6,11 @@
 // One request is in flight at a time and the next is only planned when the
 // last has finished, so a slow or missing server cannot pile requests up. It
 // never gives up: a screen left open all day carries on by itself when the
-// server comes back.
+// server comes back. The server says how long to wait between requests
+// (longer while its storage is slow), within the bounds in poll-hint.ts.
 import { useEffect, useState } from "react";
+import { freshLink, linkAnswered, linkFailed, linkSent, linkStatus, offlineAfterMs, type LinkFacts, type LinkStatus } from "@/lib/client/link-health";
+import { POLL_BOUNDS, POLL_HEADER, pollWaitMs } from "@/lib/poll-hint";
 import type { PublicState } from "@/lib/public-types";
 
 export interface PublicLive {
@@ -18,18 +21,35 @@ export interface PublicLive {
   heardAt: number | null;
   // True when the server answered that the event has not been set up.
   notSetUp: boolean;
+  // What the last few requests did, for linkStatusOf.
+  link: LinkFacts;
+  // How long this page waits between requests at the moment.
+  pollMs: number;
 }
 
-const REQUEST_TIMEOUT_MS = 5000;
+const REQUEST_TIMEOUT_MS = 8000;
 
-export function usePublicState(pollMs: number, options: { pauseWhenHidden?: boolean } = {}): PublicLive {
+// "online", "slow", "offline" or "connecting", at the time now.
+export function linkStatusOf(live: PublicLive, now: number): LinkStatus {
+  return linkStatus(live.link, now, offlineAfterMs(live.pollMs, REQUEST_TIMEOUT_MS));
+}
+
+export function usePublicState(kind: "overview" | "live", options: { pauseWhenHidden?: boolean } = {}): PublicLive {
   const pauseWhenHidden = options.pauseWhenHidden ?? false;
-  const [live, setLive] = useState<PublicLive>({ state: null, offsetMs: 0, heardAt: null, notSetUp: false });
+  const [live, setLive] = useState<PublicLive>(() => ({
+    state: null,
+    offsetMs: 0,
+    heardAt: null,
+    notSetUp: false,
+    link: freshLink(Date.now()),
+    pollMs: POLL_BOUNDS[kind].fastMs,
+  }));
 
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let running = false;
+    let waitMs = POLL_BOUNDS[kind].fastMs;
     // Which picture this page already has, so the server can answer
     // "nothing new" instead of sending it again.
     let etag: string | null = null;
@@ -40,37 +60,58 @@ export function usePublicState(pollMs: number, options: { pauseWhenHidden?: bool
       if (pauseWhenHidden && document.hidden) return;
       running = true;
       const sentAt = Date.now();
+      setLive((before) => ({ ...before, link: linkSent(before.link, sentAt) }));
       const controller = new AbortController();
       const giveUp = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
       try {
-        const response = await fetch("/api/live", {
+        const response = await fetch(`/api/live?for=${kind}`, {
           cache: "no-store",
           headers: etag ? { "If-None-Match": etag } : undefined,
           signal: controller.signal,
         });
         const receivedAt = Date.now();
+        waitMs = pollWaitMs(kind, response.headers.get(POLL_HEADER));
         // Every answer carries the server's time, taken to be the middle of
         // the request, which gives how far this device's clock is out.
         const middle = (sentAt + receivedAt) / 2;
         const serverTime = Number(response.headers.get("x-server-time"));
         const measured = Number.isFinite(serverTime) && serverTime > 0 ? serverTime - middle : null;
+        const pollMs = waitMs;
         if (response.status === 304) {
-          if (!stopped) setLive((before) => ({ ...before, offsetMs: measured ?? before.offsetMs, heardAt: receivedAt, notSetUp: false }));
+          if (!stopped) {
+            setLive((before) => ({
+              ...before,
+              offsetMs: measured ?? before.offsetMs,
+              heardAt: receivedAt,
+              notSetUp: false,
+              link: linkAnswered(before.link, receivedAt),
+              pollMs,
+            }));
+          }
         } else if (response.ok) {
           const state = (await response.json()) as PublicState;
           etag = response.headers.get("etag");
-          if (!stopped) setLive({ state, offsetMs: measured ?? state.serverNow - middle, heardAt: Date.now(), notSetUp: false });
+          const now = Date.now();
+          if (!stopped) {
+            setLive((before) => ({ state, offsetMs: measured ?? state.serverNow - middle, heardAt: now, notSetUp: false, link: linkAnswered(before.link, now), pollMs }));
+          }
         } else if (response.status === 409) {
           etag = null;
-          if (!stopped) setLive((before) => ({ ...before, state: null, heardAt: receivedAt, notSetUp: true }));
+          if (!stopped) {
+            setLive((before) => ({ ...before, state: null, heardAt: receivedAt, notSetUp: true, link: linkAnswered(before.link, receivedAt), pollMs }));
+          }
+        } else if (!stopped) {
+          // The server answered, but with a fault: count it as no answer.
+          setLive((before) => ({ ...before, link: linkFailed(before.link) }));
         }
       } catch {
-        // No answer. The page says so once the silence has lasted a while.
+        // No answer. The page says so once that has lasted a while.
+        if (!stopped) setLive((before) => ({ ...before, link: linkFailed(before.link) }));
       } finally {
         clearTimeout(giveUp);
         running = false;
       }
-      if (!stopped) timer = setTimeout(poll, pollMs);
+      if (!stopped) timer = setTimeout(poll, waitMs);
     };
 
     void poll();
@@ -83,7 +124,7 @@ export function usePublicState(pollMs: number, options: { pauseWhenHidden?: bool
       window.removeEventListener("online", wake);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [pollMs, pauseWhenHidden]);
+  }, [kind, pauseWhenHidden]);
 
   return live;
 }

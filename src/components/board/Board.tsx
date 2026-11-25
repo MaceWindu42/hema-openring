@@ -1,10 +1,13 @@
 "use client";
 
 // The scoreboard for one ring, for a TV facing the fighters and the crowd.
-// It only reads: it asks the server for the ring's state once a second and
-// draws it. If the server stops answering it says so, so nobody mistakes an
-// old score for the current one.
+// It only reads: it asks the server for the ring's state once a second (up
+// to every 3 seconds while the server's storage is slow, as the server
+// says) and draws it. If the server stops answering it says so, so nobody
+// mistakes an old score for the current one.
 import { useEffect, useState } from "react";
+import { freshLink, linkAnswered, linkFailed, linkSent, linkStatus, offlineAfterMs, type LinkFacts } from "@/lib/client/link-health";
+import { POLL_BOUNDS, POLL_HEADER, pollWaitMs } from "@/lib/poll-hint";
 import { NO_MORE_MATCHES, pairText, scoreboardOnDeck } from "@/lib/on-deck";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { WINNER_VIEW_MS, type BoardMatch, type BoardState, type FighterInfo, type LastResult } from "@/lib/ring-types";
@@ -13,9 +16,8 @@ import { formatClock } from "@/lib/scoring/describe";
 import { FullScreenButton } from "../FullScreenButton";
 import { Logo } from "../Logo";
 
-const POLL_MS = 1000;
-// Show the "reconnecting" mark once the server has been silent this long.
-const STALE_MS = 3500;
+// How long one request may wait for its answer.
+const REQUEST_TIMEOUT_MS = 8000;
 
 interface Live {
   board: BoardState;
@@ -28,33 +30,50 @@ export function Board({ ringNumber }: { ringNumber: number }) {
   const [live, setLive] = useState<Live | null>(null);
   const [missing, setMissing] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [link, setLink] = useState<LinkFacts>(() => freshLink(Date.now()));
+  const [pollMs, setPollMs] = useState(POLL_BOUNDS.board.fastMs);
 
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
+    // The next request is only planned when this one has finished, so
+    // requests never pile up behind a slow server.
     const poll = async () => {
       const sentAt = Date.now();
+      setLink((before) => linkSent(before, sentAt));
       const controller = new AbortController();
-      const giveUp = setTimeout(() => controller.abort(), 4000);
+      const giveUp = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      let waitMs: number = POLL_BOUNDS.board.fastMs;
       try {
         const response = await fetch(`/api/rings/${ringNumber}/board`, { cache: "no-store", signal: controller.signal });
+        waitMs = pollWaitMs("board", response.headers.get(POLL_HEADER));
         if (response.status === 404) {
-          if (!stopped) setMissing(true);
+          if (!stopped) {
+            setMissing(true);
+            setLink((before) => linkAnswered(before, Date.now()));
+          }
         } else if (response.ok) {
           const board = (await response.json()) as BoardState;
           const receivedAt = Date.now();
           if (!stopped) {
             setMissing(false);
             setLive({ board, offsetMs: board.serverNow - (sentAt + receivedAt) / 2, receivedAt });
+            setLink((before) => linkAnswered(before, receivedAt));
           }
+        } else if (!stopped) {
+          setLink(linkFailed);
         }
       } catch {
-        // No answer. The mark appears once the silence has lasted long enough.
+        // No answer. The mark appears once that has lasted long enough.
+        if (!stopped) setLink(linkFailed);
       } finally {
         clearTimeout(giveUp);
       }
-      if (!stopped) timer = setTimeout(poll, POLL_MS);
+      if (!stopped) {
+        setPollMs(waitMs);
+        timer = setTimeout(poll, waitMs);
+      }
     };
     void poll();
     return () => {
@@ -83,7 +102,10 @@ export function Board({ ringNumber }: { ringNumber: number }) {
 
   const { board, offsetMs } = live;
   const serverNow = now + offsetMs;
-  const stale = now - live.receivedAt > STALE_MS;
+  // "Reconnecting" only after several answers in a row are missing, not
+  // after one slow one (see link-health.ts).
+  const status = linkStatus(link, now, offlineAfterMs(pollMs, REQUEST_TIMEOUT_MS));
+  const stale = status === "offline";
 
   if (board.splashUntil !== null && serverNow < board.splashUntil) {
     return (
@@ -101,6 +123,11 @@ export function Board({ ringNumber }: { ringNumber: number }) {
       {stale && (
         <p className="rounded-full bg-warn px-4 py-1 text-[clamp(0.9rem,1.4vw,1.4rem)] font-bold text-black" role="status">
           Reconnecting
+        </p>
+      )}
+      {status === "slow" && (
+        <p className="rounded-full border-2 border-warn bg-black/60 px-4 py-1 text-[clamp(0.9rem,1.4vw,1.4rem)] font-bold text-white" role="status">
+          Slow connection
         </p>
       )}
       {!stale && board.scorekeeperConnected === false && (
