@@ -116,7 +116,7 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
 
   if (!ring.snapshot) {
     return (
-      <Shell ringNumber={ringNumber} link={ring.link} pendingCount={ring.pendingCount}>
+      <Shell ringNumber={ringNumber} link={ring.link} slow={ring.slow} pendingCount={ring.pendingCount}>
         <div className="m-auto max-w-xl p-6 text-center">
           {ring.link === "refused" ? (
             <Refused message={ring.refusedMessage} />
@@ -137,6 +137,7 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
     <Shell
       ringNumber={ringNumber}
       link={ring.link}
+      slow={ring.slow}
       pendingCount={ring.pendingCount}
       title={current ? `${divisionAndStage(current.match.division, current.match.stage)} · ${current.rules.name}` : ring.snapshot.tournamentName}
     >
@@ -265,12 +266,14 @@ function Skipped({
 function Shell({
   ringNumber,
   link,
+  slow = false,
   pendingCount,
   title,
   children,
 }: {
   ringNumber: number;
   link: LinkState;
+  slow?: boolean;
   pendingCount: number;
   title?: string;
   children?: React.ReactNode;
@@ -287,7 +290,7 @@ function Shell({
         <p className="text-xl font-bold">Ring {ringNumber}</p>
         {title && <p className="min-w-0 flex-1 truncate text-base text-soft">{title}</p>}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          <LinkPill link={link} pendingCount={pendingCount} />
+          <LinkPill link={link} slow={slow} pendingCount={pendingCount} />
           <button type="button" className="btn btn-small" onClick={openBoard}>
             Open the scoreboard in a new window
           </button>
@@ -301,8 +304,17 @@ function Shell({
   );
 }
 
-function LinkPill({ link, pendingCount }: { link: LinkState; pendingCount: number }) {
+// "Slow connection" while the server answers slowly or missed one or two
+// requests; "Offline" only after several in a row (see use-ring.ts).
+function LinkPill({ link, slow, pendingCount }: { link: LinkState; slow: boolean; pendingCount: number }) {
   const waiting = pendingCount === 1 ? "1 entry" : `${pendingCount} entries`;
+  if (link === "online" && slow) {
+    return (
+      <p className="rounded-full border-2 border-warn px-3 py-1 text-sm font-semibold" role="status">
+        {pendingCount > 0 ? `Slow connection: sending ${waiting}` : "Slow connection"}
+      </p>
+    );
+  }
   if (link === "online") {
     return (
       <p className="rounded-full border-2 border-good px-3 py-1 text-sm font-semibold" role="status">
