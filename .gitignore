@@ -23,6 +23,8 @@
 # misc
 .DS_Store
 *.pem
+# except the app's address for the secure address's root certificate (a folder)
+!/src/app/certificate/openring-ca.pem/
 
 # debug
 npm-debug.log*
