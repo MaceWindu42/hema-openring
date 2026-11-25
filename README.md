@@ -43,6 +43,7 @@ Then try [three rings and the overview](docs/USER-GUIDE.md#try-three-rings-and-t
 | Know what has been tried and what has not | [What was tested](docs/TESTING.md) |
 | See what is missing | [What is not built yet](docs/ROADMAP.md) |
 | Run it without Docker, or change the code | [Running and changing the code](docs/DEVELOPING.md) |
+| Make a screen look like the rest: colours, type, icons, words | [Design rules](docs/DESIGN.md) |
 | Build the ready-made images yourself | [Building the images](installer/README.md) |
 | Connect a club website | [The website link specification](docs/website-link/SCORING-LINK-v1.md) |
 

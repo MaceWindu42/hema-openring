@@ -72,7 +72,7 @@
   /*
     Type for a TV across a hall. Sized to the screen, the smaller of its
     width and height, so a 1920 by 1080 TV and a 1280 by 720 one show the
-    same picture. At 1080p a score is about 350px tall.
+    same picture. At 1080p a score's digits are about 300px tall.
   */
   --text-tv-caption: min(1.5vw, 2.7vh);
   --text-tv-caption--line-height: 1.25;
@@ -86,8 +86,11 @@
   --text-tv-clock--line-height: 1;
   --text-tv-hero: min(9.5vw, 17vh);
   --text-tv-hero--line-height: 1;
-  --text-tv-score: min(19vw, 33vh);
+  --text-tv-score: min(22vw, 38vh);
   --text-tv-score--line-height: 0.82;
+  /* A score with the sudden death band above the panels. */
+  --text-tv-score-compact: min(19vw, 32vh);
+  --text-tv-score-compact--line-height: 0.82;
 
   /* Small uppercase labels over a group. */
   --tracking-label: 0.08em;

@@ -123,14 +123,14 @@ function Frame({ children, marks }: { children: ReactNode; marks?: ReactNode }) 
   return (
     <div className="relative flex h-dvh flex-col gap-[1.4vh] overflow-hidden bg-ink p-[1.4vh]">
       <FullScreenButton />
-      {marks}
       {children}
+      {marks}
     </div>
   );
 }
 
-// Connection trouble, small in the bottom left corner: a TV should not
-// shout about it, but nobody should trust an old score either.
+// Connection trouble, in a slim row along the bottom: a TV should not shout
+// about it, but nobody should trust an old score either.
 function Marks({ link, scorekeeperConnected }: { link: LinkStatus; scorekeeperConnected: boolean | null }) {
   const stale = link === "offline";
   const chips: { key: string; icon: IconName; text: string; tone: string }[] = [];
@@ -141,7 +141,7 @@ function Marks({ link, scorekeeperConnected }: { link: LinkStatus; scorekeeperCo
   }
   if (chips.length === 0) return null;
   return (
-    <div className="pointer-events-none absolute bottom-[1.4vh] left-[1.4vh] z-10 flex flex-col items-start gap-[0.8vh]">
+    <div className="flex flex-wrap items-center gap-[1vw] pr-[10vw]" data-board-marks>
       {chips.map((chip) => (
         <p key={chip.key} className={`flex items-center gap-[0.6vw] rounded-full border-2 bg-panel/95 px-[1vw] py-[0.5vh] text-tv-caption font-semibold ${chip.tone}`} role="status">
           <Icon name={chip.icon} className="h-[1em] w-[1em] text-warn" />
@@ -358,8 +358,10 @@ function ScorePanel({
         {penalties.calls > 0 && (
           <p className="flex items-center gap-[0.6vw] rounded-full bg-ink/85 px-[1vw] py-[0.3vh] text-tv-caption font-semibold text-white" data-penalties>
             <Icon name="penalty" className="h-[0.9em] w-[0.9em] text-danger" />
-            {penalties.calls === 1 ? "1 penalty" : `${penalties.calls} penalties`}
-            {penalties.lastLabel && <span className="text-soft">, last: {penalties.lastLabel}</span>}
+            <span>
+              {penalties.calls === 1 ? "1 penalty" : `${penalties.calls} penalties`}
+              {penalties.lastLabel && <span className="text-soft">, last: {penalties.lastLabel}</span>}
+            </span>
           </p>
         )}
       </div>

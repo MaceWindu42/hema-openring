@@ -79,7 +79,8 @@ TV (`text-tv-*`), sized to the screen so 1080p and 720p show the same picture. P
 | `tv-title` | about 95px | "Get ready", "Gear check", a state's headline |
 | `tv-clock` | about 162px | the clock |
 | `tv-hero` | about 184px | the winner's name |
-| `tv-score` | about 356px | a score; at least 300px at 1080p, readable from 15 m on a 50 inch TV |
+| `tv-score` | about 410px | a score: the digits stand about 300px tall at 1080p, readable from 15 m on a 50 inch TV |
+| `tv-score-compact` | about 346px | a score while the sudden death band is showing |
 
 Weights: 400 for sentences, 600 for labels and buttons, 700 for titles and names, 800 to 900 only for TV numbers and the winner.
 
@@ -155,3 +156,7 @@ Every screen that loads or lists something shows one of these, never a blank are
 - Numbers as figures: "3 points", "Ring 2".
 - Name a fighter by their name and a corner by its name from the look ("Gold"), never "red" or "blue" unless those are the names.
 - Never a real club, event or person in the code. The try-it data uses invented names.
+
+## Screenshots
+
+[`docs/screenshots`](screenshots) shows the look at its target sizes: the scoreboard at 1920 by 1080 and 1280 by 720 in every state, the scorekeeper at 1280 by 800, and setup, sign-in and start-up at 375px wide. Sudden death, the board's "no more matches", "waiting for" and draw pictures, and "Reconnecting" were drawn by the real page from a changed copy of the server's answer, because the made-up tournament does not reach them by itself.
