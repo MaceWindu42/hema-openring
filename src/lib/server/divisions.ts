@@ -56,6 +56,7 @@ import type { Db, DbOrTx } from "./db";
 import { computeRow, divisionInclude, labelOf, loadDivision, matchStatus, talliesFor, type DivisionMatchRow, type DivisionRow, type LoadedDivision } from "./division-data";
 import { HttpError } from "./http";
 import { recordingLevelFor } from "./ring-state";
+import { recordingChoices, type RecordingChoice } from "@/lib/scoring/recording-words";
 import { readChanges, settleWithdrawnMatches } from "./withdrawn-matches";
 
 export const ADVANCE_COUNT = { min: 1, max: 128 };
@@ -1047,6 +1048,8 @@ export function publicDivision(loaded: LoadedDivision): PublicDivision {
     bracket: bracketFor(computed, row, fighterOf),
     placings,
     withdrawn: computed.withdrawn.map(fighterOf),
+    // For the overview's pool cards: who goes on from a finished pool.
+    advancePerPool: hasBracket(formatOf(row.format)) && advanceModeOf(row.advanceMode) === "perPool" ? row.advanceCount : null,
     final: row.finalAt !== null,
     finalAt: row.finalAt?.getTime() ?? null,
   };
@@ -1152,6 +1155,9 @@ export interface DivisionView {
   ruleSets: { id: string; label: string }[];
   recordingLevel: RecordingLevel;
   hasTargets: boolean;
+  // Each recording level in plain words, with a preview of the scorekeeper's
+  // buttons under this division's rule set.
+  recordingChoices: RecordingChoice[];
   // How pools are ranked, as a sentence.
   rankingText: string;
   lastResort: LastResort;
@@ -1338,6 +1344,7 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
     })),
     recordingLevel: recordingLevelFor(row.recordingLevel, rules),
     hasTargets: rules.targets.length > 0,
+    recordingChoices: recordingChoices(rules),
     rankingText: describeRanking(rules.ranking),
     lastResort: rules.ranking.lastResort,
     format,

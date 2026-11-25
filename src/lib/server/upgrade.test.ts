@@ -170,9 +170,9 @@ describe("upgrading it", () => {
     db = await getDb();
     const rules = await db.ruleSet.findMany({ orderBy: [{ key: "asc" }, { version: "asc" }] });
     expect(rules.map((row) => [row.key, row.version, row.builtIn]).sort()).toEqual([
-      ["fixed-afterblow-longsword", 2, true],
+      ["fixed-afterblow-longsword", 3, true],
       ["priority-targets-longsword", 1, true],
-      ["priority-targets-longsword", 4, true],
+      ["priority-targets-longsword", 5, true],
     ]);
     const versionOne = rules.find((row) => row.key === "priority-targets-longsword" && row.version === 1);
     const matches = await db.match.findMany();

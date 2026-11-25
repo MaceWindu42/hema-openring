@@ -163,10 +163,10 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
 
 function RulesCard({ view, act, busy }: CardProps) {
   return (
-    <section className="card" data-card="rules">
+    <section className="card" data-card="rules" id="rules">
       <h2 className="text-2xl font-bold">Rules and scoring</h2>
-      <div className="mt-3 grid gap-4 md:grid-cols-2">
-        <div>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-1 basis-72">
           <label className="label" htmlFor="divisionRuleSet">
             Rule set
           </label>
@@ -183,26 +183,63 @@ function RulesCard({ view, act, busy }: CardProps) {
               </option>
             ))}
           </select>
-          <p className="hint">Matches that have not started follow a change. Matches started or finished keep the rules they were fought under.</p>
         </div>
-        <div>
-          <label className="label" htmlFor="divisionRecording">
-            What the scorekeeper enters for a hit
-          </label>
-          <select
-            id="divisionRecording"
-            className="field"
-            value={view.recordingLevel}
-            disabled={busy}
-            onChange={(event) => act({ action: "setRecording", level: event.target.value })}
-          >
-            <option value="points">Points only</option>
-            <option value="priority">The call (such as high or low)</option>
-            {view.hasTargets && <option value="detail">The target hit</option>}
-          </select>
-          <p className="hint">To suit how the referees call. The points are the same either way.</p>
-        </div>
+        <ButtonLink href={`/desk/rulesets/${view.ruleSetId}`} data-read-rules>
+          Read this rule set
+        </ButtonLink>
       </div>
+      <p className="hint">
+        What each hit scores and how a match ends. Matches that have not started follow a change. Matches started or finished keep the rules they
+        were fought under.
+      </p>
+
+      <fieldset className="mt-5" data-recording>
+        <legend className="label">What the scorekeeper taps for a hit</legend>
+        <p className="hint mb-2">To suit how the referees call. The points are the same whichever you choose: only how much is written down changes.</p>
+        <div className="grid gap-3 lg:grid-cols-3">
+          {view.recordingChoices.map((choice) => {
+            const on = view.recordingLevel === choice.level;
+            return (
+              <label
+                key={choice.level}
+                className={`flex min-h-12 flex-col gap-2 rounded-xl border p-3 ${choice.available ? "cursor-pointer" : "opacity-60"} ${on ? "border-accent bg-raised" : "border-line"}`}
+                data-recording-choice={choice.level}
+              >
+                <span className="flex items-start gap-3">
+                  <input
+                    type="radio"
+                    name="recordingLevel"
+                    className="mt-1 h-6 w-6 shrink-0"
+                    checked={on}
+                    disabled={busy || !choice.available}
+                    onChange={() => act({ action: "setRecording", level: choice.level })}
+                  />
+                  <span>
+                    <span className="block font-semibold">{choice.label}</span>
+                    <span className="block text-sm text-soft">{choice.explain}</span>
+                  </span>
+                </span>
+                {choice.available ? (
+                  <span className="block" aria-label={`The scorekeeper's buttons: ${choice.buttons.join(", ")}`}>
+                    <span className="block text-sm font-semibold text-faint">The scorekeeper sees</span>
+                    <span className="mt-1 flex flex-wrap gap-1.5" aria-hidden="true">
+                      {choice.buttons.map((button) => (
+                        <span key={button} className="rounded-lg border border-line bg-ink px-2 py-1 text-sm font-semibold">
+                          {button}
+                        </span>
+                      ))}
+                      {choice.more > 0 && <span className="px-1 py-1 text-sm text-soft">and {choice.more} more</span>}
+                    </span>
+                    {choice.example && <span className="mt-1 block text-sm text-soft">Scoreboard: &quot;{choice.example}&quot;</span>}
+                  </span>
+                ) : (
+                  <span className="block text-sm text-soft">This rule set lists no targets, so this cannot be chosen.</span>
+                )}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
     </section>
   );
 }
@@ -405,7 +442,12 @@ function FormatCard({ view, act, busy }: CardProps) {
             <dd data-ranking>{view.rankingText}</dd>
           </>
         )}
-        <dd className="hint">The ranking comes from the rule set. Choose another rule set for this division on the organiser desk, under Divisions.</dd>
+        <dd className="hint">
+          The ranking comes from the rule set, chosen under Rules and scoring.{" "}
+          <a className="inline-flex min-h-12 items-center underline" href={`/desk/rulesets/${view.ruleSetId}`}>
+            Read this rule set
+          </a>
+        </dd>
       </dl>
     </section>
   );

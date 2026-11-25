@@ -331,3 +331,32 @@ body {
   is slow to draw (or has been put in the background) would sit dim or blank
   until it caught up.
 */
+
+/*
+  Printing a page from the desk (a rule set for the ring table, a bracket):
+  black on white, no side menu or top bar (they carry print:hidden), and
+  cards as plain boxes that do not split across pages where it can help.
+*/
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .rule-sheet,
+  .rule-sheet * ,
+  .print-sheet,
+  .print-sheet * {
+    color: #000000 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    border-color: #888888 !important;
+  }
+  .rule-section {
+    break-inside: avoid;
+  }
+  main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+}

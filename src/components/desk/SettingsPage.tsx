@@ -163,6 +163,45 @@ function EventSettings({ data, act, busy }: DeskSection) {
   );
 }
 
+// Two rule sets side by side, with the differences marked.
+function CompareRuleSets({ ruleSets }: { ruleSets: DeskData["ruleSets"] }) {
+  const [left, setLeft] = useState(ruleSets[0]?.id ?? "");
+  const [right, setRight] = useState(ruleSets[1]?.id ?? "");
+  const label = (rules: DeskData["ruleSets"][number]) => `${rules.name} (version ${rules.version})`;
+  return (
+    <div className="mt-4 flex flex-col gap-2 rounded-xl border border-line p-4" data-compare-rules>
+      <p className="label">Compare two rule sets side by side</p>
+      <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
+        <div>
+          <label className="text-sm text-soft" htmlFor="compareLeft">
+            First
+          </label>
+          <select id="compareLeft" className="field" value={left} onChange={(event) => setLeft(event.target.value)}>
+            {ruleSets.map((rules) => (
+              <option key={rules.id} value={rules.id}>
+                {label(rules)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="text-sm text-soft" htmlFor="compareRight">
+            Second
+          </label>
+          <select id="compareRight" className="field" value={right} onChange={(event) => setRight(event.target.value)}>
+            {ruleSets.map((rules) => (
+              <option key={rules.id} value={rules.id}>
+                {label(rules)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <ButtonLink href={`/desk/rulesets/compare?a=${left}&b=${right}`}>Compare</ButtonLink>
+      </div>
+    </div>
+  );
+}
+
 function RuleSets({ data, act, busy }: DeskSection) {
   const fileInput = useRef<HTMLInputElement>(null);
   const importFile = async (file: File | undefined) => {
@@ -191,6 +230,9 @@ function RuleSets({ data, act, busy }: DeskSection) {
               </p>
               <p className="text-sm text-soft">{rules.description}</p>
             </div>
+            <ButtonLink small variant="primary" href={`/desk/rulesets/${rules.id}`} data-read-rules={rules.id}>
+              Read this rule set
+            </ButtonLink>
             <ButtonLink small href={`/api/desk/rulesets/${rules.id}`}>
               Export
             </ButtonLink>
@@ -202,8 +244,13 @@ function RuleSets({ data, act, busy }: DeskSection) {
           </li>
         ))}
       </ul>
+      {data.ruleSets.length > 1 && <CompareRuleSets ruleSets={data.ruleSets} />}
       <div className="mt-3">
         <HowThisWorks>
+          <p>
+            Read this rule set explains a rule set in plain words, from its settings, with a page to print for the ring table. The two that
+            come with the app are written for it, in the style of common longsword rules: they are not any event&apos;s official rules.
+          </p>
           <p>
             A rule set is a file of settings: what each target scores, how afterblows, doubles and penalties work, and how a match ends. Export
             one to share it or to change it in a text editor, then import the changed file with a higher version number.

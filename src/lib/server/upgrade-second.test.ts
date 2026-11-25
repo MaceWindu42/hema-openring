@@ -205,9 +205,9 @@ describe("upgrading it", () => {
     const rules = await db.ruleSet.findMany({ orderBy: [{ key: "asc" }, { version: "asc" }] });
     expect(rules.map((row) => [row.key, row.version, row.builtIn, row.formatVersion])).toEqual([
       ["club-custom", 4, false, 1],
-      ["fixed-afterblow-longsword", 2, true, 3],
+      ["fixed-afterblow-longsword", 3, true, 4],
       ["priority-targets-longsword", 2, true, 1],
-      ["priority-targets-longsword", 4, true, 3],
+      ["priority-targets-longsword", 5, true, 4],
     ]);
     const versionTwo = rules[2];
     const custom = rules[0];
@@ -263,7 +263,7 @@ describe("upgrading it", () => {
     // The matches that were under way or called are finished first, so
     // nobody is busy.
     await receiveEntries(db, { ringNumber: 1, deviceId: null, sentAt: 0, entries: [{ id: "upgrade-two-0003", matchId: "demo-match-3", kind: "result", clockMs: 6_000, createdAt: 0 }] });
-    const newest = await db.ruleSet.findUniqueOrThrow({ where: { key_version: { key: "priority-targets-longsword", version: 4 } } });
+    const newest = await db.ruleSet.findUniqueOrThrow({ where: { key_version: { key: "priority-targets-longsword", version: 5 } } });
     await setDivisionRuleSet(db, "demo-division", newest.id);
     await setDivisionFormat(db, "demo-division", { advanceCount: 4 });
     const seeds = await runToTheEnd(db, "demo-division", { bracketRing: 2 });

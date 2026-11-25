@@ -1070,7 +1070,7 @@ describe("the results file", () => {
       ["Event", "Test event"],
       ["Division", "Try-it longsword"],
       ["Format", "Pools, then elimination"],
-      ["Rule set", "Priority targets longsword (version 4)"],
+      ["Rule set", "Priority targets longsword (version 5)"],
       ["Pool ranking", "Ranked by wins minus losses, then clean exchanges minus dirty ones. If still level: drawing lots."],
       ["Placings", "Provisional: the organiser has not marked this division final"],
     ]);
@@ -1110,7 +1110,7 @@ describe("the results file", () => {
     });
     expect(stopped?.["how it ended"]).toMatch(/could not continue/);
     const final = matches[15];
-    expect(final).toMatchObject({ stage: "Final", "red score": "4", "blue score": "0", result: "red", "ended by": "endedEarly", "rule set": "Priority targets longsword (version 4)", "red hema ratings id": "RATINGS-1001", "red ratings consent": "yes", "blue ratings consent": "" });
+    expect(final).toMatchObject({ stage: "Final", "red score": "4", "blue score": "0", result: "red", "ended by": "endedEarly", "rule set": "Priority targets longsword (version 5)", "red hema ratings id": "RATINGS-1001", "red ratings consent": "yes", "blue ratings consent": "" });
     expect(final.started).toMatch(/^2026-11-/);
     expect(final.finished).toMatch(/^2026-11-/);
     // The organiser's private note is not in the file.

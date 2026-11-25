@@ -13,13 +13,16 @@
 // This module has no server-only imports. It runs in the browser too.
 import { z } from "zod";
 import { LAST_RESORTS, RANKING_CRITERIA, type RankingRules } from "../tournament/ranking";
+import { RECORDING_WORDS } from "./recording-words";
 
 export const RULESET_FORMAT = "hema-scoring-ruleset";
 // Version 2 added "ranking": how pools are ranked. A version 1 file has no
 // ranking of its own and is given the usual one (DEFAULT_RANKING below).
 // Version 3 added "suddenDeath": what happens when a match that needs a
 // winner is level when time runs out. An older file has none.
-export const RULESET_FORMAT_VERSION = 3;
+// Version 4 added "source" and "sourceUrl": where the rules come from, or
+// what they are modelled on. An older file has neither.
+export const RULESET_FORMAT_VERSION = 4;
 
 // ---------------------------------------------------------------------------
 // The settings catalogue
@@ -83,6 +86,16 @@ function idText(key: string, label: string, description: string, maxLength = 40)
     .min(1)
     .max(maxLength)
     .regex(/^[a-z0-9_-]+$/, "Use lower case letters, numbers, dashes and underscores only");
+}
+
+// A web address, or nothing.
+function webAddress(key: string, label: string, description: string) {
+  catalogue.push({ key, label, description, kind: "text", maxLength: 300 });
+  return z
+    .string()
+    .trim()
+    .max(300)
+    .refine((value) => value === "" || /^https?:\/\/[^\s]+$/i.test(value), "Give a whole web address starting with http:// or https://, or leave it empty");
 }
 
 function yesNo(key: string, label: string, description: string) {
@@ -344,11 +357,7 @@ const recording = z.strictObject({
     "recording.level",
     "How much the scorekeeper records",
     "How much of each hit is entered. The points awarded are the same at every level. A division can choose its own level.",
-    [
-      { value: "points", label: "Points only", description: "Tap the fighter, then the points the referee gave." },
-      { value: "priority", label: "Category", description: "Tap the fighter, then the scoring category, such as high or low." },
-      { value: "detail", label: "Full detail", description: "Tap the fighter, then the target that was hit." },
-    ],
+    RECORDING_WORDS.map((words) => ({ value: words.level, label: words.label, description: words.explain })),
   ),
 });
 
@@ -426,7 +435,7 @@ const ranking = z.strictObject({
 export const ruleSetSchema = z
   .strictObject({
     format: z.literal(RULESET_FORMAT),
-    formatVersion: z.union([z.literal(1), z.literal(2), z.literal(RULESET_FORMAT_VERSION)]),
+    formatVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(RULESET_FORMAT_VERSION)]),
     // What kind of event the rule set is for. Only "match" (two fighters)
     // exists today. The field leaves room for judged solo events later.
     kind: z.literal("match").default("match"),
@@ -440,6 +449,14 @@ export const ruleSetSchema = z
     name: text("name", "Name", "What organisers and scorekeepers see.", 80, true),
     description: text("description", "Description", "A sentence or two about where the rules come from.", 600, false).default(""),
     notes: text("notes", "Weapon and equipment notes", "Shown on the scorekeeper page.", 600, false).default(""),
+    source: text(
+      "source",
+      "Where it comes from",
+      "Where these rules come from, or what they are modelled on, in a sentence or two. Shown on the rule set's page.",
+      600,
+      false,
+    ).default(""),
+    sourceUrl: webAddress("sourceUrl", "Link to the rules", "A web address where the original rules can be read, if there is one. Shown as a link.").default(""),
     categories: z.array(category).min(1).max(12),
     targets: z.array(target).max(40).default([]),
     modifiers: z.array(modifier).max(8).default([]),

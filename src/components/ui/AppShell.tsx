@@ -93,7 +93,7 @@ export function AppShell({
 
   return (
     <div className="flex min-h-dvh w-full">
-      <aside className="sticky top-0 hidden h-dvh w-72 shrink-0 border-r border-line bg-panel lg:block">{menu}</aside>
+      <aside className="sticky top-0 hidden h-dvh w-72 shrink-0 border-r border-line bg-panel lg:block print:hidden">{menu}</aside>
 
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
@@ -108,7 +108,7 @@ export function AppShell({
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex min-h-16 items-center gap-2 border-b border-line bg-ink/95 px-3 py-2 backdrop-blur lg:px-8">
+        <header className="sticky top-0 z-20 flex min-h-16 items-center gap-2 border-b border-line bg-ink/95 px-3 py-2 backdrop-blur lg:px-8 print:hidden">
           <button type="button" className="btn btn-quiet px-3 lg:hidden" aria-label="Open the menu" aria-expanded={open} onClick={() => setOpen(true)}>
             <Icon name="menu" />
             <span>Menu</span>

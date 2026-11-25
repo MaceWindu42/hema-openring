@@ -73,7 +73,7 @@ The overview screen and the live page follow along: pool tables while the pools 
 | **Matches** | One ring at a time from the tabs, or **All rings** as a short list. Each match has one **More** menu: Put on now, Move up, Move down, Move to ring, Remove (or Reopen once finished). **Add a match** is at the top. |
 | **Check-in** | See [Check-in and gear](#check-in-and-gear). |
 | **Day planner** | See [The day planner](#the-day-planner). |
-| **Divisions** | Each division with its status and progress, a button to open its page, its check-in, and **Add a division**. A division's rule set, what the scorekeeper records, its gear checklist and **Gear at the ring** are on the division's own page. |
+| **Divisions** | Each division with its status and progress, a button to open its page, its check-in, and **Add a division**. A division's rule set (with **Read this rule set**), what the scorekeeper taps for a hit, its gear checklist and **Gear at the ring** are on the division's own page. |
 | **Fighters** | Find a person, show one division, the list, **Add one** and **Import from a spreadsheet**. |
 | **Settings** | Tabs for the event (name, code, rest time, the overview's timings), colours and logos, rule sets, the website link, backups, and the made-up tournament. |
 
@@ -303,25 +303,40 @@ A match cannot be started while one of its fighters is in a match on another rin
 
 A rule set is a file of settings: what each kind of hit scores, how afterblows, doubles, ring-outs and penalties work, how a match ends, and what happens on a tie. Scoring is driven entirely by that file.
 
-The app ships with two. The first is **Priority targets longsword**, in [`rulesets/priority-targets-longsword.json`](../rulesets/priority-targets-longsword.json). It is modelled on the published Battle Born VI (2026) longsword rules: a high priority hit scores 3, a low priority hit 1, a clean disarm 3, a ring-out gives the opponent 1, one afterblow is compared by priority, penalties go warning, 1 point, 3 points, and a match ends at 120 seconds or on a 7 point lead. Check an organiser's current rules before relying on it. Three things in it are this project's assumptions, not confirmed from the published rules: penalty points go to the opponent, the clock runs until the scorekeeper stops it, and a fighter has 60 seconds to appear after a final call.
+### Reading a rule set
 
-It ranks pools by **wins minus losses, then clean exchanges minus dirty ones**, as the Battle Born column of the design describes, and settles anything still level by drawing lots.
+Every rule set has a **Read this rule set** page: on the division's page under **Rules and scoring**, or under **Settings**, **Rule sets**. It explains the rule set in plain words, worked out from its settings, so it always matches what the scorekeeper's screen does:
 
-The second is **Fixed afterblow longsword**, in [`rulesets/fixed-afterblow-longsword.json`](../rulesets/fixed-afterblow-longsword.json): first to 7 points or 90 seconds, a pool match level at time plays on until the next point and a bracket or tie-break match goes to sudden death, an afterblow takes 1 point off the first hit, a double scores nothing, a 1 point white card and escalating safety cards. Its pools are ranked by an **indicator**: wins, then points difference, then fewest doubles, with a tie-break match as the last resort. It is in the style of events that fence with a fixed cost for the afterblow, not a copy of any one event's rules.
+- where the rules come from (its description and source, with a link when the file has one),
+- what each call or target scores, and what the scorekeeper records unless a division chooses otherwise,
+- afterblows, doubles and the doubles limit,
+- ring-outs, each kind of penalty step by step, and where penalty points go,
+- how long a match lasts and how it ends (time, a points cap, a winning lead, a level score, an injury, a fighter who does not appear),
+- sudden death,
+- how pools are ranked, in order, and the last resort.
 
-The priority targets rule set is now **version 4**, and the fixed afterblow one **version 2**: both added sudden death for matches that need a winner (rule set file format 3). Version 2 of priority targets added the 60 second final call, and version 3 added how pools are ranked. A rule set file from before sudden death existed has none, so it behaves as it always did. A data file from an earlier version keeps its older versions beside the new one, and its divisions and matches stay on them until you choose the newer version for a division on the desk. A rule set saved before rankings existed (file format 1) is ranked the usual way: wins, then points difference, then points scored, then head to head, then lots.
+**Print** gives a clean black on white copy for the ring table, with no menu. **Compare** (on the same page, or under **Settings**, **Rule sets**) shows two rule sets side by side, every line marked **Same** or **Differs**.
 
-To change the rules today: export the rule set from the desk (**Settings**, **Rule sets**), edit the file in a text editor, raise its `version` number, and import it. The app checks the file and explains problems in plain words, including contradictions such as a points cap lower than the biggest single hit. Each match remembers the exact version it was fought under, so a later version never changes an old result. A form for editing rule sets in the browser is planned and not built.
+### The two that come with the app
 
-### How much the scorekeeper records
+Both are written for this app, in the style of common longsword rules. They are not any event's official rules: check the organiser's own rules before relying on one, and change a copy if they differ.
 
-Referees do not all call a hit the same way, so each division chooses how much is entered for a hit, on its own page under **Rules and scoring**:
+- **Priority targets longsword** ([`rulesets/priority-targets-longsword.json`](../rulesets/priority-targets-longsword.json)): a high priority hit scores 3, a low priority hit 1, a clean disarm 3, a ring-out gives the opponent 1, one afterblow is compared by priority (the higher priority hit scores 1), penalties go warning, 1 point, 3 points, and a match ends at 120 seconds or on a 7 point lead. Pools are ranked by **wins minus losses, then clean exchanges minus dirty ones**, and anything still level is settled by drawing lots. Penalty points going to the opponent, a clock that runs until stopped and the 60 second final call are this app's own choices.
+- **Fixed afterblow longsword** ([`rulesets/fixed-afterblow-longsword.json`](../rulesets/fixed-afterblow-longsword.json)): first to 7 points or 90 seconds, a pool match level at time plays on until the next point and a bracket or tie-break match goes to sudden death, an afterblow takes 1 point off the first hit, a double scores nothing, a 1 point white card and escalating safety cards. Its pools are ranked by an **indicator**: wins, then points difference, then fewest doubles, with a tie-break match as the last resort. It is in the style of events that fence with a fixed cost for the afterblow, not a copy of any one event's rules.
 
-- **Points only:** fighter, then the points.
-- **The call** (the default for the bundled rule set): fighter, then the category, such as High or Low.
-- **The target:** fighter, then what was hit.
+The priority targets rule set is now **version 5**, and the fixed afterblow one **version 3**: both added where the rules come from (rule set file format 4, with the optional settings `source` and `sourceUrl`). Version 4 and version 2 added sudden death for matches that need a winner (file format 3). Version 2 of priority targets added the 60 second final call, and version 3 added how pools are ranked. A rule set file from before sudden death existed has none, so it behaves as it always did, and a file from before sources existed simply has none to show. A data file from an earlier version keeps its older versions beside the new one, and its divisions and matches stay on them until you choose the newer version for a division on the desk. A rule set saved before rankings existed (file format 1) is ranked the usual way: wins, then points difference, then points scored, then head to head, then lots.
 
-The points are the same at every level, because the rule set maps a target to its category and a category to its points. Only what was actually entered is stored, and the scoreboard words the exchange from that: "Red: 3 points", "Red: high priority, 3 points" or "Red: hit to the head, 3 points". At the quicker levels the scorekeeper can still add the detail to one exchange when wanted.
+To change the rules today: export the rule set from the desk (**Settings**, **Rule sets**), edit the file in a text editor, raise its `version` number, and import it. Fill in `source` to say where your rules come from and `sourceUrl` with a link to them, if there is one. The app checks the file and explains problems in plain words, including contradictions such as a points cap lower than the biggest single hit. Each match remembers the exact version it was fought under, so a later version never changes an old result. A form for editing rule sets in the browser is planned and not built.
+
+### What the scorekeeper taps for a hit
+
+Referees do not all call a hit the same way, so each division chooses how much is entered for a hit, on its own page under **Rules and scoring**. Each choice shows a small preview of the scorekeeper's buttons under the division's rule set, and how the scoreboard words a hit:
+
+- **Points only:** the scorekeeper taps who scored and how many points. Fastest. ("Red: 3 points")
+- **What the referee called** (the usual choice for the bundled rule sets): the scorekeeper taps the call the referee makes, such as "high" or "low", and the points come from the rule set. ("Red: high priority, 3 points")
+- **Exactly where the hit landed:** the scorekeeper taps where the hit landed: head, arm, body, leg and so on. The points come from the rule set. The most detail, kept for looking back at later, and the slowest to enter. Only offered when the rule set lists targets. ("Red: hit to the head, 3 points")
+
+The points are the same whichever is chosen, because the rule set maps a target to its call and a call to its points. Only what was actually entered is stored, and the scoreboard words the exchange from that. With a quicker choice the scorekeeper can still add the detail to one exchange when wanted.
 
 ## Colours and logos
 

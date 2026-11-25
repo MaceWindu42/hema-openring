@@ -32,11 +32,25 @@ describe("rule set files", () => {
   it("carries an id, a version and a format version", () => {
     expect(DEFAULT_RULESET.id).toBe("priority-targets-longsword");
     // Version 2 added the 60 second final call (noShow.callSeconds).
-    // Version 3 added how pools are ranked.
-    expect(DEFAULT_RULESET.version).toBe(4);
+    // Version 3 added how pools are ranked, version 4 sudden death, and
+    // version 5 where the rules come from (file format 4).
+    expect(DEFAULT_RULESET.version).toBe(5);
+    expect(DEFAULT_RULESET.source).toMatch(/^Written for this app/);
+    expect(DEFAULT_RULESET.sourceUrl).toBe("");
     expect(DEFAULT_RULESET.noShow.callSeconds).toBe(60);
     expect(DEFAULT_RULESET.formatVersion).toBe(RULESET_FORMAT_VERSION);
     expect(DEFAULT_RULESET.kind).toBe("match");
+  });
+
+  it("reads a file from before sources existed, with none, and checks a link", () => {
+    const { source: _source, sourceUrl: _sourceUrl, ...older } = DEFAULT_RULESET;
+    void _source;
+    void _sourceUrl;
+    const parsed = parseRuleSet({ ...older, formatVersion: 3 });
+    expect(parsed.ok && [parsed.ruleSet.source, parsed.ruleSet.sourceUrl]).toEqual(["", ""]);
+    expect(parseRuleSet({ ...DEFAULT_RULESET, sourceUrl: "https://example.org/rules" }).ok).toBe(true);
+    const bad = parseRuleSet({ ...DEFAULT_RULESET, sourceUrl: "not a link" });
+    expect(bad.ok ? [] : bad.problems).toEqual([expect.stringContaining("Link to the rules")]);
   });
 
   it("refuses things that are not rule set files", () => {
