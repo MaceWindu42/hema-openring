@@ -33,7 +33,8 @@ export type RootCertificate = {
 export function readRootCertificate(file = certificateFile()): RootCertificate | null {
   let text: string;
   try {
-    text = fs.readFileSync(file, "utf8");
+    // Only known when the app runs, so the build tool must not trace it.
+    text = fs.readFileSync(/*turbopackIgnore: true*/ file, "utf8");
   } catch {
     return null;
   }
