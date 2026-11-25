@@ -25,6 +25,7 @@
 // Both logos are drawn here and belong to nobody.
 import type { RuleSet } from "@/lib/scoring/ruleset-schema";
 import { computeMatchState, otherSide, type LogEntry, type Side } from "@/lib/scoring/score";
+import { madeUpPeople } from "@/lib/made-up-names";
 import { poolName } from "@/lib/tournament/pools";
 import { makeRandom } from "@/lib/tournament/random";
 import type { Db } from "./db";
@@ -297,4 +298,69 @@ export async function fillPoolWithMadeUpResults(db: Db, eventId: string, poolNum
   const done = filled === 1 ? "1 match was given a made-up result" : `${filled} matches were given made-up results`;
   const left = underWay === 0 ? "" : ` ${underWay === 1 ? "1 match is" : `${underWay} matches are`} on now at a ring: finish ${underWay === 1 ? "it" : "them"} there.`;
   return `${name}: ${done}.${left}`;
+}
+
+// ---------------------------------------------------------------------------
+// More made-up fighters, for trying the app with as many people as a real
+// event
+// ---------------------------------------------------------------------------
+
+export const MADE_UP_FIGHTERS = { min: 1, max: 200 };
+
+// Adds "count" made-up people with invented names and clubs, entered in
+// each of the chosen divisions, and, when "ready", checked in with their
+// gear passed. They are marked as made up, so clearing the made-up
+// tournament removes them with everything else. A name already on the list
+// is never used again. Returns a line for the desk.
+export async function addMadeUpFighters(
+  db: Db,
+  input: { count: number; divisionIds: string[]; ready: boolean },
+  random: () => number = Math.random,
+  now = new Date(),
+): Promise<string> {
+  const { count, ready } = input;
+  if (!Number.isInteger(count) || count < MADE_UP_FIGHTERS.min || count > MADE_UP_FIGHTERS.max) {
+    throw new HttpError(400, `Choose from ${MADE_UP_FIGHTERS.min} to ${MADE_UP_FIGHTERS.max} made-up fighters.`);
+  }
+  const divisionIds = [...new Set(input.divisionIds)];
+  if (divisionIds.length === 0) throw new HttpError(400, "Choose at least one division for them.");
+  return db.$transaction(async (tx) => {
+    if (!(await getTournament(tx))) throw new HttpError(409, "Set the event up first.");
+    const divisions = await tx.event.findMany({ where: { id: { in: divisionIds } }, include: { _count: { select: { pools: true } } } });
+    if (divisions.length !== divisionIds.length) throw new HttpError(400, "One of those divisions no longer exists.");
+    const taken = (await tx.person.findMany({ where: { tournamentId: TOURNAMENT_ID }, select: { name: true } })).map((row) => row.name);
+    const people = madeUpPeople(count, taken, random);
+    if (people.length < count) {
+      throw new HttpError(409, `Only ${people.length} more made-up names are left. Clear the made-up tournament to start again.`);
+    }
+    const stamp = now.getTime().toString(36);
+    const rows = people.map((person, index) => ({
+      id: `madeup-${stamp}-${String(index + 1).padStart(3, "0")}`,
+      tournamentId: TOURNAMENT_ID,
+      name: person.name,
+      club: person.club,
+      isDemo: true,
+      checkedIn: ready,
+      checkedInAt: ready ? now : null,
+    }));
+    await tx.person.createMany({ data: rows });
+    await tx.entry.createMany({
+      data: rows.flatMap((row) =>
+        divisions.map((division) => ({
+          eventId: division.id,
+          personId: row.id,
+          gearStatus: ready ? "passed" : "notYet",
+          gearCheckedAt: ready ? now : null,
+          gearCheckedBy: ready ? "Made up" : "",
+          gearCheckedWhere: ready ? "Check-in" : "",
+        })),
+      ),
+    });
+    const names = divisions.map((division) => division.name);
+    const into = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+    const state = ready ? "checked in with their gear passed" : "not checked in yet";
+    const drawn = divisions.filter((division) => division._count.pools > 0 || division.advancedAt !== null).map((division) => division.name);
+    const late = drawn.length > 0 ? ` ${drawn.join(" and ")} ${drawn.length === 1 ? "is" : "are"} already drawn, so they are not in ${drawn.length === 1 ? "its" : "their"} pools or bracket.` : "";
+    return `${count === 1 ? "1 made-up fighter was" : `${count} made-up fighters were`} added to ${into}, ${state}.${late} Clearing the made-up tournament removes them.`;
+  });
 }

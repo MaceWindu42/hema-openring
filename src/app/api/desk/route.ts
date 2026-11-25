@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { requireOrganiser } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
-import { clearDemo, loadDemo } from "@/lib/server/demo";
+import { addMadeUpFighters, clearDemo, loadDemo, MADE_UP_FIGHTERS } from "@/lib/server/demo";
 import {
   MAX_RINGS,
   addDivision,
@@ -140,6 +140,16 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("setOverviewView"), deviceId: id, view: overviewViewSchema }),
   z.object({ action: z.literal("loadDemo") }),
   z.object({ action: z.literal("clearDemo") }),
+  z.object({
+    action: z.literal("addMadeUpFighters"),
+    count: z
+      .number("Enter how many.")
+      .int("Enter a whole number.")
+      .min(MADE_UP_FIGHTERS.min, `Add at least ${MADE_UP_FIGHTERS.min}.`)
+      .max(MADE_UP_FIGHTERS.max, `Add at most ${MADE_UP_FIGHTERS.max} at a time.`),
+    divisionIds: z.array(id, "Choose at least one division.").min(1, "Choose at least one division.").max(50),
+    ready: z.boolean().default(true),
+  }),
 ]);
 
 export const GET = route(async (request) => {
@@ -254,6 +264,9 @@ export const POST = route(async (request) => {
     case "loadDemo":
       await loadDemo(db);
       message = "The made-up tournament is loaded. Rings 1, 2 and 3 have matches waiting, and each division has a page where its pools and bracket are run.";
+      break;
+    case "addMadeUpFighters":
+      message = await addMadeUpFighters(db, input);
       break;
     case "clearDemo":
       await clearDemo(db);

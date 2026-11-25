@@ -5,7 +5,7 @@ How to run an event with OpenRing, screen by screen. To build the kit for an eve
 ## What it does
 
 - **Setup in the browser.** The first time you open it, it asks for the event name, an organiser sign-in and an event code. Nothing about any club is built in.
-- **Try it with a made-up tournament.** One button loads invented fighters and matches on three rings, so you can score a match within a minute, with no ring hardware. One button clears it again.
+- **Try it with a made-up tournament.** One button loads invented fighters and matches on three rings, so you can score a match within a minute, with no ring hardware. **Add made-up fighters** puts up to 200 more invented people into any division, to try big pools and brackets. One button clears it all again. See [More made-up fighters](#more-made-up-fighters).
 - **Scorekeeper screen.** Tap the fighter, tap what the referee called, check the points, confirm. Clock with start, stop and adjust. Afterblow, double, no exchange, ring-out, penalty, undo, medical hold, "not here" (the final call), and confirming the result, after which the next match loads. Two lines name who is "On deck" and who is "After that", so the table can call fighters up, and say plainly when a pair is waiting for a fighter who is on another ring or when there are no more matches on the ring.
 - **Scoreboard screen.** Names, clubs, colours, score, clock, the last exchange in plain words, penalties and doubles, which pool or bracket round the match belongs to, a small "On deck" line naming the next pair while a match is on, and the winner for a few seconds when a result is confirmed.
 - **Pools and brackets.** Each division is "Pools only", "Pools, then elimination" or "Elimination only". The pool draw keeps clubmates apart (a switch the organiser can turn off), the pool matches go on the rings in a fair order, the tables rank by the rule set's own recipe, and a bracket follows with byes, an optional bronze match and final placings. The bracket can be **single or double elimination** (a losers bracket and a grand final, with an optional second grand final). A big bracket can be shared by several rings. See [Running a division](#running-a-division-pools-and-a-bracket).
@@ -47,6 +47,17 @@ The made-up tournament has twelve invented fighters in two divisions, with match
 To stop it, press Ctrl+C in the terminal. To start it in the background instead, use `docker compose up -d`, and `docker compose down` to stop.
 
 There is nothing to configure for a try-out. The data file and the secret used to sign cookies are created in a folder called `data` next to the project the first time it starts.
+
+### More made-up fighters
+
+Under **Settings**, **Try it** (and on Today while the made-up tournament is loaded), **Add made-up fighters** adds as many invented people as you choose, 1 to 200 at a time:
+
+- **Into which divisions:** tick one or more. Each person is entered in every division ticked.
+- **They arrive checked in, with their gear passed** (ticked unless you untick it), so they go straight into the draw. Untick it to try the check-in desk with a crowd.
+- **Invented names only:** first names and made-up family names, with invented club names. A name already on the list is never used again, however many times you add more.
+- **Marked as made up:** **Clear the made-up tournament** removes every one of them, with any matches they are in. They can go into a real division too, for a rehearsal: the page warns you, and you should clear them before the real event.
+
+64 people in one division draw into eight pools of eight, and an elimination-only division of 64 makes a full bracket, single or double elimination.
 
 ### Try a division from the draw to the final
 

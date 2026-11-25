@@ -58,7 +58,7 @@ export function SettingsPage({ initial, tab: firstTab }: { initial: DeskData; ta
           </div>
         </Card>
       )}
-      {tab === "try" && <TryIt data={data} act={act} busy={busy} />}
+      {tab === "try" && <TryIt data={data} act={act} busy={busy} place="settings" />}
     </DeskShell>
   );
 }
