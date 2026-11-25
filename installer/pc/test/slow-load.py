@@ -47,6 +47,9 @@ TIMEOUT = 30
 lock = threading.Lock()
 times = {}
 errors = {}
+# Requests that took more than 2 seconds: (seconds into the run, address, seconds taken).
+slow_ones = []
+started_at = time.monotonic()
 hints = []
 stop_at = 0.0
 
@@ -74,6 +77,8 @@ class Client:
 def record(kind, seconds, ok):
     with lock:
         times.setdefault(kind, []).append(seconds)
+        if seconds > 2:
+            slow_ones.append((time.monotonic() - started_at - seconds, kind, seconds))
         if not ok:
             errors[kind] = errors.get(kind, 0) + 1
 
@@ -201,6 +206,12 @@ def main():
         values = times[kind]
         print(f"{kind:8} {len(values):6d} {percentile(values, 0.5) * 1000:8.0f} {percentile(values, 0.99) * 1000:8.0f} "
               f"{max(values) * 1000:8.0f} {sum(v > 1 for v in values):9d} {sum(v > 3 for v in values):9d} {errors.get(kind, 0):7d}")
+    if slow_ones:
+        # When the slow requests were sent: several at once means the whole
+        # server was held up, not one address.
+        print("requests over 2 s, by when they were sent (seconds into the run):")
+        for at, kind, took in sorted(slow_ones):
+            print(f"  {at:7.1f}  {kind:6} {took * 1000:6.0f} ms")
     result = {
         "label": label,
         "follow": follow,
