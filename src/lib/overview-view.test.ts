@@ -70,12 +70,15 @@ describe("a screen's setting", () => {
 
 describe("the pages for a screen", () => {
   it("are everything, as before, with no setting", () => {
+    // The rings come round again after every two other pages.
     expect(describe2(buildPages(hall(), NOW))).toEqual([
       "rings 1,2,3",
       "pools Sabre Pool C",
       "bracket Longsword ring-1",
+      "rings 1,2,3",
       "bracket Longsword ring-2",
       "bracket Longsword ring-3",
+      "rings 1,2,3",
       "bracket Longsword closing",
     ]);
   });

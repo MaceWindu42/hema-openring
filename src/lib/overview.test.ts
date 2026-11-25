@@ -47,10 +47,14 @@ import {
   heldShort,
   intoPages,
   pageIndexAt,
+  packPools,
   poolCard,
-  poolGrid,
-  poolsPerPage,
+  poolCardHeight,
+  poolLayout,
+  poolsPart,
   resultLine,
+  ringsBetween,
+  shortName,
   ringList,
   ringTile,
   stripHeight,
@@ -75,6 +79,14 @@ describe("laying out the ring tiles", () => {
   it("uses the extra room of a few rings for more lines of who is next", () => {
     expect(tileLayout(3).lines).toBe(TILE_LINES);
     expect(tileLayout(12).lines).toBe(2);
+  });
+
+  it("shows the clubs and whole names on roomy tiles, and short names without clubs on the smallest", () => {
+    expect(tileLayout(3)).toMatchObject({ clubs: true, wrap: true });
+    expect(tileLayout(12)).toMatchObject({ clubs: false, wrap: false });
+    expect(shortName("Kasimir Embergate")).toBe("K. Embergate");
+    expect(shortName("Ana de la Cruz")).toBe("A. de la Cruz");
+    expect(shortName("Solo")).toBe("Solo");
   });
 
   it("fits twelve rings on one page, four by three, every tile readable", () => {
@@ -410,37 +422,50 @@ describe("pool tables and brackets in the rotation", () => {
     const pages = buildPages(state, HERE);
     expect(kinds(pages)).toEqual(["rings", "pools"]);
     const page = pages[1];
-    expect(page.kind === "pools" && [page.division, page.part, page.pools.map((item) => item.name), page.columns.map((column) => column.label), page.grid]).toEqual([
+    expect(page.kind === "pools" && [page.division, page.part, page.pools.map((item) => item.name), page.columns.map((column) => column.label), page.stacks.length, page.clubs]).toEqual([
       "Open longsword",
       null,
       ["Pool A", "Pool B"],
       ["W-L", "Clean-dirty"],
-      { columns: 2, rows: 1 },
+      2,
+      true,
     ]);
   });
 
-  it("packs as many pools on a page as stay readable, split evenly, and says which pools a page has", () => {
-    expect(poolsPerPage(4)).toEqual({ columns: 3, rows: 2 });
-    const six = division("d1", { pools: [1, 2, 3, 4, 5, 6].map((number) => pool(number, people(4, `q${number}`))) });
-    const one = buildPages(withDivisions(six), HERE).filter((page) => page.kind === "pools");
-    expect(one.map((page) => page.kind === "pools" && [page.pools.length, page.part, page.grid])).toEqual([[6, null, { columns: 3, rows: 2 }]]);
+  it("fills a page with as many pools as fit by height, in two columns, with no card half empty", () => {
+    // Four pools of five or six: two columns of two, on one page, without
+    // the clubs, rather than two pages with them.
+    const four = division("d1", { pools: [5, 6, 5, 5].map((size, index) => pool(index + 1, people(size, `q${index}`))) });
+    const one = buildPages(withDivisions(four), HERE).filter((page) => page.kind === "pools");
+    expect(one.map((page) => page.kind === "pools" && [page.stacks.map((stack) => stack.map((item) => item.name)), page.part, page.clubs])).toEqual([
+      [[["Pool A", "Pool B"], ["Pool C", "Pool D"]], null, false],
+    ]);
+    // Two pools fit with their clubs, side by side.
+    expect(poolLayout([5, 5])).toEqual({ pages: [[[0], [1]]], clubs: true });
+    // Nine pools of five: four to a page, shared out evenly over three pages.
     const nine = division("d2", { pools: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((number) => pool(number, people(5, `r${number}`))) });
-    const two = buildPages(withDivisions(nine), HERE).filter((page) => page.kind === "pools");
-    expect(two.map((page) => page.kind === "pools" && [page.pools.length, page.part])).toEqual([
-      [5, "Pool A to Pool E"],
-      [4, "Pool F to Pool I"],
+    const three = buildPages(withDivisions(nine), HERE).filter((page) => page.kind === "pools");
+    expect(three.map((page) => page.kind === "pools" && [page.pools.length, page.part])).toEqual([
+      [3, "A to C"],
+      [3, "D to F"],
+      [3, "G to I"],
     ]);
-    // Four cards make two by two, not three and one.
-    expect(poolGrid(4, { columns: 3, rows: 2 })).toEqual({ columns: 2, rows: 2 });
   });
 
-  it("puts fewer big pools on a page, so the rows stay readable", () => {
-    expect(poolsPerPage(8)).toEqual({ columns: 3, rows: 1 });
-    const big = division("d1", { pools: [1, 2, 3, 4].map((number) => pool(number, people(8, `q${number}`))) });
+  it("names the pools on a page shortly", () => {
+    expect(poolsPart("Pool A", "Pool D")).toBe("A to D");
+    expect(poolsPart("North", "South")).toBe("North to South");
+  });
+
+  it("gives a very big pool a page of its own, its text shrunk to fit", () => {
+    expect(poolCardHeight(30, false)).toBeGreaterThan(910);
+    expect(packPools([poolCardHeight(30, false), poolCardHeight(4, false)])).toEqual([[[0]], [[1]]]);
+    const big = division("d1", { pools: [pool(1, people(30, "z")), pool(2, people(4, "y"))] });
     const pages = buildPages(withDivisions(big), HERE).filter((page) => page.kind === "pools");
-    expect(pages.map((page) => page.kind === "pools" && page.pools.length)).toEqual([2, 2]);
-    // A very big pool still gets a page of its own.
-    expect(poolsPerPage(30).rows).toBe(1);
+    expect(pages.map((page) => page.kind === "pools" && [page.pools.length, page.squeeze])).toEqual([
+      [1, true],
+      [1, false],
+    ]);
   });
 
   it("marks who in a pool is fighting now", () => {
@@ -543,8 +568,17 @@ describe("pool tables and brackets in the rotation", () => {
 
   it("puts a big bracket's sections on pages of their own", () => {
     const pages = buildPages(withDivisions(division("d1", { bracket: bracketOf(32) })), HERE);
-    expect(kinds(pages)).toEqual(["rings", "bracket", "bracket", "bracket", "bracket", "bracket"]);
-    expect(new Set(pages.map((page) => page.key)).size).toBe(6);
+    // The rings come round again after every two other pages.
+    expect(kinds(pages)).toEqual(["rings", "bracket", "bracket", "rings", "bracket", "bracket", "rings", "bracket"]);
+    expect(new Set(pages.map((page) => page.key)).size).toBe(8);
+  });
+
+  it("brings the rings round again after every two other pages, and not when there are only two", () => {
+    const page = (kind: "rings" | "pools", key: string) => ({ kind, key }) as unknown as OverviewPage;
+    const keys = (pages: OverviewPage[]) => pages.map((item) => item.key);
+    expect(keys(ringsBetween([page("rings", "r"), page("pools", "a"), page("pools", "b")]))).toEqual(["r", "a", "b"]);
+    expect(keys(ringsBetween([page("rings", "r"), page("pools", "a"), page("pools", "b"), page("pools", "c")]))).toEqual(["r", "a", "b", "r-again-2", "c"]);
+    expect(keys(ringsBetween([page("pools", "a"), page("pools", "b"), page("pools", "c")]))).toEqual(["a", "b", "c"]);
   });
 
   it("carries the first three places once they are known, and whether they are final", () => {

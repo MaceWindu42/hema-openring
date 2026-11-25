@@ -20,6 +20,7 @@ import {
   clockShown,
   finalCallText,
   heldShort,
+  shortName,
   howItEnded,
   pageIndexAt,
   resultLine,
@@ -33,7 +34,9 @@ import {
   type PoolCard,
   type RingTile,
   type ScorecardQueue,
+  type TileLayout,
 } from "@/lib/overview";
+import { MATCH_STATE_TONE, MATCH_STATE_WORDS, STATE_TONE_CLASSES, matchStateOf, type StateTone } from "@/lib/match-state-tone";
 import { describeOverviewView, EVERYTHING, readOverviewView, type OverviewView } from "@/lib/overview-view";
 import { lookStyle, type Look } from "@/lib/look";
 import { lookForDivision, type PublicCurrent, type PublicFighter, type PublicResult, type PublicState, type PublicWaiting } from "@/lib/public-types";
@@ -41,6 +44,7 @@ import { formatClock } from "@/lib/scoring/describe";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { FullScreenButton } from "../FullScreenButton";
 import { Logo } from "../Logo";
+import { OpenRingMark } from "../OpenRingMark";
 import { BracketTree, treeSize } from "../division/Bracket";
 import { placeText } from "../division/Placings";
 import { poolProgress } from "../division/PoolTable";
@@ -96,7 +100,8 @@ export function Overview() {
   if (!state) {
     return (
       <Frame>
-        <div className="m-auto text-center" style={{ padding: px(60) }}>
+        <div className="m-auto flex flex-col items-center text-center" style={{ padding: px(60) }} role="status">
+          <OpenRingMark className="h-[min(7.3vw,13vh)] w-[min(7.3vw,13vh)] mb-[2.6vh]" />
           <p className="font-bold" style={{ fontSize: px(48) }}>
             {APP_NAME}
           </p>
@@ -141,7 +146,7 @@ export function Overview() {
             <Logo src={state.look.logo} className="h-full max-w-[16vw]" />
           </span>
         )}
-        <p className="min-w-0 flex-1 truncate font-bold">
+        <p className="min-w-0 flex-1 truncate font-bold" title={viewText ? `${state.tournamentName}. ${viewText}` : state.tournamentName}>
           {state.tournamentName}
           {viewText && <span className="font-normal text-soft">. {viewText}</span>}
         </p>
@@ -235,12 +240,12 @@ function RingsPage({ page, state, serverNow, lost }: { page: Extract<OverviewPag
         }}
       >
         {page.tiles.map((tile) => (
-          <Tile key={tile.number} tile={tile} state={state} serverNow={serverNow} lost={lost} lines={page.layout.lines} />
+          <Tile key={tile.number} tile={tile} state={state} serverNow={serverNow} lost={lost} layout={page.layout} />
         ))}
       </div>
       {page.strip && <Strip pairs={page.strip} />}
       {page.idle.length > 0 && (
-        <p className="shrink-0 truncate text-faint" style={{ fontSize: px(24), lineHeight: px(32) }} data-ov-idle>
+        <p className="shrink-0 truncate text-soft" style={{ fontSize: px(30), lineHeight: px(40) }} data-ov-idle title={`${ringList(page.idle)}: no matches waiting`}>
           {ringList(page.idle)}: no matches waiting
         </p>
       )}
@@ -253,7 +258,8 @@ function tileMatch(tile: RingTile): PublicCurrent | PublicWaiting | PublicResult
   return tile.main.kind === "finished" ? tile.main.result : tile.main.match;
 }
 
-function Tile({ tile, state, serverNow, lost, lines }: { tile: RingTile; state: Looks; serverNow: number; lost: boolean; lines: number }) {
+function Tile({ tile, state, serverNow, lost, layout }: { tile: RingTile; state: Looks; serverNow: number; lost: boolean; layout: TileLayout }) {
+  const { lines, clubs, wrap } = layout;
   const match = tileMatch(tile);
   const look = lookForDivision(state, match.divisionId);
   // A division with a logo of its own shows it beside the ring number.
@@ -266,24 +272,32 @@ function Tile({ tile, state, serverNow, lost, lines }: { tile: RingTile; state: 
   const call = main.kind === "next" && main.match.call && callShowing(main.match.call, serverNow) ? main.match.call : null;
   const shown = live ? clockShown(live, serverNow) : null;
   const label = live && shown ? clockLabel(live, shown.timeUp) : null;
-  // Anything that changes what happens at the ring is a chip people notice.
-  const urgent = live && label && (live.onHold || live.finishText || live.phase !== "regular" || shown?.timeUp) ? label : null;
+  // Anything that changes what happens at the ring is a chip people notice,
+  // in the colour every screen gives that state (src/lib/match-state-tone.ts).
+  const liveState = live && shown ? matchStateOf({ onHold: live.onHold, finishText: live.finishText, phase: live.phase, timeUp: shown.timeUp }) : null;
 
-  let chip: { text: string; tone: "accent" | "good" | "soft" | "warn" } | null = null;
-  if (notConnected) chip = { text: "Not connected", tone: "warn" };
-  else if (urgent) chip = { text: urgent, tone: "accent" };
-  else if (call) chip = { text: "Final call", tone: "accent" };
+  let chip: { text: string; tone: StateTone } | null = null;
+  if (notConnected) chip = { text: MATCH_STATE_WORDS.notConnected, tone: MATCH_STATE_TONE.notConnected };
+  else if (liveState && label) chip = { text: label, tone: MATCH_STATE_TONE[liveState] };
   else if (main.kind === "finished") chip = { text: "Just finished", tone: "good" };
-  else if (main.kind === "next") chip = { text: "Next, get ready", tone: "soft" };
+  else if (main.kind === "next" && !call) chip = { text: "Next, get ready", tone: "neutral" };
   else if (main.kind === "held") chip = { text: "Waiting", tone: "warn" };
 
-  // The small lines underneath: the pairs to come, then why one waits.
-  const small: ReactNode[] = tile.lines.map((line) => (
-    <p key={line.match.id} className="ov-u-line truncate">
-      <span className="font-bold text-faint">{line.label}: </span>
-      {line.match.red.name} against {line.match.blue.name}
-    </p>
-  ));
+  // The small lines underneath: the pairs to come, then why one waits. On a
+  // small tile the names are shortened ("K. Embergate") to fit one line; on
+  // a roomy one they are whole and may take two lines. While a fighter is
+  // being called they are left out, so the call has the room.
+  const small: ReactNode[] = call
+    ? []
+    : tile.lines.map((line) => {
+        const whole = `${line.match.red.name} against ${line.match.blue.name}`;
+        return (
+          <p key={line.match.id} className={`ov-u-line ${wrap ? "line-clamp-2" : "truncate"}`} title={`${line.label}: ${whole}`}>
+            <span className="font-bold text-soft">{line.label}: </span>
+            {wrap ? whole : `${shortName(line.match.red.name)}, ${shortName(line.match.blue.name)}`}
+          </p>
+        );
+      });
   if (tile.held) {
     small.push(
       <p key="held" className="ov-u-line truncate text-warn" title={tile.held}>
@@ -291,7 +305,7 @@ function Tile({ tile, state, serverNow, lost, lines }: { tile: RingTile; state: 
       </p>,
     );
   }
-  if (small.length === 0 && main.kind !== "held") {
+  if (small.length === 0 && main.kind !== "held" && !call) {
     small.push(
       <p key="none" className="ov-u-line truncate text-faint">
         No more matches waiting
@@ -315,41 +329,54 @@ function Tile({ tile, state, serverNow, lost, lines }: { tile: RingTile; state: 
               <Logo src={ownLogo} className="h-full max-w-[20cqw]" />
             </span>
           )}
-          <p className="ov-u-small min-w-0 flex-1 truncate leading-none text-soft">{divisionAndStage(match.division, match.stage)}</p>
+          <p className="ov-u-small line-clamp-2 min-w-0 flex-1 leading-[1.05] text-soft" title={divisionAndStage(match.division, match.stage)}>
+            {divisionAndStage(match.division, match.stage)}
+          </p>
           {live && shown && !notConnected && (
             <p className={`ov-u-clock digits shrink-0 font-black leading-none ${shown.timeUp ? "text-accent" : live.clock.running ? "" : "text-soft"}`}>{formatClock(shown.ms)}</p>
           )}
         </div>
-        {chip && <Chip tone={chip.tone}>{chip.text}</Chip>}
+        {call ? (
+          // The call takes the chip's place: who is called, and the time
+          // left, which never wraps.
+          <p
+            className={`ov-u-line flex w-full min-w-0 shrink-0 items-center rounded-full font-black leading-none ${STATE_TONE_CLASSES[MATCH_STATE_TONE.finalCall].band}`}
+            style={{ padding: "0.12em 0.6em", gap: "0.5em" }}
+            data-ov-call
+          >
+            <span className="min-w-0 flex-1 truncate" title={finalCallText(call.name, tile.number)}>
+              Final call: {call.name}
+            </span>
+            {call.endsAt !== null && (
+              <span className="digits shrink-0">{call.endsAt > serverNow ? formatClock(call.endsAt - serverNow + 999) : "Time is up"}</span>
+            )}
+          </p>
+        ) : (
+          chip && <Chip tone={chip.tone}>{chip.text}</Chip>
+        )}
 
-        <div className="flex min-h-0 flex-1 flex-col justify-center" style={{ gap: "calc(6 * var(--u))" }}>
+        <div className="flex min-h-0 flex-1 flex-col justify-center-safe" style={{ gap: "calc(6 * var(--u))" }}>
           {main.kind === "live" && (
             <>
-              <FighterRow corner="red" fighter={main.match.red} score={notConnected ? null : main.match.score.red} />
-              <FighterRow corner="blue" fighter={main.match.blue} score={notConnected ? null : main.match.score.blue} />
+              <FighterRow corner="red" fighter={main.match.red} clubs={clubs} score={notConnected ? null : main.match.score.red} />
+              <FighterRow corner="blue" fighter={main.match.blue} clubs={clubs} score={notConnected ? null : main.match.score.blue} />
             </>
           )}
           {main.kind === "finished" && (
             <>
-              <FighterRow corner="red" fighter={main.result.red} score={main.result.score.red} won={main.result.winner === "red"} lost={main.result.winner === "blue" || main.result.winner === "doubleLoss"} />
-              <FighterRow corner="blue" fighter={main.result.blue} score={main.result.score.blue} won={main.result.winner === "blue"} lost={main.result.winner === "red" || main.result.winner === "doubleLoss"} />
+              <FighterRow corner="red" fighter={main.result.red} clubs={clubs} score={main.result.score.red} won={main.result.winner === "red"} lost={main.result.winner === "blue" || main.result.winner === "doubleLoss"} />
+              <FighterRow corner="blue" fighter={main.result.blue} clubs={clubs} score={main.result.score.blue} won={main.result.winner === "blue"} lost={main.result.winner === "red" || main.result.winner === "doubleLoss"} />
             </>
           )}
           {(main.kind === "next" || main.kind === "held") && (
             <>
-              <FighterRow corner="red" fighter={main.match.red} called={call?.side === "red"} quiet={main.kind === "held"} />
-              <FighterRow corner="blue" fighter={main.match.blue} called={call?.side === "blue"} quiet={main.kind === "held"} />
+              <FighterRow corner="red" fighter={main.match.red} clubs={clubs} called={call?.side === "red"} quiet={main.kind === "held"} />
+              <FighterRow corner="blue" fighter={main.match.blue} clubs={clubs} called={call?.side === "blue"} quiet={main.kind === "held"} />
             </>
           )}
           {main.kind === "held" && main.match.waitingFor && (
             <p className="ov-u-line truncate font-bold text-warn" title={main.match.waitingFor}>
               {heldShort(main.match.waitingFor)}
-            </p>
-          )}
-          {call && (
-            <p className="ov-u-line font-bold text-accent">
-              {finalCallText(call.name, tile.number)}
-              {call.endsAt !== null && <span className="digits"> {call.endsAt > serverNow ? formatClock(call.endsAt - serverNow + 999) : "Time is up"}</span>}
             </p>
           )}
           {main.kind === "finished" && <p className="ov-u-line truncate text-soft">{howItEnded(main.result.reason)}</p>}
@@ -365,10 +392,10 @@ function Tile({ tile, state, serverNow, lost, lines }: { tile: RingTile; state: 
   );
 }
 
-function Chip({ tone, children }: { tone: "accent" | "good" | "soft" | "warn"; children: ReactNode }) {
-  const look = tone === "accent" ? "bg-accent text-black" : tone === "good" ? "bg-[var(--color-good-soft)] text-good" : tone === "warn" ? "bg-warn text-black" : "bg-raised text-soft";
+function Chip({ tone, children }: { tone: StateTone; children: string }) {
+  const look = tone === "good" ? "bg-[var(--color-good-soft)] text-good" : STATE_TONE_CLASSES[tone].band;
   return (
-    <p className={`ov-u-small w-fit max-w-full shrink-0 truncate rounded-full font-black uppercase leading-none tracking-wide ${look}`} style={{ padding: "0.25em 0.7em" }}>
+    <p className={`ov-u-small w-fit max-w-full shrink-0 truncate rounded-full font-black uppercase leading-none tracking-label ${look}`} style={{ padding: "0.12em 0.6em" }} title={children}>
       {children}
     </p>
   );
@@ -384,9 +411,12 @@ function FighterRow({
   lost,
   called,
   quiet,
+  clubs = true,
 }: {
   corner: "red" | "blue";
   fighter: PublicFighter;
+  // Whether the tile has room for the club under the name.
+  clubs?: boolean;
   score?: number | null;
   won?: boolean;
   lost?: boolean;
@@ -394,18 +424,24 @@ function FighterRow({
   quiet?: boolean;
 }) {
   return (
-    <div className={`ov-u-gap flex min-h-0 min-w-0 items-center ${lost ? "opacity-50" : ""} ${quiet ? "opacity-75" : ""} ${called ? "ov-called attention" : ""}`} style={{ borderRadius: "calc(8 * var(--u))" }}>
+    <div className={`ov-u-gap flex min-h-0 min-w-0 items-center ${lost ? "opacity-50" : ""} ${quiet ? "opacity-75" : ""} ${called ? "ov-called" : ""}`} style={{ borderRadius: "calc(8 * var(--u))" }}>
       <span className={`ov-u-bar shrink-0 self-stretch ${corner === "red" ? "dot-red" : "dot-blue"}`} aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-baseline" style={{ gap: "0.3em" }}>
-          <span className={`ov-u-name min-w-0 truncate leading-[1.15] ${won ? "font-black" : "font-bold"}`}>{fighter.name}</span>
+          <span className={`ov-u-name min-w-0 truncate leading-[1.15] ${won ? "font-black" : "font-bold"}`} title={fighter.name}>
+            {fighter.name}
+          </span>
           {won && (
             <span className="ov-u-small shrink-0 text-accent" aria-label="Winner">
               {"◀"}
             </span>
           )}
         </p>
-        {fighter.club && <p className="ov-u-small truncate leading-[1.2] text-soft">{fighter.club}</p>}
+        {clubs && fighter.club && (
+          <p className="ov-u-small truncate leading-[1.2] text-soft" title={fighter.club}>
+            {fighter.club}
+          </p>
+        )}
       </div>
       {score !== undefined && score !== null && (
         <p className={`ov-u-score digits shrink-0 text-center font-black leading-none ${corner === "red" ? "corner-red" : "corner-blue"}`} style={{ borderRadius: "calc(10 * var(--u))", padding: "0.08em 0.15em" }}>
@@ -421,12 +457,12 @@ function FighterRow({
 function Strip({ pairs }: { pairs: DueNext[] }) {
   return (
     <section className="shrink-0 border border-line bg-panel" style={{ borderRadius: px(18), padding: `${px(10)} ${px(18)}` }} aria-label="Who goes where" data-ov-strip>
-      <p className="font-bold uppercase tracking-wider text-faint" style={{ fontSize: px(22), lineHeight: px(34) }}>
+      <p className="font-bold uppercase tracking-label text-soft" style={{ fontSize: px(29), lineHeight: px(34) }}>
         Who goes where next
       </p>
       <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.min(STRIP_PER_LINE, pairs.length)}, minmax(0, 1fr))`, columnGap: px(24) }}>
         {pairs.map((pair) => (
-          <p key={pair.ringNumber} className="truncate" style={{ fontSize: px(27), lineHeight: px(44) }}>
+          <p key={pair.ringNumber} className="truncate" style={{ fontSize: px(30), lineHeight: px(44) }} title={`Ring ${pair.ringNumber}: ${pair.red.name}, ${pair.blue.name}`}>
             <span className="font-black text-accent">Ring {pair.ringNumber}</span>{" "}
             <span className="font-semibold">
               {pair.red.name}, {pair.blue.name}
@@ -483,15 +519,15 @@ function Scorecard({ result, state }: { result: PublicResult; state: Looks }) {
       <div className={`flex min-w-0 items-center border border-line bg-raised ${decided && !won ? "opacity-60" : ""}`} style={{ gap: px(28), borderRadius: px(20), padding: px(28) }}>
         <span className={`shrink-0 self-stretch ${corner === "red" ? "dot-red" : "dot-blue"}`} style={{ width: px(14), borderRadius: px(8) }} aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p className="font-bold uppercase tracking-widest text-soft" style={{ fontSize: px(28) }}>
+          <p className="font-bold uppercase tracking-label text-soft" style={{ fontSize: px(30) }}>
             {look[corner].name}
             {won ? ", winner" : ""}
           </p>
-          <p className="line-clamp-2 break-words font-black" style={{ fontSize: px(72), lineHeight: 1.1 }}>
+          <p className="line-clamp-2 break-words font-black" style={{ fontSize: px(72), lineHeight: 1.1 }} title={fighter.name}>
             {fighter.name}
           </p>
           {fighter.club && (
-            <p className="truncate text-soft" style={{ fontSize: px(34) }}>
+            <p className="truncate text-soft" style={{ fontSize: px(34) }} title={fighter.club}>
               {fighter.club}
             </p>
           )}
@@ -509,7 +545,7 @@ function Scorecard({ result, state }: { result: PublicResult; state: Looks }) {
         style={{ ...lookStyle(look), maxWidth: px(1600), gap: px(24), borderRadius: px(32), padding: px(40), borderTop: `${px(8)} solid var(--color-accent)` }}
       >
         <div className="flex flex-wrap items-baseline justify-between" style={{ columnGap: px(40) }}>
-          <p className="truncate font-black" style={{ fontSize: px(52) }}>
+          <p className="truncate font-black" style={{ fontSize: px(52) }} title={`Ring ${result.ringNumber} ${divisionAndStage(result.division, result.stage)}`}>
             <span className="text-accent">Ring {result.ringNumber}</span> {divisionAndStage(result.division, result.stage)}
           </p>
           <p className="font-bold text-soft" style={{ fontSize: px(40) }}>
@@ -535,7 +571,7 @@ function Scorecard({ result, state }: { result: PublicResult; state: Looks }) {
 function PageTitle({ division, what, part, children }: { division: string; what: string; part: string | null; children?: ReactNode }) {
   return (
     <div className="flex shrink-0 items-baseline" style={{ gap: px(24), height: px(48) }}>
-      <p className="min-w-0 flex-1 truncate font-black leading-none" style={{ fontSize: px(44) }}>
+      <p className="min-w-0 flex-1 truncate font-black leading-none" style={{ fontSize: px(44) }} title={`${division} ${what}${part ? `, ${part}` : ""}`}>
         <span className="text-accent">{division}</span> <span className="text-soft">{what}</span>
         {part && <span className="text-soft">, {part}</span>}
       </p>
@@ -544,50 +580,57 @@ function PageTitle({ division, what, part, children }: { division: string; what:
   );
 }
 
-// Some of a division's pools, each a card with its progress and table.
+// Some of a division's pools, each a card with its progress and table, in
+// columns (see packPools in src/lib/overview.ts). Each card is as tall as
+// its rows, so no card stands half empty; names are 34 pixels high on a
+// 1080p TV and clubs and headings the TV's caption size.
 function PoolsPage({ page }: { page: Extract<OverviewPage, { kind: "pools" }> }) {
-  const rows = Math.max(2, ...page.pools.map((pool) => pool.rows.length));
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={{ gap: px(12) }}>
-      <PageTitle division={page.division} what="pools" part={page.part} />
-      <div
-        className="grid min-h-0 flex-1"
-        style={{ gap: px(16), gridTemplateColumns: `repeat(${page.grid.columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${page.grid.rows}, minmax(0, 1fr))` }}
-      >
-        {page.pools.map((pool) => (
-          <PoolCardView key={pool.number} pool={pool} columns={page.columns} rows={rows} />
+      <PageTitle division={page.division} what={page.part ? `pools ${page.part}` : "pools"} part={null} />
+      <div className="flex min-h-0 flex-1" style={{ gap: px(16) }}>
+        {page.stacks.map((stack) => (
+          <div key={stack.map((pool) => pool.number).join("-")} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ gap: px(16) }}>
+            {stack.map((pool) => (
+              <PoolCardView key={pool.number} pool={pool} columns={page.columns} clubs={page.clubs} squeeze={page.squeeze} />
+            ))}
+          </div>
         ))}
       </div>
     </div>
   );
 }
 
-function PoolCardView({ pool, columns, rows }: { pool: PoolCard; columns: { label: string; hint: string }[]; rows: number }) {
+function PoolCardView({ pool, columns, clubs, squeeze }: { pool: PoolCard; columns: { label: string; hint: string }[]; clubs: boolean; squeeze: boolean }) {
   const key = columns[0] ?? null;
   const fighting = new Set(pool.fighting);
   const advancing = new Set(pool.advancing ?? []);
   const started = pool.rows.some((row) => row.fought > 0);
   const share = pool.total > 0 ? Math.min(1, pool.done / pool.total) : 0;
   const num = "digits w-[2.2em] whitespace-nowrap pl-[0.5em] text-right";
+  // The TV's caption size, as a share of the 34 pixel names.
+  const small = { fontSize: "0.853em", lineHeight: 1.1 };
+  // A pool too big for the page fills it, and its text shrinks to fit.
+  const size = squeeze ? `min(calc(34 * var(--px)), calc(100cqh / (${Math.max(2, pool.rows.length)} * ${clubs ? 2.36 : 1.42} + 4.3)))` : "calc(34 * var(--px))";
   return (
     <section
-      className="ov-box min-h-0 min-w-0 overflow-hidden border border-line bg-panel shadow-[var(--shadow-card)]"
+      className={`min-w-0 overflow-hidden border border-line bg-panel shadow-[var(--shadow-card)] ${squeeze ? "ov-box min-h-0 flex-1" : "shrink-0"}`}
       style={{ borderRadius: px(18) }}
       aria-label={pool.name}
       data-ov-pool={pool.number}
     >
-      <div className="flex h-full flex-col" style={{ padding: "0.6em 0.8em", fontSize: `min(calc(34 * var(--px)), calc(100cqh / (${rows} * 2.05 + 5.4)), calc(100cqw / 19))` }}>
+      <div className="flex h-full flex-col" style={{ padding: "0.45em 0.8em", fontSize: size }}>
         <div className="flex items-baseline justify-between" style={{ gap: "0.6em" }}>
-          <p className="truncate font-black leading-tight" style={{ fontSize: "1.25em" }}>
+          <p className="truncate font-black" style={{ fontSize: "1.25em", lineHeight: 1.15 }} title={`${pool.name}, ring ${pool.ringNumber}`}>
             {pool.name}
             <span className="font-semibold text-soft">, ring {pool.ringNumber}</span>
           </p>
           {pool.finished ? (
-            <p className="shrink-0 rounded-full bg-[var(--color-good-soft)] font-bold text-good" style={{ fontSize: "0.75em", padding: "0.15em 0.7em" }}>
+            <p className="shrink-0 rounded-full bg-[var(--color-good-soft)] font-bold text-good" style={{ ...small, padding: "0.1em 0.6em" }}>
               Pool finished
             </p>
           ) : (
-            <p className="shrink-0 text-soft" style={{ fontSize: "0.75em" }}>
+            <p className="shrink-0 text-soft" style={small}>
               {poolProgress(pool)}
             </p>
           )}
@@ -595,25 +638,25 @@ function PoolCardView({ pool, columns, rows }: { pool: PoolCard; columns: { labe
         <div className="overflow-hidden rounded-full bg-raised" style={{ height: "0.22em", marginTop: "0.35em" }} aria-hidden="true">
           <div className={`h-full rounded-full ${share >= 1 ? "bg-good" : "bg-accent"}`} style={{ width: `${Math.round(share * 100)}%` }} />
         </div>
-        <table className="mt-[0.4em] w-full border-collapse text-left">
+        <table className="w-full border-collapse text-left" style={{ marginTop: "0.35em" }}>
           <caption className="sr-only">{pool.name} table</caption>
           <thead>
-            <tr className="text-faint">
-              <th scope="col" className="w-[1.8em] font-semibold">
+            <tr className="text-soft" style={{ fontSize: "0.853em", lineHeight: 1.2 }}>
+              <th scope="col" className="w-[2.1em] font-semibold">
                 <span className="sr-only">Place</span>
               </th>
               <th scope="col" className="font-semibold">
-                <span style={{ fontSize: "0.68em" }}>Name</span>
+                Name
               </th>
-              <th scope="col" className="w-[2.2em] pl-[0.5em] text-right font-semibold" title="Wins">
-                <span style={{ fontSize: "0.68em" }}>W</span>
+              <th scope="col" className="w-[2.6em] pl-[0.5em] text-right font-semibold" title="Wins">
+                W
               </th>
-              <th scope="col" className="w-[2.2em] pl-[0.5em] text-right font-semibold" title="Losses">
-                <span style={{ fontSize: "0.68em" }}>L</span>
+              <th scope="col" className="w-[2.6em] pl-[0.5em] text-right font-semibold" title="Losses">
+                L
               </th>
               {key && (
                 <th scope="col" className="whitespace-nowrap pl-[0.8em] text-right font-semibold" title={key.hint}>
-                  <span style={{ fontSize: "0.68em" }}>{key.label}</span>
+                  {key.label}
                 </th>
               )}
             </tr>
@@ -628,13 +671,13 @@ function PoolCardView({ pool, columns, rows }: { pool: PoolCard; columns: { labe
                     {started ? `${row.rank}${row.tied ? "=" : ""}` : ""}
                   </td>
                   <td className="w-full max-w-0" style={{ padding: "0.12em 0" }}>
-                    <p className="truncate font-bold leading-[1.15]">
+                    <p className="truncate font-bold leading-[1.15]" title={row.fighter.name}>
                       {row.fighter.name}
                       {now && <span className="font-black text-accent"> on now</span>}
                       {goes && <span className="font-black text-good"> goes on</span>}
                     </p>
-                    {row.fighter.club && (
-                      <p className="truncate leading-[1.15] text-soft" style={{ fontSize: "0.68em" }}>
+                    {clubs && row.fighter.club && (
+                      <p className="truncate text-soft" style={small} title={row.fighter.club}>
                         {row.fighter.club}
                       </p>
                     )}
@@ -648,7 +691,7 @@ function PoolCardView({ pool, columns, rows }: { pool: PoolCard; columns: { labe
           </tbody>
         </table>
         {pool.finished && pool.levelAtCut && (
-          <p className="mt-auto pt-[0.3em] text-warn" style={{ fontSize: "0.72em" }}>
+          <p className="mt-auto pt-[0.3em] text-warn" style={small}>
             People are level at the cut. The desk settles who goes on.
           </p>
         )}

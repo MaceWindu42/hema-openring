@@ -125,6 +125,14 @@ export function dueNext(ring: PublicRing): DueNext | null {
 // Why a pair waits, short enough for one line of a small tile, with the
 // part that matters first: "Wren Cindershaw is on ring 7", "Marit Solberg
 // is resting". Anything else ("Waiting for Rowan Pike") is kept as it is.
+// A name made short for a small line on a small tile: the first letter of
+// the first name and the rest whole, "K. Embergate". One word stays as it is.
+export function shortName(name: string): string {
+  const words = name.trim().split(/\s+/);
+  if (words.length < 2) return name.trim();
+  return `${words[0].charAt(0)}. ${words.slice(1).join(" ")}`;
+}
+
 export function heldShort(text: string): string {
   const busy = /^Waiting for (.+), fighting on ring (\d+)$/.exec(text);
   if (busy) return `${busy[1]} is on ring ${busy[2]}`;
@@ -159,17 +167,21 @@ export function ringList(numbers: readonly number[]): string {
 // The room for the page under the header.
 export const PAGE_AREA = { width: 1888, height: 970 };
 // The smallest tile a match under way reads well in from across a hall:
-// names about 36 pixels high, the score larger, small text about 24.
+// names about 36 pixels high, the score larger, small text about 24. At
+// this size a tile has room for its heading on two lines, a chip, both
+// names and two small lines, but not the clubs.
 export const TILE_SIZE = { width: 440, height: 290 };
 export const TILE_GAP = 16;
 // One of the small lines on a tile, for working out how many fit.
 export const TILE_LINE_HEIGHT = 34;
+// The room both clubs take under the names.
+export const TILE_CLUBS_HEIGHT = 56;
 // The "Who goes where" strip: a heading, then four pairs to a line.
 export const STRIP_PER_LINE = 4;
 export const STRIP_LINE_HEIGHT = 44;
 export const STRIP_HEADING = 74;
 // The quiet line naming the idle rings.
-export const IDLE_LINE_HEIGHT = 48;
+export const IDLE_LINE_HEIGHT = 56;
 
 // How much an empty place counts against a grid, as a share of its size.
 const EMPTY_PLACE_COST = 0.5;
@@ -182,6 +194,21 @@ export interface TileLayout {
   scale: number;
   // How many small lines each tile has room for, 2 to TILE_LINES.
   lines: number;
+  // Whether the clubs fit under the names.
+  clubs: boolean;
+  // Whether each small line may take two lines, so whole names fit.
+  wrap: boolean;
+}
+
+// What a tile of this size (in TILE_SIZE units) has room for beyond the
+// smallest: first the clubs, then more small lines, then room for each of
+// those to take two lines.
+export function tileRoom(spare: number): Pick<TileLayout, "lines" | "clubs" | "wrap"> {
+  const clubs = spare >= TILE_CLUBS_HEIGHT;
+  let left = spare - (clubs ? TILE_CLUBS_HEIGHT : 0);
+  const lines = Math.min(TILE_LINES, 2 + Math.max(0, Math.floor(left / TILE_LINE_HEIGHT)));
+  left -= (lines - 2) * TILE_LINE_HEIGHT;
+  return { lines, clubs, wrap: left >= lines * TILE_LINE_HEIGHT };
 }
 
 // The grid that draws "count" tiles largest in an area: every choice of
@@ -190,7 +217,7 @@ export interface TileLayout {
 // in a row rather than two by two with a gap. Two equally good grids: the
 // one with fewer columns.
 export function tileLayout(count: number, area: { width: number; height: number } = PAGE_AREA): TileLayout {
-  let best: TileLayout & { worth: number } = { columns: 1, rows: 1, scale: 0, lines: 2, worth: -1 };
+  let best: TileLayout & { worth: number } = { columns: 1, rows: 1, scale: 0, lines: 2, clubs: false, wrap: false, worth: -1 };
   const n = Math.max(1, count);
   for (let columns = 1; columns <= n; columns++) {
     const rows = Math.ceil(n / columns);
@@ -201,11 +228,10 @@ export function tileLayout(count: number, area: { width: number; height: number 
     const worth = scale * (1 - (EMPTY_PLACE_COST * empty) / n);
     if (worth > best.worth + 1e-9) {
       const spare = height / Math.max(scale, 1e-9) - TILE_SIZE.height;
-      const lines = Math.min(TILE_LINES, 2 + Math.max(0, Math.floor(spare / TILE_LINE_HEIGHT)));
-      best = { columns, rows, scale, lines, worth };
+      best = { columns, rows, scale, ...tileRoom(spare), worth };
     }
   }
-  return { columns: best.columns, rows: best.rows, scale: best.scale, lines: best.lines };
+  return { columns: best.columns, rows: best.rows, scale: best.scale, lines: best.lines, clubs: best.clubs, wrap: best.wrap };
 }
 
 // The most tiles one page holds with every tile at least TILE_SIZE. Twelve
@@ -263,7 +289,14 @@ export type OverviewPage =
       part: string | null;
       columns: PublicDivision["columns"];
       pools: PoolCard[];
-      grid: { columns: number; rows: number };
+      // The cards in columns, left to right, each column top to bottom.
+      stacks: PoolCard[][];
+      // Whether each row has the club under the name. Left out when that
+      // would need more pages.
+      clubs: boolean;
+      // One pool too big for the page: its card fills the page and its
+      // text shrinks to fit.
+      squeeze: boolean;
     }
   // A division's bracket, or one section of a big one.
   | {
@@ -335,10 +368,75 @@ const ringPages: PageMaker = (state, now) => {
 // people can read the result.
 export const FINAL_LINGER_MS = 10 * 60 * 1000;
 
-// A pool card on a 1080p screen: never narrower than this, and as tall as
-// its heading and one line per person. The page title takes the rest.
-export const POOL_CARD = { minWidth: 560, heading: 130, row: 56 };
+// A pool card on a 1080p screen, in pixels: never narrower than minWidth,
+// and as tall as its heading (name, progress, column headings) and one row
+// per person, a taller row when the club is shown under the name. Names
+// are 34 pixels high and clubs and headings 29, the TV's caption size, so
+// a card needs about 900 pixels for a long name beside its numbers. The
+// page title takes the rest of the page.
+export const POOL_CARD = { minWidth: 900, heading: 146, row: 48, rowWithClub: 80 };
 export const POOL_PAGE_TITLE = 60;
+// How many columns of cards a page has room for: two on a 1080p TV, each
+// holding two pools of up to six people.
+export const POOL_COLUMNS = Math.max(1, Math.floor((PAGE_AREA.width + TILE_GAP) / (POOL_CARD.minWidth + TILE_GAP)));
+const POOL_AREA_HEIGHT = PAGE_AREA.height - POOL_PAGE_TITLE;
+
+export function poolCardHeight(people: number, clubs: boolean): number {
+  return POOL_CARD.heading + Math.max(1, people) * (clubs ? POOL_CARD.rowWithClub : POOL_CARD.row);
+}
+
+// Some cards (their heights) in columns on one page: as few to a column as
+// fit in the page's columns, in order, so three pools sit side by side and
+// six make two rows of three. Null when they do not fit. A single card
+// always fits: it fills the page.
+function stackOnePage(heights: readonly number[], height: number): number[][] | null {
+  if (heights.length === 1) return [[0]];
+  for (let each = 1; each <= heights.length; each++) {
+    const columns = Math.ceil(heights.length / each);
+    if (columns > POOL_COLUMNS) continue;
+    const stacks: number[][] = [];
+    for (let start = 0; start < heights.length; start += each) stacks.push(heights.slice(start, start + each).map((_, index) => start + index));
+    const fits = stacks.every((stack) => stack.reduce((sum, index) => sum + heights[index], 0) + TILE_GAP * (stack.length - 1) <= height);
+    if (fits) return stacks;
+  }
+  return null;
+}
+
+// A division's pool cards (their heights) on as few pages as they fit,
+// shared out evenly, each page in columns. Pages, then columns, then the
+// index of each card.
+export function packPools(heights: readonly number[], height: number = POOL_AREA_HEIGHT): number[][][] {
+  for (let pageCount = 1; pageCount <= heights.length; pageCount++) {
+    const pages = intoPages(
+      heights.map((_, index) => index),
+      Math.ceil(heights.length / pageCount),
+    );
+    const stacked = pages.map((page) => {
+      const stacks = stackOnePage(
+        page.map((index) => heights[index]),
+        height,
+      );
+      return stacks ? stacks.map((stack) => stack.map((position) => page[position])) : null;
+    });
+    if (stacked.every((page) => page !== null)) return stacked as number[][][];
+  }
+  return heights.map((_, index) => [[index]]);
+}
+
+// The pages for one division's pools, with or without the clubs: with,
+// unless leaving them out saves a page.
+export function poolLayout(sizes: readonly number[]): { pages: number[][][]; clubs: boolean } {
+  const withClubs = packPools(sizes.map((size) => poolCardHeight(size, true)));
+  const without = packPools(sizes.map((size) => poolCardHeight(size, false)));
+  return withClubs.length <= without.length ? { pages: withClubs, clubs: true } : { pages: without, clubs: false };
+}
+
+// "Pool A" and "Pool D" make "pools A to D"; other names are kept whole.
+export function poolsPart(first: string, last: string): string {
+  const short = (name: string) => name.replace(/^Pool\s+/i, "");
+  return first.match(/^Pool\s/i) && last.match(/^Pool\s/i) ? `${short(first)} to ${short(last)}` : `${first} to ${last}`;
+}
+
 
 // The most first-round matches on one bracket page. Four (eight people)
 // leaves the names about 40 pixels high on a 1080p TV, readable across a
@@ -351,23 +449,6 @@ export function divisionShowing(division: PublicDivision, now: number): "pools" 
   if (division.final && division.finalAt !== null && now - division.finalAt >= FINAL_LINGER_MS) return null;
   if (division.bracket) return "bracket";
   return division.pools.length > 0 ? "pools" : null;
-}
-
-// How many pool cards fit on a page when the biggest pool has this many
-// people: as many columns as stay wide enough, and as many rows as stay
-// tall enough. At least one.
-export function poolsPerPage(biggest: number): { columns: number; rows: number } {
-  const height = PAGE_AREA.height - POOL_PAGE_TITLE;
-  const columns = Math.max(1, Math.floor((PAGE_AREA.width + TILE_GAP) / (POOL_CARD.minWidth + TILE_GAP)));
-  const rows = Math.max(1, Math.floor((height + TILE_GAP) / (POOL_CARD.heading + POOL_CARD.row * Math.max(1, biggest) + TILE_GAP)));
-  return { columns, rows };
-}
-
-// The grid for "count" cards on one page, as even as it can be: four make
-// two by two, not three and one.
-export function poolGrid(count: number, most: { columns: number; rows: number }): { columns: number; rows: number } {
-  const rows = Math.min(most.rows, Math.max(1, Math.ceil(count / most.columns)));
-  return { columns: Math.max(1, Math.ceil(count / rows)), rows };
 }
 
 // A pool's card: who is fighting in it now, whether it is finished, and
@@ -393,21 +474,23 @@ const poolPages: PageMaker = (state, now) =>
   state.divisions
     .filter((division) => divisionShowing(division, now) === "pools")
     .flatMap((division) => {
-      const biggest = Math.max(...division.pools.map((pool) => pool.rows.length));
-      const most = poolsPerPage(biggest);
-      const pages = intoPages(division.pools, most.columns * most.rows);
-      return pages.map(
-        (pools, index): OverviewPage => ({
+      const { pages, clubs } = poolLayout(division.pools.map((pool) => pool.rows.length));
+      return pages.map((columns, index): OverviewPage => {
+        const stacks = columns.map((column) => column.map((at) => poolCard(division.pools[at], division, state.rings)));
+        const pools = stacks.flat();
+        return {
           kind: "pools",
           key: `pools-${division.id}-${index}`,
           division: division.name,
           divisionId: division.id,
-          part: pages.length > 1 ? `${pools[0].name} to ${pools[pools.length - 1].name}` : null,
+          part: pages.length > 1 ? poolsPart(pools[0].name, pools[pools.length - 1].name) : null,
           columns: division.columns,
-          pools: pools.map((pool) => poolCard(pool, division, state.rings)),
-          grid: poolGrid(pools.length, most),
-        }),
-      );
+          pools,
+          stacks,
+          clubs,
+          squeeze: pools.length === 1 && poolCardHeight(pools[0].rows.length, clubs) > POOL_AREA_HEIGHT,
+        };
+      });
     });
 
 // The most round columns a bracket page draws. Four leave the names about
@@ -618,6 +701,24 @@ const bracketPages: PageMaker = (state, now) =>
 // tables and brackets of the divisions that are running.
 const PAGE_MAKERS: PageMaker[] = [ringPages, poolPages, bracketPages];
 
+// The most other pages between two turns of the rings, so people waiting
+// to find their ring never wait through every pool table and bracket.
+export const PAGES_BETWEEN_RINGS = 2;
+
+// The rings come round again after every PAGES_BETWEEN_RINGS other pages:
+// rings, two pages, rings, two pages, and so on.
+export function ringsBetween(pages: OverviewPage[]): OverviewPage[] {
+  const rings = pages.filter((page) => page.kind === "rings");
+  const others = pages.filter((page) => page.kind !== "rings");
+  if (rings.length === 0 || others.length <= PAGES_BETWEEN_RINGS) return pages;
+  const out: OverviewPage[] = [...rings];
+  for (let start = 0, turn = 1; start < others.length; start += PAGES_BETWEEN_RINGS, turn++) {
+    if (start > 0) out.push(...rings.map((page) => ({ ...page, key: `${page.key}-again-${turn}` })));
+    out.push(...others.slice(start, start + PAGES_BETWEEN_RINGS));
+  }
+  return out;
+}
+
 // The pages for one screen. "view" is what the organiser set for it on the
 // desk (see overview-view.ts). Left out, everything.
 //
@@ -628,7 +729,7 @@ export function buildPages(all: PublicState, now: number, view: OverviewView = E
   const state = view.show === "everything" || view.show === "rings" ? { ...all, divisions: todaysDivisions(all) } : all;
   switch (view.show) {
     case "everything":
-      return PAGE_MAKERS.flatMap((make) => make(state, now));
+      return ringsBetween(PAGE_MAKERS.flatMap((make) => make(state, now)));
     case "rings": {
       const chosen = new Set(view.rings);
       // Only the chosen rings, and only the pools fought on them.
@@ -637,13 +738,13 @@ export function buildPages(all: PublicState, now: number, view: OverviewView = E
         rings: state.rings.filter((ring) => chosen.has(ring.number)),
         divisions: state.divisions.map((division) => ({ ...division, pools: division.pools.filter((pool) => chosen.has(pool.ringNumber)) })),
       };
-      return PAGE_MAKERS.flatMap((make) => make(narrowed, now)).filter((page) => {
+      return ringsBetween(PAGE_MAKERS.flatMap((make) => make(narrowed, now)).filter((page) => {
         if (page.kind !== "bracket") return true;
         if (page.ringNumber !== null) return chosen.has(page.ringNumber);
         // A whole bracket spread over several rings: shown if any of them is chosen.
         const bracket = state.divisions.find((division) => division.id === page.divisionId)?.bracket;
         return Boolean(bracket && [...bracket.ringPlan.rings, bracket.ringPlan.closingRing].some((number) => chosen.has(number)));
-      });
+      }));
     }
     case "divisions": {
       const chosen = new Set(view.divisionIds);
