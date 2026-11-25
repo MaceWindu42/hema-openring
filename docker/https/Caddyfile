@@ -1,0 +1,59 @@
+# The secure address (https) for HEMA OpenRing: Caddy in front of the app.
+#
+# The first time it starts, Caddy makes a small certificate authority of
+# its own, in its data folder, and from then on gives out a certificate
+# for whatever address a browser used to reach this computer: one of its
+# numbers, openring.local or localhost. So when the server's number
+# changes, the certificate follows by itself. A device stops warning about
+# these certificates once it trusts the authority's root certificate,
+# which the app offers at http://SERVER:3400/certificate (copied there by
+# caddy-run, next to this file).
+#
+# The root certificate lasts 10 years. Caddy renews everything else by
+# itself (a certificate for an address lasts 12 hours, the one between the
+# root and those lasts 7 days), with no internet needed.
+#
+# Used by the server stick (/opt/openring/https) and by the "https" profile
+# in the repository's docker-compose.yml. Caddy shares the computer's own
+# network (network_mode: host), so it sees which of the computer's numbers
+# each browser used, and passes everything on to the app at
+# 127.0.0.1:3400. The plain address on port 3400 is not changed by any of
+# this.
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+	https_port {$OPENRING_HTTPS_PORT:443}
+	servers {
+		protocols h1 h2
+	}
+	pki {
+		ca local {
+			name "HEMA OpenRing"
+			root_cn "HEMA OpenRing server CA"
+			intermediate_cn "HEMA OpenRing server intermediate"
+		}
+	}
+	on_demand_tls {
+		ask http://127.0.0.1:{$OPENRING_HTTPS_ASK_PORT:3409}/allowed
+	}
+}
+
+# Which addresses may have a certificate: numbers (IPv4 and IPv6),
+# localhost, names with no dot (openring), and names that only exist on a
+# private network (.local, .lan, .home.arpa, .internal, .localdomain).
+# Anything else is refused, so nobody can fill the data folder with
+# certificates for made-up names. Only Caddy itself can ask this.
+http://127.0.0.1:{$OPENRING_HTTPS_ASK_PORT:3409} {
+	bind 127.0.0.1
+	@allowed expression `{query.domain}.matches("^(?i)([0-9.]+|[0-9a-f:]+|[a-z0-9-]+|[a-z0-9.-]+[.](local|lan|home[.]arpa|internal|localdomain))$")`
+	respond @allowed 200
+	respond 403
+}
+
+https:// {
+	tls internal {
+		on_demand
+	}
+	reverse_proxy 127.0.0.1:{$OPENRING_PORT:3400}
+}

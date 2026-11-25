@@ -53,3 +53,6 @@ next-env.d.ts
 
 # installer build output and download caches
 /installer/out/
+
+# the secure address's folder (certificate authority) from docker compose --profile https
+/caddy/

@@ -6,6 +6,13 @@
 #
 # To use another port, set OPENRING_PORT before starting, for example:
 #   OPENRING_PORT=8080 docker compose up
+#
+# A secure address (https) as well, with a certificate this computer makes
+# for itself, is optional (on Linux, see docs/setup/2-server.md):
+#   docker compose --profile https up -d
+# Then devices can trust it from http://SERVER:3400/certificate. Caddy's
+# folder, with the certificate authority in it, is "caddy" next to this
+# file: keep it, or every device must trust a new one.
 services:
   openring:
     build: .
@@ -14,4 +21,26 @@ services:
       - "${OPENRING_PORT:-3400}:3400"
     volumes:
       - ./data:/data
+      # The secure address's root certificate (public), for /certificate.
+      - ./caddy/public:/certificate:ro
+    restart: unless-stopped
+
+  # Only with the "https" profile. It shares this computer's network so it
+  # can make a certificate for each of the computer's addresses, and passes
+  # everything on to the app's plain port. Docker Desktop on Windows or
+  # macOS needs host networking turned on in its settings for this.
+  caddy:
+    profiles: [https]
+    image: caddy:2.11.9-alpine
+    container_name: openring-caddy
+    network_mode: host
+    command: ["sh", "/etc/caddy/caddy-run"]
+    environment:
+      OPENRING_PORT: ${OPENRING_PORT:-3400}
+      OPENRING_HTTPS_PORT: ${OPENRING_HTTPS_PORT:-443}
+    volumes:
+      - ./docker/https:/etc/caddy:ro
+      - ./caddy/data:/data
+      - ./caddy/config:/config
+      - ./caddy/public:/certificate
     restart: unless-stopped

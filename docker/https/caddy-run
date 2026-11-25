@@ -1,0 +1,32 @@
+#!/bin/sh
+# Starts Caddy with the Caddyfile next to this file, and keeps a copy of
+# its certificate authority's root certificate in
+# /certificate/openring-ca.pem, where the app offers it to devices
+# (http://SERVER:3400/certificate) and ring stations fetch it.
+#
+# Only the root certificate is copied. It is public: it is what a device
+# installs to trust this server. The authority's private key stays in
+# Caddy's data folder (/data), which the app cannot see.
+#
+# Runs inside Caddy's own container (the official caddy image), as its
+# command. Caddy takes this shell's place, so it receives the stop signal
+# from Docker itself and stops cleanly.
+set -u
+root=/data/caddy/pki/authorities/local/root.crt
+copy=/certificate/openring-ca.pem
+
+publish() {
+  [ -s "$root" ] || return 0
+  cmp -s "$root" "$copy" 2>/dev/null && return 0
+  cp "$root" "$copy.new" && chmod 644 "$copy.new" && mv -f "$copy.new" "$copy" \
+    && echo "caddy-run: the root certificate is in $copy"
+}
+
+mkdir -p /certificate
+(
+  while :; do
+    publish
+    sleep 5
+  done
+) &
+exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
