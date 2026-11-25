@@ -1,12 +1,16 @@
-// "Find a fighter" for the public live page: who is in the event, and one
-// person's matches across every ring. Plain functions of the public picture,
-// so they can be tested without a browser.
+// What the public live page shows, as plain functions of the public picture
+// so they can be tested without a browser: its tabs and the address that
+// picks one, one card per ring for "Now", each ring's list for "Next", the
+// short wording of results, every division with how far it has got, and
+// "My fighters" (who is in the event, one person's matches across every
+// ring, their pool standing and bracket path, and the people starred on
+// this phone).
 //
 // No times are promised anywhere here. A waiting match says how many matches
 // are ahead of it on its ring, never when it will start.
 //
 // No server-only imports: this runs in the browser.
-import type { PublicBracket, PublicBracketMatch, PublicCurrent, PublicFighter, PublicPlacing, PublicPool, PublicResult, PublicState, PublicTableRow, PublicWaiting } from "./public-types";
+import type { PublicBracket, PublicBracketMatch, PublicCurrent, PublicDivision, PublicFighter, PublicPlacing, PublicPool, PublicResult, PublicRing, PublicState, PublicTableRow, PublicWaiting } from "./public-types";
 import { BRONZE_NAME, roundName } from "./tournament/bracket";
 import { partMatchName } from "./tournament/double-elimination";
 import { ordinal } from "./tournament/standings";
@@ -284,4 +288,460 @@ export function fighterDivisions(state: PublicState, fighterId: string): Fighter
     found.push({ id: division.id, name: division.name, pool: inPool, seed, path, placing, final: division.final, columns: division.columns });
   }
   return found;
+}
+
+// ---------------------------------------------------------------------------
+// The tabs, and the address that picks one
+// ---------------------------------------------------------------------------
+
+export type LiveTab = "now" | "next" | "results" | "brackets" | "mine";
+
+export const LIVE_TABS: { id: LiveTab; label: string; hash: string }[] = [
+  { id: "now", label: "Now", hash: "now" },
+  { id: "next", label: "Next", hash: "next" },
+  { id: "results", label: "Results", hash: "results" },
+  { id: "brackets", label: "Brackets", hash: "brackets" },
+  { id: "mine", label: "My fighters", hash: "my-fighters" },
+];
+
+// Other words a poster's link may use for a tab.
+const TAB_WORDS: Record<string, LiveTab> = {
+  now: "now",
+  "on-now": "now",
+  next: "next",
+  "up-next": "next",
+  results: "results",
+  finished: "results",
+  brackets: "brackets",
+  bracket: "brackets",
+  pools: "brackets",
+  mine: "mine",
+  "my-fighters": "mine",
+  fighters: "mine",
+};
+
+// The tab a word names, or null. "Next", "#next" and "my fighters" all work.
+export function tabFromText(value: string | null | undefined): LiveTab | null {
+  const word = (value ?? "").replace(/^#/, "").trim().toLowerCase().replace(/[\s_]+/g, "-");
+  return TAB_WORDS[word] ?? null;
+}
+
+// The tab an address asks for: "?tab=next" or "#next". The query wins when
+// both are there. Null when it names none.
+export function tabFromUrl(url: { search: string; hash: string }): LiveTab | null {
+  const asked = new URLSearchParams(url.search).get("tab");
+  return tabFromText(asked) ?? tabFromText(url.hash);
+}
+
+// The tab to open on: what the address asks for, else the one last used on
+// this phone, else "Now".
+export function startTab(url: { search: string; hash: string }, saved: string | null | undefined): LiveTab {
+  return tabFromUrl(url) ?? tabFromText(saved) ?? "now";
+}
+
+// "#next", "#my-fighters".
+export function tabHash(tab: LiveTab): string {
+  return `#${LIVE_TABS.find((item) => item.id === tab)?.hash ?? tab}`;
+}
+
+// ---------------------------------------------------------------------------
+// Short words for a match
+// ---------------------------------------------------------------------------
+
+// A finished match in a few words, in parts so a page can put a corner
+// swatch before each name: "first" "verb" "second" "after".
+export interface ResultParts {
+  first: "red" | "blue";
+  // "beat", or "and" for a draw or a double loss.
+  verb: string;
+  second: "red" | "blue";
+  // "12 to 4", "drew 3 to 3", "both lost, 3 to 3", or "" for a forfeit.
+  after: string;
+  // How it ended, when that is not the usual way: "Sudden death", "Forfeit".
+  tag: string | null;
+}
+
+export function resultParts(result: Pick<PublicResult, "score" | "winner" | "reason">): ResultParts {
+  const { score, winner, reason } = result;
+  const tag = endingTag(reason);
+  if (winner === "red" || winner === "blue") {
+    const loser = winner === "red" ? "blue" : "red";
+    return { first: winner, verb: "beat", second: loser, after: reason === "forfeit" ? "" : `${score[winner]} to ${score[loser]}`, tag };
+  }
+  if (winner === "draw") return { first: "red", verb: "and", second: "blue", after: `drew ${score.red} to ${score.blue}`, tag };
+  return { first: "red", verb: "and", second: "blue", after: `both lost, ${score.red} to ${score.blue}`, tag };
+}
+
+// "Freya Lindqvist beat Marit Solberg 12 to 4", and a word for how it ended
+// when that matters: "Sudden death", "Forfeit".
+export function resultWords(result: Pick<PublicResult, "red" | "blue" | "score" | "winner" | "reason">): { line: string; tag: string | null } {
+  const parts = resultParts(result);
+  const line = `${result[parts.first].name} ${parts.verb} ${result[parts.second].name}${parts.after ? ` ${parts.after}` : ""}`;
+  return { line, tag: parts.tag };
+}
+
+// A word for how a match ended, only when it is not the usual way (a lead,
+// time, the points cap).
+function endingTag(reason: PublicResult["reason"]): string | null {
+  switch (reason) {
+    case "suddenDeath":
+      return "Sudden death";
+    case "refereeDecision":
+      return "Referee's decision";
+    case "overtime":
+      return "Overtime";
+    case "forfeit":
+      return "Forfeit";
+    case "disqualified":
+      return "Disqualification";
+    case "couldNotContinue":
+      return "Could not continue";
+    case "doubleLimit":
+      return "Doubles limit";
+    default:
+      return null;
+  }
+}
+
+// How a match the rules have ended stands, before the table confirms it:
+// "Rowan Pike wins by 8", "Rowan Pike wins in sudden death", "A draw".
+export function finishShort(match: Pick<PublicCurrent, "red" | "blue" | "score" | "finishText"> & { finish?: PublicCurrent["finish"] }): string {
+  const finish = match.finish;
+  if (!finish) return match.finishText ?? "The match is over";
+  const { winner, reason } = finish;
+  if (winner === "draw") return `A draw, ${match.score.red} to ${match.score.blue}`;
+  if (winner === "doubleLoss") return "Both fighters lose";
+  const name = match[winner].name;
+  const lead = match.score[winner] - match.score[winner === "red" ? "blue" : "red"];
+  if (reason === "forfeit") return `${name} wins by forfeit`;
+  if (reason === "suddenDeath") return `${name} wins in sudden death`;
+  if (reason === "disqualified") return `${name} wins by disqualification`;
+  if (reason === "couldNotContinue") return `${name} wins, the other fighter could not continue`;
+  return lead > 0 ? `${name} wins by ${lead}` : `${name} wins`;
+}
+
+// "Match over: Rowan Pike wins by 8. Waiting for the table to confirm."
+export function overText(match: Parameters<typeof finishShort>[0]): string {
+  return `Match over: ${finishShort(match)}. Waiting for the table to confirm.`;
+}
+
+// The word beside the clock of a match that is on, or null when the clock
+// says it all.
+export function matchStateWord(match: Pick<PublicCurrent, "onHold" | "phase">, timeUp: boolean): string | null {
+  if (match.onHold) return "Medical hold";
+  if (match.phase === "suddenDeath") return "Sudden death";
+  if (match.phase === "overtime") return "Overtime";
+  if (timeUp) return "Time is up";
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// "Now": one card per ring
+// ---------------------------------------------------------------------------
+
+export type RingNow =
+  // A match is on.
+  | { kind: "on"; ringNumber: number; connected: boolean | null; match: PublicCurrent }
+  // The rules have ended the match, and the table has not confirmed it.
+  | { kind: "over"; ringNumber: number; connected: boolean | null; match: PublicCurrent; text: string }
+  // Between matches, with the next one ready to start. "call" is set while
+  // a final call is out for one of its fighters.
+  | { kind: "ready"; ringNumber: number; match: PublicCurrent; text: string; call: string | null }
+  // Matches are listed but none can start: a fighter is busy on another
+  // ring, resting, or waiting for their gear check.
+  | { kind: "held"; ringNumber: number; match: PublicWaiting; text: string; why: string }
+  // Nothing on and nothing waiting.
+  | { kind: "idle"; ringNumber: number; text: string };
+
+export const NO_MATCHES_WAITING = "No matches waiting";
+
+// "Next: Kaveh Darzi against Oscar Whitlow".
+export function nextPairText(match: { red: PublicFighter; blue: PublicFighter }): string {
+  return `Next: ${match.red.name} against ${match.blue.name}`;
+}
+
+// One entry per ring, in ring order, each ring exactly once.
+export function ringsNow(state: Pick<PublicState, "rings">): RingNow[] {
+  const byNumber = new Map<number, PublicRing>();
+  for (const ring of state.rings) if (!byNumber.has(ring.number)) byNumber.set(ring.number, ring);
+  return [...byNumber.values()]
+    .sort((a, b) => a.number - b.number)
+    .map((ring): RingNow => {
+      const current = ring.current;
+      if (current && current.started) {
+        if (current.finishText || current.finish) {
+          return {
+            kind: "over",
+            ringNumber: ring.number,
+            connected: ring.connected,
+            match: current,
+            text: overText(current),
+          };
+        }
+        return { kind: "on", ringNumber: ring.number, connected: ring.connected, match: current };
+      }
+      if (current) {
+        return { kind: "ready", ringNumber: ring.number, match: current, text: nextPairText(current), call: current.call ? `Final call for ${current.call.name}` : null };
+      }
+      const first = ring.waiting[0];
+      if (first) return { kind: "held", ringNumber: ring.number, match: first, text: nextPairText(first), why: first.waitingFor ?? "Waiting to start" };
+      return { kind: "idle", ringNumber: ring.number, text: NO_MATCHES_WAITING };
+    });
+}
+
+// ---------------------------------------------------------------------------
+// "Next": each ring's list
+// ---------------------------------------------------------------------------
+
+export interface NextItem {
+  match: PublicCurrent | PublicWaiting;
+  // True for the first match still to start on the ring.
+  onDeck: boolean;
+  // Why the match is being passed over for now, or null.
+  held: string | null;
+}
+
+export interface RingNext {
+  ringNumber: number;
+  items: NextItem[];
+  // How many more are listed after these.
+  more: number;
+}
+
+// The matches still to start on each ring, on deck first, every ring once
+// in ring order. A ring with none has an empty list.
+export function ringsNext(state: Pick<PublicState, "rings">, perRing = 3): RingNext[] {
+  const seen = new Set<number>();
+  return [...state.rings]
+    .sort((a, b) => a.number - b.number)
+    .filter((ring) => (seen.has(ring.number) ? false : (seen.add(ring.number), true)))
+    .map((ring) => {
+      const list: NextItem[] = [];
+      if (ring.current && !ring.current.started) list.push({ match: ring.current, onDeck: false, held: null });
+      for (const match of ring.waiting) list.push({ match, onDeck: false, held: match.waitingFor });
+      if (list[0]) list[0].onDeck = true;
+      const shown = perRing > 0 ? list.slice(0, perRing) : list;
+      return { ringNumber: ring.number, items: shown, more: list.length - shown.length };
+    });
+}
+
+// The final calls out now: "Final call: Rowan Pike to ring 2".
+export function finalCalls(state: Pick<PublicState, "rings">): { ringNumber: number; name: string; text: string }[] {
+  return [...state.rings]
+    .sort((a, b) => a.number - b.number)
+    .flatMap((ring) => {
+      const call = ring.current && !ring.current.started ? ring.current.call : null;
+      return call ? [{ ringNumber: ring.number, name: call.name, text: `Final call: ${call.name} to ring ${ring.number}` }] : [];
+    });
+}
+
+// The people in a match that is on now, to pick out in the pool tables.
+export function fightingNow(state: Pick<PublicState, "rings">): Set<string> {
+  const ids = new Set<string>();
+  for (const ring of state.rings) {
+    if (ring.current?.started && !ring.current.finishText) {
+      ids.add(ring.current.red.id);
+      ids.add(ring.current.blue.id);
+    }
+  }
+  return ids;
+}
+
+// ---------------------------------------------------------------------------
+// "Results"
+// ---------------------------------------------------------------------------
+
+// Finished matches, newest first, for one division or all of them.
+export function resultsFor(state: Pick<PublicState, "finished">, divisionId: string | null): PublicResult[] {
+  const list = divisionId ? state.finished.filter((item) => item.divisionId === divisionId) : [...state.finished];
+  return list.sort((a, b) => b.finishedAt - a.finishedAt);
+}
+
+// The divisions marked final, with their placings, the most recently
+// marked first.
+export function finalPlacings(state: Pick<PublicState, "divisions">): PublicDivision[] {
+  return (state.divisions ?? [])
+    .filter((division) => division.final && division.placings && division.placings.length > 0)
+    .sort((a, b) => (b.finalAt ?? 0) - (a.finalAt ?? 0));
+}
+
+// ---------------------------------------------------------------------------
+// "Brackets": every division and how far it has got
+// ---------------------------------------------------------------------------
+
+export interface DivisionEntry {
+  id: string;
+  name: string;
+  // "Pools, then elimination".
+  format: string;
+  // Its pools, bracket and placings, or null before any are drawn.
+  division: PublicDivision | null;
+  // How far it has got, in a few words: "Bracket not drawn yet".
+  status: string;
+}
+
+const formatHasPools = (format: string) => /^pools/i.test(format.trim());
+const formatHasBracket = (format: string) => !/^pools only/i.test(format.trim());
+
+export function divisionStatus(format: string, division: PublicDivision | null): string {
+  if (division?.placings) return division.final ? "Final placings" : "Placings, provisional";
+  const bracket = division?.bracket ?? null;
+  if (bracket) {
+    const begun = bracketMatches(bracket).some((match) => match.status === "on" || (match.status === "finished" && match.matchId !== null));
+    return begun ? "Bracket under way" : "Bracket drawn, not started";
+  }
+  const pools = division?.pools ?? [];
+  if (pools.length > 0) {
+    const done = pools.every((pool) => pool.total > 0 && pool.done >= pool.total);
+    if (done) return formatHasBracket(format) ? "Pools finished, bracket not drawn yet" : "Pools finished";
+    return pools.some((pool) => pool.done > 0) ? "Pools under way" : "Pools drawn, not started";
+  }
+  return formatHasPools(format) ? "Pools not drawn yet" : "Bracket not drawn yet";
+}
+
+// Every division of the event, in the desk's order, those not started
+// included. An older server only sends the ones that have started.
+export function divisionEntries(state: Pick<PublicState, "divisions"> & { allDivisions?: PublicState["allDivisions"] }): DivisionEntry[] {
+  const drawn = new Map((state.divisions ?? []).map((division) => [division.id, division]));
+  const list = state.allDivisions ?? (state.divisions ?? []).map((division) => ({ id: division.id, name: division.name, format: division.format }));
+  const entries = list.map((item) => {
+    const division = drawn.get(item.id) ?? null;
+    drawn.delete(item.id);
+    const format = division?.format ?? item.format;
+    return { id: item.id, name: division?.name ?? item.name, format, division, status: divisionStatus(format, division) };
+  });
+  // Anything drawn but missing from the list, so nothing is ever hidden.
+  for (const division of drawn.values()) {
+    entries.push({ id: division.id, name: division.name, format: division.format, division, status: divisionStatus(division.format, division) });
+  }
+  return entries;
+}
+
+// ---------------------------------------------------------------------------
+// "My fighters": people starred on this phone
+// ---------------------------------------------------------------------------
+
+// The most people one phone can star.
+export const MOST_STARS = 5;
+export const STARS_KEY = "openring.live.starred";
+// Where the page kept the one person it followed before stars.
+export const OLD_FOLLOW_KEY = "openring.live.fighter";
+export const TAB_KEY = "openring.live.tab";
+
+export type StoreLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+// The people starred on this phone, oldest star first. Kept with their name
+// and club, so a person still shows after their matches leave the lists.
+// Anything unreadable counts as nobody starred. Never throws: private
+// browsing may refuse storage altogether.
+export function loadStars(store: StoreLike | null | undefined): PublicFighter[] {
+  if (!store) return [];
+  try {
+    const text = store.getItem(STARS_KEY);
+    if (text) {
+      const parsed: unknown = JSON.parse(text);
+      if (!Array.isArray(parsed)) return [];
+      const seen = new Set<string>();
+      const found: PublicFighter[] = [];
+      for (const item of parsed) {
+        if (!item || typeof item !== "object") continue;
+        const { id, name, club } = item as Record<string, unknown>;
+        if (typeof id !== "string" || !id || seen.has(id)) continue;
+        seen.add(id);
+        found.push({ id, name: typeof name === "string" ? name : "", club: typeof club === "string" ? club : "" });
+      }
+      return found.slice(0, MOST_STARS);
+    }
+    // The page used to follow one person. Bring them over as a star.
+    const old = store.getItem(OLD_FOLLOW_KEY);
+    if (old) return [{ id: old, name: "", club: "" }];
+  } catch {
+    // Storage refused or garbled: nobody starred.
+  }
+  return [];
+}
+
+// Saves the stars. False when the phone would not keep them.
+export function saveStars(store: StoreLike | null | undefined, stars: readonly PublicFighter[]): boolean {
+  if (!store) return false;
+  try {
+    store.setItem(STARS_KEY, JSON.stringify(stars.slice(0, MOST_STARS).map(({ id, name, club }) => ({ id, name, club }))));
+    store.removeItem(OLD_FOLLOW_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Stars a person, or takes the star away. "full" is true when the star was
+// not added because MOST_STARS people are starred already.
+export function toggleStar(stars: readonly PublicFighter[], fighter: PublicFighter): { stars: PublicFighter[]; full: boolean } {
+  if (stars.some((item) => item.id === fighter.id)) return { stars: stars.filter((item) => item.id !== fighter.id), full: false };
+  if (stars.length >= MOST_STARS) return { stars: [...stars], full: true };
+  return { stars: [...stars, { id: fighter.id, name: fighter.name, club: fighter.club }], full: false };
+}
+
+// Fills in a star's name and club from the picture, for a star brought
+// over from the old one-person setting, or a name corrected on the desk.
+export function refreshStars(state: PublicState, stars: readonly PublicFighter[]): PublicFighter[] {
+  const known = new Map(listFighters(state).map((fighter) => [fighter.id, fighter]));
+  for (const division of state.divisions ?? []) for (const fighter of division.withdrawn ?? []) if (!known.has(fighter.id)) known.set(fighter.id, fighter);
+  return stars.map((star) => known.get(star.id) ?? star);
+}
+
+export interface NextFor {
+  // "On now on ring 2", "Ring 3, 2 matches before theirs", "Withdrawn".
+  text: string;
+  tone: "on" | "call" | "soon" | "later" | "none" | "withdrawn";
+  ringNumber: number | null;
+}
+
+// "1 match before theirs", "3 matches before theirs".
+const beforeTheirs = (ahead: number) => `${ahead} ${ahead === 1 ? "match" : "matches"} before theirs`;
+
+// When and where a person fights next, in plain words. Never a time.
+export function nextFor(state: PublicState, fighterId: string): NextFor {
+  if (isWithdrawn(state, fighterId)) return { text: "Withdrawn", tone: "withdrawn", ringNumber: null };
+  const matches = fighterMatches(state, fighterId);
+  const on = matches.onNow[0];
+  if (on) return { text: `On now on ring ${on.ringNumber}`, tone: "on", ringNumber: on.ringNumber };
+  const called = matches.waiting.find((item) => item.finalCall);
+  if (called) return { text: `Final call: go to ring ${called.ringNumber} now`, tone: "call", ringNumber: called.ringNumber };
+  const next = matches.waiting[0];
+  if (next) {
+    if (next.ahead <= 0) return { text: `Next on ring ${next.ringNumber}`, tone: "soon", ringNumber: next.ringNumber };
+    return { text: `Ring ${next.ringNumber}, ${beforeTheirs(next.ahead)}`, tone: next.ahead === 1 ? "soon" : "later", ringNumber: next.ringNumber };
+  }
+  return { text: "No match waiting just now", tone: "none", ringNumber: null };
+}
+
+// True when the person has withdrawn from every division they are in, and
+// so has nothing left to fight.
+export function isWithdrawn(state: PublicState, fighterId: string): boolean {
+  const out = new Set<string>();
+  for (const division of state.divisions ?? []) if ((division.withdrawn ?? []).some((fighter) => fighter.id === fighterId)) out.add(division.id);
+  if (out.size === 0) return false;
+  const matches = fighterMatches(state, fighterId);
+  if (matches.onNow.length > 0 || matches.waiting.length > 0) return false;
+  return fighterDivisions(state, fighterId).every((item) => out.has(item.id));
+}
+
+export interface StarredView {
+  fighter: PublicFighter;
+  next: NextFor;
+  withdrawn: boolean;
+  matches: FighterMatches;
+  divisions: FighterDivision[];
+  // Divisions they withdrew from while still fighting in another.
+  withdrawnFrom: string[];
+}
+
+// Everything "My fighters" shows for one starred person.
+export function starredView(state: PublicState, star: PublicFighter): StarredView {
+  const next = nextFor(state, star.id);
+  const matches = fighterMatches(state, star.id);
+  const divisions = fighterDivisions(state, star.id);
+  const withdrawnFrom = (state.divisions ?? []).filter((division) => (division.withdrawn ?? []).some((fighter) => fighter.id === star.id)).map((division) => division.name);
+  const fighter = matches.fighter ?? divisions.find((item) => item.pool)?.pool?.row.fighter ?? divisions[0]?.placing?.fighter ?? star;
+  return { fighter: fighter.name ? fighter : star, next, withdrawn: next.tone === "withdrawn", matches, divisions, withdrawnFrom };
 }
