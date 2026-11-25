@@ -836,7 +836,15 @@ test_interrupted() {
   shot interrupted interrupted-console
 
   # The other thing a power cut did in testing: a damaged Docker record
-  # that stops dockerd every time. Docker must repair itself.
+  # that stops dockerd every time. Docker must repair itself. The repair
+  # runs at most once each time the computer starts, and the power cuts
+  # above may already have needed it, so this starts from a clean restart.
+  note "Restarting cleanly before damaging Docker's records"
+  monitor interrupted system_powerdown
+  wait_exit 300 || stop_vm interrupted
+  # shellcheck disable=SC2046,SC2086
+  start_vm interrupted uefi-keep user $(stick_args) $files
+  wait_http 900 || fail "OpenRing did not answer after a clean restart"
   note "Damaging Docker's build cache records"
   ssh_as "$new" "sudo mkdir -p /mnt/openring-test && sudo mount -o ro LABEL=UPDATE /mnt/openring-test && sudo sh /mnt/openring-test/vm-screen-check.sh breakdocker" >/dev/null
   sleep 5
