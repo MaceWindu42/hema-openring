@@ -12,8 +12,12 @@
 //   - and how long to wait before asking again (X-Poll-Ms), longer while
 //     the server's storage is slow. The overview asks with ?for=overview,
 //     the live page with ?for=live.
+//
+// Before the event is set up the answer is a plain {"notSetUp": true}: a
+// normal state the screens show, not a fault, so the browser does not log
+// an error for it.
 import { getDb } from "@/lib/server/db";
-import { fail, route } from "@/lib/server/http";
+import { ok, route } from "@/lib/server/http";
 import { publicBody } from "@/lib/server/public-state";
 import { pollHeaders } from "@/lib/server/storage-health";
 
@@ -22,7 +26,7 @@ export const dynamic = "force-dynamic";
 export const GET = route(async (request) => {
   const answer = await publicBody(await getDb());
   const poll = pollHeaders(new URL(request.url).searchParams.get("for") === "live" ? "live" : "overview");
-  if (!answer) return fail(409, "The event has not been set up yet.", poll);
+  if (!answer) return ok({ notSetUp: true, message: "The event has not been set up yet." }, { headers: { ...poll, "Cache-Control": "no-store" } });
   const headers = {
     ...poll,
     ETag: answer.etag,

@@ -88,7 +88,7 @@ let r = await stranger("/");
 check("a fresh server sends you to the setup page", r.status === 307 && (r.location ?? "").endsWith("/setup"), `${r.status} ${r.location}`);
 
 r = await stranger("/api/live");
-check("the public address says so before the event is set up", r.status === 409, r.json.error);
+check("the public address says so before the event is set up", r.status === 200 && r.json?.notSetUp === true, JSON.stringify(r.json));
 
 r = await organiser("/api/setup", { eventName: "Scripted Open", organiserName: "organiser", password: "smoke-test-only-password", eventCode: "E2E777", loadDemo: true });
 check("setup works once", r.status === 200);

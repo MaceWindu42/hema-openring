@@ -434,8 +434,9 @@ describe("the public address", () => {
   it("says so plainly when the event has not been set up", async () => {
     db = await freshDb();
     forgetPublicBody();
+    // A normal answer, not a fault: the browser logs no error for it.
     const response = await ask();
-    expect(response.status).toBe(409);
-    expect((await response.json()).error).toMatch(/not been set up/);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ notSetUp: true, message: "The event has not been set up yet." });
   });
 });

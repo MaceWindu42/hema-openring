@@ -52,9 +52,15 @@ export function Board({ ringNumber }: { ringNumber: number }) {
             setLink((before) => linkAnswered(before, Date.now()));
           }
         } else if (response.ok) {
-          const board = (await response.json()) as BoardState;
+          const board = (await response.json()) as BoardState | { notSetUp: true };
           const receivedAt = Date.now();
-          if (!stopped) {
+          if ("notSetUp" in board) {
+            // The event is not set up yet: shown like a ring that is not there.
+            if (!stopped) {
+              setMissing(true);
+              setLink((before) => linkAnswered(before, receivedAt));
+            }
+          } else if (!stopped) {
             setMissing(false);
             setLive({ board, offsetMs: board.serverNow - (sentAt + receivedAt) / 2, receivedAt });
             setLink((before) => linkAnswered(before, receivedAt));

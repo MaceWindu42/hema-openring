@@ -89,11 +89,18 @@ export function usePublicState(kind: "overview" | "live", options: { pauseWhenHi
             }));
           }
         } else if (response.ok) {
-          const state = (await response.json()) as PublicState;
-          etag = response.headers.get("etag");
-          const now = Date.now();
-          if (!stopped) {
-            setLive((before) => ({ state, offsetMs: measured ?? state.serverNow - middle, heardAt: now, notSetUp: false, link: linkAnswered(before.link, now), pollMs }));
+          const state = (await response.json()) as PublicState | { notSetUp: true };
+          if ("notSetUp" in state) {
+            // Not set up yet: a normal answer, the same as a 409 from an
+            // older server.
+            etag = null;
+            if (!stopped) setLive((before) => ({ ...before, state: null, heardAt: receivedAt, notSetUp: true, link: linkAnswered(before.link, receivedAt), pollMs }));
+          } else {
+            etag = response.headers.get("etag");
+            const now = Date.now();
+            if (!stopped) {
+              setLive((before) => ({ state, offsetMs: measured ?? state.serverNow - middle, heardAt: now, notSetUp: false, link: linkAnswered(before.link, now), pollMs }));
+            }
           }
         } else if (response.status === 409) {
           etag = null;
