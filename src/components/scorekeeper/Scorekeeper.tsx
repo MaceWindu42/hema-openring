@@ -33,7 +33,7 @@ import {
 } from "@/lib/scoring/score";
 import { gearStates, type CurrentMatch, type RingView } from "@/lib/ring-view";
 import { ClockAdjust } from "./ClockAdjust";
-import { GearCheckPanel } from "./GearCheckPanel";
+import { GearRoundBar, GearRoundPanel, gearRoundCounts } from "./GearRoundPanel";
 import { useRing, type LinkState, type NewEntry } from "./use-ring";
 
 // A scoring entry that has been chosen but not yet confirmed.
@@ -76,8 +76,11 @@ function useNow(intervalMs: number): number {
 
 export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
   const ring = useRing(ringNumber);
-  const { view, viewRef, record } = ring;
+  const { view, viewRef, record, recordFor } = ring;
   const [flow, setFlow] = useState<Flow>(IDLE);
+  // The gear check round: open by itself while fighters are still to check
+  // and no match is under way, unless the scorekeeper hid it or opened it.
+  const [gearListChoice, setGearListChoice] = useState<boolean | null>(null);
   const now = useNow(200);
   const current = view.current;
   const matchId = current?.match.id ?? null;
@@ -160,7 +163,21 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
           </div>
         )}
 
-        <Skipped skipped={view.skipped} resting={view.resting} gearHeld={view.gearHeld ?? []} offsetMs={ring.offsetMs} offered={current !== null} />
+        <Skipped
+          skipped={view.skipped}
+          resting={view.resting}
+          gearHeld={view.gearHeld ?? []}
+          offsetMs={ring.offsetMs}
+          offered={current !== null}
+          onOpenGear={() => setGearListChoice(true)}
+        />
+
+        {gearRoundCounts(view.gearRound ?? []).toCheck > 0 &&
+          ((gearListChoice ?? !current?.state.started) ? (
+            <GearRoundPanel round={view.gearRound ?? []} record={recordFor} onHide={() => setGearListChoice(false)} />
+          ) : (
+            <GearRoundBar round={view.gearRound ?? []} onOpen={() => setGearListChoice(true)} />
+          ))}
 
         {current ? (
           <MatchPanel
@@ -172,13 +189,17 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
             record={record}
             beginCall={beginCall}
             callUp={callUpLines(view, current.match.division)}
+            gearChecksHere={view.gearChecksHere}
+            onOpenGear={() => setGearListChoice(true)}
           />
         ) : view.skipped.length > 0 || view.resting.length > 0 || (view.gearHeld ?? []).length > 0 ? (
           <div className="m-auto max-w-2xl py-10 text-center">
             <h1 className="text-3xl font-bold">Nothing on this ring can start yet</h1>
             <p className="mt-3 text-lg text-soft">
               {(view.gearHeld ?? []).length > 0 && view.skipped.length === 0 && view.resting.length === 0
-                ? "Every match that is waiting here needs a fighter who was sent to the gear table. A match comes back here by itself once that fighter's gear is passed again at the gear table or on the desk."
+                ? (view.gearHeld ?? []).some((item) => item.hold.waiting === "check")
+                  ? "Every match that is waiting here needs a fighter whose gear has not been checked yet. Check them in the gear check list: a match can start as soon as both of its fighters are checked."
+                  : "Every match that is waiting here needs a fighter who was sent to the gear table. A match comes back here by itself once that fighter's gear is passed again at the gear table or on the desk."
                 : view.resting.length > 0 && view.skipped.length === 0
                 ? "Every match that is waiting here has a fighter who is resting after their last fight. The next one appears here by itself when the rest is over."
                 : view.resting.length > 0
@@ -230,14 +251,18 @@ function Skipped({
   gearHeld,
   offsetMs,
   offered,
+  onOpenGear,
 }: {
   skipped: RingView["skipped"];
   resting: RingView["resting"];
   gearHeld: NonNullable<RingView["gearHeld"]>;
   offsetMs: number;
   offered: boolean;
+  onOpenGear: () => void;
 }) {
   if (skipped.length === 0 && resting.length === 0 && gearHeld.length === 0) return null;
+  const toCheck = gearHeld.filter((item) => item.hold.waiting === "check");
+  const atTable = gearHeld.filter((item) => item.hold.waiting !== "check");
   return (
     <div className="notice notice-warn" role="status">
       {skipped.map(({ match, busy }) => (
@@ -252,12 +277,25 @@ function Skipped({
           and comes back by itself when the rest is over.
         </p>
       ))}
-      {gearHeld.map(({ match, hold }) => (
+      {atTable.map(({ match, hold }) => (
         <p key={match.id} className="text-lg" data-gear-held={match.id}>
           <span className="font-bold">{gearWaitText(hold)}.</span> {match.red.name} against {match.blue.name} keeps its place and
           comes back when the gear is passed again at the gear table or on the desk.
         </p>
       ))}
+      {toCheck.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3" data-gear-waiting>
+          <p className="text-lg">
+            <span className="font-bold">{gearWaitText(toCheck[0].hold)}.</span>{" "}
+            {toCheck.length === 1
+              ? `${toCheck[0].match.red.name} against ${toCheck[0].match.blue.name} keeps its place and can start once both fighters are checked.`
+              : `${toCheck.length} matches keep their places and can start once both of their fighters are checked.`}
+          </p>
+          <button type="button" className="btn btn-small" onClick={onOpenGear}>
+            Open the gear check list
+          </button>
+        </div>
+      )}
       {offered && <p className="mt-1 text-base text-soft">Meanwhile, the next match that can start now is below.</p>}
     </div>
   );
@@ -345,6 +383,8 @@ function MatchPanel({
   record,
   beginCall,
   callUp,
+  gearChecksHere,
+  onOpenGear,
 }: {
   current: CurrentMatch;
   ringNumber: number;
@@ -355,6 +395,8 @@ function MatchPanel({
   beginCall: () => void;
   // Who is on deck and who is after that, as lines of text.
   callUp: string[];
+  gearChecksHere?: ReadonlyMap<string, boolean>;
+  onOpenGear: () => void;
 }) {
   const { match, rules, state, entries } = current;
   // A picture saved on this device by an older version may lack this.
@@ -422,10 +464,13 @@ function MatchPanel({
   const afterblowKind = answerKind(rules.afterblow.mode);
   const doubleKind = answerKind(rules.doubles.mode === "priority" ? "priority" : "none");
 
-  // Gear checked at the ring: each fighter's gear is confirmed here before
-  // the match can start (see src/lib/gear-at-ring.ts).
-  const gear = !state.started && match.gear ? gearStates(match, entries) : null;
+  // Gear checked at the ring, in the ring's gear check round (see
+  // src/lib/gear-at-ring.ts). The ring passes over a match whose fighters
+  // are not both checked, so this only stops a start in the rare moment a
+  // check is changed while the match is offered.
+  const gear = !state.started && match.gear ? gearStates(match, gearChecksHere) : null;
   const gearBlocks = gear !== null && !gearReady(gear);
+  const gearWaitingFor = gear ? (["red", "blue"] as const).find((side) => gear[side] === "confirm" || gear[side] === "held") : undefined;
 
   const canStartClock =
     !state.clock.running &&
@@ -567,8 +612,17 @@ function MatchPanel({
           </Step>
         )}
 
-        {!call && flow.step === "idle" && gear && match.gear && (
-          <GearCheckPanel key={match.id} gear={match.gear} states={gear} names={names} corners={corners} record={record} />
+        {!call && flow.step === "idle" && gearBlocks && gearWaitingFor && (
+          <div className="notice notice-warn flex flex-wrap items-center justify-between gap-3" data-gear-waiting-next>
+            <p className="text-lg font-bold">
+              {gear?.[gearWaitingFor] === "held"
+                ? gearWaitText({ name: names[gearWaitingFor], waiting: "table" })
+                : gearWaitText({ name: names[gearWaitingFor], waiting: "check" })}
+            </p>
+            <button type="button" className="btn btn-small" onClick={onOpenGear}>
+              Open the gear check list
+            </button>
+          </div>
         )}
 
         {!state.onHold && !call && flow.step === "idle" && !gearBlocks && (

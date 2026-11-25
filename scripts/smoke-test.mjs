@@ -237,16 +237,18 @@ check("ring 2's device cannot read or score ring 1", r.status === 403, r.json.er
 
 r = await deviceTwo("/api/rings/2/score");
 const stickerMatch = r.json.matches.find((match) => match.id === "demo-match-6");
+const round = r.json.gearRound?.[0];
 check(
-  "ring 2's scorekeeper is told to check both fighters' gear stickers before the match",
-  stickerMatch?.gear?.mode === "sticker" && stickerMatch.gear.red.needed && stickerMatch.gear.blue.needed,
-  JSON.stringify(stickerMatch?.gear),
+  "ring 2's scorekeeper is given a gear check round: everyone due to fight there, once each",
+  round?.mode === "sticker" && round.people.length === 7 && new Set(round.people.map((person) => person.personId)).size === 7 && round.people.every((person) => person.needed),
+  JSON.stringify(round?.people?.map((person) => person.name)),
 );
+check("and each match says both fighters still need their sticker checked", stickerMatch?.gear?.mode === "sticker" && stickerMatch.gear.red.needed && stickerMatch.gear.blue.needed, JSON.stringify(stickerMatch?.gear));
 r = await stranger("/api/rings/2/board");
-check("its scoreboard says the next match is having its gear checked", r.json.current?.id === "demo-match-6" && r.json.current.gearCheck === true, r.json.current?.id);
+check("its scoreboard says gear check while nothing can start", r.json.current === null && r.json.gearRound === true, JSON.stringify(r.json.current?.id));
 const ring2gear = on("demo-match-6");
 r = await deviceTwo("/api/rings/2/exchanges", { sentAt: now, entries: [ring2gear("clock_start")] });
-check("the match cannot start before the stickers are confirmed", r.json.results[0].status === "rejected" && /gear sticker/.test(r.json.results[0].reason), r.json.results[0].reason);
+check("a match cannot start before its fighters' stickers are checked", r.json.results[0].status === "rejected" && /gear sticker/.test(r.json.results[0].reason), r.json.results[0].reason);
 r = await deviceTwo("/api/rings/2/exchanges", { sentAt: now, entries: [ring2gear("gear", { side: "red", check: "sticker", passed: true }), ring2gear("gear", { side: "blue", check: "sticker", passed: false })] });
 check("one sticker seen and one missing are both recorded", r.json.results.every((v) => v.status === "accepted"), r.json.results.map((v) => v.status).join(","));
 check("the fighter with no sticker is sent to the gear table: the match waits", !r.json.snapshot.matches.some((match) => match.id === "demo-match-6" && !match.gear?.blue.held));
@@ -266,7 +268,7 @@ r = await organiser("/api/desk/check-in", { action: "gear", personId: "demo-figh
 check("the gear table passes her and her matches can go ahead again", r.status === 200 && /can go ahead again/.test(r.json.message), r.json.message);
 r = await deviceTwo("/api/rings/2/score");
 const backAgain = r.json.matches.find((match) => match.id === "demo-match-6");
-check("so the match is back, and her sticker is looked at again", backAgain && !backAgain.gear.blue.held);
+check("so the match is back, and her sticker is looked at again", backAgain && !backAgain.gear.blue.held && backAgain.gear.blue.needed);
 r = await deviceTwo("/api/rings/2/exchanges", { sentAt: now, entries: [ring2gear("gear", { side: "blue", check: "sticker", passed: true })] });
 check("both confirmed now", r.json.results[0].status === "accepted");
 // The rest of this pass is about other rules: the division goes back to

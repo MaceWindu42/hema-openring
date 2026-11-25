@@ -5,7 +5,7 @@
 // moving on to the next match.
 //
 // No server-only imports: this runs in the browser.
-import { gearSideState, type GearHold, type GearSideState } from "./gear-at-ring";
+import { gearKey, gearSideState, serverGearState, type GearHold, type GearRoundDivision, type GearRoundPerson, type GearSideState } from "./gear-at-ring";
 import { pickCurrent, pickOnDeck, type Busy, type Rest } from "./queue";
 import type { RingSnapshot, SnapshotMatch, WireEntry } from "./ring-types";
 import type { RuleSet } from "./scoring/ruleset-schema";
@@ -33,11 +33,19 @@ export interface RingView {
   // a fighter is still resting after their last fight. Each comes back by
   // itself when the rest is over.
   resting: { match: SnapshotMatch; rest: Rest }[];
-  // Matches listed ahead of the current one that wait because a fighter was
-  // sent to the gear table. Each comes back when the gear is passed again.
-  // Optional so that a page built before gear checks can still make an
-  // empty view.
+  // Matches listed ahead of the current one that wait because a fighter's
+  // gear has not been checked at the ring yet ("check"), or they were sent
+  // to the gear table ("table"). Each comes back by itself once that is
+  // done. Optional so that a page built before gear checks can still make
+  // an empty view.
   gearHeld?: { match: SnapshotMatch; hold: GearHold }[];
+  // The ring's gear check round, with where each fighter stands now,
+  // counting checks made on this device. Empty when no division on the
+  // ring checks gear at the ring.
+  gearRound?: GearRoundView[];
+  // Gear checks made on this device that the server has not heard of yet
+  // (see localGearChecks).
+  gearChecksHere?: ReadonlyMap<string, boolean>;
   // The next two matches that could start after the current one, so the
   // table can call fighters up: "on deck", then "after that". A match that
   // is being passed over because a fighter is busy is in neither.
@@ -47,24 +55,69 @@ export interface RingView {
   finishedHere: number;
 }
 
-const EMPTY: RingView = { current: null, upcoming: [], skipped: [], resting: [], onDeck: null, afterThat: null, finishedHere: 0 };
-
-// Where each fighter of a match stands with the gear check at the ring.
-export function gearStates(match: SnapshotMatch, entries: readonly LogEntry[]): { red: GearSideState; blue: GearSideState } {
-  const serverIds = new Set(match.entries.map((entry) => entry.id));
-  return {
-    red: gearSideState(match.gear, entries, serverIds, "red"),
-    blue: gearSideState(match.gear, entries, serverIds, "blue"),
-  };
+export interface GearRoundView extends Omit<GearRoundDivision, "people"> {
+  people: (GearRoundPerson & { state: GearSideState })[];
+  // How many have been checked and passed, out of everyone listed.
+  checked: number;
 }
 
-// The fighter of a match held at the gear table, if either is.
-function gearHoldOf(match: SnapshotMatch, entries: readonly LogEntry[]): GearHold | null {
-  const states = gearStates(match, entries);
+const EMPTY: RingView = { current: null, upcoming: [], skipped: [], resting: [], onDeck: null, afterThat: null, finishedHere: 0 };
+
+// Gear checks made on this device that the server has not heard of yet, by
+// gearKey: true for passed, false for sent to the gear table. The latest
+// check of a fighter counts.
+export function localGearChecks(snapshot: RingSnapshot, pending: readonly WireEntry[]): Map<string, boolean> {
+  const who = new Map<string, string>();
+  const known = new Set<string>();
+  for (const match of snapshot.matches) {
+    for (const entry of match.entries) known.add(entry.id);
+    const gear = match.gear;
+    if (!gear?.divisionId) continue;
+    for (const side of ["red", "blue"] as const) {
+      const person = gear[side].personId;
+      if (person) who.set(`${match.id}:${side}`, gearKey(gear.divisionId, person));
+    }
+  }
+  for (const division of snapshot.gearRound ?? []) {
+    for (const person of division.people) who.set(`${person.matchId}:${person.side}`, gearKey(division.divisionId, person.personId));
+  }
+  const local = new Map<string, boolean>();
+  for (const item of pending) {
+    if (item.kind !== "gear" || known.has(item.id)) continue;
+    const key = who.get(`${item.matchId}:${item.side}`);
+    if (key) local.set(key, item.passed);
+  }
+  return local;
+}
+
+// Where each fighter of a match stands with the gear check at the ring.
+export function gearStates(match: SnapshotMatch, local: ReadonlyMap<string, boolean> = new Map()): { red: GearSideState; blue: GearSideState } {
+  return { red: gearSideState(match.gear, "red", local), blue: gearSideState(match.gear, "blue", local) };
+}
+
+// The fighter of a match whose gear keeps it waiting, if either: sent to
+// the gear table first, then not checked yet.
+function gearHoldOf(match: SnapshotMatch, local: ReadonlyMap<string, boolean>): GearHold | null {
+  const states = gearStates(match, local);
   for (const side of ["red", "blue"] as const) {
-    if (states[side] === "held") return { side, name: match[side].name };
+    if (states[side] === "held") return { side, name: match[side].name, waiting: "table" };
+  }
+  for (const side of ["red", "blue"] as const) {
+    if (states[side] === "confirm") return { side, name: match[side].name, waiting: "check" };
   }
   return null;
+}
+
+// The ring's gear check round as it stands on this device.
+export function gearRoundView(snapshot: RingSnapshot, local: ReadonlyMap<string, boolean>): GearRoundView[] {
+  return (snapshot.gearRound ?? []).map((division) => {
+    const people = division.people.map((person) => {
+      const here = local.get(gearKey(division.divisionId, person.personId));
+      const state: GearSideState = here === undefined ? serverGearState(person) : here ? "done" : "held";
+      return { ...person, state };
+    });
+    return { ...division, people, checked: people.filter((person) => person.state === "done").length };
+  });
 }
 
 // offsetMs is the server's clock minus this device's clock.
@@ -94,6 +147,7 @@ export function buildRingView(
   options: { offline?: boolean; now?: number } = {},
 ): RingView {
   if (!snapshot) return EMPTY;
+  const local = localGearChecks(snapshot, pending);
   let finishedHere = 0;
   const open: CurrentMatch[] = [];
   for (const match of snapshot.matches) {
@@ -113,7 +167,7 @@ export function buildRingView(
     started: item.state.started,
     busy: item.state.started ? null : (item.match.busy ?? null),
     rest: item.state.started ? null : (item.match.rest ?? null),
-    gear: item.state.started ? null : gearHoldOf(item.match, item.entries),
+    gear: item.state.started ? null : gearHoldOf(item.match, local),
   }));
   // Rest times are on the server's clock.
   const serverNow = (options.now ?? Date.now()) + offsetMs;
@@ -135,6 +189,8 @@ export function buildRingView(
     gearHeld: open
       .filter((item) => skippedIds.has(item.match.id) && !item.match.busy && gearOf.get(item.match.id))
       .map((item) => ({ match: item.match, hold: gearOf.get(item.match.id) as GearHold })),
+    gearRound: gearRoundView(snapshot, local),
+    gearChecksHere: local,
     finishedHere,
   };
 }

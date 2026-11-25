@@ -119,7 +119,7 @@ describe("upgrading it", () => {
     const desk = await loadDeskData(db, "desk");
     expect(desk.gearHolds).toEqual([]);
     expect(desk.divisions.map((division) => division.gearAtRing)).toEqual(["none", "none", "none"]);
-    expect((await loadDivisionView(db, "demo-division", "desk")).checkIn).toMatchObject({ gearAtRing: "none", gearEveryMatch: false });
+    expect((await loadDivisionView(db, "demo-division", "desk")).checkIn).toMatchObject({ gearAtRing: "none" });
   });
 
   it("carries on the match under way on ring 1", async () => {

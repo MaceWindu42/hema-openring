@@ -312,6 +312,23 @@ export function useRing(ringNumber: number) {
     return true;
   }, [saved]);
 
+  // Records a gear check from the ring's gear check round, in the fighter's
+  // first waiting match (not always the one on now).
+  const recordFor = useCallback(
+    (matchId: string, entry: NewEntry): boolean => {
+      const queue = queueRef.current;
+      if (!queue) return false;
+      const wire = { ...entry, id: newEntryId(), matchId, clockMs: entry.clockMs ?? 0, createdAt: Date.now() } as WireEntry;
+      queue.add(wire);
+      setPending([...queue.pending]);
+      setSaveFailed(queue.saveFailed);
+      viewRef.current = buildRingView(saved?.snapshot ?? null, queue.pending, saved?.offsetMs ?? 0, { offline: offlineRef.current });
+      kickRef.current();
+      return true;
+    },
+    [saved],
+  );
+
   const dismissRejected = useCallback(() => setRejected([]), []);
 
   return {
@@ -331,5 +348,6 @@ export function useRing(ringNumber: number) {
     dismissRejected,
     saveFailed,
     record,
+    recordFor,
   };
 }

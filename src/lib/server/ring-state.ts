@@ -2,7 +2,7 @@
 // should show. Scores are always worked out here from the stored exchanges.
 import type { Exchange, Prisma } from "@/generated/prisma/client";
 import { readGearChecklist } from "@/lib/check-in";
-import { gearAtRingOf, gearReady, gearSideState, gearWaitPublicText, sideNeedsCheck, type GearHold, type SnapshotGear } from "@/lib/gear-at-ring";
+import { gearAtRingOf, gearReady, gearSideState, gearWaitPublicText, sideNeedsCheck, type GearHold, type GearRoundDivision, type SnapshotGear } from "@/lib/gear-at-ring";
 import { busyFighter, pickCurrent, pickOnDeck, restingFighter, waitingForText, type Busy, type Rest } from "@/lib/queue";
 import {
   CLOCK_NOTICE_MS,
@@ -190,49 +190,96 @@ export type QueuedRow = Prisma.MatchGetPayload<{ include: typeof queuedInclude }
 // ---------------------------------------------------------------------------
 
 type GearRow = Pick<QueuedRow, "eventId" | "event"> & {
-  red: { name: string; entries: QueuedRow["red"]["entries"] };
-  blue: { name: string; entries: QueuedRow["blue"]["entries"] };
+  red: { id: string; name: string; entries: QueuedRow["red"]["entries"] };
+  blue: { id: string; name: string; entries: QueuedRow["blue"]["entries"] };
 };
 
-// What the scorekeeper is told about gear for a match, before anything
-// recorded in the match itself. Null when the division does not check gear
-// at the ring.
+// What the scorekeeper is told about gear for a match. Null when the
+// division does not check gear at the ring.
 export function gearForRow(row: GearRow): SnapshotGear | null {
   const mode = gearAtRingOf(row.event.gearAtRing);
   if (mode === "none") return null;
   const side = (person: GearRow["red"]) => {
     const entry = person.entries.find((item) => item.eventId === row.eventId) ?? null;
-    return { needed: sideNeedsCheck(mode, row.event.gearEveryMatch, entry), held: entry?.gearHeld ?? false };
+    return { needed: sideNeedsCheck(mode, entry), held: entry?.gearHeld ?? false, personId: person.id };
   };
-  return { mode, checklist: mode === "full" ? readGearChecklist(row.event.gearChecklist) : [], red: side(row.red), blue: side(row.blue) };
+  return {
+    mode,
+    checklist: mode === "full" ? readGearChecklist(row.event.gearChecklist) : [],
+    divisionId: row.eventId,
+    red: side(row.red),
+    blue: side(row.blue),
+  };
 }
 
-// The fighter of a match who is held at the gear table, if either is.
+// The fighter of a match whose gear keeps it waiting, if either: sent to
+// the gear table first, then not checked at the ring yet.
 export function gearHoldInMatch(row: GearRow): GearHold | null {
   const gear = gearForRow(row);
   if (!gear) return null;
   for (const side of ["red", "blue"] as const) {
-    if (gear[side].held) return { side, name: row[side].name };
+    if (gear[side].held) return { side, name: row[side].name, waiting: "table" };
+  }
+  for (const side of ["red", "blue"] as const) {
+    if (gear[side].needed) return { side, name: row[side].name, waiting: "check" };
   }
   return null;
 }
 
 // Whether gear lets a match start now, from what the server has: the
-// division's setting, the fighters' entries and the gear checks recorded in
-// the match. Null when it may start, or why not in plain words.
-export function gearStopsStart(row: GearRow & { exchanges: Pick<Exchange, "id" | "data" | "occurredAt">[] }, corners: { red: string; blue: string }): string | null {
+// division's setting and the fighters' entries, which every gear check
+// recorded at the ring updates. Null when it may start, or why not in
+// plain words.
+export function gearStopsStart(row: GearRow, corners: { red: string; blue: string }): string | null {
   const gear = gearForRow(row);
   if (!gear) return null;
-  const entries = row.exchanges.map(toLogEntry);
-  const ids = new Set(entries.map((entry) => entry.id));
-  const states = { red: gearSideState(gear, entries, ids, "red"), blue: gearSideState(gear, entries, ids, "blue") };
+  const states = { red: gearSideState(gear, "red"), blue: gearSideState(gear, "blue") };
   if (gearReady(states)) return null;
   for (const side of ["red", "blue"] as const) {
     if (states[side] === "held") return `${row[side].name} was sent to the gear table, so this match cannot start until their gear is passed again.`;
   }
   const missing = (["red", "blue"] as const).filter((side) => states[side] === "confirm");
   const what = gear.mode === "sticker" ? "gear sticker" : "gear check";
-  return `Confirm the ${what} for ${missing.map((side) => `${row[side].name} (${corners[side]})`).join(" and ")} before the match starts.`;
+  return `Confirm the ${what} for ${missing.map((side) => `${row[side].name} (${corners[side]})`).join(" and ")} in the gear check list before the match starts.`;
+}
+
+// The gear check round on a ring: everyone due to fight in its waiting
+// matches, in a division that checks gear at the ring, in the order of
+// their first match there. A match that has started needs no more checks.
+export function gearRoundOf(rows: readonly QueuedRow[]): GearRoundDivision[] {
+  const divisions = new Map<string, GearRoundDivision>();
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (row.startedAt !== null) continue;
+    const gear = gearForRow(row);
+    if (!gear) continue;
+    let division = divisions.get(row.eventId);
+    if (!division) {
+      division = { divisionId: row.eventId, division: row.event.name, mode: gear.mode, checklist: gear.checklist, people: [] };
+      divisions.set(row.eventId, division);
+    }
+    for (const side of ["red", "blue"] as const) {
+      const key = `${row.eventId}:${row[side].id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      division.people.push({
+        personId: row[side].id,
+        name: row[side].name,
+        club: row[side].club,
+        needed: gear[side].needed,
+        held: gear[side].held,
+        matchId: row.id,
+        side,
+      });
+    }
+  }
+  return [...divisions.values()];
+}
+
+// True while a ring's gear check round is open: someone due to fight there
+// has not been checked yet.
+export function gearRoundOpen(rows: readonly QueuedRow[]): boolean {
+  return gearRoundOf(rows).some((division) => division.people.some((person) => person.needed && !person.held));
 }
 
 export const queuedOrder = [{ position: "asc" }, { createdAt: "asc" }] satisfies Prisma.MatchOrderByWithRelationInput[];
@@ -430,6 +477,7 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
     matches,
     waitingCount: queue.rows.length,
     lastResult,
+    gearRound: gearRoundOf(queue.rows),
   };
 }
 
@@ -503,5 +551,6 @@ export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.
     queued: queue.rows.filter((row) => row.id !== queue.current?.id && row.startedAt === null).length,
     lastResult,
     waitingFor: waitingForLine(queue),
+    gearRound: (queue.current === null || queue.current.startedAt === null) && gearRoundOpen(queue.rows),
   };
 }

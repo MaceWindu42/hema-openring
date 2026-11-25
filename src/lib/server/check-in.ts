@@ -202,7 +202,8 @@ export async function recordRingGearCheck(
           gearCheckedBy: input.by,
           gearCheckedWhere: place,
           gearHeld: false,
-          ...(input.check === "full" ? { gearRingPassedAt: input.at } : {}),
+          // Checked at the ring once per fighter per division.
+          gearRingPassedAt: input.at,
         }
       : {
           gearStatus: "notYet",

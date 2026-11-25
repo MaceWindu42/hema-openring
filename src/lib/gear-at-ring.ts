@@ -1,26 +1,35 @@
-// Gear checked again at the ring, before a match can start.
+// Gear checked again at the ring, in a gear check round before the ring's
+// matches begin.
 //
 // Some events check gear at a table by the door and put a sticker on it;
 // the ring then only confirms the sticker is there. Others run the whole
 // gear checklist at the ring. A division chooses:
 //   "none"     gear is only checked at the door, as before
-//   "sticker"  before every match, the scorekeeper confirms each fighter's
-//              gear shows the check sticker
-//   "full"     the scorekeeper runs the division's checklist for each
-//              fighter before their first match in the division, or before
-//              every match if the division says so
+//   "sticker"  the scorekeeper confirms each fighter's gear shows the check
+//              sticker, once per fighter per division
+//   "full"     the scorekeeper runs the division's checklist with each
+//              fighter, once per fighter per division
+//
+// When a division's matches are put on a ring, the scorekeeper's screen
+// opens a "Gear check before the first match" list of everyone due to
+// fight in that division there. It can be worked in any order. A match can
+// start as soon as both of its fighters have been checked: the ring passes
+// over a match whose fighter has not been checked yet, the same way it
+// passes over a fighter who is busy on another ring.
 //
 // A fighter with no sticker, or whose gear fails at the ring, is sent to
-// the gear table. Their matches in that division wait (like a fighter who
-// is busy on another ring) until their gear is passed again, at the door
-// or on the desk. The desk is told.
+// the gear table. Their matches in that division wait until their gear is
+// passed again, at the door or on the desk. The desk is told. The ring then
+// looks at them again.
 //
 // The checks are entries in the match record ("gear" entries, see
-// src/lib/scoring/score.ts), so they go through the scorekeeper's offline
-// queue like everything else entered at the ring.
+// src/lib/scoring/score.ts), each in that fighter's first waiting match on
+// the ring, so they go through the scorekeeper's offline queue like
+// everything else entered at the ring. What counts is kept on the person's
+// entry in the division (gearRingPassedAt, gearHeld).
 //
 // No server-only imports: used by pages in the browser as well.
-import type { LogEntry, Side } from "./scoring/score";
+import type { Side } from "./scoring/score";
 
 export const GEAR_AT_RING = ["none", "sticker", "full"] as const;
 export type GearAtRing = (typeof GEAR_AT_RING)[number];
@@ -34,12 +43,12 @@ export const GEAR_AT_RING_CHOICES: { id: GearAtRing; label: string; description:
   {
     id: "sticker",
     label: "Check the sticker",
-    description: "Before each match the scorekeeper confirms each fighter's gear shows the gear table's sticker. One tap per fighter.",
+    description: "Before the ring's first match, the scorekeeper checks each fighter's sticker once, in a gear check round. One tap per fighter.",
   },
   {
     id: "full",
     label: "Full check at the ring",
-    description: "The scorekeeper runs this division's gear checklist for each fighter at the ring, and records the result.",
+    description: "Before the ring's first match, the scorekeeper goes through this division's checklist with each fighter once, in a gear check round.",
   },
 ];
 
@@ -47,17 +56,12 @@ export function gearAtRingLabel(mode: GearAtRing): string {
   return GEAR_AT_RING_CHOICES.find((choice) => choice.id === mode)?.label ?? "None";
 }
 
-// Whether a side still needs a gear check in this match, before anything
-// recorded in the match itself. The person's entry in the division says
-// whether they are held at the gear table and when a full check last
-// passed at a ring.
-export function sideNeedsCheck(
-  mode: GearAtRing,
-  everyMatch: boolean,
-  entry: { gearHeld: boolean; gearRingPassedAt: Date | number | null } | null | undefined,
-): boolean {
+// Whether a fighter still needs their gear checked at the ring in this
+// division: once per fighter per division, and again after being sent to
+// the gear table. An older division set to check "every match" is treated
+// as checking once.
+export function sideNeedsCheck(mode: GearAtRing, entry: { gearHeld: boolean; gearRingPassedAt: Date | number | null } | null | undefined): boolean {
   if (mode === "none") return false;
-  if (mode === "sticker" || everyMatch) return true;
   return !entry || entry.gearHeld || entry.gearRingPassedAt === null;
 }
 
@@ -68,43 +72,44 @@ export interface SnapshotGear {
   mode: "sticker" | "full";
   // The division's checklist, for a full check.
   checklist: string[];
-  // "needed": a check is wanted in this match. "held": the server holds the
-  // fighter at the gear table (their gear has not been passed since).
-  red: { needed: boolean; held: boolean };
-  blue: { needed: boolean; held: boolean };
+  // The division, so a check made in one match counts for the fighter's
+  // other matches in it. Missing from a picture saved by an older version.
+  divisionId?: string;
+  // "needed": the fighter has not been checked at the ring yet. "held": the
+  // server holds the fighter at the gear table (their gear has not been
+  // passed since). "personId" ties the fighter to the gear check round.
+  red: { needed: boolean; held: boolean; personId?: string };
+  blue: { needed: boolean; held: boolean; personId?: string };
 }
 
-// Where one side stands at the ring:
+// Where one fighter stands at the ring:
 //   "none"     nothing to do
-//   "confirm"  check it now
-//   "done"     checked and passed in this match
-//   "held"     sent to the gear table, so the match waits
+//   "confirm"  not checked yet
+//   "done"     checked and passed
+//   "held"     sent to the gear table, so their matches wait
 export type GearSideState = "none" | "confirm" | "done" | "held";
 
-export function lastGearEntry(entries: readonly LogEntry[], side: Side): Extract<LogEntry, { kind: "gear" }> | null {
-  for (let index = entries.length - 1; index >= 0; index--) {
-    const entry = entries[index];
-    if (entry.kind === "gear" && entry.side === side) return entry;
-  }
-  return null;
+// The key for one fighter in one division.
+export function gearKey(divisionId: string, personId: string): string {
+  return `${divisionId}:${personId}`;
 }
 
-// "serverIds" are the entries the server already has. A failed check the
-// server has not heard of yet holds the fighter here straight away. Once
-// the server has it, the server says whether the fighter is still held: a
-// fighter whose gear was passed again since is checked again.
-export function gearSideState(
-  gear: SnapshotGear | null | undefined,
-  entries: readonly LogEntry[],
-  serverIds: ReadonlySet<string>,
-  side: Side,
-): GearSideState {
+// What the server says, with nothing recorded on this device since.
+export function serverGearState(side: { needed: boolean; held: boolean }): GearSideState {
+  return side.held ? "held" : side.needed ? "confirm" : "done";
+}
+
+// Where a fighter stands, from the server's word and any check made on this
+// device that the server has not heard of yet ("local", by gearKey: true
+// for passed, false for sent to the gear table).
+export function gearSideState(gear: SnapshotGear | null | undefined, side: Side, local: ReadonlyMap<string, boolean> = new Map()): GearSideState {
   if (!gear) return "none";
-  const last = lastGearEntry(entries, side);
-  if (last && !serverIds.has(last.id)) return last.passed ? "done" : "held";
-  if (gear[side].held) return "held";
-  if (last?.passed) return "done";
-  return gear[side].needed ? "confirm" : "none";
+  const person = gear[side].personId;
+  if (gear.divisionId && person) {
+    const here = local.get(gearKey(gear.divisionId, person));
+    if (here !== undefined) return here ? "done" : "held";
+  }
+  return serverGearState(gear[side]);
 }
 
 // True when gear does not stop the match starting.
@@ -112,14 +117,41 @@ export function gearReady(states: { red: GearSideState; blue: GearSideState }): 
   return (states.red === "none" || states.red === "done") && (states.blue === "none" || states.blue === "done");
 }
 
-// A fighter held at the gear table, which keeps a match waiting.
+// The gear check round on one ring: everyone due to fight there in a
+// division that checks gear at the ring, in the order of their first match.
+// "matchId" and "side" are where a check for them is recorded: their first
+// match on the ring that has not started.
+export interface GearRoundPerson {
+  personId: string;
+  name: string;
+  club: string;
+  needed: boolean;
+  held: boolean;
+  matchId: string;
+  side: Side;
+}
+
+export interface GearRoundDivision {
+  divisionId: string;
+  division: string;
+  mode: "sticker" | "full";
+  checklist: string[];
+  people: GearRoundPerson[];
+}
+
+// A fighter whose gear keeps a match waiting: sent to the gear table
+// ("table", the meaning when it is missing), or not checked at the ring yet
+// ("check").
 export interface GearHold {
   side: Side;
   name: string;
+  waiting?: "table" | "check";
 }
 
-// "Waiting for Rowan Pike, sent to the gear table".
-export function gearWaitText(hold: Pick<GearHold, "name">): string {
+// "Waiting for Rowan Pike, sent to the gear table", or "Waiting for gear
+// check: Rowan Pike".
+export function gearWaitText(hold: Pick<GearHold, "name" | "waiting">): string {
+  if (hold.waiting === "check") return `Waiting for gear check: ${hold.name}`;
   return `Waiting for ${hold.name}, sent to the gear table`;
 }
 

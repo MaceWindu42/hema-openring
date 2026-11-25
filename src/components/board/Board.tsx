@@ -161,7 +161,14 @@ export function Board({ ringNumber }: { ringNumber: number }) {
         {marks}
         <Banner board={board} />
         <div className="m-auto p-6 text-center">
-          {board.waitingFor ? (
+          {board.gearRound ? (
+            <>
+              <p className="text-[clamp(2rem,5vw,4.5rem)] font-bold text-accent" data-board-gear-round>
+                Gear check
+              </p>
+              <p className="mt-[2vh] text-[clamp(1rem,2.2vw,2.2rem)] text-soft">The first match starts once its fighters have had their gear checked.</p>
+            </>
+          ) : board.waitingFor ? (
             <>
               <p className="text-[clamp(1.8rem,4.6vw,4.2rem)] font-bold">{board.waitingFor}</p>
               <p className="mt-[2vh] text-[clamp(1rem,2.2vw,2.2rem)] text-soft">The next match here starts when they are free.</p>
@@ -184,7 +191,7 @@ export function Board({ ringNumber }: { ringNumber: number }) {
         <Banner board={board} />
         <div className="flex flex-1 flex-col justify-center gap-[2vh] p-[2vw]">
           {board.lastResult && <ResultLine board={board} />}
-          <p className="text-center text-[clamp(1.5rem,4vw,3.5rem)] font-bold text-accent">{board.current.gearCheck ? "Up next: gear check" : "Up next"}</p>
+          <p className="text-center text-[clamp(1.5rem,4vw,3.5rem)] font-bold text-accent">{board.current.gearCheck || board.gearRound ? "Up next: gear check" : "Up next"}</p>
           <div className="grid grid-cols-2 gap-[2vw]" style={lookStyle(board.current.look)}>
             <NextFighter side="red" corner={board.current.look.red.name} fighter={board.current.red} />
             <NextFighter side="blue" corner={board.current.look.blue.name} fighter={board.current.blue} />

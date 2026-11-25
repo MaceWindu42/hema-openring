@@ -1,6 +1,6 @@
 // Shapes of the data that travels between the server and the ring screens.
 // No server-only imports: used by pages in the browser as well.
-import type { SnapshotGear } from "./gear-at-ring";
+import type { GearRoundDivision, SnapshotGear } from "./gear-at-ring";
 import type { Look } from "./look";
 import type { OverviewView } from "./overview-view";
 import type { Busy, Rest } from "./queue";
@@ -98,6 +98,10 @@ export interface RingSnapshot {
   // short when the queue is long).
   waitingCount: number;
   lastResult: LastResult | null;
+  // The ring's gear check round (see src/lib/gear-at-ring.ts): everyone due
+  // to fight here in a division that checks gear at the ring. Missing from
+  // a picture saved by an older version.
+  gearRound?: GearRoundDivision[];
 }
 
 export type EntryVerdict =
@@ -174,6 +178,9 @@ export interface BoardState {
   // fighter is busy on another ring, as in "Waiting for Rowan Pike, fighting
   // on ring 2".
   waitingFor: string | null;
+  // True while the ring's gear check round is open and no match is on, so
+  // the scoreboard can say "Gear check". Missing from an older server.
+  gearRound?: boolean;
 }
 
 export interface DeviceInfo {

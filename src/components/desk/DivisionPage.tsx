@@ -447,42 +447,17 @@ function CheckInCard({ view, act, busy }: CardProps) {
           ))}
         </div>
       </fieldset>
-      {view.checkIn.gearAtRing === "full" && (
-        <fieldset className="mt-3">
-          <legend className="label">When the ring runs the full check</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {[
-              { every: false, label: "First match only", text: "Before each person's first match in this division. Again only if their gear fails." },
-              { every: true, label: "Every match", text: "Before every match, for both fighters." },
-            ].map((choice) => (
-              <label key={choice.label} className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-3 ${view.checkIn.gearEveryMatch === choice.every ? "border-accent bg-raised" : "border-line"}`}>
-                <input
-                  type="radio"
-                  name="gearEveryMatch"
-                  className="mt-1 h-6 w-6 shrink-0"
-                  checked={view.checkIn.gearEveryMatch === choice.every}
-                  disabled={busy}
-                  onChange={() => act({ action: "setCheckIn", gearEveryMatch: choice.every })}
-                />
-                <span>
-                  <span className="block font-semibold">{choice.label}</span>
-                  <span className="block text-sm text-soft">{choice.text}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      )}
       <div className="mt-3">
         <HowThisWorks title="How gear at the ring works">
           <p>
-            With a gear check at the ring, the scorekeeper confirms each fighter in the next match&apos;s panel before the match can start. No
-            sticker, or a failed check, sends the fighter to the gear table: the match waits and the ring calls another, the desk shows an alert,
-            and the person&apos;s gear goes back to needing a check. Once their gear is passed again (on the check-in page or the desk), their
-            matches come back by themselves.
+            With a gear check at the ring, the scorekeeper&apos;s screen opens a gear check list before the ring&apos;s first match in this
+            division: everyone due to fight there, checked once each, in any order. A match can start as soon as both of its fighters are
+            checked, so the ring does not have to finish the list first. No sticker, or a failed check, sends the fighter to the gear table:
+            their matches wait, the desk shows an alert, and the person&apos;s gear goes back to needing a check. Once their gear is passed
+            again (on the check-in page or the desk), the ring checks them again and their matches go ahead.
           </p>
           <p>
-            The draw: because every match checks gear before it starts, the draw does not wait for a gear check at the table. With the switch
+            The draw: because the ring checks everyone&apos;s gear before they fight, the draw does not wait for a gear check at the table. With the switch
             below on, it takes everyone who is checked in. With gear at the ring set to None, it takes only people checked in with their gear
             passed.
           </p>

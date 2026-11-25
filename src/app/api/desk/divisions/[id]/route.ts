@@ -104,7 +104,6 @@ const action = z.discriminatedUnion("action", [
     action: z.literal("setCheckIn"),
     drawNeedsCheckIn: z.boolean().optional(),
     gearAtRing: z.enum(["none", "sticker", "full"]).optional(),
-    gearEveryMatch: z.boolean().optional(),
     gearChecklist: z.array(z.string().max(GEAR_LINE_MAX * 2)).max(GEAR_LINES_MAX * 2).optional(),
     matchMinutes: z
       .number("Enter the minutes per match.")

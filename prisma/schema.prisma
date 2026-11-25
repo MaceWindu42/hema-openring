@@ -154,8 +154,8 @@ model Event {
   //   "full"     the scorekeeper runs the gear checklist at the ring
   // "none" for every division saved by an earlier version.
   gearAtRing     String    @default("none")
-  // With "full": true runs the checklist before every match, false only
-  // before a person's first match in the division (until it fails).
+  // No longer used: the ring checks each fighter once per division, in a
+  // gear check round. A division saved with true is treated as false.
   gearEveryMatch Boolean   @default(false)
   // How long a match is planned to take before any has finished, in
   // minutes, including getting the next pair on. The day planner then
@@ -268,9 +268,9 @@ model Entry {
   // True after a ring found no sticker or failed the gear: the person's
   // matches in this division wait until their gear is passed again.
   gearHeld         Boolean  @default(false)
-  // When the full gear check last passed at a ring. Cleared by any check
-  // that does not pass. A division that checks only before the first match
-  // asks for no more checks while this is set.
+  // When the gear check at a ring (the sticker or the full check) last
+  // passed. Cleared by any check that does not pass. The ring asks for no
+  // more checks of this person in this division while it is set.
   gearRingPassedAt DateTime?
   // A withdrawal made by the organiser: why ("injury", "left",
   // "disqualified" or "other", with a private note), when, and what was done
