@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { APP_NAME, APP_VERSION } from "@/lib/app";
 import { api } from "@/lib/client/api";
-import { Logo } from "../Logo";
+import { LogoOrMark } from "../OpenRingMark";
 import { AppShell, type NavGroup } from "../ui/AppShell";
 import { Button } from "../ui/parts";
 
@@ -69,15 +69,9 @@ export function DeskShell({
       groups={groups}
       brand={
         <a href="/desk" className="flex min-h-12 items-center gap-3">
-          {logo ? (
-            <Logo src={logo} className="h-11 max-w-16" />
-          ) : (
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent text-lg font-black text-black" aria-hidden="true">
-              OR
-            </span>
-          )}
+          <LogoOrMark src={logo} className="h-11 max-w-16 rounded-xl" />
           <span className="min-w-0">
-            <span className="block text-sm font-semibold uppercase tracking-[0.08em] text-faint">{APP_NAME} desk</span>
+            <span className="block text-sm font-semibold uppercase tracking-label text-faint">{APP_NAME} desk</span>
             <span className="block truncate text-lg font-bold">{eventName ?? "Organiser desk"}</span>
           </span>
         </a>
@@ -85,7 +79,7 @@ export function DeskShell({
       footer={
         <div className="flex flex-col gap-2">
           {organiser && <p className="truncate text-base text-soft">Signed in as {organiser}</p>}
-          <Button small onClick={signOut}>
+          <Button small icon="signOut" onClick={signOut}>
             Sign out
           </Button>
           <p className="text-sm text-faint">Version {APP_VERSION}</p>

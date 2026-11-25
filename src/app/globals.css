@@ -6,9 +6,12 @@
 @source "../";
 
 /*
-  One look for every screen: white text on near-black, with strong red and
-  blue for the two fighters and yellow for the thing to press next. It is
-  chosen to read in a bright gym and on a TV across a hall, so there is no
+  The design rules behind every value here are written down in
+  docs/DESIGN.md. Change a value there and here together.
+
+  One look for every screen: white text on near-black, with strong colours
+  for the two fighters and yellow for the thing to press next. It is chosen
+  to read in a bright gym and on a TV across a hall, so there is no
   separate light theme.
 
   "red" and "blue" here are the two corners. An event or a division can
@@ -17,27 +20,91 @@
   (a light edge for a colour as dark as the background) on the element
   that holds the match, from lookStyle in src/lib/look.ts.
 */
-@theme {
-  --color-ink: #0a0c10;
-  --color-panel: #161b24;
-  --color-raised: #232b39;
-  --color-line: #46536a;
-  --color-soft: #c9d2df;
-  --color-red: #c8102e;
+@theme static {
+  /* Colour roles. Tailwind turns each into bg-, text- and border- classes. */
+  --color-ink: #0a0c10; /* background */
+  --color-panel: #161b24; /* panel: cards, bars, the side menu */
+  --color-raised: #232b39; /* raised: buttons, the active menu item */
+  --color-line: #46536a; /* border */
+  --color-line-strong: #5b6880; /* border of a field you type in */
+  --color-soft: #c9d2df; /* muted text */
+  --color-faint: #9aa6b8; /* faint text: small labels only */
+  --color-accent: #ffd60a; /* accent: the thing to press next, focus */
+  --color-on-accent: #0a0c10;
+  --color-good: #3ddc84; /* success */
+  --color-warn: #ffa630; /* warning */
+  --color-danger: #ff6b6b; /* danger: cannot be undone, or rarely wanted */
+  --color-info: #5cb8ff; /* info: a state to know about, such as a hold */
+  --color-red: #c8102e; /* first corner (from look.ts) */
   --color-on-red: #ffffff;
-  --color-blue: #1d5fd6;
+  --color-blue: #1d5fd6; /* second corner (from look.ts) */
   --color-on-blue: #ffffff;
-  --color-accent: #ffd60a;
-  --color-good: #3ddc84;
-  --color-warn: #ffa630;
-  /* For the organiser's pages: a fainter text for small labels, a soft
-     wash of the accent for the active menu item, and a soft shadow. */
-  --color-faint: #9aa6b8;
+  /* Soft washes behind a chip or a notice in one of the colours above. */
   --color-accent-soft: rgb(255 214 10 / 0.14);
   --color-good-soft: rgb(61 220 132 / 0.14);
   --color-warn-soft: rgb(255 166 48 / 0.16);
+  --color-danger-soft: rgb(255 107 107 / 0.14);
+  --color-info-soft: rgb(92 184 255 / 0.14);
+
+  /* The typeface: Inter, bundled (see src/app/layout.tsx). */
+  --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /*
+    Type for the ring table: a 1280 by 800 touchscreen read at arm's
+    length. The desk and phones use Tailwind's own steps (text-sm to
+    text-4xl), named in docs/DESIGN.md.
+  */
+  --text-ring-label: 1.125rem;
+  --text-ring-label--line-height: 1.4;
+  --text-ring-body: 1.25rem;
+  --text-ring-body--line-height: 1.4;
+  --text-ring-action: 1.5rem;
+  --text-ring-action--line-height: 1.2;
+  --text-ring-title: 1.75rem;
+  --text-ring-title--line-height: 1.2;
+  --text-ring-name: 2rem;
+  --text-ring-name--line-height: 1.15;
+  --text-ring-clock: 4.5rem;
+  --text-ring-clock--line-height: 1;
+  --text-ring-score: 7rem;
+  --text-ring-score--line-height: 0.9;
+
+  /*
+    Type for a TV across a hall. Sized to the screen, the smaller of its
+    width and height, so a 1920 by 1080 TV and a 1280 by 720 one show the
+    same picture. At 1080p a score is about 350px tall.
+  */
+  --text-tv-caption: min(1.5vw, 2.7vh);
+  --text-tv-caption--line-height: 1.25;
+  --text-tv-body: min(2.1vw, 3.8vh);
+  --text-tv-body--line-height: 1.25;
+  --text-tv-name: min(3.5vw, 6.2vh);
+  --text-tv-name--line-height: 1.1;
+  --text-tv-title: min(5vw, 8.8vh);
+  --text-tv-title--line-height: 1.05;
+  --text-tv-clock: min(8.5vw, 15vh);
+  --text-tv-clock--line-height: 1;
+  --text-tv-hero: min(9.5vw, 17vh);
+  --text-tv-hero--line-height: 1;
+  --text-tv-score: min(19vw, 33vh);
+  --text-tv-score--line-height: 0.82;
+
+  /* Small uppercase labels over a group. */
+  --tracking-label: 0.08em;
+
+  /* Radius: rounded-lg (8px) inside a card, rounded-xl (12px) controls,
+     rounded-2xl (16px) cards and panels, and this for a TV. */
+  --radius-tv: min(1.4vw, 2.5vh);
+
+  /* Shadows: a card sits just above the page; an overlay (menu, drawer)
+     floats over it; the active tab is underlined in the accent. */
   --shadow-card: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 8px 24px -12px rgb(0 0 0 / 0.6);
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --shadow-overlay: 0 1px 0 rgb(255 255 255 / 0.05) inset, 0 24px 48px -12px rgb(0 0 0 / 0.75);
+  --shadow-tab: inset 0 -3px 0 var(--color-accent);
+
+  /* Motion: short and plain. Nothing moves when the system asks for less. */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --default-transition-duration: 150ms;
 }
 
 html {
@@ -51,9 +118,16 @@ body {
   background: var(--color-ink);
   color: #ffffff;
   font-family: var(--font-sans);
+  /* Inter picks its display cut for large text by itself. */
+  font-optical-sizing: auto;
   /* Stops a double tap from zooming the scorekeeper's screen. */
   touch-action: manipulation;
   overflow-x: hidden;
+}
+
+/* Number columns line up. */
+table {
+  font-variant-numeric: tabular-nums;
 }
 
 /*
@@ -85,12 +159,13 @@ body {
   background: transparent;
 }
 
+/* The focus ring: one look everywhere, for keyboards only. */
 :focus-visible {
   outline: 3px solid var(--color-accent);
   outline-offset: 2px;
 }
 
-/* Numbers that must not jiggle as they change: scores and clocks. */
+/* Numbers that must not jiggle as they change: scores, clocks and counts. */
 .digits {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
@@ -111,7 +186,7 @@ body {
     @apply cursor-not-allowed opacity-40;
   }
   .btn-primary {
-    @apply border-accent bg-accent text-black;
+    @apply border-accent bg-accent text-on-accent;
   }
   .btn-primary:hover {
     @apply border-white;
@@ -123,12 +198,18 @@ body {
     @apply border-red bg-red text-on-red;
     box-shadow: inset 0 0 0 2px var(--color-red-edge, transparent);
   }
+  .btn-red:hover {
+    @apply border-white;
+  }
   .btn-red:active {
     background-color: color-mix(in srgb, var(--color-red) 70%, black);
   }
   .btn-blue {
     @apply border-blue bg-blue text-on-blue;
     box-shadow: inset 0 0 0 2px var(--color-blue-edge, transparent);
+  }
+  .btn-blue:hover {
+    @apply border-white;
   }
   .btn-blue:active {
     background-color: color-mix(in srgb, var(--color-blue) 70%, black);
@@ -151,8 +232,13 @@ body {
     @apply bg-blue;
     box-shadow: 0 0 0 1px var(--color-blue-edge, transparent);
   }
+  /* Something that cannot be undone, or is rarely wanted: an outline in
+     the danger colour, never filled, so it never looks like the next step. */
   .btn-danger {
-    @apply border-warn bg-transparent text-warn;
+    @apply border-danger bg-transparent text-danger;
+  }
+  .btn-danger:hover {
+    @apply border-danger bg-danger-soft;
   }
   /* A button that stays in the background until pointed at: menus and
      secondary actions in a row. */
@@ -167,10 +253,10 @@ body {
   }
 
   .field {
-    @apply block min-h-12 w-full rounded-xl border-2 border-line bg-ink px-4 py-2 text-base text-white;
+    @apply block min-h-12 w-full rounded-xl border-2 border-line-strong bg-ink px-4 py-2 text-base text-white;
   }
   .field::placeholder {
-    @apply text-soft opacity-70;
+    @apply text-faint;
   }
   .label {
     @apply mb-1 block text-base font-semibold text-white;
@@ -179,17 +265,43 @@ body {
     @apply mt-1 text-sm text-soft;
   }
   .card {
-    @apply rounded-2xl border border-line bg-panel p-4 sm:p-6;
+    @apply rounded-2xl border border-line bg-panel p-4 shadow-card sm:p-6;
   }
   .notice {
     @apply rounded-xl border-2 px-4 py-3 text-base;
   }
   .notice-good {
-    @apply border-good text-white;
+    @apply border-good bg-good-soft text-white;
   }
   .notice-warn {
-    @apply border-warn text-white;
+    @apply border-warn bg-warn-soft text-white;
   }
+  .notice-danger {
+    @apply border-danger bg-danger-soft text-white;
+  }
+  .notice-info {
+    @apply border-info bg-info-soft text-white;
+  }
+
+  /* The ring table's touchscreen: every button at least 56px tall. */
+  .ring-ui .btn {
+    @apply min-h-14;
+  }
+}
+
+/* A grey block standing in for something still loading. */
+@keyframes skeleton-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.skeleton {
+  @apply rounded-lg bg-raised;
+  animation: skeleton-glow 1.6s var(--ease-standard) infinite;
 }
 
 @keyframes pulse-ring {
@@ -204,11 +316,6 @@ body {
 .attention {
   animation: pulse-ring 1.6s ease-in-out infinite;
 }
-@media (prefers-reduced-motion: reduce) {
-  .attention {
-    animation: none;
-  }
-}
 
 /* The scoreboard's winner view fades and rises into place. Nothing more. */
 @keyframes winner-in {
@@ -222,10 +329,29 @@ body {
   }
 }
 .winner-in {
-  animation: winner-in 0.6s ease-out both;
+  animation: winner-in 0.6s var(--ease-standard) both;
 }
+
+/* The scoreboard's last action bar: in at once, out with a slow fade. */
+.fade-away {
+  opacity: 0;
+  transition: opacity 1.2s var(--ease-standard);
+}
+
+/*
+  Less motion when the system asks for it: animations stop and changes of
+  look happen at once. Skeletons stay still and grey.
+*/
 @media (prefers-reduced-motion: reduce) {
-  .winner-in {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .attention,
+  .skeleton {
     animation: none;
   }
 }

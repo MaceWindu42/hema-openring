@@ -97,7 +97,7 @@ function StepRow({ step, current, busy, onUndo }: { step: GuideStep; current: bo
         className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold ${done ? "bg-good text-black" : step.state === "skipped" ? "border border-line text-faint" : "border border-line text-soft"}`}
         aria-hidden="true"
       >
-        {done ? <Icon name="checkIn" className="h-4 w-4" /> : step.state === "skipped" ? "-" : ""}
+        {done ? <Icon name="check" className="h-4 w-4" /> : step.state === "skipped" ? "-" : ""}
       </span>
       <a href={step.href} className="flex min-h-12 min-w-0 flex-1 basis-40 flex-col justify-center hover:underline">
         <span className="font-semibold">{step.label}</span>

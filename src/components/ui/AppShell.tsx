@@ -58,7 +58,7 @@ export function AppShell({
       <nav className="flex-1 overflow-y-auto p-3" aria-label="Desk pages">
         {groups.map((group, index) => (
           <div key={group.label} className={index > 0 ? "mt-5" : ""}>
-            <p className="mb-1.5 px-3 text-sm font-semibold uppercase tracking-[0.08em] text-faint">{group.label}</p>
+            <p className="mb-1.5 px-3 text-sm font-semibold uppercase tracking-label text-faint">{group.label}</p>
             <ul className="flex flex-col gap-0.5">
               {group.items.map((item) => (
                 <li key={item.href}>
@@ -75,7 +75,7 @@ export function AppShell({
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
                     {item.badge !== undefined && item.badge !== null && item.badge !== "" && item.badge !== 0 && (
                       <span
-                        className={`digits rounded-full px-2 text-sm font-bold ${item.badgeTone === "warn" ? "bg-warn text-black" : "bg-raised text-soft ring-1 ring-line"}`}
+                        className={`digits rounded-full px-2 text-sm font-bold ${item.badgeTone === "warn" ? "bg-warn text-ink" : "bg-raised text-soft ring-1 ring-line"}`}
                       >
                         {item.badge}
                       </span>
@@ -98,7 +98,7 @@ export function AppShell({
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <button type="button" className="absolute inset-0 h-full w-full bg-black/60" aria-label="Close the menu" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-80 max-w-[85vw] border-r border-line bg-panel shadow-[var(--shadow-card)]" role="dialog" aria-modal="true" aria-label="Desk pages">
+          <aside className="absolute inset-y-0 left-0 w-80 max-w-[85vw] border-r border-line bg-panel shadow-overlay" role="dialog" aria-modal="true" aria-label="Desk pages">
             <button type="button" className="btn btn-quiet absolute right-2 top-2 min-w-12 px-3" aria-label="Close the menu" onClick={() => setOpen(false)}>
               <Icon name="close" />
             </button>
@@ -129,7 +129,7 @@ export function AppShell({
           </nav>
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
         </header>
-        <main className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col gap-5 px-4 pb-20 pt-5 lg:px-8 lg:pt-8">{children}</main>
+        <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 px-4 pb-20 pt-5 lg:px-8 lg:pt-8">{children}</main>
       </div>
     </div>
   );

@@ -22,13 +22,13 @@ export function Tabs({ items, value, onChange, label }: { items: TabItem[]; valu
       {items.map((item) => {
         const selected = item.id === value;
         const look = `inline-flex min-h-12 items-center gap-2 rounded-xl px-4 text-base font-semibold ${
-          selected ? "bg-raised text-white shadow-[inset_0_-3px_0_var(--color-accent)]" : "text-soft hover:bg-raised/60 hover:text-white"
+          selected ? "bg-raised text-white shadow-tab" : "text-soft hover:bg-raised/60 hover:text-white"
         }`;
         const inner = (
           <>
             {item.label}
             {item.badge !== undefined && item.badge !== "" && (
-              <span className={`digits rounded-full px-2 text-sm ${selected ? "bg-accent text-black" : "bg-raised text-soft"}`}>{item.badge}</span>
+              <span className={`digits rounded-full px-2 text-sm ${selected ? "bg-accent text-on-accent" : "bg-raised text-soft"}`}>{item.badge}</span>
             )}
           </>
         );
@@ -85,7 +85,7 @@ export function MoreMenu({ label, children, disabled }: { label: string; childre
         <span className="hidden sm:inline">More</span>
       </button>
       {open && (
-        <div id={id} role="menu" className="absolute right-0 z-30 mt-1 flex w-64 max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-xl border border-line bg-panel p-1.5 shadow-[var(--shadow-card)]">
+        <div id={id} role="menu" className="absolute right-0 z-30 mt-1 flex w-64 max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-xl border border-line bg-panel p-1.5 shadow-overlay">
           {children(() => setOpen(false))}
         </div>
       )}
@@ -101,7 +101,7 @@ export function MenuItem({ onSelect, disabled, danger, children }: { onSelect: (
       role="menuitem"
       disabled={disabled}
       onClick={onSelect}
-      className={`flex min-h-12 w-full items-center rounded-lg px-3 text-left text-base font-semibold hover:bg-raised disabled:cursor-not-allowed disabled:opacity-40 ${danger ? "text-warn" : "text-white"}`}
+      className={`flex min-h-12 w-full items-center rounded-lg px-3 text-left text-base font-semibold hover:bg-raised disabled:cursor-not-allowed disabled:opacity-40 ${danger ? "text-danger" : "text-white"}`}
     >
       {children}
     </button>

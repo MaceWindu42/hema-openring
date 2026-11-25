@@ -1,8 +1,9 @@
 // The small shared pieces the organiser's pages are built from: buttons,
-// cards, badges, progress bars, stat tiles, empty states and the "How this
-// works" toggle. Pages use these rather than styling each thing by hand, so
-// a change of look is a change here. Colours come from the theme tokens in
-// src/app/globals.css.
+// cards, badges, progress bars, stat tiles, empty, loading and error states
+// and the "How this works" toggle. Pages use these rather than styling each
+// thing by hand, so a change of look is a change here. Colours, type,
+// spacing and shadows come from the tokens in src/app/globals.css, and the
+// rules for them are in docs/DESIGN.md.
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 
@@ -19,25 +20,41 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: { sma
   return ["btn", look, options.small ? "btn-small" : "", options.full ? "w-full" : "", options.className ?? ""].filter(Boolean).join(" ");
 }
 
+// "icon" puts a small icon before the words. The words stay: an icon never
+// stands in for them.
 export function Button({
   variant = "secondary",
   small,
   full,
+  icon,
   className,
   type = "button",
+  children,
   ...rest
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; small?: boolean; full?: boolean }) {
-  return <button type={type} className={buttonClass(variant, { small, full, className })} {...rest} />;
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; small?: boolean; full?: boolean; icon?: IconName }) {
+  return (
+    <button type={type} className={buttonClass(variant, { small, full, className })} {...rest}>
+      {icon && <Icon name={icon} className={small ? "h-4 w-4" : "h-5 w-5"} />}
+      {children}
+    </button>
+  );
 }
 
 export function ButtonLink({
   variant = "secondary",
   small,
   full,
+  icon,
   className,
+  children,
   ...rest
-}: React.AnchorHTMLAttributes<HTMLAnchorElement> & { variant?: ButtonVariant; small?: boolean; full?: boolean }) {
-  return <a className={buttonClass(variant, { small, full, className })} {...rest} />;
+}: React.AnchorHTMLAttributes<HTMLAnchorElement> & { variant?: ButtonVariant; small?: boolean; full?: boolean; icon?: IconName }) {
+  return (
+    <a className={buttonClass(variant, { small, full, className })} {...rest}>
+      {icon && <Icon name={icon} className={small ? "h-4 w-4" : "h-5 w-5"} />}
+      {children}
+    </a>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -57,6 +74,8 @@ export function PageHeader({ title, description, actions }: { title: string; des
   );
 }
 
+const CARD_BORDER = { accent: "border-accent", warn: "border-warn", good: "border-good", danger: "border-danger" } as const;
+
 // A card with a title, a one-line description and optional actions at the
 // top right.
 export function Card({
@@ -74,12 +93,12 @@ export function Card({
   actions?: ReactNode;
   children?: ReactNode;
   className?: string;
-  tone?: "accent" | "warn" | "good";
+  tone?: keyof typeof CARD_BORDER;
   id?: string;
 } & Omit<React.HTMLAttributes<HTMLElement>, "title">) {
-  const border = tone === "accent" ? "border-accent" : tone === "warn" ? "border-warn" : tone === "good" ? "border-good" : "border-line";
+  const border = tone ? CARD_BORDER[tone] : "border-line";
   return (
-    <section id={id} className={`min-w-0 rounded-2xl border bg-panel p-4 shadow-[var(--shadow-card)] sm:p-5 ${border} ${className}`} {...rest}>
+    <section id={id} className={`min-w-0 rounded-2xl border bg-panel p-4 shadow-card sm:p-5 ${border} ${className}`} {...rest}>
       {(title || actions) && (
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -98,23 +117,33 @@ export function Card({
 // Badges, progress, stat tiles
 // ---------------------------------------------------------------------------
 
-export type Tone = "neutral" | "good" | "warn" | "accent";
+export type Tone = "neutral" | "good" | "warn" | "accent" | "danger" | "info";
 
 const BADGE: Record<Tone, string> = {
   neutral: "border-line text-soft",
-  good: "border-good bg-[var(--color-good-soft)] text-white",
-  warn: "border-warn bg-[var(--color-warn-soft)] text-white",
-  accent: "border-accent bg-[var(--color-accent-soft)] text-white",
+  good: "border-good bg-good-soft text-white",
+  warn: "border-warn bg-warn-soft text-white",
+  accent: "border-accent bg-accent-soft text-white",
+  danger: "border-danger bg-danger-soft text-white",
+  info: "border-info bg-info-soft text-white",
 };
 
-const DOT: Record<Tone, string> = { neutral: "bg-faint", good: "bg-good", warn: "bg-warn", accent: "bg-accent" };
+const DOT: Record<Tone, string> = { neutral: "bg-faint", good: "bg-good", warn: "bg-warn", accent: "bg-accent", danger: "bg-danger", info: "bg-info" };
+const ICON_COLOUR: Record<Tone, string> = {
+  neutral: "text-faint",
+  good: "text-good",
+  warn: "text-warn",
+  accent: "text-accent",
+  danger: "text-danger",
+  info: "text-info",
+};
 
-// A short status in a rounded chip, with a coloured dot so it does not rely
-// on colour alone: the words say it too.
-export function Badge({ tone = "neutral", children, className = "" }: { tone?: Tone; children: ReactNode; className?: string }) {
+// A short status in a rounded chip, with a coloured dot (or an icon) so it
+// does not rely on colour alone: the words say it too.
+export function Badge({ tone = "neutral", icon, children, className = "" }: { tone?: Tone; icon?: IconName; children: ReactNode; className?: string }) {
   return (
-    <span className={`inline-flex max-w-full items-baseline gap-1.5 rounded-xl border px-2.5 py-0.5 text-sm font-semibold ${BADGE[tone]} ${className}`}>
-      <span className={`h-2 w-2 shrink-0 translate-y-[-1px] rounded-full ${DOT[tone]}`} aria-hidden="true" />
+    <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-sm font-semibold ${BADGE[tone]} ${className}`}>
+      {icon ? <Icon name={icon} className={`h-4 w-4 ${ICON_COLOUR[tone]}`} /> : <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[tone]}`} aria-hidden="true" />}
       <span className="min-w-0 break-words">{children}</span>
     </span>
   );
@@ -141,7 +170,7 @@ export function StatTile({ label, value, hint, icon, href, tone }: { label: stri
       <div className="flex items-start justify-between gap-2">
         <p className="text-base font-semibold text-soft">{label}</p>
         {icon && (
-          <span className={tone === "warn" ? "text-warn" : tone === "good" ? "text-good" : "text-faint"}>
+          <span className={tone && tone !== "neutral" ? ICON_COLOUR[tone] : "text-faint"}>
             <Icon name={icon} />
           </span>
         )}
@@ -150,9 +179,9 @@ export function StatTile({ label, value, hint, icon, href, tone }: { label: stri
       {hint && <p className="mt-2 text-sm text-soft">{hint}</p>}
     </>
   );
-  const box = `block min-w-0 rounded-2xl border bg-panel p-4 shadow-[var(--shadow-card)] ${tone === "warn" ? "border-warn" : "border-line"}`;
+  const box = `block min-w-0 rounded-2xl border bg-panel p-4 shadow-card ${tone === "warn" ? "border-warn" : tone === "danger" ? "border-danger" : "border-line"}`;
   return href ? (
-    <a href={href} className={`${box} min-h-12 hover:border-soft`}>
+    <a href={href} className={`${box} min-h-12 transition-colors hover:border-soft`}>
       {body}
     </a>
   ) : (
@@ -160,23 +189,70 @@ export function StatTile({ label, value, hint, icon, href, tone }: { label: stri
   );
 }
 
-// Shown where a list has nothing in it yet, saying what to do next.
-export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+// ---------------------------------------------------------------------------
+// Empty, loading and error states
+// ---------------------------------------------------------------------------
+
+// Shown where a list has nothing in it yet, saying what to do next:
+// "No matches yet", then how to add one.
+export function EmptyState({ title, children, action, icon = "empty" }: { title: string; children?: ReactNode; action?: ReactNode; icon?: IconName }) {
   return (
-    <div className="rounded-xl border border-dashed border-line p-5 text-center">
-      <p className="text-lg font-semibold">{title}</p>
-      {children && <p className="mt-1 text-base text-soft">{children}</p>}
-      {action && <div className="mt-3 flex flex-wrap justify-center gap-2">{action}</div>}
+    <div className="flex flex-col items-center rounded-xl border border-dashed border-line px-5 py-6 text-center">
+      <span className="grid h-11 w-11 place-items-center rounded-full bg-raised text-soft">
+        <Icon name={icon} />
+      </span>
+      <p className="mt-3 text-lg font-semibold">{title}</p>
+      {children && <p className="mt-1 max-w-prose text-base text-soft">{children}</p>}
+      {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
 }
+
+// Something went wrong, in plain words, with what to do about it. "action" is
+// usually a Try again button.
+export function ErrorState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center rounded-xl border-2 border-danger bg-danger-soft px-5 py-6 text-center" role="alert">
+      <Icon name="error" className="h-8 w-8 text-danger" />
+      <p className="mt-3 text-lg font-semibold">{title}</p>
+      {children && <p className="mt-1 max-w-prose text-base text-soft">{children}</p>}
+      {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
+    </div>
+  );
+}
+
+// A grey block where something is still loading, so the page keeps its
+// shape instead of standing blank. Give it a size with className. It is
+// hidden from screen readers: LoadingState says "Loading" once instead.
+export function Skeleton({ className = "h-5 w-full" }: { className?: string }) {
+  return <span className={`skeleton block ${className}`} aria-hidden="true" />;
+}
+
+// A loading area: a few skeleton lines and the words for a screen reader.
+export function LoadingState({ label = "Loading", lines = 3 }: { label?: string; lines?: number }) {
+  return (
+    <div className="flex flex-col gap-3" role="status" aria-live="polite">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: lines }, (_, index) => (
+        <Skeleton key={index} className={`h-5 ${index === lines - 1 ? "w-2/3" : "w-full"}`} />
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Folded explanations and labels
+// ---------------------------------------------------------------------------
 
 // The longer explanation of a page or a card, folded away until wanted.
 export function HowThisWorks({ children, title = "How this works" }: { children: ReactNode; title?: string }) {
   return (
     <details className="group rounded-xl border border-line bg-ink/40">
       <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-base font-semibold text-soft hover:text-white">
-        {title}
+        <span className="flex items-center gap-2">
+          <Icon name="info" className="h-5 w-5 text-faint" />
+          {title}
+        </span>
         <span className="text-xl transition-transform group-open:rotate-45" aria-hidden="true">
           +
         </span>
@@ -188,5 +264,5 @@ export function HowThisWorks({ children, title = "How this works" }: { children:
 
 // A small uppercase label over a group of things.
 export function SectionLabel({ children }: { children: ReactNode }) {
-  return <p className="text-sm font-semibold uppercase tracking-[0.08em] text-faint">{children}</p>;
+  return <p className="text-sm font-semibold uppercase tracking-label text-faint">{children}</p>;
 }
