@@ -2,7 +2,8 @@
 
 // Fighters: everyone on the list, found by name or club and filtered by
 // division, with adding one by hand and the spreadsheet import each behind
-// a button of their own.
+// a button of their own. Each person can be corrected (name, club, HEMA
+// Ratings id and the divisions they enter) from their row.
 import { useMemo, useState } from "react";
 import { deskBadges } from "@/lib/desk-today";
 import { foldText } from "@/lib/check-in-filter";
@@ -28,6 +29,8 @@ const extras = (fighter: DeskData["fighters"][number]) =>
 export function FightersPage({ initial }: { initial: DeskData }) {
   const { data, setData, message, setMessage, busy, act } = useDesk(initial);
   const [open, setOpen] = useState<"add" | "import" | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const empty = data.fighters.length === 0;
   const [search, setSearch] = useState("");
   const [division, setDivision] = useState("all");
   const divisionName = data.divisions.find((item) => item.id === division)?.name ?? null;
@@ -47,14 +50,17 @@ export function FightersPage({ initial }: { initial: DeskData }) {
         title="Fighters"
         description="Everyone taking part. A person is listed once, however many divisions they enter."
         actions={
-          <>
-            <Button variant={open === "add" ? "primary" : "secondary"} aria-expanded={open === "add"} onClick={() => setOpen(open === "add" ? null : "add")}>
-              Add one
-            </Button>
-            <Button variant={open === "import" ? "primary" : "secondary"} aria-expanded={open === "import"} onClick={() => setOpen(open === "import" ? null : "import")}>
-              Import from a spreadsheet
-            </Button>
-          </>
+          // While the list is empty, the empty state below offers these.
+          empty && open === null ? undefined : (
+            <>
+              <Button aria-expanded={open === "add"} onClick={() => setOpen(open === "add" ? null : "add")}>
+                Add a person
+              </Button>
+              <Button aria-expanded={open === "import"} onClick={() => setOpen(open === "import" ? null : "import")}>
+                Import from a spreadsheet
+              </Button>
+            </>
+          )
         }
       />
       <DeskNotice message={message} onClose={() => setMessage(null)} busy={busy} />
@@ -71,45 +77,53 @@ export function FightersPage({ initial }: { initial: DeskData }) {
         />
       )}
 
-      <Card title={`On the list: ${people(data.fighters.length)}`} description="Find a person by name or club, or show one division." data-fighters>
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
-          <div>
-            <label className="label" htmlFor="fighterSearch">
-              Find a person
-            </label>
-            <input
-              id="fighterSearch"
-              className="field"
-              type="search"
-              value={search}
-              placeholder="Part of a name or a club"
-              autoComplete="off"
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-          <div>
-            <label className="label" htmlFor="fighterDivisionFilter">
-              Division
-            </label>
-            <select id="fighterDivisionFilter" className="field" value={division} onChange={(event) => setDivision(event.target.value)}>
-              <option value="all">Every division</option>
-              {data.divisions.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <p className="mt-3 text-base text-soft" aria-live="polite">
-          Showing {people(shown.length)}
-        </p>
-        {data.fighters.length === 0 ? (
+      <Card
+        title={empty ? "On the list" : `On the list: ${people(data.fighters.length)}`}
+        description={empty ? undefined : "Find a person by name or club, or show one division. Edit corrects a name, a club or the divisions entered."}
+        data-fighters
+      >
+        {!empty && (
+          <>
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
+              <div>
+                <label className="label" htmlFor="fighterSearch">
+                  Find a person
+                </label>
+                <input
+                  id="fighterSearch"
+                  className="field"
+                  type="search"
+                  value={search}
+                  placeholder="Part of a name or a club"
+                  autoComplete="off"
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="fighterDivisionFilter">
+                  Division
+                </label>
+                <select id="fighterDivisionFilter" className="field" value={division} onChange={(event) => setDivision(event.target.value)}>
+                  <option value="all">Every division</option>
+                  {data.divisions.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <p className="mt-3 text-base text-soft" aria-live="polite">
+              Showing {people(shown.length)}
+            </p>
+          </>
+        )}
+        {empty ? (
           <EmptyState
             title="Nobody on the list yet"
             action={
               <>
-                <Button onClick={() => setOpen("add")}>Add one</Button>
+                <Button onClick={() => setOpen("add")}>Add a person</Button>
                 <Button variant="primary" onClick={() => setOpen("import")}>
                   Import from a spreadsheet
                 </Button>
@@ -121,29 +135,42 @@ export function FightersPage({ initial }: { initial: DeskData }) {
         ) : (
           <ul className="mt-2 flex flex-col divide-y divide-line">
             {shown.map((fighter) => (
-              <li key={fighter.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3" data-fighter={fighter.id}>
-                <p className="min-w-0 flex-1 basis-48 font-semibold">
-                  {fighter.name}
-                  {fighter.isDemo && (
-                    <Badge tone="accent" className="ml-2 align-middle">
-                      Made up
-                    </Badge>
-                  )}
-                  <span className="block text-sm font-normal text-soft">{fighter.club || "No club given"}</span>
-                </p>
-                <p className="min-w-0 flex-1 basis-48 text-sm">
-                  {fighter.divisions.length > 0 ? fighter.divisions.join(", ") : <span className="text-soft">Not entered in a division</span>}
-                  {fighter.tier ? ` (tier ${fighter.tier})` : ""}
-                  {fighter.withdrawn.length > 0 && <span className="block text-soft">Withdrawn from: {fighter.withdrawn.join(", ")}</span>}
-                  {extras(fighter) && <span className="block text-soft">{extras(fighter)}</span>}
-                </p>
-                {fighter.inMatches ? (
-                  <span className="text-sm text-soft">In a match</span>
-                ) : (
-                  <Button small variant="quiet" disabled={busy} onClick={() => act({ action: "removeFighter", fighterId: fighter.id }, { confirm: `Remove ${fighter.name} from the list?` })}>
-                    Remove
-                  </Button>
-                )}
+              <li key={fighter.id} className="py-3" data-fighter={fighter.id}>
+                <div className="grid items-start gap-x-4 gap-y-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_15rem]">
+                  <p className="min-w-0 font-semibold">
+                    <span className="break-words">{fighter.name}</span>
+                    {fighter.isDemo && (
+                      <Badge tone="neutral" className="ml-2 align-middle">
+                        Made up
+                      </Badge>
+                    )}
+                    <span className="block break-words text-sm font-normal text-soft">{fighter.club || "No club given"}</span>
+                  </p>
+                  <p className="min-w-0 text-sm">
+                    {fighter.divisions.length > 0 ? fighter.divisions.join(", ") : <span className="text-soft">Not entered in a division</span>}
+                    {fighter.tier ? ` (tier ${fighter.tier})` : ""}
+                    {fighter.withdrawn.length > 0 && <span className="block text-soft">Withdrawn from: {fighter.withdrawn.join(", ")}</span>}
+                    {extras(fighter) && <span className="block text-soft">{extras(fighter)}</span>}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                    <Button small aria-expanded={editing === fighter.id} onClick={() => setEditing(editing === fighter.id ? null : fighter.id)}>
+                      Edit
+                    </Button>
+                    {fighter.inMatches ? (
+                      <>
+                        <span className="text-sm text-soft">Has matches</span>
+                        <Button small variant="danger" disabled title="A person listed in a match cannot be removed. Withdraw them on the division's page instead.">
+                          Remove
+                        </Button>
+                      </>
+                    ) : (
+                      <Button small variant="danger" disabled={busy} onClick={() => act({ action: "removeFighter", fighterId: fighter.id }, { confirm: `Remove ${fighter.name} from the list?` })}>
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {editing === fighter.id && <EditFighter key={fighter.id} fighter={fighter} data={data} act={act} busy={busy} onDone={() => setEditing(null)} />}
               </li>
             ))}
           </ul>
@@ -163,6 +190,10 @@ export function FightersPage({ initial }: { initial: DeskData }) {
         <p>
           A person is matched on name and club, so importing the same people again updates them and never adds them twice. Check-in travels in
           the file. The gear check does not: it is done by looking at the kit.
+        </p>
+        <p>
+          Edit corrects a person&apos;s name, club, HEMA Ratings id and the divisions they enter. A division they are already drawn into can only be
+          left by withdrawing, on the division&apos;s page.
         </p>
         <p>A person who has fought, or is listed in a match, cannot be removed. Withdraw them from a division on the division&apos;s page instead.</p>
       </HowThisWorks>
@@ -218,5 +249,84 @@ function AddFighter({ data, act, busy }: DeskSection) {
         </div>
       </form>
     </Card>
+  );
+}
+
+// Corrects one person, under their row: name, club, HEMA Ratings id and the
+// divisions they enter. A division they are drawn into stays ticked and
+// cannot be unticked here.
+function EditFighter({ fighter, data, act, busy, onDone }: DeskSection & { fighter: DeskData["fighters"][number]; onDone: () => void }) {
+  const [name, setName] = useState(fighter.name);
+  const [club, setClub] = useState(fighter.club);
+  const [ratings, setRatings] = useState(fighter.hemaRatingsId ?? "");
+  const entered = fighter.entries.filter((entry) => entry.status === "entered");
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set(entered.map((entry) => entry.divisionId)));
+  const lockedIds = new Set(entered.filter((entry) => entry.locked).map((entry) => entry.divisionId));
+  const withdrawnIds = new Set(fighter.entries.filter((entry) => entry.status === "withdrawn").map((entry) => entry.divisionId));
+  const choices = data.divisions.filter((division) => !withdrawnIds.has(division.id));
+  const id = (part: string) => `edit-${fighter.id}-${part}`;
+  const toggle = (divisionId: string, on: boolean) =>
+    setChosen((was) => {
+      const next = new Set(was);
+      if (on) next.add(divisionId);
+      else next.delete(divisionId);
+      return next;
+    });
+  return (
+    <form
+      className="mt-3 flex flex-col gap-4 rounded-xl border border-line bg-ink/40 p-4"
+      aria-label={`Edit ${fighter.name}`}
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (await act({ action: "updateFighter", fighterId: fighter.id, name, club, hemaRatingsId: ratings, divisionIds: [...chosen] })) onDone();
+      }}
+    >
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div>
+          <label className="label" htmlFor={id("name")}>
+            Name
+          </label>
+          <input id={id("name")} className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
+        </div>
+        <div>
+          <label className="label" htmlFor={id("club")}>
+            Club
+          </label>
+          <input id={id("club")} className="field" value={club} onChange={(event) => setClub(event.target.value)} maxLength={120} />
+        </div>
+        <div>
+          <label className="label" htmlFor={id("ratings")}>
+            HEMA Ratings id
+          </label>
+          <input id={id("ratings")} className="field" value={ratings} onChange={(event) => setRatings(event.target.value)} maxLength={40} inputMode="numeric" autoComplete="off" />
+        </div>
+      </div>
+      {choices.length > 0 && (
+        <fieldset>
+          <legend className="label">Divisions entered</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {choices.map((division) => {
+              const locked = lockedIds.has(division.id);
+              return (
+                <label key={division.id} className={`flex min-h-12 items-center gap-3 rounded-xl border border-line px-3 py-2 ${locked ? "" : "cursor-pointer"}`}>
+                  <input type="checkbox" className="h-5 w-5 shrink-0" checked={chosen.has(division.id)} disabled={locked} onChange={(event) => toggle(division.id, event.target.checked)} />
+                  <span className="min-w-0">
+                    <span className="block break-words">{division.name}</span>
+                    {locked && <span className="block text-sm text-soft">Drawn in already. To take them out, withdraw them on the division&apos;s page.</span>}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+      {fighter.withdrawn.length > 0 && <p className="text-sm text-soft">Withdrawn from: {fighter.withdrawn.join(", ")}. That is changed on the division&apos;s page.</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
+          Save the changes
+        </Button>
+        <Button onClick={onDone}>Cancel</Button>
+      </div>
+    </form>
   );
 }

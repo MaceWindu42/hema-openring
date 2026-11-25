@@ -68,6 +68,51 @@ export async function addPerson(db: Db, input: { name: string; club: string; eve
   }
 }
 
+// Corrects a person from the desk: their name, club and HEMA Ratings id,
+// and the divisions they are entered in. "divisionIds" is every division
+// they should be entered in afterwards. An entry already drawn into pools
+// or a bracket, or listed in a match, cannot be taken away here: that is a
+// withdrawal, on the division's page. A withdrawn entry is left as it is.
+export async function updatePerson(
+  db: Db,
+  input: { personId: string; name: string; club: string; hemaRatingsId?: string | null; divisionIds: string[] },
+): Promise<string> {
+  const name = input.name.trim();
+  const club = input.club.trim();
+  if (!name) throw new HttpError(400, "Give the person a name.");
+  return db.$transaction(async (tx) => {
+    const person = await tx.person.findUnique({ where: { id: input.personId }, include: { entries: { include: { event: true } } } });
+    if (!person || person.tournamentId !== TOURNAMENT_ID) throw new HttpError(404, "That person is no longer on the list.");
+    const key = personKey(name, club);
+    const others = await tx.person.findMany({ where: { tournamentId: TOURNAMENT_ID, id: { not: person.id } }, select: { name: true, club: true } });
+    if (others.some((other) => personKey(other.name, other.club) === key)) {
+      throw new HttpError(409, `Someone called ${name}${club ? ` from ${club}` : ""} is already on the list.`);
+    }
+    const wanted = new Set(input.divisionIds);
+    const events = await tx.event.findMany({ where: { tournamentId: TOURNAMENT_ID, id: { in: [...wanted] } }, select: { id: true } });
+    if (events.length !== wanted.size) throw new HttpError(400, "One of those divisions no longer exists. Reload the page and try again.");
+
+    // Entries to take away: entered, not wanted any more.
+    for (const entry of person.entries) {
+      if (entry.status !== "entered" || wanted.has(entry.eventId)) continue;
+      const placed = entry.poolId !== null || entry.bracketSlot !== null;
+      const matched = await tx.match.count({ where: { eventId: entry.eventId, OR: [{ redFighterId: person.id }, { blueFighterId: person.id }] } });
+      if (placed || matched > 0) {
+        throw new HttpError(409, `${person.name} is already drawn into ${entry.event.name}, so they cannot be taken out here. Withdraw them on the division's page instead.`);
+      }
+      await tx.entry.delete({ where: { id: entry.id } });
+    }
+    // Entries to add.
+    for (const eventId of wanted) {
+      if (person.entries.some((entry) => entry.eventId === eventId)) continue;
+      await tx.entry.create({ data: { eventId, personId: person.id, gearStatus: "notYet" } });
+    }
+    const ratings = input.hemaRatingsId === undefined ? undefined : (input.hemaRatingsId ?? "").trim() || null;
+    await tx.person.update({ where: { id: person.id }, data: { name, club, ...(ratings === undefined ? {} : { hemaRatingsId: ratings }) } });
+    return `${name} is saved. Every screen shows the change within a few seconds.`;
+  });
+}
+
 export async function removePerson(db: Db, personId: string): Promise<void> {
   const used = await db.match.count({ where: { OR: [{ redFighterId: personId }, { blueFighterId: personId }] } });
   if (used > 0) throw new HttpError(409, "This person is in a match, so they cannot be removed.");

@@ -31,7 +31,7 @@ import {
 import { HttpError, assertSameOrigin, ok, route } from "@/lib/server/http";
 import { LOGO_MAX_BYTES } from "@/lib/server/logo-file";
 import { applyLook, deleteLook, importLook, removeLogo, renameLook, saveLook, setCorners, setLogo, type LookTarget } from "@/lib/server/looks";
-import { addPerson, applyImport, describeImport, previewImport, removePerson } from "@/lib/server/people";
+import { addPerson, applyImport, describeImport, previewImport, removePerson, updatePerson } from "@/lib/server/people";
 import { forgetPublicBody } from "@/lib/server/public-state";
 import type { ImportPlan } from "@/lib/contestants";
 import { overviewViewSchema } from "@/lib/overview-view";
@@ -133,6 +133,14 @@ const action = z.discriminatedUnion("action", [
     eventId: id.nullable().optional(),
   }),
   z.object({ action: z.literal("removeFighter"), fighterId: id }),
+  z.object({
+    action: z.literal("updateFighter"),
+    fighterId: id,
+    name: name("the person's name", 120),
+    club: z.string().trim().max(120, "The club name is too long.").default(""),
+    hemaRatingsId: z.string().trim().max(40, "The HEMA Ratings id is too long.").nullable().optional(),
+    divisionIds: z.array(id).max(50),
+  }),
   z.object({
     // "check" works out what the import would do and saves nothing.
     // "save" does it.
@@ -265,6 +273,9 @@ export const POST = route(async (request) => {
       break;
     case "removeFighter":
       await removePerson(db, input.fighterId);
+      break;
+    case "updateFighter":
+      message = await updatePerson(db, { personId: input.fighterId, name: input.name, club: input.club, hemaRatingsId: input.hemaRatingsId, divisionIds: input.divisionIds });
       break;
     case "checkImport":
       plan = await previewImport(db, input.text, input.createEvents);

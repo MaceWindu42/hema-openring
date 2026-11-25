@@ -788,6 +788,10 @@ export interface DeskData {
     checkedInDays: string[];
     isDemo: boolean;
     inMatches: boolean;
+    // Each division entry, for editing the person: "locked" when they are
+    // drawn into its pools or bracket, or listed in one of its matches, so
+    // the entry can only be withdrawn on the division's page.
+    entries: { divisionId: string; status: "entered" | "withdrawn"; locked: boolean }[];
   }[];
   // People who are in a live match on more than one ring, in plain words.
   liveClashes: string[];
@@ -945,6 +949,9 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
   const liveClashes = [...liveRings.values()]
     .filter((seen) => seen.rings.size > 1)
     .map((seen) => `${seen.name} is in a match that has started and not finished on rings ${[...seen.rings].sort((a, b) => a - b).join(" and ")}. One of those matches has the wrong fighter, or a result is waiting to be confirmed.`);
+
+  // Who is listed in a match of each division, for the fighters' entries.
+  const matchedIn = new Set(matches.flatMap((match) => [`${match.redFighterId}|${match.eventId}`, `${match.blueFighterId}|${match.eventId}`]));
 
   const rings: DeskData["rings"] = [];
   for (let number = 1; number <= tournament.ringCount; number++) {
@@ -1139,6 +1146,11 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       checkedInDays: days.filter((day) => hereOn(row.id, row.checkedIn, day.id)).map((day) => day.id),
       isDemo: row.isDemo,
       inMatches: row._count.redMatches + row._count.blueMatches > 0,
+      entries: row.entries.map((entry) => ({
+        divisionId: entry.eventId,
+        status: entry.status === "entered" ? ("entered" as const) : ("withdrawn" as const),
+        locked: entry.poolId !== null || entry.bracketSlot !== null || matchedIn.has(`${row.id}|${entry.eventId}`),
+      })),
     })),
     liveClashes,
     gearHolds,
