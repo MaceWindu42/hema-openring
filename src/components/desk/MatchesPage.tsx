@@ -7,6 +7,7 @@ import { useState } from "react";
 import { deskBadges } from "@/lib/desk-today";
 import { clockTime } from "@/lib/queue";
 import type { DeskData } from "@/lib/server/desk";
+import { MATCH_STATE_TONE, MATCH_STATE_WORDS } from "@/lib/match-state-tone";
 import { MenuItem, MoreMenu, Tabs } from "../ui/menus";
 import { Badge, Button, Card, EmptyState, HowThisWorks, PageHeader, type Tone } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
@@ -98,7 +99,12 @@ export function MatchesPage({ initial, ring: wanted, day }: { initial: DeskData;
                 <li key={item.number}>
                   <button type="button" className="flex min-h-12 w-full flex-wrap items-center gap-x-4 gap-y-1 py-3 text-left hover:bg-raised/40" onClick={() => choose(String(item.number))}>
                     <span className="w-20 text-lg font-bold">Ring {item.number}</span>
-                    <span className="min-w-0 flex-1 basis-56 truncate">
+                    <span className="min-w-0 flex-1 basis-56 break-words">
+                      {item.status.onNow && item.status.state && (
+                        <Badge className="mr-2" tone={MATCH_STATE_TONE[item.status.state]} icon={item.status.state === "medicalHold" ? "medical" : undefined}>
+                          {MATCH_STATE_WORDS[item.status.state]}
+                        </Badge>
+                      )}
                       {item.status.onNow ? (
                         <>
                           <span className="font-semibold text-soft">On now: </span>
@@ -190,6 +196,10 @@ function MatchRow({ match, place, ringNumber, data, act, busy, running = true }:
   const status = !running && match.status !== "finished" && match.status !== "on now" ? { tone: "neutral" as const, text: "Its day" } : STATUS[match.status];
   const what = `${match.red} against ${match.blue}`;
   const hasMenu = match.canMove || match.canRemove || match.canReopen;
+  // The corners are named only where a division has its own names for them.
+  const event = data.looks.event;
+  const ownCorners = match.corners.red !== event.red.name || match.corners.blue !== event.blue.name;
+  const state = match.status === "on now" ? match.state : null;
   return (
     <li className="flex flex-col gap-1 rounded-xl border border-line p-3" data-match={match.id}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -198,13 +208,18 @@ function MatchRow({ match, place, ringNumber, data, act, busy, running = true }:
           <span className="font-semibold">{match.red}</span> <span className="text-soft">against</span> <span className="font-semibold">{match.blue}</span>
           <span className="block text-sm text-soft">
             {match.division}
-            {match.stage ? `, ${match.stage}` : ""}. {match.corners.red} and {match.corners.blue}.
+            {match.stage ? `, ${match.stage}` : ""}.{ownCorners ? ` ${match.corners.red} and ${match.corners.blue}.` : ""}
           </span>
         </p>
         {match.score && (
           <span className="digits font-semibold">
             {match.score.red} to {match.score.blue}
           </span>
+        )}
+        {state && (
+          <Badge tone={MATCH_STATE_TONE[state]} icon={state === "medicalHold" ? "medical" : undefined}>
+            {MATCH_STATE_WORDS[state]}
+          </Badge>
         )}
         <Badge tone={status.tone}>{status.text}</Badge>
         {hasMenu && (
