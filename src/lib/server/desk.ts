@@ -11,6 +11,7 @@ import { DEFAULT_RULESET } from "@/lib/scoring/bundled";
 import { parseRuleSet, type RecordingLevel, type RuleSet } from "@/lib/scoring/ruleset-schema";
 import { describeFinish } from "@/lib/scoring/describe";
 import { computeMatchState, type FinishReason, type Side, type Winner } from "@/lib/scoring/score";
+import { resultWords } from "@/lib/live-view";
 import { DEFAULT_FORMAT, formatLabel, isFormat } from "@/lib/tournament/formats";
 import { bracketSections } from "@/lib/overview";
 import { describeOverviewView, readOverviewView, writeOverviewView, type OverviewView } from "@/lib/overview-view";
@@ -1192,6 +1193,26 @@ export async function noteDownload(db: Db, what: { results: string } | { backup:
   }
 }
 
+// A confirmed result in the words the public screens use (resultWords in
+// src/lib/live-view.ts): "Kaveh Darzi beat Linnea Storm 9 to 1", "Thea
+// Cinderthorn beat Nell Embermere by forfeit", "Ines Carvalho beat Rowan
+// Pike 5 to 4 (sudden death)".
+export function activityResult(match: {
+  red: { name: string };
+  blue: { name: string };
+  redScore: number | null;
+  blueScore: number | null;
+  winner: string | null;
+  endReason: string | null;
+}): string {
+  const winner = match.winner as Winner | null;
+  if (winner !== "red" && winner !== "blue" && winner !== "draw" && winner !== "doubleLoss") return `${match.red.name} against ${match.blue.name}, result confirmed`;
+  const reason = (match.endReason ?? "endedEarly") as FinishReason;
+  const { line, tag } = resultWords({ red: { id: "", club: "", name: match.red.name }, blue: { id: "", club: "", name: match.blue.name }, score: { red: match.redScore ?? 0, blue: match.blueScore ?? 0 }, winner, reason });
+  if (reason === "forfeit") return `${line} by forfeit`;
+  return tag ? `${line} (${tag.charAt(0).toLowerCase()}${tag.slice(1)})` : line;
+}
+
 // What happened lately at the event, newest first, for the desk's "Recent
 // activity": results confirmed, people checked in, gear checks and final
 // calls. Only for the organiser: it may name a gear problem.
@@ -1214,12 +1235,7 @@ async function loadActivity(db: Db, limit = 8): Promise<DeskData["activity"]> {
   ]);
   const items: DeskData["activity"] = [];
   for (const match of results) {
-    const winner = match.winner === "red" ? match.red.name : match.winner === "blue" ? match.blue.name : null;
-    items.push({
-      at: match.finishedAt?.getTime() ?? 0,
-      kind: "result",
-      text: `Ring ${match.ring.number}: ${winner ? `${winner} won` : "result confirmed"}, ${match.red.name} ${match.redScore ?? 0} to ${match.blueScore ?? 0} ${match.blue.name}`,
-    });
+    items.push({ at: match.finishedAt?.getTime() ?? 0, kind: "result", text: `Ring ${match.ring.number}: ${activityResult(match)}` });
   }
   for (const person of arrivals) items.push({ at: person.checkedInAt?.getTime() ?? 0, kind: "checkIn", text: `${person.name} checked in` });
   for (const check of checks) {
