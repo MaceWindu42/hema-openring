@@ -30,14 +30,14 @@ expect_address() {
   got=$(python3 "$HELPER" --normalise "$1" 2>/dev/null)
   [ "$got" = "$2" ] && pass "\"$1\" is $2" || fail "\"$1\" should be $2, got \"$got\""
 }
-expect_address "192.168.10.111" "http://192.168.10.111:3400"
-expect_address " 192.168.10.111:3400 " "http://192.168.10.111:3400"
-expect_address "http://192.168.10.111" "http://192.168.10.111:3400"
-expect_address "http://192.168.10.111:3400/" "http://192.168.10.111:3400"
-expect_address "http://192.168.10.111:3400/start" "http://192.168.10.111:3400"
+expect_address "192.168.1.10" "http://192.168.1.10:3400"
+expect_address " 192.168.1.10:3400 " "http://192.168.1.10:3400"
+expect_address "http://192.168.1.10" "http://192.168.1.10:3400"
+expect_address "http://192.168.1.10:3400/" "http://192.168.1.10:3400"
+expect_address "http://192.168.1.10:3400/start" "http://192.168.1.10:3400"
 expect_address "HTTP://OpenRing.local:3400" "http://openring.local:3400"
 expect_address "openring.local" "http://openring.local:3400"
-expect_address "192.168.10.111:8080" "http://192.168.10.111:8080"
+expect_address "192.168.1.10:8080" "http://192.168.1.10:8080"
 expect_address "https://scores.example.org" "https://scores.example.org"
 expect_address "[fd00::5]:3400" "http://[fd00::5]:3400"
 expect_address "" ""
@@ -55,7 +55,7 @@ echo "== This station's addresses and the different network hint"
 cat > "$T/ip" <<'EOF'
 #!/bin/sh
 cat <<'END'
-2: eth0    inet 192.168.10.37/24 brd 192.168.10.255 scope global dynamic eth0\       valid_lft 86000sec preferred_lft 86000sec
+2: eth0    inet 192.168.1.37/24 brd 192.168.1.255 scope global dynamic eth0\       valid_lft 86000sec preferred_lft 86000sec
 3: wlan0    inet 192.168.20.14/24 brd 192.168.20.255 scope global dynamic noprefixroute wlan0\       valid_lft 86000sec preferred_lft 86000sec
 END
 EOF
@@ -69,20 +69,20 @@ kiosk() {
     sh -c '. "$0"; '"$1" "$FILES/openring-kiosk"
 }
 got=$(kiosk 'station_addresses' | tr '\t' '|')
-want=$(printf '192.168.10.37|cable\n192.168.20.14|Wi-Fi Home : "upstairs"')
+want=$(printf '192.168.1.37|cable\n192.168.20.14|Wi-Fi Home : "upstairs"')
 [ "$got" = "$want" ] && pass "the station lists its cable and Wi-Fi addresses with the network's name" || fail "station addresses: $got"
 expect_other() {
   local got
   got=$(kiosk "other_network '$1' '$2'")
   [ "$got" = "$3" ] && pass "server $1, station $2: different network is $3" || fail "server $1, station $2: wanted $3, got $got"
 }
-expect_other "http://192.168.10.111:3400" "192.168.20.14 192.168.10.37" no
-expect_other "http://192.168.30.5:3400" "192.168.20.14 192.168.10.37" yes
+expect_other "http://192.168.1.10:3400" "192.168.20.14 192.168.1.37" no
+expect_other "http://192.168.30.5:3400" "192.168.20.14 192.168.1.37" yes
 expect_other "http://192.168.30.5" "192.168.30.200" no
 expect_other "http://openring.local:3400" "192.168.20.14" no
 expect_other "http://192.168.30.5:3400" "" no
 kiosk 'TOKEN=abc; write_station'
-if grep -qF '"addresses": "192.168.10.37 (cable) / 192.168.20.14 (Wi-Fi Home : \"upstairs\")"' "$T/run/station.js" \
+if grep -qF '"addresses": "192.168.1.37 (cable) / 192.168.20.14 (Wi-Fi Home : \"upstairs\")"' "$T/run/station.js" \
   && grep -qF '"otherNetwork": true' "$T/run/station.js" && grep -qF '"server": "http://192.168.30.5:3400"' "$T/run/station.js"; then
   pass "station.js tells the waiting page this station's addresses, and that the server is on another network"
 else
@@ -133,10 +133,10 @@ for _ in $(seq 1 30); do
 done
 post() { curl -s -o "$T/answer" -w '%{http_code}' -H 'Content-Type: text/plain' -H 'Origin: null' "$@"; }
 code=$(post --data-binary "wrong
-192.168.10.111" "http://127.0.0.1:$port/server")
+192.168.1.10" "http://127.0.0.1:$port/server")
 [ "$code" = 403 ] && [ ! -e "$T/home/server-address" ] && pass "a wrong token is refused" || fail "a wrong token answered $code"
 code=$(post --data-binary "$token
-192.168.10.111" -H "Host: evil.example:$port" "http://127.0.0.1:$port/server")
+192.168.1.10" -H "Host: evil.example:$port" "http://127.0.0.1:$port/server")
 [ "$code" = 403 ] && pass "a request under another name is refused" || fail "another Host answered $code"
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/server")
 [ "$code" = 405 ] && pass "only saving is possible" || fail "GET answered $code"
@@ -144,9 +144,9 @@ code=$(post --data-binary "$token
 192.168.10" "http://127.0.0.1:$port/server")
 [ "$code" = 400 ] && grep -q "four parts" "$T/answer" && pass "a half address is refused with a reason" || fail "a half address answered $code: $(cat "$T/answer")"
 code=$(post -D "$T/headers" --data-binary "$token
-192.168.10.111" "http://127.0.0.1:$port/server")
-if [ "$code" = 200 ] && [ "$(cat "$T/home/server-address")" = "http://192.168.10.111:3400" ] && grep -q '"server": "http://192.168.10.111:3400"' "$T/answer"; then
-  pass "a good address is saved as http://192.168.10.111:3400"
+192.168.1.10" "http://127.0.0.1:$port/server")
+if [ "$code" = 200 ] && [ "$(cat "$T/home/server-address")" = "http://192.168.1.10:3400" ] && grep -q '"server": "http://192.168.1.10:3400"' "$T/answer"; then
+  pass "a good address is saved as http://192.168.1.10:3400"
 else
   fail "saving answered $code: $(cat "$T/answer")"
 fi
@@ -159,16 +159,16 @@ kill "$helper" 2>/dev/null
 
 echo "== openring.txt and the typed address at start-up"
 cp "$FILES/openring.txt" "$T/openring.txt"
-printf 'http://192.168.10.111:3400\n' > "$T/home/server-address"
+printf 'http://192.168.1.10:3400\n' > "$T/home/server-address"
 boot() {
   OPENRING_TXT=$T/openring.txt OPENRING_KIOSK_CONF=$T/boot.conf OPENRING_KIOSK_STATE=$T/home OPENRING_KIOSK_HELPER=$HELPER \
     sh "$FILES/openring-kiosk-boot" "$@" >"$T/boot.log" 2>&1
 }
 boot --save-server
-grep -qx 'server=http://192.168.10.111:3400' "$T/openring.txt" && pass "the typed address is written into openring.txt's server line" || fail "openring.txt: $(grep '^server' "$T/openring.txt")"
+grep -qx 'server=http://192.168.1.10:3400' "$T/openring.txt" && pass "the typed address is written into openring.txt's server line" || fail "openring.txt: $(grep '^server' "$T/openring.txt")"
 [ "$(grep -c '^server=' "$T/openring.txt")" = 1 ] && grep -q "^# The OpenRing server" "$T/openring.txt" && pass "and the rest of the file is kept" || fail "openring.txt was spoiled"
 boot
-[ -e "$T/home/server-address" ] && grep -qx 'server=http://192.168.10.111:3400' "$T/boot.conf" && pass "at the next start the typed address is kept" || fail "the typed address was lost at start-up"
+[ -e "$T/home/server-address" ] && grep -qx 'server=http://192.168.1.10:3400' "$T/boot.conf" && pass "at the next start the typed address is kept" || fail "the typed address was lost at start-up"
 sed -i 's|^server=.*|server=192.168.40.2|' "$T/openring.txt"
 boot
 if [ ! -e "$T/home/server-address" ] && grep -qx 'server=http://192.168.40.2:3400' "$T/boot.conf"; then

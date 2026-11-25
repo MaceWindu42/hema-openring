@@ -50,7 +50,7 @@ FINGERPRINT = re.compile(r"^([0-9A-F]{2}:){31}[0-9A-F]{2}$")
 def normalise(text):
     """The address as http://HOST:PORT, filling in http:// and :3400.
 
-    Accepts 192.168.10.111, 192.168.10.111:3400, openring.local, or a full
+    Accepts 192.168.1.10, 192.168.1.10:3400, openring.local, or a full
     http:// or https:// address (anything after the host and port, such as
     /start, is dropped). An empty text gives an empty answer. Raises
     ValueError with a sentence for the screen when it is not an address.
