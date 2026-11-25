@@ -36,6 +36,8 @@ async function fightRingOne(): Promise<void> {
 
 beforeEach(async () => {
   db = await freshDemo();
+  // Gear at the ring is tested on its own.
+  await db.event.updateMany({ data: { gearAtRing: "none" } });
   forgetPublicBody();
 });
 

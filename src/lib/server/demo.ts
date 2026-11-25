@@ -71,6 +71,7 @@ const DEMO_DIVISIONS = [
     advanceCount: 4,
     corners: null,
     logo: SHIELD_LOGO,
+    gearAtRing: "none",
   },
   {
     id: WOMENS,
@@ -81,6 +82,9 @@ const DEMO_DIVISIONS = [
     advanceCount: 8,
     corners: { redName: "Black", redColour: "#111111", blueName: "White", blueColour: "#f2f2f2" },
     logo: FLOWER_LOGO,
+    // The ring checks each fighter's gear sticker before every match, so
+    // that can be tried on ring 2.
+    gearAtRing: "sticker",
   },
 ];
 
@@ -150,6 +154,7 @@ export async function loadDemo(db: Db): Promise<void> {
           bronzeMatch: division.bronzeMatch,
           advanceMode: division.advanceMode,
           advanceCount: division.advanceCount,
+          gearAtRing: division.gearAtRing,
           ...(division.corners ?? {}),
           logoId,
           isDemo: true,

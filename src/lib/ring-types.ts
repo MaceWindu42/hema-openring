@@ -1,5 +1,6 @@
 // Shapes of the data that travels between the server and the ring screens.
 // No server-only imports: used by pages in the browser as well.
+import type { SnapshotGear } from "./gear-at-ring";
 import type { Look } from "./look";
 import type { OverviewView } from "./overview-view";
 import type { Busy, Rest } from "./queue";
@@ -48,6 +49,9 @@ export interface SnapshotMatch {
   // The division's corner names, colours and logo. A picture saved on a
   // device by an older version does not have this: it is then red and blue.
   look?: Look;
+  // Gear checked at the ring before the match starts (see
+  // src/lib/gear-at-ring.ts). Null or missing when the division does not.
+  gear?: SnapshotGear | null;
 }
 
 // The final call under way for a fighter who is not at the ring. The times
@@ -137,6 +141,9 @@ export interface BoardMatch {
   onHold: boolean;
   // The final call under way for one of the fighters, before the match.
   call: CallInfo | null;
+  // True while the ring is checking gear before the match starts.
+  // Missing from an older server's answer.
+  gearCheck?: boolean;
 }
 
 // Everything a scoreboard shows. Worked out on the server so the scoreboard

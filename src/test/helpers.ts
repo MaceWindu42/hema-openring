@@ -17,11 +17,13 @@ export async function freshDb(): Promise<Db> {
 // A set-up event with the whole made-up tournament loaded: twelve fighters
 // in two divisions and eleven matches over three rings.
 //
-// Everyone is checked in with their gear passed, and rest time is off, as
-// before those existed: most tests are about other rules. Tests of check-in
-// and rest use freshDemo, which leaves the made-up tournament as it loads.
+// Everyone is checked in with their gear passed, rest time is off and no
+// division checks gear at the ring, as before those existed: most tests are
+// about other rules. Tests of check-in, rest and gear at the ring use
+// freshDemo, which leaves the made-up tournament as it loads.
 export async function freshThreeRings(): Promise<Db> {
   const db = await freshDemo();
+  await db.event.updateMany({ data: { gearAtRing: "none" } });
   await db.person.updateMany({ data: { checkedIn: true } });
   await db.entry.updateMany({ data: { gearStatus: "passed", gearNote: "" } });
   await db.tournament.update({ where: { id: "main" }, data: { restSeconds: 0 } });

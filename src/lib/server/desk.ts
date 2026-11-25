@@ -1,6 +1,7 @@
 // What the organiser can do from the desk page: set the event up, manage
 // divisions, matches and rule sets, and see the ring devices. People and
 // the spreadsheet import are in people.ts.
+import { gearAtRingOf, gearWaitText, type GearAtRing } from "@/lib/gear-at-ring";
 import { waitingForText } from "@/lib/queue";
 import { DEVICE_ONLINE_MS } from "@/lib/ring-types";
 import { DEFAULT_RULESET } from "@/lib/scoring/bundled";
@@ -11,6 +12,7 @@ import { DEFAULT_FORMAT, formatLabel, isFormat } from "@/lib/tournament/formats"
 import { bracketSections } from "@/lib/overview";
 import { describeOverviewView, readOverviewView, writeOverviewView, type OverviewView } from "@/lib/overview-view";
 import { loadPublicDivisions } from "./divisions";
+import { loadGearHolds } from "./check-in";
 import { getTournament } from "./auth";
 import { followingMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
@@ -31,7 +33,8 @@ import {
   type QueuedRow,
 } from "./ring-state";
 
-export const MAX_RINGS = 12;
+// Big events run 8, 9 or even 12 rings. 20 leaves room.
+export const MAX_RINGS = 20;
 // How long a scorecard stays up on an overview screen, in seconds. 0 is off.
 export const SCORECARD_SECONDS = { min: 0, max: 30 };
 
@@ -619,6 +622,14 @@ export interface DeskData {
     // and checked in with their gear passed for this division.
     checkIn: { entered: number; checkedIn: number; gearPassed: number };
     matches: number;
+    // Gear checked again at the ring, and how.
+    gearAtRing: GearAtRing;
+    // Matches made for the division (pools and bracket, not added by hand),
+    // and how many of them are finished, for a progress bar.
+    stageMatches: number;
+    stageFinished: number;
+    // True when the division has pools (or a bracket) drawn or made.
+    started: boolean;
     isDemo: boolean;
   }[];
   ruleSets: { id: string; key: string; version: number; name: string; description: string; builtIn: boolean; inUse: boolean }[];
@@ -639,6 +650,12 @@ export interface DeskData {
   // People who are in a live match on more than one ring, in plain words.
   liveClashes: string[];
   rings: {
+  // People a ring sent to the gear table, whose matches in that division
+  // wait until their gear is passed again. Newest first.
+  gearHolds: { personId: string; divisionId: string; name: string; division: string; note: string; at: number | null }[];
+  // What happened lately, newest first: results, check-ins, gear checks
+  // and final calls. "at" is on the server's clock.
+  activity: { at: number; kind: "result" | "checkIn" | "gear" | "gearProblem" | "call"; text: string }[];
     number: number;
     // How the ring stands at a glance.
     //   screens           screens set as this ring's scorekeeper
@@ -711,6 +728,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     db.entry.findMany({ where: { status: "entered" }, select: { eventId: true, gearStatus: true, person: { select: { checkedIn: true } } } }),
   ]);
 
+  const [gearHolds, activity] = await Promise.all([loadGearHolds(db), loadActivity(db)]);
   const publicDivisions = await loadPublicDivisions(db);
   const sectionList = publicDivisions
     .filter((division) => division.bracket)
@@ -789,6 +807,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
         const busy = queue.busy.get(match.id);
         const resting = queue.rest.get(match.id);
         const place = movable.indexOf(match.id);
+        const gearHold = queue.gear.get(match.id);
         const corners = namesOf(divisionLook(tournament, match.event));
         return {
           id: match.id,
@@ -798,8 +817,8 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
           blue: match.blue.name,
           corners,
           status,
-          waitingFor: busy ? waitingForText(busy) : resting ? restWaitText(resting) : null,
-          restingUntil: !busy && resting ? resting.until : null,
+          waitingFor: busy ? waitingForText(busy) : gearHold ? gearWaitText(gearHold) : resting ? restWaitText(resting) : null,
+          restingUntil: !busy && !gearHold && resting ? resting.until : null,
           canPutOnNow: place !== -1 && (place > 0 || resting !== undefined),
           call,
           score,
@@ -871,6 +890,10 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
         gearPassed: entries.filter((entry) => entry.eventId === event.id && entry.person.checkedIn && entry.gearStatus === "passed").length,
       },
       matches: event._count.matches,
+      gearAtRing: gearAtRingOf(event.gearAtRing),
+      stageMatches: matches.filter((match) => match.eventId === event.id && match.stage !== null).length,
+      stageFinished: matches.filter((match) => match.eventId === event.id && match.stage !== null && match.status === "finished").length,
+      started: event._count.pools > 0 || event.advancedAt !== null,
       isDemo: event.isDemo,
     })),
     ruleSets: ruleSets.map((row) => ({
@@ -897,5 +920,65 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     })),
     liveClashes,
     rings,
+    gearHolds,
+    activity,
   };
+}
+
+// What happened lately at the event, newest first, for the desk's "Recent
+// activity": results confirmed, people checked in, gear checks and final
+// calls. Only for the organiser: it may name a gear problem.
+async function loadActivity(db: Db, limit = 8): Promise<DeskData["activity"]> {
+  const [results, arrivals, checks, calls] = await Promise.all([
+    db.match.findMany({
+      where: { status: "finished", finishedAt: { not: null } },
+      orderBy: { finishedAt: "desc" },
+      take: limit,
+      include: { red: { select: { name: true } }, blue: { select: { name: true } }, ring: { select: { number: true } } },
+    }),
+    db.person.findMany({ where: { checkedIn: true, checkedInAt: { not: null } }, orderBy: { checkedInAt: "desc" }, take: limit, select: { name: true, checkedInAt: true } }),
+    db.gearCheck.findMany({ orderBy: { at: "desc" }, take: limit, include: { entry: { include: { person: { select: { name: true } } } } } }),
+    db.exchange.findMany({
+      where: { kind: "call_start" },
+      orderBy: { occurredAt: "desc" },
+      take: limit,
+      include: { match: { include: { red: { select: { name: true } }, blue: { select: { name: true } }, ring: { select: { number: true } } } } },
+    }),
+  ]);
+  const items: DeskData["activity"] = [];
+  for (const match of results) {
+    const winner = match.winner === "red" ? match.red.name : match.winner === "blue" ? match.blue.name : null;
+    items.push({
+      at: match.finishedAt?.getTime() ?? 0,
+      kind: "result",
+      text: `Ring ${match.ring.number}: ${winner ? `${winner} won` : "result confirmed"}, ${match.red.name} ${match.redScore ?? 0} to ${match.blueScore ?? 0} ${match.blue.name}`,
+    });
+  }
+  for (const person of arrivals) items.push({ at: person.checkedInAt?.getTime() ?? 0, kind: "checkIn", text: `${person.name} checked in` });
+  for (const check of checks) {
+    const bad = ["needsFixing", "noSticker", "ringFailed"].includes(check.result);
+    const what =
+      check.result === "sticker"
+        ? "sticker seen"
+        : check.result === "noSticker"
+          ? "no sticker, sent to the gear table"
+          : check.result === "ringFailed"
+            ? "gear failed, sent to the gear table"
+            : check.result === "needsFixing"
+              ? "gear needs fixing"
+              : check.result === "notYet"
+                ? "gear set to not checked yet"
+                : "gear passed";
+    items.push({ at: check.at.getTime(), kind: bad ? "gearProblem" : "gear", text: `${check.entry.person.name}: ${what} (${check.place.toLowerCase()})` });
+  }
+  for (const call of calls) {
+    try {
+      const side = (JSON.parse(call.data) as { side?: string }).side;
+      const name = side === "red" ? call.match.red.name : call.match.blue.name;
+      items.push({ at: call.occurredAt.getTime(), kind: "call", text: `Final call for ${name} on ring ${call.match.ring.number}` });
+    } catch {
+      // A call that cannot be read is left out of the list.
+    }
+  }
+  return items.sort((a, b) => b.at - a.at).slice(0, limit);
 }

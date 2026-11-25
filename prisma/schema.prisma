@@ -147,6 +147,16 @@ model Event {
   // The gear checklist for this division, as a JSON list of short lines.
   // Empty means the standard list (see src/lib/check-in.ts).
   gearChecklist  String    @default("")
+  // Gear checked again at the ring, before a match can start:
+  //   "none"     not at the ring (gear is only checked at the door)
+  //   "sticker"  the scorekeeper confirms each fighter's gear shows the
+  //              gear table's check sticker
+  //   "full"     the scorekeeper runs the gear checklist at the ring
+  // "none" for every division saved by an earlier version.
+  gearAtRing     String    @default("none")
+  // With "full": true runs the checklist before every match, false only
+  // before a person's first match in the division (until it fails).
+  gearEveryMatch Boolean   @default(false)
   // How long a match is planned to take before any has finished, in
   // minutes, including getting the next pair on. The day planner then
   // learns from the division's finished matches.
@@ -252,6 +262,16 @@ model Entry {
   gearStatus   String   @default("passed")
   gearNote     String   @default("")
   gearCheckedAt DateTime?
+  // Who recorded the last gear check and where ("Check-in", "Ring 3").
+  gearCheckedBy    String   @default("")
+  gearCheckedWhere String   @default("")
+  // True after a ring found no sticker or failed the gear: the person's
+  // matches in this division wait until their gear is passed again.
+  gearHeld         Boolean  @default(false)
+  // When the full gear check last passed at a ring. Cleared by any check
+  // that does not pass. A division that checks only before the first match
+  // asks for no more checks while this is set.
+  gearRingPassedAt DateTime?
   // A withdrawal made by the organiser: why ("injury", "left",
   // "disqualified" or "other", with a private note), when, and what was done
   // with their pool matches: "forfeit" (their opponents are given the win)
@@ -270,10 +290,33 @@ model Entry {
   event  Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
   pool   Pool?  @relation(fields: [poolId], references: [id], onDelete: SetNull)
+  gearChecks GearCheck[]
 
   @@unique([eventId, personId])
   @@index([personId])
   @@index([poolId])
+}
+
+// The record of every gear check for one entry, at the door or at a ring,
+// newest last. Never shown on a public screen or sent to a website.
+//   result  "passed", "needsFixing" or "notYet" (at the door), "sticker" or
+//           "noSticker" (the sticker at a ring), "ringPassed" or
+//           "ringFailed" (the full check at a ring)
+//   place   "Check-in" or "Ring 3"
+//   by      the organiser's sign-in name or the ring screen's name
+model GearCheck {
+  id      String   @id @default(cuid())
+  entryId String
+  matchId String?
+  result  String
+  note    String   @default("")
+  place   String   @default("")
+  by      String   @default("")
+  at      DateTime @default(now())
+
+  entry Entry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([entryId])
 }
 
 // One pool of a division. "number" is 1 for Pool A. Who is in it is on the

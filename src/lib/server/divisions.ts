@@ -6,6 +6,7 @@
 // a step is allowed, saves what it changes, and puts together what the
 // division page shows.
 import crypto from "node:crypto";
+import { GEAR_AT_RING, gearAtRingOf, type GearAtRing } from "@/lib/gear-at-ring";
 import { GEAR_LINE_MAX, GEAR_LINES_MAX, gearStatusOf, leftOutReason, readGearChecklist, withdrawReasonLabel, writeGearChecklist, type GearStatus } from "@/lib/check-in";
 import { describeFinish } from "@/lib/scoring/describe";
 import type { Look } from "@/lib/look";
@@ -107,7 +108,7 @@ const entered = (row: DivisionRow) => row.entries.filter((entry) => entry.status
 function leftOutOf(row: DivisionRow): { id: string; name: string; reason: string }[] {
   if (!row.drawNeedsCheckIn) return [];
   return entered(row)
-    .map((entry) => ({ id: entry.personId, name: entry.person.name, reason: leftOutReason(entry.person, entry) }))
+    .map((entry) => ({ id: entry.personId, name: entry.person.name, reason: leftOutReason(entry.person, entry, { gearAtRing: gearAtRingOf(row.gearAtRing) !== "none" }) }))
     .filter((item): item is { id: string; name: string; reason: string } => item.reason !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -204,12 +205,17 @@ export async function setDivisionFormat(
 export async function setDivisionCheckIn(
   db: Db,
   eventId: string,
-  input: { drawNeedsCheckIn?: boolean; gearChecklist?: string[]; matchMinutes?: number },
+  input: { drawNeedsCheckIn?: boolean; gearChecklist?: string[]; matchMinutes?: number; gearAtRing?: string; gearEveryMatch?: boolean },
 ): Promise<void> {
   const row = await db.event.findUnique({ where: { id: eventId } });
   if (!row) throw new HttpError(404, "That division no longer exists.");
-  const data: { drawNeedsCheckIn?: boolean; gearChecklist?: string; matchMinutes?: number } = {};
+  const data: { drawNeedsCheckIn?: boolean; gearChecklist?: string; matchMinutes?: number; gearAtRing?: GearAtRing; gearEveryMatch?: boolean } = {};
   if (input.drawNeedsCheckIn !== undefined) data.drawNeedsCheckIn = input.drawNeedsCheckIn;
+  if (input.gearAtRing !== undefined) {
+    if (!(GEAR_AT_RING as readonly string[]).includes(input.gearAtRing)) throw new HttpError(400, "Choose one of the ways to check gear at the ring.");
+    data.gearAtRing = input.gearAtRing as GearAtRing;
+  }
+  if (input.gearEveryMatch !== undefined) data.gearEveryMatch = input.gearEveryMatch;
   if (input.gearChecklist !== undefined) {
     if (input.gearChecklist.length > GEAR_LINES_MAX) throw new HttpError(400, `A checklist can have up to ${GEAR_LINES_MAX} lines.`);
     if (input.gearChecklist.some((line) => line.trim().length > GEAR_LINE_MAX)) throw new HttpError(400, `Keep each line of the checklist to ${GEAR_LINE_MAX} letters or fewer.`);
@@ -657,7 +663,9 @@ function advanceView(loaded: LoadedDivision): AdvanceView | null {
     if (people.length < 2) {
       waitingFor.push(
         row.drawNeedsCheckIn && entered(row).length >= 2
-          ? "A bracket needs at least two people who are checked in with their gear passed. Check people in on the check-in page first."
+          ? gearAtRingOf(row.gearAtRing) !== "none"
+            ? "A bracket needs at least two people who are checked in. Check people in on the check-in page first."
+            : "A bracket needs at least two people who are checked in with their gear passed. Check people in on the check-in page first."
           : "A bracket needs at least two people. Enter more people in this division first.",
       );
     }
@@ -1170,6 +1178,10 @@ export interface DivisionView {
   // out of the next draw and why.
   checkIn: {
     drawNeedsCheckIn: boolean;
+    // Gear checked again at the ring before each match, and with a full
+    // check, whether before every match or only the first.
+    gearAtRing: GearAtRing;
+    gearEveryMatch: boolean;
     checklist: string[];
     matchMinutes: number;
     leftOut: { id: string; name: string; reason: string }[];
@@ -1344,6 +1356,8 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
       .sort((a, b) => a.name.localeCompare(b.name)),
     checkIn: {
       drawNeedsCheckIn: row.drawNeedsCheckIn,
+      gearAtRing: gearAtRingOf(row.gearAtRing),
+      gearEveryMatch: row.gearEveryMatch,
       checklist: readGearChecklist(row.gearChecklist),
       matchMinutes: row.matchMinutes,
       leftOut: leftOutOf(row),

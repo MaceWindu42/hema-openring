@@ -1,6 +1,8 @@
 // Reads a ring's matches from the data file and works out what its screens
 // should show. Scores are always worked out here from the stored exchanges.
 import type { Exchange, Prisma } from "@/generated/prisma/client";
+import { readGearChecklist } from "@/lib/check-in";
+import { gearAtRingOf, gearReady, gearSideState, gearWaitPublicText, sideNeedsCheck, type GearHold, type SnapshotGear } from "@/lib/gear-at-ring";
 import { busyFighter, pickCurrent, pickOnDeck, restingFighter, waitingForText, type Busy, type Rest } from "@/lib/queue";
 import {
   CLOCK_NOTICE_MS,
@@ -139,9 +141,14 @@ export async function liveClash(db: DbOrTx, matchId: string): Promise<string | n
 // ---------------------------------------------------------------------------
 
 export const queuedInclude = {
+// Each fighter's entries come along (a few small columns), for the gear
+// check at the ring: whether they are held at the gear table, and when a
+// full check last passed at a ring.
+const gearEntries = { entries: { select: { eventId: true, gearHeld: true, gearRingPassedAt: true } } } satisfies Prisma.PersonInclude;
+
   event: true,
-  red: true,
-  blue: true,
+  red: { include: gearEntries },
+  blue: { include: gearEntries },
   ruleSet: true,
   ring: true,
   pool: true,
@@ -163,7 +170,13 @@ export function stageOf(row: {
 // The next matches the ring could start after the one it is on. See
 // pickOnDeck in src/lib/queue.ts.
 export function onDeckRows(queue: RingQueue, count = 2): QueuedRow[] {
-  const entries = queue.rows.map((row) => ({ id: row.id, started: row.startedAt !== null, busy: queue.busy.get(row.id) ?? null, rest: queue.rest.get(row.id) ?? null }));
+  const entries = queue.rows.map((row) => ({
+    id: row.id,
+    started: row.startedAt !== null,
+    busy: queue.busy.get(row.id) ?? null,
+    rest: queue.rest.get(row.id) ?? null,
+    gear: queue.gear.get(row.id) ?? null,
+  }));
   return pickOnDeck(entries, queue.current?.id ?? null, count, queue.now)
     .map((entry) => queue.rows.find((row) => row.id === entry.id))
     .filter((row): row is QueuedRow => row !== undefined);
@@ -172,6 +185,56 @@ export function onDeckRows(queue: RingQueue, count = 2): QueuedRow[] {
 export type QueuedRow = Prisma.MatchGetPayload<{ include: typeof queuedInclude }>;
 
 export const queuedOrder = [{ position: "asc" }, { createdAt: "asc" }] satisfies Prisma.MatchOrderByWithRelationInput[];
+// ---------------------------------------------------------------------------
+// Gear checked at the ring (see src/lib/gear-at-ring.ts)
+// ---------------------------------------------------------------------------
+
+type GearRow = Pick<QueuedRow, "eventId" | "event"> & {
+  red: { name: string; entries: QueuedRow["red"]["entries"] };
+  blue: { name: string; entries: QueuedRow["blue"]["entries"] };
+};
+
+// What the scorekeeper is told about gear for a match, before anything
+// recorded in the match itself. Null when the division does not check gear
+// at the ring.
+export function gearForRow(row: GearRow): SnapshotGear | null {
+  const mode = gearAtRingOf(row.event.gearAtRing);
+  if (mode === "none") return null;
+  const side = (person: GearRow["red"]) => {
+    const entry = person.entries.find((item) => item.eventId === row.eventId) ?? null;
+    return { needed: sideNeedsCheck(mode, row.event.gearEveryMatch, entry), held: entry?.gearHeld ?? false };
+  };
+  return { mode, checklist: mode === "full" ? readGearChecklist(row.event.gearChecklist) : [], red: side(row.red), blue: side(row.blue) };
+}
+
+// The fighter of a match who is held at the gear table, if either is.
+export function gearHoldInMatch(row: GearRow): GearHold | null {
+  const gear = gearForRow(row);
+  if (!gear) return null;
+  for (const side of ["red", "blue"] as const) {
+    if (gear[side].held) return { side, name: row[side].name };
+  }
+  return null;
+}
+
+// Whether gear lets a match start now, from what the server has: the
+// division's setting, the fighters' entries and the gear checks recorded in
+// the match. Null when it may start, or why not in plain words.
+export function gearStopsStart(row: GearRow & { exchanges: Pick<Exchange, "id" | "data" | "occurredAt">[] }, corners: { red: string; blue: string }): string | null {
+  const gear = gearForRow(row);
+  if (!gear) return null;
+  const entries = row.exchanges.map(toLogEntry);
+  const ids = new Set(entries.map((entry) => entry.id));
+  const states = { red: gearSideState(gear, entries, ids, "red"), blue: gearSideState(gear, entries, ids, "blue") };
+  if (gearReady(states)) return null;
+  for (const side of ["red", "blue"] as const) {
+    if (states[side] === "held") return `${row[side].name} was sent to the gear table, so this match cannot start until their gear is passed again.`;
+  }
+  const missing = (["red", "blue"] as const).filter((side) => states[side] === "confirm");
+  const what = gear.mode === "sticker" ? "gear sticker" : "gear check";
+  return `Confirm the ${what} for ${missing.map((side) => `${row[side].name} (${corners[side]})`).join(" and ")} before the match starts.`;
+}
+
 
 export interface RingQueue {
   ringNumber: number;
@@ -183,6 +246,8 @@ export interface RingQueue {
   // at (undefined when rest was not looked at).
   rest: Map<string, Rest>;
   now: number | undefined;
+  // The fighter sent to the gear table from a ring, by match id.
+  gear: Map<string, GearHold>;
   // The match the ring is on or should start next. See src/lib/queue.ts.
   current: QueuedRow | null;
   // Every other undecided match, in order.
@@ -197,14 +262,17 @@ export function arrangeQueue(ringNumber: number, rows: QueuedRow[], live: Readon
   const busy = new Map<string, Busy>();
   const rest = new Map<string, Rest>();
   for (const row of rows) {
+  const gear = new Map<string, GearHold>();
     if (row.startedAt !== null) continue;
     const found = busyFighter(row, ringNumber, live);
     if (found) busy.set(row.id, found);
     const resting = restInMatch(row, restInfo);
+    const held = gearHoldInMatch(row);
+    if (held) gear.set(row.id, held);
     if (resting) rest.set(row.id, resting);
   }
   const pick = pickCurrent(
-    rows.map((row) => ({ id: row.id, started: row.startedAt !== null, busy: busy.get(row.id) ?? null, rest: rest.get(row.id) ?? null })),
+    rows.map((row) => ({ id: row.id, started: row.startedAt !== null, busy: busy.get(row.id) ?? null, rest: rest.get(row.id) ?? null, gear: gear.get(row.id) ?? null })),
     { now: restInfo?.now },
   );
   return {
@@ -213,6 +281,7 @@ export function arrangeQueue(ringNumber: number, rows: QueuedRow[], live: Readon
     busy,
     rest,
     now: restInfo?.now,
+    gear,
     current: rows.find((row) => row.id === pick.currentId) ?? null,
     waiting: rows.filter((row) => row.id !== pick.currentId),
     skippedIds: new Set(pick.skippedIds),
@@ -228,6 +297,8 @@ export function waitingForLine(queue: RingQueue): string | null {
   const busy = queue.busy.get(first.id);
   if (busy) return waitingForText(busy);
   const rest = queue.rest.get(first.id);
+  const held = queue.gear.get(first.id);
+  if (held) return gearWaitPublicText(held);
   return rest ? restWaitText(rest) : null;
 }
 
@@ -346,6 +417,7 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
       rest: queue.rest.get(row.id) ?? null,
       look: divisionLook(tournament, row.event),
     };
+      gear: gearForRow(row),
   });
 
   return {
@@ -404,6 +476,7 @@ export function boardMatch(row: QueuedRow, now: number, tournament: Tournament):
     onHold: state.onHold,
     call: callInfo(rules, state, names),
   };
+    gearCheck: !state.started && gearStopsStart(row, corners) !== null,
 }
 
 export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.now()): Promise<BoardState | null> {

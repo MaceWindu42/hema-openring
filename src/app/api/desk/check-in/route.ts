@@ -29,13 +29,13 @@ export const GET = route(async (request) => {
 
 export const POST = route(async (request) => {
   assertSameOrigin(request);
-  await requireOrganiser(request);
+  const organiser = await requireOrganiser(request);
   const input = await readJson(request, action);
   const db = await getDb();
   const message =
     input.action === "checkIn"
       ? await setCheckedIn(db, input.personId, input.checkedIn)
-      : await setGear(db, input.personId, input.divisionId, input.status, input.note ?? "");
+      : await setGear(db, input.personId, input.divisionId, input.status, input.note ?? "", new Date(), organiser.name);
   forgetPublicBody();
   return ok({ message, data: await loadCheckIn(db) });
 });

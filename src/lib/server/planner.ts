@@ -2,6 +2,7 @@
 // still to come and the people entered in several divisions, and hands them
 // to the plain functions in src/lib/planner.ts.
 import { clashTable, matchLength, planDay, type ClashPerson, type PlanMatch, type PlannedMatch } from "@/lib/planner";
+import { gearWaitText } from "@/lib/gear-at-ring";
 import { waitingForText } from "@/lib/queue";
 import type { PublicBracket, PublicBracketMatch } from "@/lib/public-types";
 import { BRONZE_KEY, followers } from "@/lib/tournament/bracket";
@@ -172,7 +173,7 @@ export async function loadPlanner(db: Db, now = Date.now()): Promise<PlannerData
         return {
           ...match,
           status: match.startedAt !== null ? "on now" : queue.current?.id === id ? "next" : "waiting",
-          waitingFor: busy ? waitingForText(busy) : resting ? restWaitText(resting) : null,
+          waitingFor: busy ? waitingForText(busy) : queue.gear.get(id) ? gearWaitText(queue.gear.get(id)!) : resting ? restWaitText(resting) : null,
           restingUntil: !busy && resting ? resting.until : null,
           canMove: place !== -1,
           canMoveUp: place > 0,

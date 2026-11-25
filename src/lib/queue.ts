@@ -10,12 +10,17 @@
 // its place in the list, so it comes straight back once both of its
 // fighters are free and rested.
 //
+// A third thing works the same way: in a division that checks gear at the
+// ring, a match waits while one of its fighters has been sent to the gear
+// table (see src/lib/gear-at-ring.ts), until their gear is passed again.
+//
 // Rest never stops a match that has started, and never holds up a match the
 // organiser put on now from the desk (the server leaves "rest" off it).
 //
 // The server uses this to decide what the scoreboards, the overview and the
 // desk show, and the scorekeeper page uses the very same code so that it
 // agrees with them, with or without a connection. No server-only imports.
+import type { GearHold } from "./gear-at-ring";
 import type { Side } from "./scoring/score";
 
 // A fighter who cannot be at this ring yet, and where they are.
@@ -42,13 +47,17 @@ export interface QueueEntry {
   // Set when one of the fighters is resting until a time. Left out by
   // callers that do not know about rest.
   rest?: Rest | null;
+  // Set when one of the fighters was sent to the gear table from a ring.
+  // Left out by callers that do not know about gear checks.
+  gear?: GearHold | null;
 }
 
 // True when a match that has not started is held back for now: a fighter is
-// busy on another ring, or still resting at "now" (server time).
+// busy on another ring, sent to the gear table, or still resting at "now"
+// (server time).
 export function isHeld(match: QueueEntry, now: number | undefined): boolean {
   if (match.started) return false;
-  if (match.busy) return true;
+  if (match.busy || match.gear) return true;
   return resting(match, now);
 }
 
@@ -78,7 +87,9 @@ export interface QueuePick {
 // learn that a fighter is free again. But if those are the only matches left,
 // it offers the first of them that is not resting rather than leaving the
 // ring with nothing to do: the person at the table can see whether the
-// fighter is there. Rest ends at a known time, so it still counts offline.
+// fighter is there. Rest ends at a known time, so it still counts offline,
+// and a fighter sent to the gear table is still not offered: only a gear
+// check passed again lets them back.
 export function pickCurrent(queue: readonly QueueEntry[], options: { offline?: boolean; now?: number } = {}): QueuePick {
   const underWay = queue.find((match) => match.started);
   if (underWay) return { currentId: underWay.id, skippedIds: [] };
@@ -88,7 +99,7 @@ export function pickCurrent(queue: readonly QueueEntry[], options: { offline?: b
     skippedIds.push(match.id);
   }
   if (options.offline) {
-    const first = queue.find((match) => !resting(match, options.now));
+    const first = queue.find((match) => !resting(match, options.now) && !match.gear);
     if (first) return { currentId: first.id, skippedIds: skippedIds.slice(0, skippedIds.indexOf(first.id)) };
   }
   return { currentId: null, skippedIds };

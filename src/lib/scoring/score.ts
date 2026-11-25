@@ -125,6 +125,21 @@ export interface CallEndEntry extends EntryBase {
   kind: "call_end";
 }
 
+// A gear check at the ring, before the match starts, in a division that
+// checks gear at the ring. "check" is "sticker" (the scorekeeper looked for
+// the gear table's check sticker) or "full" (the scorekeeper ran the gear
+// checklist). "passed" false sends the fighter to the gear table: the match
+// waits. "note" says what failed, for the organiser only. Like a final
+// call, a gear check never starts the match or touches the clock. The last
+// one for a side is the one that counts.
+export interface GearEntry extends EntryBase {
+  kind: "gear";
+  side: Side;
+  check: "sticker" | "full";
+  passed: boolean;
+  note?: string;
+}
+
 // Sudden death. In a match that needs a winner (a bracket match or a
 // tie-break match), when the scores are level as time runs out the referee
 // sends the match to sudden death, and the scorekeeper records this entry.
@@ -171,7 +186,8 @@ export type LogEntry =
   | CallEndEntry
   | ResultEntry
   | ReopenEntry
-  | SuddenDeathEntry;
+  | SuddenDeathEntry
+  | GearEntry;
 
 export const SCORING_KINDS = ["hit", "double", "no_exchange", "ring_out", "penalty"] as const;
 
@@ -183,6 +199,12 @@ export function isScoringEntry(entry: LogEntry): entry is ScoringEntry {
 // start a match.
 export function isCallEntry(entry: { kind: string }): entry is CallStartEntry | CallEndEntry {
   return entry.kind === "call_start" || entry.kind === "call_end";
+}
+
+// Entries made before a match about whether it can start: final calls and
+// gear checks at the ring. They never start a match.
+export function isBeforeStartEntry(entry: { kind: string }): boolean {
+  return isCallEntry(entry) || entry.kind === "gear";
 }
 
 // A final call that is under way. "at" is when it began, on the caller's
@@ -482,6 +504,9 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
   };
 
   for (const entry of live) {
+    // A gear check at the ring is about whether the match can start. It
+    // never starts it, and it does not end a final call.
+    if (entry.kind === "gear") continue;
     // A final call does not start the match or touch the clock.
     if (entry.kind === "call_start") {
       if (started) problems.push("A final call was made after the match had started. It was ignored.");

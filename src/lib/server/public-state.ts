@@ -12,6 +12,7 @@
 // Pool tables, brackets and placings come from publicDivision in
 // divisions.ts, which is built the same way.
 import crypto from "node:crypto";
+import { gearWaitPublicText } from "@/lib/gear-at-ring";
 import { waitingForText } from "@/lib/queue";
 import {
   FINISHED_LIMIT,
@@ -197,7 +198,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
         stage: stageOf(row),
         red: publicFighter(row.red),
         blue: publicFighter(row.blue),
-        waitingFor: busy ? waitingForText(busy) : resting ? restWaitText(resting) : null,
+        waitingFor: busy ? waitingForText(busy) : queue.gear.get(row.id) ? gearWaitPublicText(queue.gear.get(row.id)!) : resting ? restWaitText(resting) : null,
       };
     });
     rings.push({

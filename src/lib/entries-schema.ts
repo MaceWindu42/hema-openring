@@ -63,6 +63,16 @@ export const wireEntrySchema = z.discriminatedUnion("kind", [
   // The final call for a fighter who is not at the ring, and taking it back.
   z.strictObject({ ...base, kind: z.literal("call_start"), side }),
   z.strictObject({ ...base, kind: z.literal("call_end") }),
+  // A gear check at the ring before the match: the sticker, or the full
+  // checklist, passed or not, with what failed.
+  z.strictObject({
+    ...base,
+    kind: z.literal("gear"),
+    side,
+    check: z.enum(["sticker", "full"]),
+    passed: z.boolean(),
+    note: z.string().max(200).optional(),
+  }),
   // Level at time in a match that needs a winner: sudden death begins.
   z.strictObject({ ...base, kind: z.literal("sudden_death_start") }),
   z.strictObject({

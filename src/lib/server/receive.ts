@@ -8,11 +8,14 @@ import { wireEntrySchema } from "@/lib/entries-schema";
 import { noCallText } from "@/lib/queue";
 import type { EntryVerdict } from "@/lib/ring-types";
 import type { RuleSet } from "@/lib/scoring/ruleset-schema";
-import { checkEntryAgainstRules, computeMatchState, isCallEntry, suddenDeathProblem, type LogEntry } from "@/lib/scoring/score";
+import { checkEntryAgainstRules, computeMatchState, isBeforeStartEntry, suddenDeathProblem, type LogEntry } from "@/lib/scoring/score";
 import { needsWinner } from "@/lib/tournament/stage";
 import { makeBracketMatches } from "./bracket-matches";
+import { getTournament } from "./auth";
+import { recordRingGearCheck } from "./check-in";
 import type { Db } from "./db";
-import { busyInMatch, liveClash, rulesFromConfig, toLogEntry } from "./ring-state";
+import { namesOf, divisionLook } from "./looks";
+import { busyInMatch, gearStopsStart, liveClash, queuedInclude, rulesFromConfig, toLogEntry } from "./ring-state";
 
 // An entry cannot claim to be older than this when it arrives.
 const MAX_AGE_MS = 12 * 60 * 60 * 1000;
@@ -94,6 +97,16 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
       }
       contexts.set(matchId, context);
       return context;
+    };
+
+    // The sending screen's name, for the record of a gear check.
+    let deviceLabel: string | null = null;
+    const senderName = async (ringNumber: number): Promise<string> => {
+      if (deviceLabel === null) {
+        const device = input.deviceId ? await tx.device.findUnique({ where: { id: input.deviceId }, select: { label: true } }) : null;
+        deviceLabel = device?.label ?? `Ring ${ringNumber} scorekeeper`;
+      }
+      return deviceLabel;
     };
 
     const verdicts: EntryVerdict[] = [];
@@ -232,13 +245,34 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
         }
       }
 
+      // A gear check at the ring is made before the match starts.
+      if (entry.kind === "gear" && context.started) {
+        verdicts.push({ status: "rejected", reason: "This match has already started, so gear is not checked for it now." });
+        continue;
+      }
+
+      // In a division that checks gear at the ring, a match may not start
+      // until each fighter's gear is confirmed. Like the rule below, this is
+      // only enforced for a connected scorekeeper: entries that waited
+      // through a dropped connection record a fight that has already
+      // happened, so they are kept.
+      if (!context.started && entry.kind !== "result" && !isBeforeStartEntry(entry) && fresh && !refused.has(context.id)) {
+        const row = await tx.match.findUnique({ where: { id: context.id }, include: queuedInclude });
+        const tournament = row ? await getTournament(tx) : null;
+        const stop = row && tournament ? gearStopsStart(row, namesOf(divisionLook(tournament, row.event))) : null;
+        if (stop) {
+          verdicts.push({ status: "rejected", reason: stop });
+          continue;
+        }
+      }
+
       // A match may not start while one of its fighters is in a live match
       // on another ring: nobody can fight in two places at once, so one of
       // the two matches has the wrong fighter. This is only enforced for a
       // connected scorekeeper. Entries that waited through a dropped
       // connection record a fight that has already happened, so they are
       // kept, and the clash shows on the organiser's desk instead.
-      if (!context.started && entry.kind !== "result" && !isCallEntry(entry)) {
+      if (!context.started && entry.kind !== "result" && !isBeforeStartEntry(entry)) {
         let message = refused.get(context.id) ?? null;
         if (message === null && fresh) {
           message = await liveClash(tx, context.id);
@@ -277,9 +311,25 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
 
       // A forfeit before the first exchange never counts as a started match,
       // and neither does a final call.
-      if (!context.started && entry.kind !== "result" && !isCallEntry(entry)) {
+      if (!context.started && entry.kind !== "result" && !isBeforeStartEntry(entry)) {
         await tx.match.update({ where: { id: context.id }, data: { startedAt: occurredAt } });
         context.started = true;
+      }
+
+      // A gear check is recorded on the person's entry too: passed, or sent
+      // to the gear table, which holds their matches in this division.
+      if (entry.kind === "gear") {
+        await recordRingGearCheck(tx, {
+          eventId: context.eventId,
+          personId: entry.side === "red" ? context.redFighterId : context.blueFighterId,
+          matchId: context.id,
+          ringNumber: context.ringNumber,
+          check: entry.check,
+          passed: entry.passed,
+          note: entry.note ?? "",
+          by: await senderName(context.ringNumber),
+          at: occurredAt,
+        });
       }
 
       if (entry.kind === "penalty") {

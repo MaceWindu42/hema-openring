@@ -66,9 +66,17 @@ export function writeGearChecklist(lines: readonly string[]): string {
 }
 
 // Why a person entered in a division is left out of its draw, or null when
-// they go in. Only asked when the division wants people checked in.
-export function leftOutReason(person: { checkedIn: boolean }, entry: { gearStatus: string; gearNote: string }): string | null {
+// they go in. Only asked when the division wants people checked in. When
+// the division checks gear again at the ring, the draw does not wait for
+// the gear: every match checks it before it can start, so being checked in
+// is enough.
+export function leftOutReason(
+  person: { checkedIn: boolean },
+  entry: { gearStatus: string; gearNote: string },
+  options: { gearAtRing?: boolean } = {},
+): string | null {
   if (!person.checkedIn) return "Not checked in";
+  if (options.gearAtRing) return null;
   const gear = gearStatusOf(entry.gearStatus);
   if (gear === "needsFixing") return entry.gearNote ? `Gear needs fixing: ${entry.gearNote}` : "Gear needs fixing";
   if (gear === "notYet") return "Gear not checked yet";
