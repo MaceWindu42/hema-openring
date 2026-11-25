@@ -507,9 +507,19 @@ keep_station_update() {
     good_version "$station" || station=unknown
     cp "$1" "$STATIONS.new/openring-ring-station-update-$station.tar.gz"
     chmod 644 "$STATIONS.new"/*
-    chmod 755 "$STATIONS.new"
-    rm -rf "$STATIONS"
-    mv "$STATIONS.new" "$STATIONS"
+    # The files are replaced inside the same folder: the app's container
+    # has this folder itself mounted, and would go on seeing an old folder
+    # swapped for a new one. The manifest goes last.
+    mkdir -p "$STATIONS"
+    for old in "$STATIONS"/*; do
+      [ -e "$old" ] || continue
+      [ -e "$STATIONS.new/${old##*/}" ] || rm -rf "$old"
+    done
+    for new in "$STATIONS.new"/*; do
+      [ "${new##*/}" = manifest ] || mv -f "$new" "$STATIONS/"
+    done
+    mv -f "$STATIONS.new/manifest" "$STATIONS/manifest"
+    rm -rf "$STATIONS.new"
     say "Ring stations will update to $station from this server when they next start."
   else
     rm -rf "$STATIONS.new"

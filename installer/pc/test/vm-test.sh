@@ -699,7 +699,7 @@ test_bundle() {
   out_log=$(as_root "sudo openring-update $file-$version-damaged.tar.gz")
   printf '%s' "$out_log" | grep -q "is damaged" && printf '%s' "$out_log" | grep -q "exit=1" \
     && pass "bundle: an update file with a damaged part is refused" || fail "bundle: the damaged file: $out_log"
-  [ "$(ssh_as "$new" "cat /opt/openring/VERSION" | tr -d '\r\n')" = "$version" ] && device_info | grep -q 'Stick Test Open' \
+  ssh_as "$new" "cat /opt/openring/VERSION" | tr -d '\r' | grep -qx "$version" && device_info | grep -q 'Stick Test Open' \
     && pass "bundle: after the refusals nothing changed" || fail "bundle: something changed after a refusal"
 
   note "Installing a signed update file"
