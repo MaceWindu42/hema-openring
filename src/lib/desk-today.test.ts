@@ -56,3 +56,16 @@ describe("what needs attention", () => {
     expect(deskAlerts(await loadDeskData(db, "desk")).some((alert) => alert.gearHold)).toBe(false);
   });
 });
+
+describe("gear checks to do", () => {
+  it("are counted the same on Today and on the check-in page", async () => {
+    const { loadCheckIn } = await import("./server/check-in");
+    const { checkInCounts, filterPeople } = await import("./check-in-filter");
+    const data = await loadDeskData(db, "desk");
+    const today = data.divisions.reduce((sum, division) => sum + (division.checkIn.checkedIn - division.checkIn.gearPassed), 0);
+    const checkIn = await loadCheckIn(db);
+    const counted = checkInCounts(filterPeople(checkIn.people, { search: "", show: "everyone", division: "all" }), "all");
+    expect(today).toBeGreaterThan(0);
+    expect(counted.gearToCheck).toBe(today);
+  });
+});

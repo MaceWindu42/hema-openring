@@ -1,7 +1,7 @@
 // The check-in page's filter: search, division and who to list, combined,
 // with counts for what is listed.
 import { describe, expect, it } from "vitest";
-import { checkInCounts, filterPeople, type FilterPerson } from "./check-in-filter";
+import { checkInCounts, filterPeople, gearChecksText, type FilterPerson } from "./check-in-filter";
 
 const OPEN = "open";
 const WOMENS = "womens";
@@ -35,10 +35,12 @@ describe("the check-in filter", () => {
   it("combines the division with not checked in and gear to check", () => {
     expect(ids(filterPeople(people, { search: "", show: "notCheckedIn", division: "all" }))).toEqual(["ines", "yuki"]);
     expect(ids(filterPeople(people, { search: "", show: "notCheckedIn", division: OPEN }))).toEqual([]);
-    expect(ids(filterPeople(people, { search: "", show: "gearToCheck", division: "all" }))).toEqual(["marit", "ines", "rowan"]);
+    // Gear checks to do are for people checked in: Inês is listed under not
+    // checked in until she arrives.
+    expect(ids(filterPeople(people, { search: "", show: "gearToCheck", division: "all" }))).toEqual(["marit", "rowan"]);
     // Marit's gear is passed for the open division: she has none to check there.
     expect(ids(filterPeople(people, { search: "", show: "gearToCheck", division: OPEN }))).toEqual(["rowan"]);
-    expect(ids(filterPeople(people, { search: "", show: "gearToCheck", division: WOMENS }))).toEqual(["marit", "ines"]);
+    expect(ids(filterPeople(people, { search: "", show: "gearToCheck", division: WOMENS }))).toEqual(["marit"]);
   });
 
   it("searches name and club, ignoring capitals and accents, inside the division", () => {
@@ -47,8 +49,13 @@ describe("the check-in filter", () => {
     expect(ids(filterPeople(people, { search: "greywater", show: "everyone", division: WOMENS }))).toEqual(["ines"]);
   });
 
-  it("counts what is listed, for the chosen division's gear", () => {
-    expect(checkInCounts(filterPeople(people, { search: "", show: "everyone", division: WOMENS }), WOMENS)).toEqual({ people: 2, checkedIn: 1, gearPassed: 0, gearToCheck: 2 });
-    expect(checkInCounts(filterPeople(people, { search: "", show: "everyone", division: "all" }), "all")).toEqual({ people: 5, checkedIn: 3, gearPassed: 2, gearToCheck: 3 });
+  it("counts what is listed, for the chosen division's gear, the same way as the desk's Today page", () => {
+    // Gear checks to do: entries of people checked in whose gear is not
+    // passed, or was sent back from a ring (Rowan).
+    expect(checkInCounts(filterPeople(people, { search: "", show: "everyone", division: WOMENS }), WOMENS)).toEqual({ people: 2, checkedIn: 1, gearPassed: 0, gearToCheck: 1 });
+    expect(checkInCounts(filterPeople(people, { search: "", show: "everyone", division: "all" }), "all")).toEqual({ people: 5, checkedIn: 3, gearPassed: 2, gearToCheck: 2 });
+    expect(gearChecksText(0)).toBe("No gear checks to do");
+    expect(gearChecksText(1)).toBe("1 gear check to do");
+    expect(gearChecksText(4)).toBe("4 gear checks to do");
   });
 });

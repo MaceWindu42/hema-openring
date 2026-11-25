@@ -45,8 +45,18 @@ function entriesFor<T extends FilterPerson>(person: T, division: string): T["ent
   return person.entries.filter((entry) => entry.status === "entered" && (division === "all" || entry.divisionId === division));
 }
 
+// A gear check still to do: an entry of a person who is checked in, whose
+// gear is not passed, or was sent back to the gear table from a ring. The
+// desk's Today page counts the same thing (checked in, less gear passed).
+// Someone not checked in yet is under "Not checked in" instead.
 function gearToCheck(entry: FilterPerson["entries"][number]): boolean {
   return entry.gear !== "passed" || entry.gearHeld === true;
+}
+
+// "1 gear check to do", "4 gear checks to do", "No gear checks to do".
+export function gearChecksText(count: number): string {
+  if (count === 0) return "No gear checks to do";
+  return count === 1 ? "1 gear check to do" : `${count} gear checks to do`;
 }
 
 export function filterPeople<T extends FilterPerson>(people: readonly T[], filter: CheckInFilter): T[] {
@@ -57,18 +67,19 @@ export function filterPeople<T extends FilterPerson>(people: readonly T[], filte
     const text = foldText(`${person.name} ${person.club}`);
     if (!words.every((word) => text.includes(word))) return false;
     if (filter.show === "notCheckedIn") return !person.checkedIn;
-    if (filter.show === "gearToCheck") return entries.some(gearToCheck);
+    if (filter.show === "gearToCheck") return person.checkedIn && entries.some(gearToCheck);
     return true;
   });
 }
 
 // The counts for the people listed: how many, how many are checked in, and
-// for their entries (in the chosen division, or all), gear passed and gear
-// still to check.
+// for the entries of those checked in (in the chosen division, or all),
+// gear passed and gear checks still to do.
 export function checkInCounts(people: readonly FilterPerson[], division: string): { people: number; checkedIn: number; gearPassed: number; gearToCheck: number } {
   let gearPassed = 0;
   let toCheck = 0;
   for (const person of people) {
+    if (!person.checkedIn) continue;
     for (const entry of entriesFor(person, division)) {
       if (gearToCheck(entry)) toCheck += 1;
       else gearPassed += 1;

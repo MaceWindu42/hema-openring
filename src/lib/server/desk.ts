@@ -881,7 +881,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     loadLiveFighters(db),
     loadDeskLooks(db, tournament),
     loadRestInfo(db, tournament.restSeconds, now),
-    db.entry.findMany({ where: { status: "entered" }, select: { eventId: true, gearStatus: true, gearDayId: true, personId: true, person: { select: { checkedIn: true } } } }),
+    db.entry.findMany({ where: { status: "entered" }, select: { eventId: true, gearStatus: true, gearDayId: true, gearHeld: true, personId: true, person: { select: { checkedIn: true } } } }),
     loadDayContext(db, now),
     db.dayCheckIn.findMany({ select: { personId: true, dayId: true } }),
   ]);
@@ -895,7 +895,9 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
   const checkInOn = (eventId: string, dayId: string) => {
     const own = entries.filter((entry) => entry.eventId === eventId);
     const here = own.filter((entry) => hereOn(entry.personId, entry.person.checkedIn, dayId));
-    return { entered: own.length, checkedIn: here.length, gearPassed: here.filter((entry) => gearOnDay(entry, dayId, tournament.gearEachDay) === "passed").length };
+    // Gear sent back to the gear table from a ring is not passed any more:
+    // the same count as the check-in page's (see gearChecksToDo).
+    return { entered: own.length, checkedIn: here.length, gearPassed: here.filter((entry) => gearOnDay(entry, dayId, tournament.gearEachDay) === "passed" && !entry.gearHeld).length };
   };
   const today = ringsOfDay(days.find((day) => day.id === context.current.dayId), tournament.ringCount);
   const [gearHolds, activity, link] = await Promise.all([loadGearHolds(db), loadActivity(db), loadLink(db)]);
