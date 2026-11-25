@@ -642,6 +642,7 @@ test_slow() {
   done
   local health
   health=$(curl -s --max-time 10 "http://127.0.0.1:$port/api/server-health")
+  case $health in "{"*) ;; *) health="(this version has no /api/server-health)" ;; esac
   note "Server health after the load: $health"
   echo "server-health: $health" >> "$out/vm-slow-results.txt"
 

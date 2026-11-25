@@ -141,12 +141,12 @@ export async function liveClash(db: DbOrTx, matchId: string): Promise<string | n
 // A ring's list of undecided matches
 // ---------------------------------------------------------------------------
 
-export const queuedInclude = {
 // Each fighter's entries come along (a few small columns), for the gear
 // check at the ring: whether they are held at the gear table, and when a
 // full check last passed at a ring.
 const gearEntries = { entries: { select: { eventId: true, gearHeld: true, gearRingPassedAt: true } } } satisfies Prisma.PersonInclude;
 
+export const queuedInclude = {
   event: true,
   red: { include: gearEntries },
   blue: { include: gearEntries },
@@ -185,7 +185,6 @@ export function onDeckRows(queue: RingQueue, count = 2): QueuedRow[] {
 
 export type QueuedRow = Prisma.MatchGetPayload<{ include: typeof queuedInclude }>;
 
-export const queuedOrder = [{ position: "asc" }, { createdAt: "asc" }] satisfies Prisma.MatchOrderByWithRelationInput[];
 // ---------------------------------------------------------------------------
 // Gear checked at the ring (see src/lib/gear-at-ring.ts)
 // ---------------------------------------------------------------------------
@@ -236,6 +235,7 @@ export function gearStopsStart(row: GearRow & { exchanges: Pick<Exchange, "id" |
   return `Confirm the ${what} for ${missing.map((side) => `${row[side].name} (${corners[side]})`).join(" and ")} before the match starts.`;
 }
 
+export const queuedOrder = [{ position: "asc" }, { createdAt: "asc" }] satisfies Prisma.MatchOrderByWithRelationInput[];
 
 export interface RingQueue {
   ringNumber: number;
@@ -246,9 +246,9 @@ export interface RingQueue {
   // The fighter still resting, by match id, and the time rest was measured
   // at (undefined when rest was not looked at).
   rest: Map<string, Rest>;
-  now: number | undefined;
   // The fighter sent to the gear table from a ring, by match id.
   gear: Map<string, GearHold>;
+  now: number | undefined;
   // The match the ring is on or should start next. See src/lib/queue.ts.
   current: QueuedRow | null;
   // Every other undecided match, in order.
@@ -262,14 +262,14 @@ export interface RingQueue {
 export function arrangeQueue(ringNumber: number, rows: QueuedRow[], live: ReadonlyMap<string, readonly number[]>, restInfo?: RestInfo): RingQueue {
   const busy = new Map<string, Busy>();
   const rest = new Map<string, Rest>();
-  for (const row of rows) {
   const gear = new Map<string, GearHold>();
+  for (const row of rows) {
     if (row.startedAt !== null) continue;
     const found = busyFighter(row, ringNumber, live);
     if (found) busy.set(row.id, found);
-    const resting = restInMatch(row, restInfo);
     const held = gearHoldInMatch(row);
     if (held) gear.set(row.id, held);
+    const resting = restInMatch(row, restInfo);
     if (resting) rest.set(row.id, resting);
   }
   const pick = pickCurrent(
@@ -281,8 +281,8 @@ export function arrangeQueue(ringNumber: number, rows: QueuedRow[], live: Readon
     rows,
     busy,
     rest,
-    now: restInfo?.now,
     gear,
+    now: restInfo?.now,
     current: rows.find((row) => row.id === pick.currentId) ?? null,
     waiting: rows.filter((row) => row.id !== pick.currentId),
     skippedIds: new Set(pick.skippedIds),
@@ -297,9 +297,9 @@ export function waitingForLine(queue: RingQueue): string | null {
   if (!first) return null;
   const busy = queue.busy.get(first.id);
   if (busy) return waitingForText(busy);
-  const rest = queue.rest.get(first.id);
   const held = queue.gear.get(first.id);
   if (held) return gearWaitPublicText(held);
+  const rest = queue.rest.get(first.id);
   return rest ? restWaitText(rest) : null;
 }
 
@@ -417,8 +417,8 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
       busy: queue.busy.get(row.id) ?? null,
       rest: queue.rest.get(row.id) ?? null,
       look: divisionLook(tournament, row.event),
-    };
       gear: gearForRow(row),
+    };
   });
 
   return {
@@ -476,8 +476,8 @@ export function boardMatch(row: QueuedRow, now: number, tournament: Tournament):
     phase: state.phase,
     onHold: state.onHold,
     call: callInfo(rules, state, names),
-  };
     gearCheck: !state.started && gearStopsStart(row, corners) !== null,
+  };
 }
 
 export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.now()): Promise<BoardState | null> {
