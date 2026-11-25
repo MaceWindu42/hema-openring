@@ -270,8 +270,8 @@ function DivisionLook({ division, eventLook, act, busy }: { division: DeskData["
   const [editing, setEditing] = useState(false);
   const own = division.ownCorners;
   return (
-    <details className="rounded-xl border border-line p-3" data-division-look={division.id}>
-      <summary className="flex min-h-12 cursor-pointer flex-wrap items-center gap-3 py-1">
+    <details className="group rounded-xl border border-line p-3" data-division-look={division.id}>
+      <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-3 py-1 [&::-webkit-details-marker]:hidden">
         {division.look.logo && <Logo src={division.look.logo} className="h-10 max-w-16" />}
         <span className="min-w-0 flex-1 basis-48">
           <span className="block font-semibold">{division.name}</span>
@@ -281,6 +281,9 @@ function DivisionLook({ division, eventLook, act, busy }: { division: DeskData["
           </span>
         </span>
         <Swatches look={division.look} small />
+        <span className="shrink-0 text-2xl leading-none text-soft transition-transform group-open:rotate-45" aria-hidden="true">
+          +
+        </span>
       </summary>
       <div className="mt-3 flex flex-col gap-3">
         {own || editing ? (

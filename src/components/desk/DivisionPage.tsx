@@ -16,7 +16,7 @@ import type { DivisionView, DrawPreview } from "@/lib/server/divisions";
 import { ADVANCE_MODES } from "@/lib/tournament/formats";
 import { lookStyle } from "@/lib/look";
 import { Logo } from "../Logo";
-import { Badge, ButtonLink, HowThisWorks } from "../ui/parts";
+import { Badge, ButtonLink, Disclosure, EmptyState, HowThisWorks } from "../ui/parts";
 import { BracketParts } from "../division/Bracket";
 import { DeskShell } from "./DeskShell";
 import { Placings } from "../division/Placings";
@@ -94,6 +94,18 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
   );
 
   const pooled = view.format !== "eliminationOnly";
+  // Once pools are drawn or the bracket is made, the page leads with what
+  // is happening, and the settings fold away at the end.
+  const running = view.poolsDrawn || view.bracket !== null;
+  const settings = (
+    <>
+      <EditCard view={view} act={act} busy={busy} />
+      <FormatCard view={view} act={act} busy={busy} />
+      <RulesCard view={view} act={act} busy={busy} />
+      <CheckInCard view={view} act={act} busy={busy} />
+    </>
+  );
+  useOpenFoldForHash();
   const rings = Array.from({ length: view.ringCount }, (_, index) => index + 1);
   const ringsInUse = [...new Set(view.matches.filter((match) => match.status !== "finished").map((match) => match.ringNumber))].sort((a, b) => a - b);
 
@@ -113,7 +125,7 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
           <ButtonLink small href={`/desk/check-in?division=${view.id}`}>
             Its check-in
           </ButtonLink>
-          <ButtonLink small variant="quiet" href="/desk/divisions">
+          <ButtonLink small href="/desk/divisions">
             All divisions
           </ButtonLink>
         </div>
@@ -148,18 +160,20 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
       {/* Once made, the bracket is what most people want to see: it comes first. */}
       {view.bracket && <BracketCard view={view} act={act} busy={busy} rings={rings} />}
       {view.placings && <ResultsCard view={view} act={act} busy={busy} />}
-      <EditCard view={view} act={act} busy={busy} />
-      <FormatCard view={view} act={act} busy={busy} />
-      <RulesCard view={view} act={act} busy={busy} />
-      <CheckInCard view={view} act={act} busy={busy} />
+      {!running && settings}
       {(pooled ? !view.poolsDrawn : !view.advanced) && <PeopleCard view={view} act={act} busy={busy} />}
       {pooled && <PoolsCard view={view} act={act} busy={busy} preview={preview} clearPreview={() => setPreview(null)} rings={rings} />}
       {view.advance && <AdvanceCard view={view} act={act} busy={busy} rings={rings} />}
       {!view.advance && view.ties.length > 0 && <TiesCard view={view} act={act} busy={busy} />}
       {!view.bracket && view.format !== "poolsOnly" && <BracketToCome view={view} />}
       {!view.placings && <ResultsCard view={view} act={act} busy={busy} />}
-      <WithdrawCard view={view} act={act} busy={busy} />
       {view.matches.length > 0 && <MatchesCard view={view} act={act} busy={busy} ringsInUse={ringsInUse} />}
+      <WithdrawCard view={view} act={act} busy={busy} />
+      {running && (
+        <Disclosure id="settings" title="Division settings: name, format, rules, check-in and gear" big bodyClassName="flex flex-col gap-6 px-2 pb-4 sm:px-4" data-division-settings>
+          {settings}
+        </Disclosure>
+      )}
     </div>
     </DeskShell>
   );
@@ -169,29 +183,58 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
 // Getting around the page, renaming, and what can still change
 // ---------------------------------------------------------------------------
 
-// Links to each part of this long page. The bracket is first, because it is
-// what people most often come to see.
+// A link to a part of the page inside a folded section opens the fold, so
+// "Rename or edit" and the jump links still land on what they name.
+function useOpenFoldForHash() {
+  useEffect(() => {
+    const open = () => {
+      const id = window.location.hash.slice(1);
+      if (!id) return;
+      const target = document.getElementById(id);
+      const fold = target?.closest("details");
+      if (target && fold && !fold.open) {
+        fold.open = true;
+        target.scrollIntoView();
+      }
+    };
+    open();
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, []);
+}
+
+// Links to each part of this long page, in the order the page shows them,
+// with the part that matters now marked. One row that scrolls sideways on a
+// phone, so it never takes the first screen.
 function JumpLinks({ view }: { view: DivisionView }) {
   const pooled = view.format !== "eliminationOnly";
-  const links = [
-    ...(view.format !== "poolsOnly" ? [{ href: "#bracket", label: "Bracket" }] : []),
-    ...(pooled ? [{ href: "#pools", label: "Pools" }] : []),
-    { href: "#results", label: "Placings" },
+  const running = view.poolsDrawn || view.bracket !== null;
+  const now = view.placings ? "#results" : view.bracket ? "#bracket" : view.poolsDrawn ? "#pools" : "#edit";
+  const settings = [
     { href: "#edit", label: "Edit" },
     { href: "#rules", label: "Rules" },
     { href: "#check-in", label: "Check-in and gear" },
-    { href: "#withdrawals", label: "Withdrawals" },
+  ];
+  const links = [
+    ...(view.bracket ? [{ href: "#bracket", label: "Bracket" }] : []),
+    ...(view.placings ? [{ href: "#results", label: "Placings" }] : []),
+    ...(running ? [] : settings),
+    ...(pooled ? [{ href: "#pools", label: "Pools" }] : []),
+    ...(!view.bracket && view.format !== "poolsOnly" ? [{ href: "#bracket", label: "Bracket" }] : []),
+    ...(!view.placings ? [{ href: "#results", label: "Placings" }] : []),
     ...(view.matches.length > 0 ? [{ href: "#matches", label: "Matches" }] : []),
+    { href: "#withdrawals", label: "Withdrawals" },
+    ...(running ? settings : []),
   ];
   return (
-    <nav aria-label="On this page" className="flex flex-wrap items-center gap-2" data-jump-links>
-      <span className="text-sm font-semibold uppercase tracking-[0.08em] text-faint">On this page</span>
+    <nav aria-label="On this page" className="-mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0" data-jump-links>
+      <span className="shrink-0 text-sm font-semibold uppercase tracking-label text-faint">On this page</span>
       {links.map((link) => (
-        <ButtonLink key={link.href} small variant={link.href === "#bracket" ? "primary" : "secondary"} href={link.href}>
+        <ButtonLink key={link.href} small className={`shrink-0 ${link.href === now ? "btn-on" : ""}`} aria-current={link.href === now ? "location" : undefined} href={link.href}>
           {link.label}
         </ButtonLink>
       ))}
-      <ButtonLink small variant="quiet" href={`/desk/brackets?division=${view.id}`}>
+      <ButtonLink small className="shrink-0" href={`/desk/brackets?division=${view.id}`}>
         Pools and brackets page
       </ButtonLink>
     </nav>
@@ -203,12 +246,14 @@ function BracketToCome({ view }: { view: DivisionView }) {
   return (
     <section className="card" data-card="bracket" id="bracket">
       <h2 className="text-2xl font-bold">Bracket</h2>
-      <p className="mt-2 text-base text-soft">
-        {view.format === "eliminationOnly"
-          ? "The bracket appears here once the seeding is confirmed above."
-          : "The bracket appears here once the pools are finished and who advances is confirmed."}{" "}
-        {view.bracketType === "double" ? "It is double elimination: a winners bracket, a losers bracket and a grand final." : ""}
-      </p>
+      <div className="mt-3">
+        <EmptyState title="No bracket yet" icon="bracket">
+          {view.format === "eliminationOnly"
+            ? "It appears here once the seeding is confirmed."
+            : "It appears here once the pools are finished and who advances is confirmed."}{" "}
+          {view.bracketType === "double" ? "It is double elimination: a winners bracket, a losers bracket and a grand final." : ""}
+        </EmptyState>
+      </div>
     </section>
   );
 }
@@ -1255,10 +1300,9 @@ function PoolsCard({
           </div>
 
           {view.overall && view.pools.length > 1 && view.poolMatchesMade && (
-            <details className="mt-4 rounded-xl border border-line p-3" open={view.poolsComplete && !view.advanced}>
-              <summary className="min-h-12 cursor-pointer py-3 text-lg font-bold">Everyone ranked together</summary>
+            <Disclosure className="mt-4" title="Everyone ranked together" open={view.poolsComplete && !view.advanced} bodyClassName="px-2 pb-3 sm:px-4">
               <PoolTable rows={view.overall} columns={view.columns} withdrawn={withdrawnIds(view)} caption="Overall standings" />
-            </details>
+            </Disclosure>
           )}
 
           <div className="mt-4 flex flex-wrap gap-3">
@@ -1637,7 +1681,11 @@ function ResultsCard({ view, act, busy }: CardProps) {
           <Placings placings={view.placings} final={view.final} />
         </div>
       ) : (
-        <p className="mt-2 text-base text-soft">The placings appear here once the division&apos;s last match has a confirmed result.</p>
+        <div className="mt-3">
+          <EmptyState title="No placings yet" icon="winner">
+            They appear here once the division&apos;s last match has a confirmed result.
+          </EmptyState>
+        </div>
       )}
       <div className="mt-4 flex flex-wrap gap-3">
         {view.placings && !view.final && (

@@ -245,21 +245,57 @@ export function LoadingState({ label = "Loading", lines = 3 }: { label?: string;
 // Folded explanations and labels
 // ---------------------------------------------------------------------------
 
-// The longer explanation of a page or a card, folded away until wanted.
-export function HowThisWorks({ children, title = "How this works" }: { children: ReactNode; title?: string }) {
+// A part of a page folded away until wanted, with a "+" at the right that
+// turns into a cross when open. Every fold on the desk and the ring table
+// uses this look, so a fold always looks like a fold. "big" makes the title
+// a card title, for a fold that holds cards of its own.
+export function Disclosure({
+  title,
+  children,
+  open,
+  icon,
+  big,
+  className = "",
+  bodyClassName = "flex flex-col gap-2 px-4 pb-4 text-base text-soft",
+  summaryClassName,
+  id,
+  ...rest
+}: {
+  title: ReactNode;
+  children: ReactNode;
+  open?: boolean;
+  icon?: IconName;
+  big?: boolean;
+  className?: string;
+  bodyClassName?: string;
+  // Replaces the summary's height and type, for the ring table's sizes.
+  summaryClassName?: string;
+  id?: string;
+} & Omit<React.DetailsHTMLAttributes<HTMLDetailsElement>, "title">) {
   return (
-    <details className="group rounded-xl border border-line bg-ink/40">
-      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-base font-semibold text-soft hover:text-white">
-        <span className="flex items-center gap-2">
-          <Icon name="info" className="h-5 w-5 text-faint" />
-          {title}
+    <details id={id} className={`group rounded-xl border border-line bg-ink/40 ${className}`} open={open} {...rest}>
+      <summary
+        className={`flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 font-semibold hover:text-white [&::-webkit-details-marker]:hidden ${summaryClassName ?? `min-h-12 ${big ? "text-xl text-white" : "text-base text-soft"}`}`}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          {icon && <Icon name={icon} className="h-5 w-5 shrink-0 text-faint" />}
+          <span className="min-w-0 break-words">{title}</span>
         </span>
-        <span className="text-xl transition-transform group-open:rotate-45" aria-hidden="true">
+        <span className="shrink-0 text-2xl leading-none transition-transform group-open:rotate-45" aria-hidden="true">
           +
         </span>
       </summary>
-      <div className="flex flex-col gap-2 px-4 pb-4 text-base text-soft">{children}</div>
+      <div className={bodyClassName}>{children}</div>
     </details>
+  );
+}
+
+// The longer explanation of a page or a card, folded away until wanted.
+export function HowThisWorks({ children, title = "How this works" }: { children: ReactNode; title?: string }) {
+  return (
+    <Disclosure title={title} icon="info">
+      {children}
+    </Disclosure>
   );
 }
 

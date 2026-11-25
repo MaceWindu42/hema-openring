@@ -16,7 +16,7 @@ import { ApiError, api } from "@/lib/client/api";
 import { clockTime } from "@/lib/queue";
 import type { CheckInData } from "@/lib/server/check-in";
 import { Tabs } from "../ui/menus";
-import { Badge, Button, Card, EmptyState, HowThisWorks, PageHeader, type Tone } from "../ui/parts";
+import { Badge, Button, Card, Disclosure, EmptyState, HowThisWorks, PageHeader, type Tone } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 import { DayPicker } from "./days";
 
@@ -409,8 +409,7 @@ function GearCheck({
         </form>
       )}
       {entry.history.length > 1 && (
-        <details className="mt-2">
-          <summary className="flex min-h-12 cursor-pointer items-center text-base text-soft">Earlier checks ({entry.history.length})</summary>
+        <Disclosure className="mt-2" title={`Earlier checks (${entry.history.length})`} bodyClassName="px-4 pb-3">
           <ul className="flex flex-col gap-1 text-sm text-soft">
             {entry.history.map((check, index) => (
               <li key={`${check.at}-${index}`}>
@@ -418,7 +417,7 @@ function GearCheck({
               </li>
             ))}
           </ul>
-        </details>
+        </Disclosure>
       )}
     </li>
   );

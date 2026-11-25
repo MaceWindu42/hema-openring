@@ -15,6 +15,7 @@ import { useState } from "react";
 import type { GearRoundView } from "@/lib/ring-view";
 import type { Side } from "@/lib/scoring/score";
 import { Icon } from "../ui/icons";
+import { Disclosure } from "../ui/parts";
 import type { NewEntry } from "./use-ring";
 
 type Person = GearRoundView["people"][number];
@@ -105,14 +106,13 @@ function Division({ division, record, showName }: { division: GearRoundView; rec
         </h3>
       )}
       {!sticker && division.checklist.length > 0 && (
-        <details className="mt-2 rounded-xl border border-line p-3">
-          <summary className="min-h-14 cursor-pointer py-3 text-ring-label font-semibold">The checklist for each fighter</summary>
+        <Disclosure className="mt-2" title="The checklist for each fighter" summaryClassName="min-h-14 text-ring-label text-white" bodyClassName="px-4 pb-3">
           <ul className="list-disc pl-6 text-ring-label">
             {division.checklist.map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
-        </details>
+        </Disclosure>
       )}
       <ul className="mt-2 grid gap-2 md:grid-cols-2">
         {division.people.map((person) => (
