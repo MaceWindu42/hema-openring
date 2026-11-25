@@ -156,15 +156,20 @@ The server makes the certificate for the secure address itself, from a small cer
 
 For what else is possible, such as a certificate that no device warns about, see [The network: the secure address](3-network.md#the-secure-address-https).
 
-### Updating the server
+### Updating the server and the ring stations
 
-Each release also has a file `openring-server-VERSION-amd64.tar.gz`. Your event data is never touched by an update.
+No need to write the stick or the SD cards again. Update at home before an event, not in the hall. Your event data is never changed by an update, and you can always go back.
 
-1. Copy that file onto any USB stick (not the server's own stick).
-2. Plug it into the server. Sign in on the server's screen as `openring`.
-3. Type `sudo openring-update` and press Enter. It finds the file, loads it and restarts OpenRing. It takes a few minutes, and up to 20 when the server runs from a slow USB stick.
+- **With internet:** on the organiser desk, open **Settings**, then **Updates**, and press **Check for updates**. If there is a newer version, press **Install the update**. The server's own screen also says "Update available" when it has found one (it looks once a day when it has internet).
+- **With no internet:** download `openring-server-update-VERSION.tar.gz` from the release page on any computer, copy it onto a USB stick (not the server's own stick), plug it into the server, and on the desk press **Look on the USB stick**, then **Install this one**.
 
-If the new version is not right, `sudo openring-update --back` goes back to the one before. With internet, `sudo openring-update` followed by the file's web address downloads it instead.
+The server checks the file is signed by OpenRing and complete, keeps a copy of the event data, installs the new version and starts again. Every screen loses the connection for a minute or two and comes back by itself. If the new version does not start, the server goes back to the old one by itself.
+
+**The ring stations follow by themselves.** Each one asks the server for its update when it starts, so switch them on once at home after updating the server. The screen says "Updating this station" for a minute, then the station starts again. They never need the internet.
+
+To go back: **Go back to the previous version** on the same tab. The whole story, and the same from the server's own screen (`sudo openring-update`), is in [Updates and backups](8-updates-and-backups.md#updating-openring).
+
+A server stick made before update files existed (its desk has no **Updates** tab under Settings) cannot take an update file: write its stick again once with the new version (download a backup copy of the event first), or update only the app with `openring-server-VERSION-amd64.tar.gz` and `sudo openring-update` as before. Ring stations from before then do not look for updates either: write their SD cards again once.
 
 ### Moving from the stick to a drive
 

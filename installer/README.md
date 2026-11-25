@@ -1,11 +1,13 @@
 # Building the ready-made images
 
-This folder builds the two images that let a club set up OpenRing by writing one file to a USB stick or an SD card:
+This folder builds the two images that let a club set up OpenRing by writing one file to a USB stick or an SD card, and the signed update files that bring a server and its ring stations up to date later without writing them again:
 
 | Image | File | Built on |
 |---|---|---|
 | HEMA OpenRing server (built on Debian) | `installer/out/openring-server-VERSION.img.xz` | Debian 13 (trixie), amd64 |
 | HEMA OpenRing ring station (built on Raspberry Pi OS) | `installer/out/openring-ring-station-VERSION.img.xz` | Raspberry Pi OS Lite (64-bit), trixie |
+| Server update | `installer/out/openring-server-update-VERSION.tar.gz` | The same files as the server image |
+| Ring station update | `installer/out/openring-ring-station-update-VERSION.tar.gz` | The same files as the ring station image |
 
 VERSION is the `version` in `package.json`. Both images carry it, and the organiser desk shows it at the bottom of the page.
 
@@ -20,10 +22,13 @@ Docker, and nothing else: Docker Desktop on Windows or macOS, Docker Engine on L
 From the repository folder:
 
 ```
-sh installer/build.sh pc      # the PC server stick image
-sh installer/build.sh pi      # the Raspberry Pi ring station image
-sh installer/build.sh all     # both
+sh installer/build.sh pc        # the PC server stick image, and both update files
+sh installer/build.sh pi        # the Raspberry Pi ring station image
+sh installer/build.sh all       # both
+sh installer/build.sh bundles   # only the update files, from what a pc build left
 ```
+
+The update files are signed (see [Signing the updates](#signing-the-updates)). A build on your own computer signs them with a test key it makes the first time, in `installer/out/signing/test-release.key` (git-ignored, never committed), and the images it builds trust that key; when `installer/release-key.pub` is in the repository they trust the release key as well. To sign with the release key instead, set `OPENRING_SIGNING_KEY_FILE` to the key file.
 
 Everything runs in containers named `openring-...`. The build containers are privileged (they need loop devices) and run with a filter, `installer/no-global-sync.json`, that turns the whole-machine `sync()` call into a no-op: some tools in the builds (debootstrap, sgdisk) call it, and inside Docker Desktop it can wait forever on Docker Desktop's own file sharing. To work on the PC scripts without rebuilding the Debian system each time, set `OPENRING_REUSE_SYSTEM=1`. Download caches are kept in the Docker volumes `openring-pc-cache` and `openring-pi-cache`, so later builds are quicker. To start completely fresh: `docker volume rm openring-pc-cache openring-pi-cache`.
 
@@ -74,6 +79,12 @@ After installing, it asks for the stick to be taken out and restarts by itself w
 | The app image | In Docker (`/var/lib/docker`), put there when the image is built |
 | App files to load if Docker ever loses the app image (empty on a new stick) | `/opt/openring/images` |
 | Scripts | `/usr/local/sbin/openring-*`, `/usr/local/lib/openring/common.sh` |
+| The public keys updates must be signed with | `/usr/local/lib/openring/release-key.pub` (and `test-key.pub` on a build made with a test key) |
+| The server's own files, as an update sees them | `/usr/local/lib/openring/system-files` (which files), `/usr/local/lib/openring/enabled-units` (which units are on) |
+| A copy of the data file from before each update (the last 5) | `/opt/openring/backups` |
+| The version before the last update, for `--back` | `/var/lib/openring/versions/previous` |
+| The ring station update the stations fetch | `/opt/openring/station-updates` |
+| The desk's update requests, and what the updates did | `/opt/openring/requests` (the app may write here), `/opt/openring/update-status` (the app reads) |
 
 - **Name**: `openring`, announced by avahi as `openring.local`. Wired network cards ask for an address (systemd-networkd) and fall back to a 169.254 address when there is no router.
 - **Start-up**: `openring-setup.service` grows the stick and makes the admin password the first time, and checks Docker has the app image named in `.env`. An image not yet checked on this server (its ID is not in `/var/lib/openring/image-checked`) is checked with a throwaway container that must find the `node` user and `/app/server.js`. Only if the image is missing or damaged is it removed and loaded from a file in `/opt/openring/images`, checked again, and loaded once more if it is still damaged (what a load cut short by switching off left behind can spoil the first try). If that fails too, setup fails with a plain sentence for the screen. `openring-update` checks a loaded image the same way before it switches to it. Then `openring.service` runs `docker compose up -d`. The Compose file also says `restart: unless-stopped`, so Docker restarts the app if it ever stops. Both together: systemd makes sure it starts at boot even after someone ran `docker compose stop`, and Docker looks after crashes.
@@ -83,7 +94,7 @@ After installing, it asks for the stick to be taken out and restarts by itself w
 - **Quiet start**: the kernel runs with `loglevel=3` (on the stick's menu and in `/etc/default/grub` on a drive), so harmless firmware warnings such as `DMAR: [Firmware Bug]` or `SGX disabled` stay off the screen. They are still in the journal. Critical messages still show; ordinary disk errors do not, but `openring-console` looks for them itself.
 - **Admin user**: `openring`, in the `sudo` and `docker` groups. Each server makes its own random password on first start, shows it on the server's own screen, and requires it to be changed at the first sign-in; after that the screen stops showing it. Changing it asks for the current (first-time) password again, then the new one twice. `pam_unix` is set to `minlen=8` in `/etc/pam.d/common-password` (its `obscure` checks in Debian 13 only refuse the same password again), and `pam_echo` explains the steps before the prompts and explains a wrong current password, which PAM otherwise only reports as "Authentication token manipulation error" (texts in `/usr/local/lib/openring/password-*.txt`). There is no shared default password. SSH keys and the machine identity are also made on first start, never baked into the image.
 - **Offline**: nothing waits for the internet at start-up, and nothing needs it.
-- **Updates**: `sudo openring-update` loads a newer app image from a USB stick (the release's `openring-server-VERSION-amd64.tar.gz`), or `sudo openring-update URL` downloads it. Only the image changes; `/opt/openring/data` is never touched, and the app copies its data file before upgrading it. `sudo openring-update --back` returns to the previous version, which is still in Docker. No copy of the update file is kept: install and copy take Docker's data folder to the drive.
+- **Updates**: see [Updates](#updates) below.
 
 ### The secure address (https)
 
@@ -92,8 +103,54 @@ After installing, it asks for the stick to be taken out and restarts by itself w
 - **The certificate authority.** Caddy's `tls internal` makes a local certificate authority the first time it starts, in `/opt/openring/caddy/data` (root valid 10 years; the intermediate lasts 7 days and each address's certificate 12 hours, all renewed by Caddy with no internet). The image carries an empty folder, so every server makes its own: no two servers share a key, and no key is ever in a published image.
 - **Certificates on demand.** Caddy uses the computer's own network (`network_mode: host`) and on-demand TLS. A browser that asks for a name gets a certificate for that name; one that asks by number sends no name, and Caddy makes the certificate for the address the connection arrived at, so a changed address needs nothing. Caddy first asks itself (`http://127.0.0.1:3409/allowed`, only on the loopback) whether the name is allowed: numbers, `localhost`, names with no dot, and names ending `.local`, `.lan`, `.home.arpa`, `.internal` or `.localdomain`. Anything else is refused, so nobody can fill the folder with certificates for made-up names. HTTP/3 is off, and Caddy's admin interface is off.
 - **The root certificate for devices.** `caddy-run` starts Caddy and copies the root certificate (public) to `/opt/openring/caddy/public/openring-ca.pem` whenever it changes. The app has that folder read-only at `/certificate`, and serves it at `/certificate` (a page with steps for each kind of device and the fingerprint), `/certificate/openring-ca.crt` (DER, `application/x-x509-ca-cert`) and `/certificate/openring-ca.pem`. The private key stays in Caddy's own folder, which the app cannot see.
-- **Install and copy.** "Copy everything" takes `/opt/openring/caddy` along, so devices that trust the stick trust the drive. A fresh install leaves it behind, and the drive makes its own authority at its first start, as a new server should; every device then has to trust the new one. An update (`openring-update`) only changes the app image, so the authority stays.
+- **Install and copy.** "Copy everything" takes `/opt/openring/caddy` along, so devices that trust the stick trust the drive. A fresh install leaves it behind, and the drive makes its own authority at its first start, as a new server should; every device then has to trust the new one. An update (`openring-update`) never touches Caddy's folder, so the authority stays.
 - **Clocks.** A certificate is only good from the moment it is made. The server keeps the PC's clock (and sets it from the internet when there is some); ring stations set theirs from the server's (below). A PC whose clock is badly wrong gives certificates that devices with the right time refuse.
+
+### Updates
+
+How people use them is in [Updates and backups](../docs/setup/8-updates-and-backups.md#updating-openring). Ring stations update from the server, never from the internet, and updates are meant for home, before an event.
+
+**The update files.** `installer/make-bundles.sh` (run by `installer/build.sh` in the PC builder container) makes them from the same files as the images:
+
+- `openring-server-update-VERSION.tar.gz`: `manifest`, `manifest.sig`, `app-image.tar.gz` (the app image, as `docker save` gives it), `caddy-image.tar.gz`, `system.tar.gz` (the server's own files: every file in `installer/pc/rootfs` that `/usr/local/lib/openring/system-files` names, the Caddyfile and `caddy-run`, and the public keys) and `station-update.tar.gz` (the ring station update below);
+- `openring-ring-station-update-VERSION.tar.gz`: `manifest`, `manifest.sig` and `kiosk.tar.gz` (the kiosk's files, from the same list the image is built from, `installer/pi/stage-openring/00-kiosk/files/kiosk-layout`, with its version and the public keys).
+
+The manifest is plain text: `openring-update 1`, then `kind server` or `kind ring-station`, `version`, `min-from` (the oldest version it can update: 0.1.1, the first with update files), `built`, for a server the two image names, and one `part SHA256 NAME` line per part. `manifest.sig` is its Ed25519 signature, made and checked with `openssl pkeyutl -rawin` (openssl is already on both images; Debian 13's `signify-openbsd` would have been a new package).
+
+**Installing one on the server.** `openring-update` (see its `--help`) runs from a copy of itself, because it may replace itself, and one at a time (a lock in `/run/openring`). With an update file, from a path, a URL, the newest on a USB stick, or the release page (`--install`, which reads `https://api.github.com/repos/MaceWindu42/hema-openring/releases/latest` with no sign-in and also checks the download against the release's `SHA256SUMS`), it:
+
+1. checks the signature against `/usr/local/lib/openring/release-key.pub` (or `test-key.pub`), that it is a server update, not older than this server, that this server is at least `min-from`, that the file holds exactly the parts named, and each part's SHA-256. Anything wrong: nothing changes, and it says what;
+2. keeps this version (`.env`, `https/.env`, `VERSION` and a tar of the server's own files) in `/var/lib/openring/versions/rollback`;
+3. copies the data file to `/opt/openring/backups` with `VACUUM INTO` inside the app's container (as the app's user), or copies the files when OpenRing is not running;
+4. loads the app and Caddy images and checks them (the app with the usual throwaway container, Caddy by running `caddy version`);
+5. installs the server's own files: every entry of `system.tar.gz` must be a plain file named by the update's own `system-files`, and in a place an update may write (never `.env`, `data`, `caddy`, `images`, `backups` or the shared folders), each written as a new file and renamed over the old one; then `systemctl daemon-reload` and turns on the units in `enabled-units`;
+6. writes `.env`, `https/.env` and `VERSION`, restarts `openring.service` and `openring-https.service`, and waits for OpenRing to answer with the new image (five minutes, `OPENRING_UPDATE_WAIT` in the tests), and for the secure address if it answered before.
+
+If step 5 or 6 fails, the version kept in step 2 is put back (files the update added are removed, its units turned off) and started, and it says so. On success it becomes `versions/previous`, which `--back` returns to (and `--back` again returns forward); the ring station update is unpacked into `/opt/openring/station-updates` (the newest only, after checking its own signature); and images that are neither in use nor kept for `--back` are removed. The app image file alone (`openring-server-VERSION-amd64.tar.gz`) still works from the command line for servers made before update files, changing only the app.
+
+**The desk.** The app runs in a container and cannot run the host's updater. The organiser desk (Settings, Updates) asks through one narrow door: `/api/desk/updates` (organiser sign-in, same site only) accepts only `check`, `install`, `usb-list`, `usb-install` with the number of a file the last `usb-list` found, and `back`, and writes `action=...`, `id=...` and at most `file=NUMBER` to `/opt/openring/requests/request` (renamed into place). That folder, owned by the app's user (1000), is the only one the app can write. `openring-update-request.path` sees the file and runs `openring-update --request` as root, which reads at most 300 bytes of a plain file (not a link), keeps only letters, digits, `=` and `-`, removes it, and does only those five things. What it does is written to `/opt/openring/update-status` (root's, read-only in the app): `status.json` (the step, the state and the end of the log), `server.json`, `check.json` and `release.json` (the last look, with the release notes) and `usb.json`. The desk reads them every 2 seconds while the server works. A desk request may only install update files.
+
+**Looking for a newer version.** `openring-update-check.timer` runs `openring-update --auto-check`, which asks GitHub at most once in 20 hours and gives up quietly at once with no internet (as at an event). The server's screen then says "Update available: OpenRing X". The desk's Check for updates asks at once.
+
+**Ring stations.** The server offers its ring station update at `/station-update/manifest`, `/station-update/manifest.sig` and `/station-update/kiosk.tar.gz`, on the plain address and the secure one, with no sign-in (they are public, and signed). The station adds `?station=NAME&version=V`, which the app keeps for the desk (in memory and in `station-versions.json` beside the data file, never in it), and the answer says in `X-OpenRing-Busy` whether a match has started and not finished on a ring that a scorekeeper page at the station's address has scored in the last three minutes. See [Updates from the server](#updates-from-the-server) for the station's side.
+
+### Signing the updates
+
+The update files are signed with an Ed25519 key. Its private half is a GitHub Actions secret, `OPENRING_RELEASE_SIGNING_KEY`, and its public half is `installer/release-key.pub`, committed, and built into the server image (`/usr/local/lib/openring/release-key.pub`) and the ring station image (`/usr/local/share/openring-kiosk/release-key.pub`). The release workflow stops at once, with a plain message, if the secret is missing, if `installer/release-key.pub` is missing, or if they do not match.
+
+To set it up, once, on a computer with `openssl` and the GitHub command line (`gh`), signed in to the repository, from the repository folder (Git Bash on Windows):
+
+```
+openssl genpkey -algorithm ed25519 -out openring-release.key
+openssl pkey -in openring-release.key -pubout -out installer/release-key.pub
+gh secret set OPENRING_RELEASE_SIGNING_KEY --repo MaceWindu42/hema-openring < openring-release.key
+git add installer/release-key.pub
+git commit -m "The release key's public half, for signed updates"
+```
+
+Then keep `openring-release.key` somewhere safe and private, off the repository folder (a password manager, or a USB stick in a drawer), and delete it from the computer. Never commit it. Anyone with it can make updates every OpenRing server and station will install. Losing it only means a new key: servers and stations built before then would then need their stick or card written again once, or an update signed with the old key that carries the new public key.
+
+Images built before `installer/release-key.pub` existed trust only the test key they were built with.
 
 ### Testing it in virtual PCs
 
@@ -103,6 +160,8 @@ sh installer/pc/test/run-vm-tests.sh stick install     # some
 ```
 
 QEMU runs in the `openring-qemu-test` container, with KVM when Docker offers it. The `slow` test slows the virtual stick's writes to a cheap USB 2 stick's (3 MB/s and 80 writes a second, with QEMU's `block_set_io_throttle`, after the first start) and runs `installer/pc/test/slow-load.py` against it for 4 minutes: three ring stations (scorekeeper, scoreboard, and the TV window asking which ring), an overview and the desk, first at the pages' usual pace and then following the server's suggested pace (`X-Poll-Ms`). It passes when 99% of requests answer within 1 second and none takes over 3. It also times single-row commits on the slowed stick with `synchronous` FULL and NORMAL. The figures go to `installer/out/vm-slow-results.txt`. `OPENRING_VM_IMAGE=/work/installer/out/OTHER.img.xz` runs the tests on another image, for example an older build kept to compare against; `OPENRING_SLOW_MINUTES`, `OPENRING_SLOW_PHASES` (`plain`, `hints`) and `OPENRING_SLOW_BPS_WR` / `OPENRING_SLOW_IOPS_WR` change the load and the speed. OpenRing inside the virtual PC is forwarded to `http://localhost:18401` on this computer while a test runs. Screenshots of each virtual screen go to `installer/out/vm-*.png`. The virtual disks are deleted afterwards. See `installer/pc/test/vm-test.sh` for what each test checks. The secure address is checked in the `stick` test (https by `openring.local` and by number, port 443 forwarded to 18443 inside the test container, each answering with a certificate from the root that `/certificate` offers; the page shows the fingerprint and offers the download; plain http still works; the same authority after a clean restart and a power cut), in `update` (the screen shows the secure address, where to get the certificate and the start of the fingerprint; the same authority after `openring-update`), in `install` (a new authority of its own) and in `copy` (the stick's authority). The `update` and `interrupted` tests sign in over SSH and run `installer/pc/test/vm-screen-check.sh` inside the virtual PC (from a second virtual USB stick) to put the server into each state the screen describes; `interrupted` pulls the power twice during a load and damages Docker's records on purpose. The app file for `interrupted` is `installer/out/cache/openring-server-VERSION-amd64.tar.gz`, which `sh installer/build.sh pc` makes.
+
+The `bundle` test checks updates. `run-vm-tests.sh` first makes update files signed with this computer's test key (the one the image trusts) into `installer/out/test-bundles`: a good one (`VERSION-update-test`, the same app under a new name), and from it, with `installer/pc/test/make-test-bundles.sh`, a tampered one (its manifest changed after signing), a damaged one (a part changed), a properly signed one that puts OpenRing on another port so it never answers (`VERSION-update-test2`), and their `SHA256SUMS`. On a second virtual USB stick, they are used to check: the desk's Updates tab (it needs the organiser sign-in, sees the server's version and the ring station update, says there is no internet when asked to look, finds the four files on the stick, refuses anything but its actions and a file number, and the request file is taken away); the ring station route (manifest, signature checked with the release key, files matching, also over https, the station's version listed on the desk); `--check` with no internet; "Update available" on the screen; the tampered and damaged files refused with nothing changed; the good file installed (the data file copied first, the new app and version, the version before kept, the event and the certificate authority kept, the new ring station update offered); the broken one undone by itself (the old version and Compose file back, OpenRing answering with the event); `--back`; and installing from the USB stick and going back from the desk, the file checked against the `SHA256SUMS` beside it.
 
 ## The Raspberry Pi ring station image
 
@@ -116,6 +175,7 @@ pi-gen rather than rpi-image-gen: pi-gen is what builds the official image, so t
 - A system user `openring-kiosk` that signs in by itself on the first screen (`getty@tty1` autologin) and runs `startx` with `openring-kiosk-session`. No sign-in prompt, no desktop, no panels, no update pop-ups, screen blanking off, pointer hidden until a mouse moves.
 - `openring-kiosk`, the script that puts each page on its screen (below).
 - `openring-kiosk-boot.service`, which reads `openring.txt` from the card's FAT partition at every start.
+- `openring-kiosk-update`, `openring-kiosk-update.path` and `openring-kiosk-trial.service`, for updates from the server (below), and the release key's public half in `/usr/local/share/openring-kiosk/release-key.pub`.
 - `openring-kiosk-helper`, a small Python program the kiosk starts as its own user, listening on 127.0.0.1:3499 only, that saves a server address typed on the waiting page (below), and `openring-kiosk-server.path`, which writes that address into `openring.txt` as root.
 - An openbox shortcut, Ctrl+Alt+S, that opens the server address page.
 - `certutil` (`libnss3-tools`) and `openssl`, for trusting the server's certificate in the browser's own list (below), and `openring-kiosk-clock.timer`, which sets the station's clock from the server's every minute while it has no internet time.
@@ -164,6 +224,16 @@ The kiosk opens its pages at the server's secure address (`https://SERVER`) once
 - **The clock.** A Pi with no internet and no clock battery starts with the time it last saw, possibly days behind, and would refuse certificates made since. `openring-kiosk-boot --clock`, every minute from `openring-kiosk-clock.timer`, reads the `Date` line of the server's answer over the plain address and sets the clock when it differs by more than a minute, unless the clock is already set from the internet (`timedatectl`'s NTPSynchronized).
 - **Addresses.** The box and `openring.txt` accept `https://` addresses; the plain address is then the same host on port 3400.
 
+### Updates from the server
+
+The station never fetches anything from the internet. Its own files (the kiosk scripts, the waiting page, the helper, the systemd units, the openbox settings) come from the server:
+
+- **Asking.** At start-up, and every hour after the server has answered (every minute before), the kiosk asks `GET /station-update/manifest?station=NAME&version=V` over the plain address. A manifest for a newer version (`sort -V`) is checked against `release-key.pub` (and `test-key.pub` on a test build) with `openssl pkeyutl -verify -rawin`; then, unless the answer says `X-OpenRing-Busy: yes`, `kiosk.tar.gz` is fetched and checked against the manifest's SHA-256, and the three files are left in `/var/lib/openring-kiosk/update` with a `ready` mark. A window over the touchscreen (the waiting page with `updating=1`) says "Updating this station".
+- **Installing, as root.** `openring-kiosk-update.path` sees the mark and runs `openring-kiosk-update --apply`. The kiosk's user is not trusted: the files are copied to root's own folder (`/var/lib/openring-kiosk-updates`) and checked again there (signature, a ring station update, newer than the station, `min-from`, SHA-256), and every entry of `kiosk.tar.gz` must be a plain file in one of the kiosk's own places (`/usr/local/bin/openring-kiosk*`, `/usr/local/share/openring-kiosk`, the `openring-kiosk-*` units, its getty, X and journald settings). The files in use are kept in `previous/`, the new ones written as new files and renamed into place, systemd reads its units again and turns on those in `enabled-units`, and the screen session is started again (`loginctl terminate-user openring-kiosk`, then `getty@tty1` again). If root refuses an update, it says why in `/var/lib/openring-kiosk-updates/result` and the kiosk carries on.
+- **On trial.** `openring-kiosk-trial.service` waits up to 4 minutes for the new kiosk to write its version into `/tmp/openring-kiosk/started`, which it does after 30 seconds of running. If it does not, the session is started once more; after two failed starts, the previous files are put back and the session started again. A power cut during the trial carries on at the next start. `sudo openring-kiosk-update --back` goes back by hand.
+
+Raspberry Pi OS itself is not updated by this: see [Updating a ring station's system](../docs/setup/8-updates-and-backups.md#updating-a-ring-stations-system).
+
 ### openring.txt
 
 On the card's FAT partition (`bootfs`), readable from any computer. It holds the server address (default `http://openring.local:3400`), optional Wi-Fi name, password and country (for when Imager's settings were not used; the password is moved into NetworkManager at the next start and replaced by `(saved)`), an optional station name, and the touchscreen settings. Each setting is explained by a comment inside the file.
@@ -182,9 +252,11 @@ The scorekeeper page keeps entries that have not reached the server in the brows
 sh installer/pi/test/run-tests.sh
 ```
 
-runs shellcheck on every installer script and the window placement test: Xvfb with a virtual screen split into a 1280x800 "touchscreen" and a 1920x1080 "TV", with openbox and Chromium as on the Pi and a stand-in server. It checks that each page lands on its screen, that a TV unplugged and plugged back in is handled, that a window taken out of full screen is put back, the TV-only and touch-only cases, and the waiting page. A screenshot goes to `installer/out/test-two-screens.png`.
+runs shellcheck on every installer script, the unit and update tests (below) and the window placement test: Xvfb with a virtual screen split into a 1280x800 "touchscreen" and a 1920x1080 "TV", with openbox and Chromium as on the Pi and a stand-in server. It checks that each page lands on its screen, that a TV unplugged and plugged back in is handled, that a window taken out of full screen is put back, the TV-only and touch-only cases, and the waiting page. A screenshot goes to `installer/out/test-two-screens.png`.
 
 The placement test ends with the secure address in the real browser: a stand-in server with a throwaway certificate authority (`installer/pi/test/make-ca.sh`) offers its root certificate on its plain address and answers on its secure one. The station must trust it on first contact and open both pages at the secure address with no certificate warning (the secure server is asked for `/start` and `/board`, which a browser showing a warning never does); then, with a second authority on the same server, show the new certificate by itself and use the plain address, not trust it by itself, and after Enter open the pages at the secure address again with the new one. Screenshots go to `installer/out/test-https.png` and `installer/out/test-https-changed.png`.
+
+`installer/pi/test/update-test.sh` checks the station's updates with a stand-in server and a pretend station (a folder with the kiosk's files): a newer update signed with the release key is fetched and the station reports its version; the same version, another key's signature, a damaged download and any update while the server says a match is running here are left alone; root refuses an update signed with another key or not at all, the same or an older version, files that do not match the manifest, a file outside the kiosk's places and a link, and installs a good one, keeping the old files; a new kiosk that starts stays, one that fails twice is replaced by the old files, byte for byte, and `--back` works. The placement test's last part shows "Updating this station" in the real browser (screenshot `installer/out/test-updating.png`).
 
 Before the placement test, `installer/pi/test/unit-test.sh` checks the plain and secure forms of an address, trusting on first contact, a changed certificate (not trusted, the plain address, both fingerprints in `station.js`), accepting only the offered fingerprint, the browser's list holding only the new one afterwards, falling back to the plain address after three looks, the helper's new requests, and the clock (set when a day behind, left alone within a minute or with internet time). It also checks the address tidying (good and bad addresses), the station's addresses and the different network hint with made-up network commands, `station.js`, the profile marks being removed only while the browser is not running, the helper (wrong token, another Host, GET, a bad address, a good one, clearing) and `openring-kiosk-boot` writing the address into `openring.txt` and letting a hand-edited card win. The placement test also presses Ctrl+Alt+S, types a second stand-in server's address and Enter, and checks the pages open again there.
 
@@ -194,7 +266,7 @@ Before the placement test, `installer/pi/test/unit-test.sh` checks the plain and
 
 ## Releases
 
-`.github/workflows/installers.yml` builds both images when a tag like `v0.2.0` is pushed (it must match `package.json`), and attaches them to a GitHub Release, along with the app image for `openring-update` and the Imager manifest. It can also be run by hand from the Actions tab, which leaves a draft release named "Test build ..." to inspect and then delete.
+`.github/workflows/installers.yml` builds both images when a tag like `v0.2.0` is pushed (it must match `package.json`), and attaches them to a GitHub Release, along with both signed update files, the app image alone for servers made before update files, the Imager manifest, a `.sha256` for each, and one `SHA256SUMS` made from those. It needs the signing key secret (see [Signing the updates](#signing-the-updates)) and checks it first. It can also be run by hand from the Actions tab, which leaves a draft release named "Test build ..." to inspect and then delete.
 
 ## Sizes and build times
 
