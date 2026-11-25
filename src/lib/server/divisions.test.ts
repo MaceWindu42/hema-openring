@@ -380,7 +380,7 @@ describe("pool tables", () => {
 
     const shown = await view(db, OPEN);
     expect(shown.rankingText).toBe("Ranked by wins minus losses, then clean exchanges minus dirty ones. If still level: drawing lots.");
-    expect(shown.columns.map((column) => column.label)).toEqual(["W-L", "Clean-dirty"]);
+    expect(shown.columns.map((column) => column.label)).toEqual(["Win diff", "Clean diff"]);
     const table = shown.pools[0].rows;
     expect(table.map((row) => row.fighter.id)).toEqual([a1, a3, a2, a4]);
     // a1: three wins of three clean hits. a3: five clean. a2: two clean,
@@ -1091,7 +1091,7 @@ describe("the results file", () => {
     expect(placings).toHaveLength(8);
 
     const header = rows[start("Pool tables") + 1];
-    expect(header).toEqual(["pool", "place", "level with another", "name", "club", "fought", "wins", "losses", "draws", "points for", "points against", "doubles", "clean exchanges", "dirty exchanges", "W-L", "Clean-dirty", "placed by"]);
+    expect(header).toEqual(["pool", "place", "level with another", "name", "club", "fought", "wins", "losses", "draws", "points for", "points against", "doubles", "clean exchanges", "dirty exchanges", "Win diff", "Clean diff", "placed by"]);
     const table = rows.slice(start("Pool tables") + 2, start("Matches")).filter((row) => row.length > 1);
     expect(table).toHaveLength(8);
     expect(table[0].slice(0, 9)).toEqual(["Pool A", "1", "", await nameOf(a1), expect.any(String), "3", "3", "0", "0"]);
@@ -1154,7 +1154,7 @@ describe("what the public is sent about a division", () => {
     state = (await loadPublicState(db, NOW)) as PublicState;
     expect(state.divisions).toHaveLength(1);
     expect(state.divisions[0]).toMatchObject({ id: OPEN, name: "Try-it longsword", format: "Pools, then elimination", bracket: null, placings: null, final: false, finalAt: null });
-    expect(state.divisions[0].columns.map((column) => column.label)).toEqual(["W-L", "Clean-dirty"]);
+    expect(state.divisions[0].columns.map((column) => column.label)).toEqual(["Win diff", "Clean diff"]);
     expect(state.divisions[0].pools.map((pool) => [pool.name, pool.ringNumber, pool.done, pool.total, pool.rows.length])).toEqual([
       ["Pool A", 1, 1, 6, 4],
       ["Pool B", 2, 0, 6, 4],

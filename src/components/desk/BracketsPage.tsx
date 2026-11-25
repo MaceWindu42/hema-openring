@@ -150,7 +150,7 @@ export function DivisionPicture({ division }: { division: PublicDivision }) {
         <Card title={division.pools.length === 1 ? "Pool" : "Pools"} data-brackets-pools>
           <div className="grid gap-4 lg:grid-cols-2">
             {division.pools.map((pool) => (
-              <div key={pool.number} className="rule-section min-w-0 rounded-xl border border-line p-3">
+              <div key={pool.number} className="rule-section min-w-0 rounded-xl border border-line px-2 py-3 sm:p-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h3 className="text-xl font-bold">{pool.name}</h3>
                   <p className="text-sm text-soft">

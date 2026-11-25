@@ -27,11 +27,16 @@ export function PoolTable({
   // and the people are listed in their drawn order.
   const started = rows.some((row) => row.fought > 0);
   const num = "digits w-[2.3em] py-[0.2em] pl-[0.5em] text-right";
+  // The rule set's own columns (wins less losses and so on) give way to the
+  // names in a narrow box, such as a pool card on a phone: they are on the
+  // division's page on a wider screen.
+  const extra = "hidden @xs:table-cell";
   return (
+    <div className="@container">
     <table className="w-full border-collapse text-left">
       {caption && <caption className="sr-only">{caption}</caption>}
       <thead>
-        <tr className="text-[0.8em] text-soft">
+        <tr className="text-[0.875em] text-soft">
           <th scope="col" className="w-[2.4em] py-[0.15em] pr-[0.3em] font-semibold">
             <span className="sr-only">Place</span>
           </th>
@@ -48,7 +53,7 @@ export function PoolTable({
             D
           </th>
           {columns.map((column) => (
-            <th key={column.label} scope="col" className="whitespace-nowrap py-[0.15em] pl-[0.6em] text-right font-semibold" title={column.hint}>
+            <th key={column.label} scope="col" className={`${extra} whitespace-nowrap py-[0.15em] pl-[0.6em] text-right font-semibold`} title={column.hint}>
               {column.label}
             </th>
           ))}
@@ -62,18 +67,18 @@ export function PoolTable({
               <td className={`digits py-[0.2em] pr-[0.3em] font-bold ${picked ? "text-accent" : ""}`}>
                 {started ? `${row.rank}${row.tied ? "=" : ""}` : ""}
               </td>
-              <td className="w-full max-w-0 py-[0.2em]">
-                <span className="block truncate font-semibold">{row.fighter.name}</span>
-                {showClub && row.fighter.club && <span className="block truncate text-[0.75em] text-soft">{row.fighter.club}</span>}
-                {row.placedBy && <span className="block truncate text-[0.75em] text-accent">{row.placedBy}</span>}
-                {withdrawn?.has(row.fighter.id) && <span className="block truncate text-[0.75em] text-warn">Withdrawn</span>}
+              <td className="w-full py-[0.2em] [overflow-wrap:anywhere]">
+                <span className="block font-semibold">{row.fighter.name}</span>
+                {showClub && row.fighter.club && <span className="block text-[0.875em] text-soft">{row.fighter.club}</span>}
+                {row.placedBy && <span className="block text-[0.875em] text-soft">{row.placedBy}</span>}
+                {withdrawn?.has(row.fighter.id) && <span className="block text-[0.875em] text-warn">Withdrawn</span>}
               </td>
               <td className={num}>{row.wins}</td>
               <td className={num}>{row.losses}</td>
               <td className={num}>{row.draws}</td>
               {row.values.slice(0, columns.length).map((value, index) => (
-                <td key={index} className="digits py-[0.2em] pl-[0.6em] text-right">
-                  {value}
+                <td key={index} className={`${extra} digits py-[0.2em] pl-[0.6em] text-right`}>
+                  {numberText(value)}
                 </td>
               ))}
             </tr>
@@ -81,7 +86,14 @@ export function PoolTable({
         })}
       </tbody>
     </table>
+    </div>
   );
+}
+
+// A number in a table, with a real minus sign rather than a hyphen.
+export function numberText(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  return String(value).replace(/^-/, "−");
 }
 
 // "3 of 6 matches fought" for a pool.

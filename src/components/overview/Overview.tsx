@@ -47,7 +47,7 @@ import { Logo } from "../Logo";
 import { OpenRingMark } from "../OpenRingMark";
 import { BracketTree, treeSize } from "../division/Bracket";
 import { placeText } from "../division/Placings";
-import { poolProgress } from "../division/PoolTable";
+import { numberText, poolProgress } from "../division/PoolTable";
 import { stillToComeLine } from "@/lib/to-come";
 import { linkStatusOf, useNow, usePublicState } from "../use-public-state";
 import "./overview.css";
@@ -686,7 +686,7 @@ function PoolCardView({ pool, columns, clubs, squeeze }: { pool: PoolCard; colum
                   </td>
                   <td className={num}>{row.wins}</td>
                   <td className={num}>{row.losses}</td>
-                  {key && <td className="digits whitespace-nowrap pl-[0.8em] text-right font-semibold">{row.values[0] ?? ""}</td>}
+                  {key && <td className="digits whitespace-nowrap pl-[0.8em] text-right font-semibold">{numberText(row.values[0])}</td>}
                 </tr>
               );
             })}

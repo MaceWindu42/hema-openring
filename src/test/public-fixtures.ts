@@ -183,8 +183,8 @@ export function division(id: string, extra: Partial<PublicDivision> = {}): Publi
     name: "Open longsword",
     format: "Pools, then elimination",
     columns: [
-      { label: "W-L", hint: "Wins less losses." },
-      { label: "Clean-dirty", hint: "Clean less dirty." },
+      { label: "Win diff", hint: "Wins less losses." },
+      { label: "Clean diff", hint: "Clean less dirty." },
     ],
     pools: [],
     bracket: null,

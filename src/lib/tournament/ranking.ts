@@ -37,7 +37,7 @@ export const RANKING_CRITERIA: readonly CriterionInfo[] = [
     value: "winsMinusLosses",
     label: "Wins minus losses",
     description: "Wins less losses. A draw counts for neither.",
-    column: "W-L",
+    column: "Win diff",
     lowerIsBetter: false,
   },
   {
@@ -80,7 +80,7 @@ export const RANKING_CRITERIA: readonly CriterionInfo[] = [
     label: "Clean exchanges minus dirty ones",
     description:
       "A hit with no afterblow is a clean exchange for the fighter who landed it. An afterblow or a double is a dirty exchange for both fighters. Clean less dirty.",
-    column: "Clean-dirty",
+    column: "Clean diff",
     lowerIsBetter: false,
   },
   {

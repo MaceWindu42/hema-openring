@@ -1217,7 +1217,7 @@ function PoolsCard({
 
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             {view.pools.map((pool) => (
-              <div key={pool.number} className="rounded-xl border border-line p-3" data-pool={pool.number}>
+              <div key={pool.number} className="min-w-0 rounded-xl border border-line px-2 py-3 sm:p-3" data-pool={pool.number}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xl font-bold">{pool.name}</h3>
                   <div className="flex items-center gap-2">

@@ -426,7 +426,7 @@ describe("pool tables and brackets in the rotation", () => {
       "Open longsword",
       null,
       ["Pool A", "Pool B"],
-      ["W-L", "Clean-dirty"],
+      ["Win diff", "Clean diff"],
       2,
       true,
     ]);
