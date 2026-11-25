@@ -20,3 +20,14 @@ export function LogoOrMark({ src, className }: { src: string | null | undefined;
   }
   return <OpenRingMark className={`aspect-square ${className}`} />;
 }
+
+// The mark and the app's name, at the top of the setup, sign-in and start
+// pages.
+export function BrandLine({ name }: { name: string }) {
+  return (
+    <div className="flex items-center gap-3">
+      <OpenRingMark className="h-12 w-12" />
+      <p className="text-lg font-semibold text-soft">{name}</p>
+    </div>
+  );
+}

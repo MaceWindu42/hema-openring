@@ -10,6 +10,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api, waitingCount } from "@/lib/client/api";
 import type { DeviceInfo } from "@/lib/ring-types";
+import { BrandLine } from "../OpenRingMark";
+import { Icon } from "../ui/icons";
+import { Skeleton } from "../ui/parts";
 
 export function StartScreen({ change, wantedRing }: { change: boolean; wantedRing: number | null }) {
   const router = useRouter();
@@ -95,32 +98,46 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
   }, [device, info, wantedRing, choosing, claim, router]);
 
   const frame = (children: React.ReactNode) => (
-    <main className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-center gap-6 p-4 sm:p-8">
-      <p className="text-lg font-semibold text-soft">{APP_NAME}</p>
+    <main className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-center gap-6 px-4 py-6 sm:p-8">
+      <BrandLine name={APP_NAME} />
       {children}
     </main>
   );
 
   if (!info) {
     return frame(
-      <>
-        <h1 className="text-4xl font-bold">{unreachable ? "Cannot reach the server" : "Starting"}</h1>
-        {unreachable && (
-          <p className="text-xl text-soft">
-            This screen will keep trying by itself. Check that it is on the scoring network and that the server is switched on.
-          </p>
-        )}
-      </>,
+      unreachable ? (
+        <div className="notice notice-danger flex items-start gap-4 p-5" role="alert">
+          <Icon name="offline" className="mt-1 h-8 w-8 shrink-0 text-danger" />
+          <div>
+            <h1 className="text-3xl font-bold sm:text-4xl">Cannot reach the server</h1>
+            <p className="mt-2 text-xl text-soft">
+              This screen will keep trying by itself. Check that it is on the scoring network and that the server is switched on.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4" role="status" aria-live="polite">
+          <h1 className="text-3xl font-bold sm:text-4xl">Starting</h1>
+          <Skeleton className="h-6 w-2/3" />
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            <Skeleton className="h-32 rounded-xl" />
+            <Skeleton className="h-32 rounded-xl" />
+            <Skeleton className="h-32 rounded-xl" />
+          </div>
+        </div>
+      ),
     );
   }
 
   if (!info.setUp) {
     return frame(
       <>
-        <h1 className="text-4xl font-bold">The server is not set up yet</h1>
+        <h1 className="text-3xl font-bold sm:text-4xl">The server is not set up yet</h1>
         <p className="text-xl text-soft">The organiser sets the event up first, at the server. Then come back to this screen.</p>
         <div>
           <Link href="/setup" className="btn btn-primary min-h-16 px-8 text-xl">
+            <Icon name="settings" className="h-6 w-6" />
             Set up the event
           </Link>
         </div>
@@ -137,7 +154,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           void register(code);
         }}
       >
-        <h1 className="text-4xl font-bold sm:text-5xl">Enter the event code</h1>
+        <h1 className="text-3xl font-bold tracking-tight sm:text-5xl">Enter the event code</h1>
         <p className="text-xl text-soft">
           The code is at the tournament desk for {info.tournamentName}. It lets this screen record scores.
         </p>
@@ -146,7 +163,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
         </label>
         <input
           id="code"
-          className="field min-h-20 max-w-md text-center text-4xl font-bold uppercase tracking-widest"
+          className="field digits min-h-20 max-w-md text-center text-4xl font-bold uppercase tracking-widest"
           value={code}
           onChange={(event) => setCode(event.target.value)}
           autoComplete="off"
@@ -158,12 +175,14 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           autoFocus
         />
         {error && (
-          <p className="notice notice-warn max-w-md" role="alert">
+          <p className="notice notice-danger flex max-w-md items-center gap-3" role="alert">
+            <Icon name="error" className="h-5 w-5 shrink-0 text-danger" />
             {error}
           </p>
         )}
         <div>
-          <button type="submit" className="btn btn-primary min-h-20 px-12 text-2xl" disabled={busy || code.trim().length === 0}>
+          <button type="submit" className="btn btn-primary min-h-20 w-full max-w-md px-12 text-2xl sm:w-auto" disabled={busy || code.trim().length === 0}>
+            <Icon name="key" className="h-6 w-6" />
             Continue
           </button>
         </div>
@@ -183,7 +202,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
 
   return frame(
     <>
-      <h1 className="text-4xl font-bold sm:text-5xl">Which ring is this screen at?</h1>
+      <h1 className="text-3xl font-bold tracking-tight sm:text-5xl">Which ring is this screen at?</h1>
       <p className="text-xl text-soft">
         {heldRings.length > 1
           ? `This computer is scoring rings ${heldRings.slice(0, -1).join(", ")} and ${heldRings[heldRings.length - 1]}, each in its own window. Tapping a ring here makes it that ring only.`
@@ -194,14 +213,18 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
             : `Tap the ring this screen sits beside. ${info.tournamentName} has ${info.ringCount === 1 ? "one ring" : `${info.ringCount} rings`}.`}
       </p>
       {stillWaiting > 0 && (
-        <p className="notice notice-warn" role="alert">
+        <p className="notice notice-warn flex items-start gap-3" role="alert">
+          <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0 text-warn" />
+          <span>
           {stillWaiting === 1 ? "One entry" : `${stillWaiting} entries`} from ring {currentRing} are still waiting to be sent from this
           screen. Go back to ring {currentRing} and wait for &quot;Connected&quot; before changing ring, or they will stay
           unsent.
+          </span>
         </p>
       )}
       {error && (
-        <p className="notice notice-warn" role="alert">
+        <p className="notice notice-danger flex items-center gap-3" role="alert">
+          <Icon name="error" className="h-5 w-5 shrink-0 text-danger" />
           {error}
         </p>
       )}
@@ -212,7 +235,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
             key={number}
             type="button"
             disabled={busy}
-            className={`btn font-black ${rings.length > 9 ? "min-h-24 text-3xl sm:min-h-28 sm:text-4xl" : "min-h-32 text-4xl sm:min-h-40 sm:text-5xl"} ${number === currentRing || heldRings.includes(number) ? "btn-primary" : ""}`}
+            className={`btn digits font-black ${rings.length > 9 ? "min-h-24 text-3xl sm:min-h-28 sm:text-4xl" : "min-h-32 text-4xl sm:min-h-40 sm:text-5xl"} ${number === currentRing || heldRings.includes(number) ? "btn-primary" : ""}`}
             onClick={() => void claim("ring", number)}
           >
             Ring {number}
@@ -224,6 +247,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           className={`btn min-h-32 text-2xl font-bold sm:min-h-40 sm:text-3xl ${device?.role === "overview" ? "btn-primary" : ""}`}
           onClick={() => void claim("overview")}
         >
+          <Icon name="screen" className="h-8 w-8" />
           Overview screen
         </button>
       </div>

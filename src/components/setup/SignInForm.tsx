@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
+import { BrandLine } from "../OpenRingMark";
+import { Icon } from "../ui/icons";
 
 export function SignInForm({ notice = null }: { notice?: string | null }) {
   const [name, setName] = useState("");
@@ -28,11 +30,13 @@ export function SignInForm({ notice = null }: { notice?: string | null }) {
   };
 
   return (
-    <main className="mx-auto w-full max-w-md p-4 sm:p-8">
-      <p className="text-lg font-semibold text-soft">{APP_NAME}</p>
-      <h1 className="mt-1 text-4xl font-bold">Organiser sign-in</h1>
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-6 sm:p-8">
+      <BrandLine name={APP_NAME} />
+      <h1 className="mt-6 text-3xl font-bold tracking-tight sm:text-4xl">Organiser sign-in</h1>
+      <p className="mt-2 text-lg text-soft">For the organiser desk: fighters, matches, rings and backups.</p>
       {notice && (
-        <p className="notice notice-good mt-6" role="status">
+        <p className="notice notice-info mt-6 flex items-start gap-3" role="status">
+          <Icon name="info" className="mt-0.5 h-5 w-5 shrink-0 text-info" />
           {notice}
         </p>
       )}
@@ -69,11 +73,13 @@ export function SignInForm({ notice = null }: { notice?: string | null }) {
           />
         </div>
         {error && (
-          <p className="notice notice-warn" role="alert">
+          <p className="notice notice-danger flex items-center gap-3" role="alert">
+            <Icon name="error" className="h-5 w-5 shrink-0 text-danger" />
             {error}
           </p>
         )}
         <button type="submit" className="btn btn-primary min-h-14 text-lg" disabled={busy}>
+          <Icon name={busy ? "loading" : "signIn"} className="h-5 w-5" />
           {busy ? "Signing in" : "Sign in"}
         </button>
       </form>

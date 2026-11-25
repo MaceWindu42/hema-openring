@@ -7,6 +7,8 @@ import { useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
 import { STILL_WORKING, useStillWorking } from "@/lib/client/still-working";
+import { BrandLine } from "../OpenRingMark";
+import { Icon } from "../ui/icons";
 
 export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
   const [eventName, setEventName] = useState("");
@@ -49,9 +51,9 @@ export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
   };
 
   return (
-    <main className="mx-auto w-full max-w-2xl p-4 sm:p-8">
-      <p className="text-lg font-semibold text-soft">{APP_NAME}</p>
-      <h1 className="mt-1 text-4xl font-bold">Set up your event</h1>
+    <main className="mx-auto w-full max-w-2xl px-4 py-6 sm:p-8">
+      <BrandLine name={APP_NAME} />
+      <h1 className="mt-6 text-3xl font-bold tracking-tight sm:text-4xl">Set up your event</h1>
       <p className="mt-3 text-lg text-soft">
         This takes a minute and happens once. Everything is saved on this computer. You can change the event name, the code and the
         number of rings later.
@@ -118,7 +120,7 @@ export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
           </label>
           <input
             id="eventCode"
-            className="field max-w-xs text-2xl font-bold uppercase tracking-widest"
+            className="field digits max-w-xs text-2xl font-bold uppercase tracking-widest"
             value={eventCode}
             onChange={(event) => setEventCode(event.target.value)}
             maxLength={12}
@@ -145,19 +147,22 @@ export function SetupForm({ suggestedCode }: { suggestedCode: string }) {
         </label>
 
         {done && (
-          <p className="notice notice-good" role="status">
+          <p className="notice notice-good flex items-center gap-3" role="status">
+            <Icon name="done" className="h-5 w-5 shrink-0 text-good" />
             {done}
           </p>
         )}
 
         {error && (
-          <p className="notice notice-warn" role="alert">
+          <p className="notice notice-danger flex items-center gap-3" role="alert">
+            <Icon name="error" className="h-5 w-5 shrink-0 text-danger" />
             {error}
           </p>
         )}
 
         <div>
-          <button type="submit" className="btn btn-primary min-h-14 px-8 text-lg" disabled={busy}>
+          <button type="submit" className="btn btn-primary min-h-14 w-full px-8 text-lg sm:w-auto" disabled={busy}>
+            <Icon name={busy ? "loading" : "check"} className="h-5 w-5" />
             {busy ? (slow ? STILL_WORKING : "Setting up") : "Set up and open the desk"}
           </button>
         </div>

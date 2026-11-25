@@ -2,6 +2,7 @@
 // up yet goes straight to the setup page.
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { BrandLine } from "@/components/OpenRingMark";
 import { APP_NAME } from "@/lib/app";
 import { getTournament } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
@@ -16,8 +17,8 @@ export default async function Home() {
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-8">
       <div>
-        <p className="text-lg font-semibold text-soft">{APP_NAME}</p>
-        <h1 className="break-words text-4xl font-bold">{tournament.name}</h1>
+        <BrandLine name={APP_NAME} />
+        <h1 className="mt-4 break-words text-3xl font-bold tracking-tight sm:text-4xl">{tournament.name}</h1>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
