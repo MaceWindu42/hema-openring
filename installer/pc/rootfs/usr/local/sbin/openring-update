@@ -93,7 +93,7 @@ write_status() {
 # status STATE STEP: what the update is doing now, for the desk.
 status() {
   log_tail=""
-  [ -f "$LOG_FILE" ] && log_tail=$(tail -n 12 "$LOG_FILE")
+  [ -f "$LOG_FILE" ] && log_tail=$(tail -n 30 "$LOG_FILE")
   write_status status.json "{\"id\": \"$(json "$REQUEST_ID")\", \"action\": \"$(json "$ACTION")\", \"state\": \"$1\", \"step\": \"$(json "$2")\", \"started\": \"$STARTED_AT\", \"updated\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"log\": \"$(json "$log_tail")\"}"
 }
 
