@@ -123,7 +123,8 @@ install_to() {
   # secure address trust the drive's too.
   if [ "$mode" = install ]; then
     excludes+=(--exclude=/opt/openring/data/ --exclude=/var/lib/docker/network/
-      --exclude=/var/lib/containerd/ --exclude=/var/lib/openring/ --exclude=/opt/openring/caddy/)
+      --exclude=/var/lib/containerd/ --exclude=/var/lib/openring/ --exclude=/opt/openring/caddy/
+      --exclude=/opt/openring/backups/ --exclude=/opt/openring/update-status/ --exclude=/opt/openring/requests/)
   fi
   rsync -aHAX --one-file-system "${excludes[@]}" / "$target/"
   mkdir -p "$target"/{dev,proc,sys,run,tmp,mnt,media,boot/efi,var/tmp,var/log/journal,opt/openring/data}

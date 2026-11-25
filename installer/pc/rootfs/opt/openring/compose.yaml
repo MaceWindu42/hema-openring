@@ -5,6 +5,11 @@
 # The secure address (https) is a separate Compose project, in
 # /opt/openring/https. The app only reads its root certificate, which is
 # public, to offer it at /certificate.
+#
+# Updates from the organiser desk: the app may only leave a request in
+# /opt/openring/requests (openring-update-request.path takes it from
+# there), and reads what happened in /opt/openring/update-status. Ring
+# stations fetch their update from /opt/openring/station-updates.
 services:
   openring:
     image: ${OPENRING_IMAGE}
@@ -14,4 +19,7 @@ services:
     volumes:
       - /opt/openring/data:/data
       - /opt/openring/caddy/public:/certificate:ro
+      - /opt/openring/requests:/openring/requests
+      - /opt/openring/update-status:/openring/update-status:ro
+      - /opt/openring/station-updates:/openring/station-updates:ro
     restart: unless-stopped

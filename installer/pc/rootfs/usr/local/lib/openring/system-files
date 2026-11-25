@@ -1,0 +1,16 @@
+# The server's own files: what an update (openring-server-update-VERSION)
+# brings, what it keeps for going back, and nothing else. Paths without the
+# first slash; * matches anything. Never the event data, Caddy's folder
+# (the certificate authority), .env, images or backups: openring-update
+# refuses those whatever this list says.
+usr/local/sbin/openring-*
+usr/local/lib/openring/*
+etc/systemd/system/openring-*
+etc/systemd/system/docker.service.d/openring-repair.conf
+etc/systemd/system/ssh.service.d/openring-host-keys.conf
+etc/systemd/journald.conf.d/openring.conf
+opt/openring/compose.yaml
+opt/openring/README.txt
+opt/openring/https/compose.yaml
+opt/openring/https/Caddyfile
+opt/openring/https/caddy-run

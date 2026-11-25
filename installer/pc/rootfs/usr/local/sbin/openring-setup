@@ -20,6 +20,11 @@ mkdir -p "$OPENRING_STATE" "$OPENRING_DIR/data" "$OPENRING_RUN"
 # Caddy's folder for the secure address (https): its certificate authority
 # is made there the first time Caddy starts (openring-https.service).
 mkdir -p "$OPENRING_DIR/caddy/data" "$OPENRING_DIR/caddy/config" "$OPENRING_DIR/caddy/public"
+# The folders the app shares with this server for updates (see
+# openring-update): requests from the desk (the app's user, 1000, may
+# write there), what the updates did, and the ring station update.
+mkdir -p "$OPENRING_DIR/requests" "$OPENRING_DIR/update-status" "$OPENRING_DIR/station-updates" "$OPENRING_DIR/backups"
+chown 1000:1000 "$OPENRING_DIR/requests"
 
 # step TEXT: say what is happening now, in the journal and on the screen.
 # The file holds the seconds since the computer started (which, unlike the
@@ -140,5 +145,8 @@ caddy=$(sed -n 's/^OPENRING_CADDY_IMAGE=//p' "$OPENRING_DIR/https/.env" 2>/dev/n
 if [ -n "$caddy" ] && [ -z "$(openring_image_id "$caddy" || true)" ]; then
   echo "Docker does not have $caddy, so the secure address (https) will not work. The server address works without it."
 fi
+
+# This server's version and what it holds, for the desk's Updates tab.
+/usr/local/sbin/openring-update --write-status >/dev/null 2>&1 || true
 
 touch "$OPENRING_STATE/setup-done"

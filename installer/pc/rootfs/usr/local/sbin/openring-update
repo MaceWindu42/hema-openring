@@ -1,124 +1,853 @@
 #!/bin/sh
-# Updates the OpenRing app on this server. The event data in
-# /opt/openring/data is never touched: only the app image changes.
+# Updates OpenRing on this server: the app, Caddy (the secure address) and
+# the server's own files. The event data in /opt/openring/data is never
+# changed by an update, and there is always a way back.
 #
-#   sudo openring-update                 look on any USB stick plugged in
-#   sudo openring-update FILE            a file such as openring-server-0.2.0-amd64.tar.gz
+#   sudo openring-update --check         is there a newer version? (needs internet)
+#   sudo openring-update --install       download the newest version and install it
+#   sudo openring-update                 install from a USB stick plugged in
+#   sudo openring-update FILE            install an update file, for example
+#                                        openring-server-update-0.2.0.tar.gz
 #   sudo openring-update URL             download that file first (needs internet)
-#   sudo openring-update --back          go back to the version used before the last update
+#   sudo openring-update --back          go back to the version used before the
+#                                        last update (the app and the server's files)
 #
-# The update files are on each release page, next to the stick images.
-set -eu
+# An update file (openring-server-update-VERSION.tar.gz, on each release
+# page) holds a manifest signed with the OpenRing release key, the app
+# image, Caddy's image, the server's own files and the ring station update.
+# Nothing in it is used unless the signature matches the key built into
+# this server (/usr/local/lib/openring/release-key.pub) and every part
+# matches its SHA-256 in the manifest. A download from the release page is
+# also checked against the release's SHA256SUMS. Then, in this order:
+#   1. a copy of the data file goes to /opt/openring/backups;
+#   2. the app and Caddy images are loaded and checked;
+#   3. the server's own files are installed, the ones in use kept;
+#   4. systemd reads its units again;
+#   5. OpenRing and the secure address are started again;
+#   6. OpenRing must answer.
+# If anything after step 2 fails, the previous version is put back by
+# itself. The ring station update is kept in /opt/openring/station-updates,
+# where ring stations fetch it.
+#
+# The app image file alone (openring-server-VERSION-amd64.tar.gz, as
+# before) still works from the command line: only the app changes.
+#
+# The organiser desk asks for the same things through a request file in
+# /opt/openring/requests (see request below): only check, install, look on
+# USB sticks, install one of the files found there, and go back.
+set -u
 # shellcheck source=SCRIPTDIR/../lib/openring/common.sh
 . /usr/local/lib/openring/common.sh
 
-say() { printf '%s\n' "$*"; }
-fail() { say "$*" >&2; exit 1; }
+say() { printf '%s\n' "$*"; [ -n "${LOG_FILE:-}" ] && printf '%s\n' "$*" >> "$LOG_FILE"; return 0; }
 
-[ "$(id -u)" = 0 ] || fail "Run this with sudo: sudo openring-update"
+[ "$(id -u)" = 0 ] || { say "Run this with sudo: sudo openring-update" >&2; exit 1; }
 
-switch_to() {
-  image=$1
-  previous=$(openring_image)
-  if [ "$image" = "$previous" ]; then
-    say "OpenRing is already running $image."
-  else
-    say "Switching from $previous to $image"
-    sed -i "s|^OPENRING_IMAGE=.*|OPENRING_IMAGE=$image|" "$OPENRING_DIR/.env"
-    printf 'OPENRING_IMAGE=%s\n' "$previous" > "$OPENRING_DIR/.env.previous"
-  fi
-  # The app makes its own copy of the data file before it changes it.
-  docker compose --project-directory "$OPENRING_DIR" up -d --remove-orphans
-  say "Waiting for OpenRing to answer"
-  tries=0
-  until openring_answers; do
-    tries=$((tries + 1))
-    [ $tries -lt 60 ] || fail "OpenRing did not answer after five minutes. To go back: sudo openring-update --back"
-    sleep 5
+# This script replaces itself during an update, and a shell reads its
+# script as it goes. So it runs from a copy of its own, removed at the end.
+if [ -z "${OPENRING_UPDATE_COPY:-}" ]; then
+  mkdir -p "$OPENRING_RUN"
+  copy=$OPENRING_RUN/openring-update.$$.running
+  cp "$0" "$copy" || exit 1
+  OPENRING_UPDATE_COPY=$copy exec sh "$copy" "$@"
+fi
+trap 'rm -f "$OPENRING_UPDATE_COPY"' EXIT
+
+RELEASES=MaceWindu42/hema-openring
+API=https://api.github.com/repos/$RELEASES/releases/latest
+DOWNLOADS=https://github.com/$RELEASES/releases/download
+KEYS=/usr/local/lib/openring
+WORK=/var/tmp/openring-update
+VERSIONS=$OPENRING_STATE/versions
+CHECK=$OPENRING_STATE/update-check
+STATUS=$OPENRING_DIR/update-status
+REQUESTS=$OPENRING_DIR/requests
+STATIONS=$OPENRING_DIR/station-updates
+BACKUPS=$OPENRING_DIR/backups
+# Seconds OpenRing has to answer after an update before it is undone.
+WAIT=${OPENRING_UPDATE_WAIT:-300}
+
+ACTION=console
+REQUEST_ID=console
+# 1 for a request from the organiser desk, which may only install update
+# files.
+FROM_DESK=0
+STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+LOG_FILE=$OPENRING_RUN/update-log
+
+# ---- What the organiser desk reads ----------------------------------------------
+
+# Text as the inside of a JSON string: no control characters but line
+# ends, which become \n, and quotes and backslashes escaped.
+json() {
+  printf '%s' "$1" | tr -d '\000-\011\013-\037' | sed 's/\\/\\\\/g; s/"/\\"/g' | awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }'
+}
+
+# write_status FILE TEXT: written whole, then put in place, in a folder
+# only root can write.
+write_status() {
+  mkdir -p "$STATUS"
+  printf '%s\n' "$2" > "$STATUS/.$1.new" && chmod 644 "$STATUS/.$1.new" && mv -f "$STATUS/.$1.new" "$STATUS/$1"
+}
+
+# status STATE STEP: what the update is doing now, for the desk.
+status() {
+  log_tail=""
+  [ -f "$LOG_FILE" ] && log_tail=$(tail -n 12 "$LOG_FILE")
+  write_status status.json "{\"id\": \"$(json "$REQUEST_ID")\", \"action\": \"$(json "$ACTION")\", \"state\": \"$1\", \"step\": \"$(json "$2")\", \"started\": \"$STARTED_AT\", \"updated\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"log\": \"$(json "$log_tail")\"}"
+}
+
+progress() { say "$*"; status working "$*"; }
+
+# The server's own version, the one before it, the images and the ring
+# station update it holds, for the desk.
+server_status() {
+  previous=$(cat "$VERSIONS/previous/VERSION" 2>/dev/null || true)
+  station=$(awk '$1 == "version" { print $2; exit }' "$STATIONS/manifest" 2>/dev/null || true)
+  caddy=$(sed -n 's/^OPENRING_CADDY_IMAGE=//p' "$OPENRING_DIR/https/.env" 2>/dev/null | head -n 1)
+  write_status server.json "{\"version\": \"$(json "$(openring_version)")\", \"previous\": \"$(json "$previous")\", \"appImage\": \"$(json "$(openring_image)")\", \"caddyImage\": \"$(json "$caddy")\", \"stationVersion\": \"$(json "$station")\"}"
+}
+
+# done_ok TEXT, or stop TEXT: the end of an action, said plainly.
+done_ok() { say "$*"; status "done" "$*"; server_status; }
+stop() { say "$*" >&2; status failed "$*"; server_status; exit 1; }
+
+# ---- Versions and signatures ------------------------------------------------------
+
+# True when version A is newer than version B.
+newer() {
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+}
+
+good_version() {
+  case $1 in ""|*[!A-Za-z0-9.+-]*) return 1 ;; esac
+  return 0
+}
+
+# True when DIR/manifest.sig is a signature of DIR/manifest by a key built
+# into this server.
+signed() {
+  for key in "$KEYS/release-key.pub" "$KEYS/test-key.pub"; do
+    [ -s "$key" ] || continue
+    openssl pkeyutl -verify -pubin -inkey "$key" -rawin -in "$1/manifest" -sigfile "$1/manifest.sig" >/dev/null 2>&1 && return 0
   done
-  say "Done. OpenRing is running $image. Your event data was kept."
-}
-
-load_once() {
-  say "Loading $(basename "$file"). This takes a few minutes, and up to 20 on a slow USB stick."
-  loaded=$(docker load -i "$file" | sed -n 's/^Loaded image: //p' | tail -n 1)
-  [ -n "$loaded" ] || fail "That file did not contain an OpenRing image."
-  case $loaded in
-    openring-server:*) ;;
-    *) fail "That file holds $loaded, which is not an OpenRing server image." ;;
-  esac
-}
-
-# Checks the loaded image with a throwaway container before switching to
-# it. A damaged one is removed and loaded once more.
-check_loaded() {
-  say "Checking it"
-  status=0
-  openring_check_image "$loaded" || status=$?
-  case $status in
-    0) return 0 ;;
-    2) say "Docker could not check it, so carrying on."; return 0 ;;
-  esac
-  docker rmi -f "$loaded" >/dev/null 2>&1 || true
-  docker image prune -f >/dev/null 2>&1 || true
   return 1
 }
 
-load_file() {
-  file=$1
-  [ -r "$file" ] || fail "Cannot read $file"
-  load_once
-  if ! check_loaded; then
-    say "It did not load properly. Trying once more."
-    load_once
-    check_loaded || fail "The file did not load properly, so nothing was changed: OpenRing still runs $(openring_image). Copy the file onto the USB stick again and try again."
-  fi
-  # Remembered as checked, so the next start does not check it again.
-  mkdir -p "$OPENRING_STATE"
-  openring_image_id "$loaded" > "$OPENRING_STATE/image-checked" || true
-  # No copy of the file is kept: "install" and "copy" on the stick's menu
-  # take Docker's data folder, with this image in it, to the drive.
-  switch_to "$loaded"
+field() { awk -v key="$1" '$1 == key { print $2; exit }' "$2"; }
+
+# ---- The server's own files -------------------------------------------------------
+
+# Places an update may write, whatever its list says: the server's own
+# scripts, units and Compose files, never its data, certificate authority,
+# images, backups or settings.
+system_path_ok() {
+  case $1 in
+    *..*|/*|*//*|*[!A-Za-z0-9._@/-]*) return 1 ;;
+    opt/openring/.env|opt/openring/https/.env|opt/openring/VERSION) return 1 ;;
+    opt/openring/data/*|opt/openring/caddy/*|opt/openring/images/*|opt/openring/backups/*) return 1 ;;
+    opt/openring/requests/*|opt/openring/update-status/*|opt/openring/station-updates/*) return 1 ;;
+    usr/local/sbin/openring-*|usr/local/lib/openring/*) return 0 ;;
+    etc/systemd/system/openring-*|etc/systemd/system/*.d/openring-*|etc/systemd/journald.conf.d/openring*) return 0 ;;
+    opt/openring/*) return 0 ;;
+  esac
+  return 1
 }
 
-from_usb() {
-  mountpoint=/mnt/openring-update
+# listed PATH LIST: true when PATH matches a pattern in the list file.
+listed() {
+  while read -r pattern; do
+    case $pattern in ""|"#"*) continue ;; esac
+    # shellcheck disable=SC2254 # the pattern is a pattern on purpose
+    case $1 in $pattern) return 0 ;; esac
+  done < "$2"
+  return 1
+}
+
+# Every file of the server's own on this server now, one path per line.
+system_files_now() {
+  for dir in usr/local/sbin usr/local/lib/openring etc/systemd/system etc/systemd/system/docker.service.d \
+      etc/systemd/system/ssh.service.d etc/systemd/journald.conf.d opt/openring opt/openring/https; do
+    [ -d "/$dir" ] || continue
+    for file in "/$dir"/* "/$dir"/.[!.]*; do
+      if [ ! -f "$file" ] || [ -L "$file" ]; then continue; fi
+      path=${file#/}
+      system_path_ok "$path" && listed "$path" "$KEYS/system-files" && printf '%s\n' "$path"
+    done
+  done
+  return 0
+}
+
+# Folders the app shares with this server, made before OpenRing starts.
+# The app runs as the user "node" (1000) in its container.
+shared_folders() {
+  mkdir -p "$STATUS" "$STATIONS" "$BACKUPS" "$REQUESTS"
+  chown 1000:1000 "$REQUESTS"
+  chmod 755 "$STATUS" "$STATIONS" "$REQUESTS"
+  chmod 700 "$BACKUPS"
+}
+
+# Turns on the units the server's files list (enabled-units).
+enable_units() {
+  [ -f "$KEYS/enabled-units" ] || return 0
+  while read -r unit; do
+    case $unit in
+      openring*.service|openring*.timer|openring*.path)
+        case $unit in *[!A-Za-z0-9.@-]*) continue ;; esac
+        systemctl enable "$unit" >/dev/null 2>&1 || say "Could not turn on $unit" ;;
+    esac
+  done < "$KEYS/enabled-units"
+}
+
+# snapshot DIR: keeps this version (its files, settings and version) in DIR.
+snapshot() {
+  rm -rf "$1.new"
+  mkdir -p "$1.new"
+  cp "$OPENRING_DIR/.env" "$1.new/env" || return 1
+  if [ -f "$OPENRING_DIR/https/.env" ]; then cp "$OPENRING_DIR/https/.env" "$1.new/https.env" || return 1; fi
+  openring_version > "$1.new/VERSION"
+  system_files_now > "$1.new/files.list"
+  tar -cf "$1.new/files.tar" -C / -T "$1.new/files.list" || return 1
+  rm -rf "$1"
+  mv "$1.new" "$1"
+}
+
+# put_back DIR: makes the files and settings kept in DIR the ones in use.
+put_back() {
+  [ -s "$1/files.tar" ] && [ -f "$1/env" ] || return 1
+  # Files the version being left added: units turned off, then removed.
+  system_files_now | while read -r path; do
+    grep -qxF "$path" "$1/files.list" && continue
+    case $path in
+      etc/systemd/system/openring-*) systemctl disable "${path##*/}" >/dev/null 2>&1 ;;
+    esac
+    rm -f "/$path"
+  done
+  tar -xf "$1/files.tar" -C / || return 1
+  cp "$1/env" "$OPENRING_DIR/.env" || return 1
+  if [ -f "$1/https.env" ]; then cp "$1/https.env" "$OPENRING_DIR/https/.env" || return 1; fi
+  cp "$1/VERSION" "$OPENRING_DIR/VERSION" || return 1
+  systemctl daemon-reload
+  enable_units
+  return 0
+}
+
+# install_system FILE: installs the server's own files from system.tar.gz.
+# Every entry must be a plain file in a place an update may write, and
+# named by the list of the server's files it carries.
+install_system() {
+  rm -rf "$WORK/system"
+  mkdir -p "$WORK/system"
+  tar -tvzf "$1" > "$WORK/system.listing" 2>/dev/null || { say "The server's files in the update cannot be read."; return 1; }
+  tar -xzf "$1" -C "$WORK/system" --no-same-owner || { say "The server's files in the update cannot be unpacked."; return 1; }
+  list=$WORK/system/usr/local/lib/openring/system-files
+  [ -f "$list" ] || { say "The update has no list of the server's files."; return 1; }
+  : > "$WORK/system.files"
+  while read -r kind _ _ _ _ name rest; do
+    name=${name#./}
+    case $kind in
+      d*) continue ;;
+      -*) if [ -n "$rest" ] || ! system_path_ok "$name" || ! listed "$name" "$list"; then
+            say "The update holds a file it may not write: $name"
+            return 1
+          fi
+          printf '%s\n' "$name" >> "$WORK/system.files" ;;
+      *) say "The update holds something that is not a plain file: $name"; return 1 ;;
+    esac
+  done < "$WORK/system.listing"
+  while read -r path; do
+    mkdir -p "/$(dirname "$path")"
+    new=/$path.openring-new
+    # A new file renamed over the old one, so programs that have the old
+    # one open (this script's own copy among them) are not disturbed.
+    if ! { cp "$WORK/system/$path" "$new" && chmod "$(stat -c %a "$WORK/system/$path")" "$new" && chown 0:0 "$new" && mv -f "$new" "/$path"; }; then
+      rm -f "$new"
+      say "Could not install /$path"
+      return 1
+    fi
+  done < "$WORK/system.files"
+  return 0
+}
+
+# ---- Images -------------------------------------------------------------------------
+
+# load_image FILE NAME KIND: loads FILE into Docker, which must give the
+# image NAME, and checks it with a throwaway container (KIND app or caddy).
+# A damaged load is removed and tried once more.
+load_image() {
+  for attempt in 1 2; do
+    loaded=$(docker load -i "$1" 2>>"$LOG_FILE" | sed -n 's/^Loaded image: //p' | tail -n 1)
+    if [ "$loaded" != "$2" ]; then
+      say "The $3 image did not load as $2 (it gave \"$loaded\")."
+      return 1
+    fi
+    result=0
+    if [ "$3" = app ]; then
+      openring_check_image "$2" || result=$?
+    else
+      docker run --rm --network none --entrypoint caddy "$2" version >/dev/null 2>&1 || result=1
+    fi
+    case $result in
+      0) if [ "$3" = app ]; then mkdir -p "$OPENRING_STATE"; openring_image_id "$2" > "$OPENRING_STATE/image-checked"; fi
+         return 0 ;;
+      2) say "Docker could not check the $3 image, so carrying on."; return 0 ;;
+    esac
+    [ "$attempt" = 1 ] && say "The $3 image did not load properly. Trying once more."
+    docker rmi -f "$2" >/dev/null 2>&1
+    docker image prune -f >/dev/null 2>&1
+  done
+  return 1
+}
+
+# Removes app and Caddy images that are neither in use nor kept for --back.
+prune_images() {
+  keep=" $(openring_image) $(sed -n 's/^OPENRING_IMAGE=//p' "$VERSIONS/previous/env" 2>/dev/null) "
+  keep="$keep $(sed -n 's/^OPENRING_CADDY_IMAGE=//p' "$OPENRING_DIR/https/.env" "$VERSIONS/previous/https.env" 2>/dev/null | tr '\n' ' ') "
+  docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E '^(openring-server|caddy):' | while read -r image; do
+    case $keep in *" $image "*) continue ;; esac
+    docker rmi "$image" >/dev/null 2>&1 && say "Removed the unused image $image"
+  done
+  return 0
+}
+
+# ---- The event data -----------------------------------------------------------------
+
+# A copy of the data file in /opt/openring/backups before anything changes,
+# made by the database itself (VACUUM INTO) while OpenRing runs, or copied
+# when it is not running. The newest 5 are kept.
+backup_data() {
+  [ -f "$OPENRING_DIR/data/scoring.db" ] || { say "There is no event data yet, so there is nothing to copy."; return 0; }
+  progress "Keeping a copy of the event data"
+  name=before-update-to-$1-$(date -u +%Y%m%d-%H%M%S).db
+  case $name in *[!A-Za-z0-9.+-]*) name=before-update-$(date -u +%Y%m%d-%H%M%S).db ;; esac
+  mkdir -p "$BACKUPS"
+  running=$(docker inspect --format '{{.State.Running}}' openring 2>/dev/null)
+  if [ "$running" = true ]; then
+    # As the app's own user, so the data folder stays the app's.
+    if ! docker exec --user node openring node -e "
+        const fs = require('node:fs');
+        fs.mkdirSync('/data/backups', { recursive: true });
+        const Database = require('/app/node_modules/better-sqlite3');
+        const db = new Database('/data/scoring.db', { fileMustExist: true });
+        db.exec(\"VACUUM INTO '/data/backups/$name'\");
+        db.close();" >>"$LOG_FILE" 2>&1 \
+      || ! mv "$OPENRING_DIR/data/backups/$name" "$BACKUPS/$name"; then
+      rm -f "$OPENRING_DIR/data/backups/$name"
+      say "The data file could not be copied while OpenRing runs."
+      return 1
+    fi
+  else
+    # Not running: the files on disk are complete as they are.
+    name=$name.files
+    mkdir -p "$BACKUPS/$name"
+    for file in scoring.db scoring.db-wal scoring.db-shm; do
+      [ -f "$OPENRING_DIR/data/$file" ] || continue
+      cp -a "$OPENRING_DIR/data/$file" "$BACKUPS/$name/" || return 1
+    done
+  fi
+  say "A copy of the event data is in $BACKUPS/$name"
+  # shellcheck disable=SC2010,SC2012 # the names are ours, with no odd characters
+  ls -1t "$BACKUPS" | grep '^before-update-' | tail -n +6 | while read -r old; do rm -rf "${BACKUPS:?}/$old"; done
+  return 0
+}
+
+# ---- Starting the new version ---------------------------------------------------------
+
+# Starts OpenRing and the secure address again, and waits for OpenRing to
+# answer with the image .env names. The secure address must answer again
+# too if it answered before ($1 = 1).
+restart_and_wait() {
+  shared_folders
+  systemctl restart openring.service >>"$LOG_FILE" 2>&1 || say "systemd could not start OpenRing again."
+  systemctl restart openring-https.service >>"$LOG_FILE" 2>&1 || say "systemd could not start the secure address again."
+  say "Waiting for OpenRing to answer"
+  waited=0
+  until openring_answers && [ "$(docker inspect --format '{{.Config.Image}}' openring 2>/dev/null)" = "$(openring_image)" ]; do
+    waited=$((waited + 5))
+    [ "$waited" -le "$WAIT" ] || { say "OpenRing did not answer within $WAIT seconds."; return 1; }
+    sleep 5
+  done
+  if [ "${1:-0}" = 1 ]; then
+    waited=0
+    until openring_https_answers; do
+      waited=$((waited + 5))
+      [ "$waited" -le 180 ] || { say "The secure address (https) did not answer again."; return 1; }
+      sleep 5
+    done
+  fi
+  return 0
+}
+
+# switch NEW_VERSION APP_IMAGE CADDY_IMAGE SYSTEM_TAR: steps 3 to 6, with
+# this version kept in $VERSIONS/rollback first. Undone by itself if it
+# does not work. NEW_VERSION, CADDY_IMAGE and SYSTEM_TAR may be empty (an
+# app image file alone).
+switch() {
+  new_version=$1 app=$2 caddy=$3 system=$4
+  https_before=0
+  openring_https_answers && https_before=1
+  if [ -n "$system" ]; then
+    progress "Installing the server's own files"
+    if ! install_system "$system"; then
+      undo
+      return 1
+    fi
+    systemctl daemon-reload
+    enable_units
+  fi
+  sed -i "s|^OPENRING_IMAGE=.*|OPENRING_IMAGE=$app|" "$OPENRING_DIR/.env"
+  if [ -n "$caddy" ]; then
+    printf 'OPENRING_CADDY_IMAGE=%s\n' "$caddy" > "$OPENRING_DIR/https/.env"
+  fi
+  if [ -n "$new_version" ]; then printf '%s\n' "$new_version" > "$OPENRING_DIR/VERSION"; fi
+  progress "Starting OpenRing again with $app (the screens reconnect by themselves)"
+  if ! restart_and_wait "$https_before"; then
+    undo
+    return 1
+  fi
+  # This version is now the one --back returns to.
+  rm -rf "$VERSIONS/previous"
+  mv "$VERSIONS/rollback" "$VERSIONS/previous"
+  rm -f "$OPENRING_DIR/.env.previous"
+  return 0
+}
+
+# Puts back the version kept in $VERSIONS/rollback, after a failure.
+undo() {
+  status working "That did not work: going back to OpenRing $(cat "$VERSIONS/rollback/VERSION" 2>/dev/null)"
+  say "That did not work, so OpenRing is going back to the version it had."
+  if put_back "$VERSIONS/rollback" && restart_and_wait 0; then
+    say "OpenRing is back on version $(openring_version) ($(openring_image)), as before."
+  else
+    say "Going back did not work either. Restart the computer once."
+  fi
+}
+
+# ---- Update files -------------------------------------------------------------------------
+
+# apply_bundle FILE: checks and installs an update file.
+apply_bundle() {
+  file=$1
+  rm -rf "$WORK/bundle"
+  mkdir -p "$WORK/bundle"
+  progress "Checking the update file $(basename "$file")"
+  tar -xzf "$file" -C "$WORK/bundle" manifest manifest.sig 2>/dev/null \
+    || stop "That is not an OpenRing update file, so nothing was changed."
+  signed "$WORK/bundle" \
+    || stop "This update file is not signed with the OpenRing release key, so it was not used and nothing was changed. Download it again from the release page."
+  manifest=$WORK/bundle/manifest
+  if [ "$(head -n 1 "$manifest")" != "openring-update 1" ] || [ "$(field kind "$manifest")" != server ]; then
+    stop "That is not a server update file (it may be a ring station update), so nothing was changed."
+  fi
+  version=$(field version "$manifest")
+  min_from=$(field min-from "$manifest")
+  app=$(field app-image "$manifest")
+  caddy=$(field caddy-image "$manifest")
+  current=$(openring_version)
+  good_version "$version" || stop "The update file has no proper version, so nothing was changed."
+  case $app in openring-server:*) ;; *) stop "The update file names no OpenRing app image, so nothing was changed." ;; esac
+  case $caddy in caddy:*) ;; *) stop "The update file names no Caddy image, so nothing was changed." ;; esac
+  case $app$caddy in *[!A-Za-z0-9.:_+-]*) stop "The update file names its images oddly, so nothing was changed." ;; esac
+  if newer "$current" "$version"; then
+    stop "This update is OpenRing $version, older than the $current this server has, so nothing was changed. To go back to the version before the last update: sudo openring-update --back"
+  fi
+  if [ -n "$min_from" ] && newer "$min_from" "$current"; then
+    stop "OpenRing $version cannot update a server as old as $current. Write the server stick again with the new version instead (download a backup copy of the event first)."
+  fi
+  # Exactly the parts the manifest names, each matching its SHA-256.
+  parts=$(awk '$1 == "part" { print $3 }' "$manifest")
+  for part in app-image.tar.gz caddy-image.tar.gz system.tar.gz station-update.tar.gz; do
+    printf '%s\n' "$parts" | grep -qx "$part" || stop "The update file is missing its $part, so nothing was changed."
+  done
+  [ "$(printf '%s\n' "$parts" | wc -l)" = 4 ] || stop "The update file holds parts this server does not know, so nothing was changed."
+  if tar -tzf "$file" | grep -qvxE 'manifest|manifest\.sig|app-image\.tar\.gz|caddy-image\.tar\.gz|system\.tar\.gz|station-update\.tar\.gz'; then
+    stop "The update file holds more than it should, so nothing was changed."
+  fi
+  progress "Unpacking the update ($(du -h "$file" | cut -f1))"
+  tar -xzf "$file" -C "$WORK/bundle" app-image.tar.gz caddy-image.tar.gz system.tar.gz station-update.tar.gz \
+    || stop "The update file could not be unpacked (is the disk full?), so nothing was changed."
+  for part in $parts; do
+    want=$(awk -v part="$part" '$1 == "part" && $3 == part { print $2; exit }' "$manifest")
+    [ "$(sha256sum "$WORK/bundle/$part" | cut -d' ' -f1)" = "$want" ] \
+      || stop "The update file is damaged ($part does not match), so nothing was changed. Copy or download it again."
+  done
+  say "The update file is OpenRing $version, signed and complete."
+
+  # 1. The event data, copied.
+  mkdir -p "$VERSIONS"
+  snapshot "$VERSIONS/rollback" || stop "The files in use could not be kept for going back, so nothing was changed."
+  backup_data "$version" || stop "A copy of the event data could not be made, so nothing was changed."
+  # 2. The images.
+  progress "Loading the OpenRing app into Docker. This takes a few minutes, and up to 20 on a slow USB stick."
+  load_image "$WORK/bundle/app-image.tar.gz" "$app" app \
+    || stop "The app in the update did not load properly, so nothing was changed: OpenRing still runs $current."
+  progress "Loading Caddy, for the secure address"
+  load_image "$WORK/bundle/caddy-image.tar.gz" "$caddy" caddy \
+    || stop "Caddy in the update did not load properly, so nothing was changed: OpenRing still runs $current."
+  # 3 to 6.
+  if ! switch "$version" "$app" "$caddy" "$WORK/bundle/system.tar.gz"; then
+    rm -rf "$WORK/bundle" "$WORK/system"
+    stop "The update to $version did not work, so OpenRing went back to $(openring_version). Your event data was kept."
+  fi
+  keep_station_update "$WORK/bundle/station-update.tar.gz"
+  prune_images
+  rm -rf "$WORK/bundle" "$WORK/system"
+  done_ok "Done. OpenRing is now version $version. Your event data was kept. To go back: sudo openring-update --back"
+}
+
+# keep_station_update FILE: the ring station update the stations fetch,
+# the newest only, checked against the server's own keys.
+keep_station_update() {
+  rm -rf "$STATIONS.new"
+  mkdir -p "$STATIONS.new"
+  if tar -xzf "$1" -C "$STATIONS.new" manifest manifest.sig kiosk.tar.gz 2>/dev/null && signed "$STATIONS.new" \
+    && [ "$(field kind "$STATIONS.new/manifest")" = ring-station ] \
+    && [ "$(sha256sum "$STATIONS.new/kiosk.tar.gz" | cut -d' ' -f1)" = "$(awk '$1 == "part" && $3 == "kiosk.tar.gz" { print $2; exit }' "$STATIONS.new/manifest")" ]; then
+    station=$(field version "$STATIONS.new/manifest")
+    good_version "$station" || station=unknown
+    cp "$1" "$STATIONS.new/openring-ring-station-update-$station.tar.gz"
+    chmod 644 "$STATIONS.new"/*
+    chmod 755 "$STATIONS.new"
+    rm -rf "$STATIONS"
+    mv "$STATIONS.new" "$STATIONS"
+    say "Ring stations will update to $station from this server when they next start."
+  else
+    rm -rf "$STATIONS.new"
+    say "The ring station update in this file could not be used, so ring stations keep the version they have."
+  fi
+}
+
+# apply_app_file FILE: the app image file alone, as before. Only the app
+# changes; undone by itself if it does not answer.
+apply_app_file() {
+  name=$(tar -xOf "$1" manifest.json 2>/dev/null | grep -o '"RepoTags":\["[^"]*"' | head -n 1 | sed 's/.*\["//; s/"$//')
+  case $name in
+    openring-server:*) ;;
+    *) stop "That file does not hold an OpenRing server image, so nothing was changed." ;;
+  esac
+  case $name in *[!A-Za-z0-9.:_+-]*) stop "That file names its image oddly, so nothing was changed." ;; esac
+  if [ "$name" = "$(openring_image)" ]; then
+    done_ok "OpenRing is already running $name."
+    return 0
+  fi
+  mkdir -p "$VERSIONS"
+  snapshot "$VERSIONS/rollback" || stop "The files in use could not be kept for going back, so nothing was changed."
+  backup_data "${name#openring-server:}" || stop "A copy of the event data could not be made, so nothing was changed."
+  progress "Loading $(basename "$1"). This takes a few minutes, and up to 20 on a slow USB stick."
+  load_image "$1" "$name" app \
+    || stop "The file did not load properly, so nothing was changed: OpenRing still runs $(openring_image). Copy the file onto the USB stick again and try again."
+  say "Switching from $(openring_image) to $name"
+  switch "" "$name" "" "" || stop "OpenRing did not start with $name, so it went back to $(openring_image). Your event data was kept."
+  done_ok "Done. OpenRing is running $name. Your event data was kept. To go back: sudo openring-update --back"
+}
+
+# install_file FILE: an update file or, from the command line only, the
+# app image file alone.
+install_file() {
+  if [ ! -f "$1" ] || [ ! -r "$1" ]; then stop "Cannot read $1"; fi
+  case $(basename "$1") in
+    openring-server-update-*.tar.gz) apply_bundle "$1" ;;
+    openring-server-*.tar|openring-server-*.tar.gz)
+      [ "$FROM_DESK" = 0 ] || stop "Only update files (openring-server-update-VERSION.tar.gz) can be installed from the desk."
+      apply_app_file "$1" ;;
+    *) stop "$(basename "$1") is not an OpenRing update file. Its name starts with openring-server-update-." ;;
+  esac
+}
+
+# sums_check FILE SUMS: true when SUMS has FILE's name with its SHA-256.
+sums_check() {
+  want=$(awk -v name="$(basename "$1")" '$2 == name || $2 == "*" name { print $1; exit }' "$2")
+  [ -n "$want" ] && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$want" ]
+}
+
+# ---- Looking for a newer version (needs internet) -------------------------------------------
+
+# check_json ONLINE LATEST AVAILABLE MESSAGE: the last look, for the desk.
+check_json() {
+  write_status check.json "{\"checked\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"online\": $1, \"current\": \"$(json "$(openring_version)")\", \"latest\": \"$(json "$2")\", \"available\": $3, \"message\": \"$(json "$4")\"}"
+}
+
+# Asks GitHub for the latest release. Sets latest; answers 0 when it
+# could ask, 1 when there is no internet or no proper answer.
+check_latest() {
+  mkdir -p "$CHECK"
+  rm -f "$CHECK/release.json.new"
+  latest=""
+  code=$(curl -sS --connect-timeout 8 --max-time 30 --max-filesize 2000000 -o "$CHECK/release.json.new" -w '%{http_code}' \
+    -H 'Accept: application/vnd.github+json' -A "HEMA-OpenRing-server/$(openring_version)" "$API" 2>/dev/null)
+  case $code in
+    200) ;;
+    000|"")
+      check_json false "" false "There is no internet just now."
+      say "There is no internet just now, so OpenRing could not look for updates. That is fine at an event: update at home before the next one."
+      return 1 ;;
+    404)
+      check_json true "" false "No version has been published yet."
+      say "No version of OpenRing has been published yet."
+      return 1 ;;
+    *)
+      check_json true "" false "GitHub did not answer properly (HTTP $code). Try again later."
+      say "GitHub did not answer properly (HTTP $code). Try again later."
+      return 1 ;;
+  esac
+  tag=$(tr -d '\n' < "$CHECK/release.json.new" | grep -o '"tag_name": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
+  case $tag in
+    v[0-9]*) latest=${tag#v} ;;
+  esac
+  if ! good_version "$latest"; then
+    latest=""
+    check_json true "" false "GitHub's answer did not name a version. Try again later."
+    say "GitHub's answer did not name a version. Try again later."
+    return 1
+  fi
+  mv -f "$CHECK/release.json.new" "$CHECK/release.json"
+  mkdir -p "$STATUS"
+  cp "$CHECK/release.json" "$STATUS/.release.json.new" && chmod 644 "$STATUS/.release.json.new" && mv -f "$STATUS/.release.json.new" "$STATUS/release.json"
+  available=false
+  newer "$latest" "$(openring_version)" && available=true
+  printf 'checked=%s\nlatest=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$latest" > "$CHECK/result"
+  check_json true "$latest" "$available" ""
+  return 0
+}
+
+check() {
+  if check_latest; then
+    if newer "$latest" "$(openring_version)"; then
+      done_ok "Update available: OpenRing $latest (this server has $(openring_version)). To install it: sudo openring-update --install"
+    else
+      done_ok "OpenRing $(openring_version) is the newest version."
+    fi
+  else
+    # No internet is not a failure: the desk says so in plain words.
+    done_ok "$(tail -n 1 "$LOG_FILE" 2>/dev/null)"
+  fi
+}
+
+install_latest() {
+  check_latest || stop "$(tail -n 1 "$LOG_FILE" 2>/dev/null)"
+  if ! newer "$latest" "$(openring_version)"; then
+    done_ok "OpenRing $(openring_version) is the newest version. Nothing to install."
+    return 0
+  fi
+  name=openring-server-update-$latest.tar.gz
+  mkdir -p "$WORK"
+  rm -f "$WORK/$name" "$WORK/SHA256SUMS"
+  progress "Downloading OpenRing $latest"
+  curl -fsSL --connect-timeout 10 --retry 3 -o "$WORK/SHA256SUMS" "$DOWNLOADS/v$latest/SHA256SUMS" 2>>"$LOG_FILE" \
+    || stop "The download did not work (SHA256SUMS). Check the internet connection and try again."
+  curl -fsSL --connect-timeout 10 --retry 3 -o "$WORK/$name" "$DOWNLOADS/v$latest/$name" 2>>"$LOG_FILE" \
+    || { rm -f "$WORK/$name"; stop "The download did not work. Check the internet connection and try again."; }
+  sums_check "$WORK/$name" "$WORK/SHA256SUMS" \
+    || { rm -f "$WORK/$name"; stop "The download does not match the release's SHA256SUMS, so it was not used. Try again."; }
+  apply_bundle "$WORK/$name"
+  rm -f "$WORK/$name" "$WORK/SHA256SUMS"
+}
+
+# Once a day at most, from openring-update-check.timer: quietly, and never
+# a failure, whether or not there is internet.
+auto_check() {
+  last=$(stat -c %Y "$CHECK/tried" 2>/dev/null || echo 0)
+  [ $(($(date +%s) - last)) -ge 72000 ] || exit 0
+  mkdir -p "$CHECK"
+  touch "$CHECK/tried"
+  LOG_FILE=""
+  check_latest >/dev/null 2>&1
+  exit 0
+}
+
+# ---- USB sticks -----------------------------------------------------------------------------
+
+# Every update file on USB sticks plugged in, update files first and the
+# newest first: "ID|PARTITION|PATH ON IT|NAME|VERSION|SIZE" in
+# $OPENRING_RUN/usb-found, and the same for the desk in usb.json.
+find_on_usb() {
+  mountpoint=$OPENRING_RUN/usb
   mkdir -p "$mountpoint"
   boot_disk=$(openring_boot_disk || true)
+  : > "$OPENRING_RUN/usb-found.new"
   # Every partition, and every whole disk that holds a file system with no
   # partitions (some sticks are formatted that way), except the server's own.
   for part in $(lsblk -lnpo NAME,TYPE,FSTYPE | awk '($2 == "part" || $2 == "disk") && $3 != "" { print $1 }'); do
     case $part in "$boot_disk"*) continue ;; esac
-    if mount -o ro "$part" "$mountpoint" 2>/dev/null; then
-      newest=$(find "$mountpoint" -maxdepth 2 -name 'openring-server-*-amd64.tar*' 2>/dev/null | sort -V | tail -n 1)
-      if [ -n "$newest" ]; then
-        say "Found $(basename "$newest") on $part"
-        copy=/var/tmp/$(basename "$newest")
-        cp "$newest" "$copy"
-        umount "$mountpoint"
-        load_file "$copy"
-        rm -f "$copy"
-        return 0
-      fi
-      umount "$mountpoint"
-    fi
+    mount -o ro "$part" "$mountpoint" 2>/dev/null || continue
+    find "$mountpoint" -maxdepth 2 -type f \( -name 'openring-server-update-*.tar.gz' -o -name 'openring-server-*-amd64.tar*' \) 2>/dev/null \
+      | while read -r found; do
+        name=$(basename "$found")
+        case $name in *[!A-Za-z0-9._+-]*) continue ;; esac
+        case $name in
+          openring-server-update-*) version=${name#openring-server-update-}; version=${version%.tar.gz} ;;
+          *) [ "$FROM_DESK" = 0 ] || continue
+             version=${name#openring-server-}; version=${version%-amd64.tar*} ;;
+        esac
+        printf '%s|%s|%s|%s|%s\n' "$part" "${found#"$mountpoint"/}" "$name" "$version" "$(du -h "$found" | cut -f1)"
+      done >> "$OPENRING_RUN/usb-found.new"
+    umount "$mountpoint"
   done
-  fail "No update file found. Put openring-server-VERSION-amd64.tar.gz on a USB stick, plug it in and try again."
+  awk -F'|' '{ print ($3 ~ /^openring-server-update-/ ? 0 : 1) "|" $0 }' "$OPENRING_RUN/usb-found.new" \
+    | sort -t'|' -k1,1n -k5,5Vr | cut -d'|' -f2- | awk '{ print NR "|" $0 }' > "$OPENRING_RUN/usb-found"
+  rm -f "$OPENRING_RUN/usb-found.new"
+  items=""
+  while IFS='|' read -r id _ _ name version size; do
+    items="$items${items:+, }{\"id\": $id, \"name\": \"$(json "$name")\", \"version\": \"$(json "$version")\", \"size\": \"$(json "$size")\"}"
+  done < "$OPENRING_RUN/usb-found"
+  write_status usb.json "{\"looked\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"files\": [$items]}"
 }
 
+# install_from_usb ID: copies that file off its stick, then installs it.
+install_from_usb() {
+  line=$(awk -F'|' -v id="$1" '$1 == id' "$OPENRING_RUN/usb-found" 2>/dev/null)
+  [ -n "$line" ] || stop "That file is no longer on a USB stick. Look again."
+  part=$(printf '%s' "$line" | cut -d'|' -f2)
+  path=$(printf '%s' "$line" | cut -d'|' -f3)
+  name=$(printf '%s' "$line" | cut -d'|' -f4)
+  mountpoint=$OPENRING_RUN/usb
+  mkdir -p "$mountpoint" "$WORK"
+  mount -o ro "$part" "$mountpoint" 2>/dev/null || stop "The USB stick with $name was taken out. Plug it in and look again."
+  [ -f "$mountpoint/$path" ] || { umount "$mountpoint"; stop "$name is no longer on the USB stick. Look again."; }
+  progress "Copying $name off the USB stick"
+  if ! cp "$mountpoint/$path" "$WORK/$name"; then
+    umount "$mountpoint"
+    rm -f "$WORK/$name"
+    stop "$name could not be copied off the USB stick (is it damaged?). Copy it onto the stick again."
+  fi
+  # A SHA256SUMS from the release page beside it is checked too.
+  sums=$(dirname "$mountpoint/$path")/SHA256SUMS
+  if [ -f "$sums" ] && awk -v name="$name" '$2 == name || $2 == "*" name { found = 1 } END { exit !found }' "$sums"; then
+    if ! sums_check "$WORK/$name" "$sums"; then
+      umount "$mountpoint"
+      rm -f "$WORK/$name"
+      stop "$name does not match the SHA256SUMS beside it, so it was not used. Copy it onto the stick again."
+    fi
+    say "$name matches the SHA256SUMS beside it."
+  fi
+  umount "$mountpoint"
+  say "Copied. The USB stick can be taken out."
+  install_file "$WORK/$name"
+  rm -f "$WORK/$name"
+}
+
+from_usb() {
+  progress "Looking for an update file on USB sticks"
+  find_on_usb
+  [ -s "$OPENRING_RUN/usb-found" ] \
+    || stop "No update file found. Put openring-server-update-VERSION.tar.gz on a USB stick, plug it in and try again."
+  install_from_usb 1
+}
+
+# ---- Going back -------------------------------------------------------------------------------
+
+back() {
+  if [ ! -d "$VERSIONS/previous" ]; then
+    # A server last updated before update files: only the app goes back.
+    if [ -e "$OPENRING_DIR/.env.previous" ]; then
+      app=$(sed -n 's/^OPENRING_IMAGE=//p' "$OPENRING_DIR/.env.previous")
+      mkdir -p "$VERSIONS"
+      snapshot "$VERSIONS/rollback" || stop "The files in use could not be kept, so nothing was changed."
+      switch "" "$app" "" "" || stop "OpenRing did not start with $app, so it stayed on $(openring_image)."
+      done_ok "Done. OpenRing is running $app. Your event data was kept."
+      return 0
+    fi
+    stop "There is no earlier version to go back to."
+  fi
+  from=$(openring_version)
+  to=$(cat "$VERSIONS/previous/VERSION")
+  app=$(sed -n 's/^OPENRING_IMAGE=//p' "$VERSIONS/previous/env")
+  progress "Going back from OpenRing $from ($(openring_image)) to $to ($app)"
+  [ -n "$(openring_image_id "$app")" ] || stop "The earlier app ($app) is no longer in Docker, so it cannot go back. Install its update file instead."
+  snapshot "$VERSIONS/rollback" || stop "The files in use could not be kept, so nothing was changed."
+  https_before=0
+  openring_https_answers && https_before=1
+  if put_back "$VERSIONS/previous" && restart_and_wait "$https_before"; then
+    # Going back again returns to the version just left.
+    rm -rf "$VERSIONS/previous"
+    mv "$VERSIONS/rollback" "$VERSIONS/previous"
+    done_ok "Done. OpenRing is back on version $to ($app). Your event data was kept."
+    return 0
+  fi
+  undo
+  stop "Going back to $to did not work, so OpenRing stayed on $(openring_version). Your event data was kept."
+}
+
+# ---- Requests from the organiser desk --------------------------------------------------------
+
+# Run by openring-update-request.service when the app leaves a request in
+# /opt/openring/requests. The app is not trusted: the request must be a
+# plain file, only its first few hundred bytes are read, and only these
+# lines count:
+#   action=check|install|usb-list|usb-install|back
+#   id=a word the desk chose, to match the answer
+#   file=NUMBER   for usb-install: one of the files the last usb-list found
+request() {
+  req=$REQUESTS/request
+  [ -e "$req" ] || [ -L "$req" ] || exit 0
+  text=""
+  if [ -f "$req" ] && [ ! -L "$req" ]; then
+    text=$(head -c 300 "$req" | tr -cd 'A-Za-z0-9=\n-')
+  fi
+  rm -rf -- "$req"
+  FROM_DESK=1
+  REQUEST_ID=$(printf '%s\n' "$text" | sed -n 's/^id=//p' | head -n 1 | cut -c 1-40)
+  [ -n "$REQUEST_ID" ] || REQUEST_ID=desk
+  ACTION=$(printf '%s\n' "$text" | sed -n 's/^action=//p' | head -n 1)
+  case $ACTION in
+    check) check ;;
+    install) install_latest ;;
+    usb-list)
+      progress "Looking for update files on USB sticks"
+      find_on_usb
+      count=$(wc -l < "$OPENRING_RUN/usb-found" | tr -d ' ')
+      if [ "$count" = 0 ]; then
+        done_ok "No update file was found on a USB stick."
+      elif [ "$count" = 1 ]; then
+        done_ok "Found 1 update file on a USB stick."
+      else
+        done_ok "Found $count update files on USB sticks."
+      fi ;;
+    usb-install)
+      id=$(printf '%s\n' "$text" | sed -n 's/^file=//p' | head -n 1)
+      case $id in
+        [1-9]|[1-9][0-9]) install_from_usb "$id" ;;
+        *) stop "Choose one of the files found on the USB stick." ;;
+      esac ;;
+    back) back ;;
+    *) ACTION=unknown; stop "The desk asked for something the server does not do." ;;
+  esac
+}
+
+# ---- Start -------------------------------------------------------------------------------------
+
 case ${1:-} in
-  "") from_usb ;;
-  --back)
-    [ -e "$OPENRING_DIR/.env.previous" ] || fail "There is no earlier version to go back to."
-    switch_to "$(sed -n 's/^OPENRING_IMAGE=//p' "$OPENRING_DIR/.env.previous")"
-    ;;
+  -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
+  --auto-check) auto_check ;;
+  --write-status) shared_folders; server_status; exit 0 ;;
+esac
+
+mkdir -p "$OPENRING_RUN" "$WORK"
+# One update at a time, from the desk or here.
+exec 9> "$OPENRING_RUN/update.lock"
+if ! flock -n 9; then
+  say "Another update is running. Wait for it to finish." >&2
+  exit 1
+fi
+: > "$LOG_FILE"
+shared_folders
+
+case ${1:-} in
+  "") ACTION=usb-install; from_usb ;;
+  --check) ACTION=check; check ;;
+  --install) ACTION=install; install_latest ;;
+  --back) ACTION=back; back ;;
+  --request) request ;;
   http://*|https://*)
-    copy=/var/tmp/$(basename "$1")
-    say "Downloading $1"
-    curl -fL --retry 3 -o "$copy" "$1" || fail "The download did not work. Check the internet connection."
-    load_file "$copy"
-    rm -f "$copy"
+    ACTION=install
+    name=$(basename "$1")
+    case $name in *[!A-Za-z0-9._+-]*|"") stop "That address does not end in an update file name." ;; esac
+    progress "Downloading $1"
+    curl -fL --connect-timeout 10 --retry 3 -o "$WORK/$name" "$1" 2>>"$LOG_FILE" \
+      || { rm -f "$WORK/$name"; stop "The download did not work. Check the internet connection."; }
+    install_file "$WORK/$name"
+    rm -f "$WORK/$name"
     ;;
-  -h|--help) sed -n '2,11p' "$0" ;;
-  *) load_file "$1" ;;
+  -*) stop "Unknown choice $1. See: openring-update --help" ;;
+  *) install_file "$1" ;;
 esac

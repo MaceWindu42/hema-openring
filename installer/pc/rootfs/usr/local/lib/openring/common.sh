@@ -94,3 +94,8 @@ openring_https_answers() {
   [ -s "$OPENRING_CERTIFICATE" ] || return 1
   curl -fs -o /dev/null --max-time 5 --cacert "$OPENRING_CERTIFICATE" "https://127.0.0.1/api/device/me"
 }
+
+# True when version A is newer than version B (0.2.0 is newer than 0.1.10).
+openring_newer() {
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+}

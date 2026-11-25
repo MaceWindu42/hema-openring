@@ -1,0 +1,16 @@
+# Looks for a newer OpenRing version at most once a day, only when there
+# is internet. With no internet (at an event) it gives up quietly at once,
+# and nothing waits for it. The server's screen and the organiser desk say
+# "Update available" when it found one.
+[Unit]
+Description=Look for a newer OpenRing version once a day
+ConditionKernelCommandLine=!openring.mode=install
+ConditionKernelCommandLine=!openring.mode=copy
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=6h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

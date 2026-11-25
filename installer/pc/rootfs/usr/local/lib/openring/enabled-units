@@ -1,0 +1,7 @@
+openring-setup.service
+openring.service
+openring-https.service
+openring-console.timer
+openring-installer.service
+openring-update-request.path
+openring-update-check.timer

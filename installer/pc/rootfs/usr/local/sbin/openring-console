@@ -214,6 +214,14 @@ secure_lines() {
       echo "  OpenRing is starting."
       ;;
   esac
+  # A newer version found by the last look for one (once a day at most,
+  # only with internet: openring-update-check.timer).
+  latest=$(sed -n 's/^latest=//p' "$OPENRING_STATE/update-check/result" 2>/dev/null | head -n 1)
+  if [ "$state" != disk ] && [ "$state" != setup ] && [ -n "$latest" ] && openring_newer "$latest" "$version"; then
+    echo
+    echo "  Update available: OpenRing $latest. Install it at home, not at an event:"
+    echo "  on the organiser desk, Settings, Updates, or here: sudo openring-update --install"
+  fi
   echo
   if [ "$state" != setup ]; then
     echo "  To switch off: press the power button once and wait until the computer is off."

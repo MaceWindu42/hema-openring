@@ -1,0 +1,8 @@
+[Unit]
+Description=Do what the OpenRing organiser desk asked for (updates)
+After=docker.service openring.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/openring-update --request
+TimeoutStartSec=90min

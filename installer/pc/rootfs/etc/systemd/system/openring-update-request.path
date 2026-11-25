@@ -1,0 +1,15 @@
+# The organiser desk asks for an update (or a look for one) by leaving a
+# request file in /opt/openring/requests, the one folder the app may write
+# to on this server. openring-update --request reads it, checks it and
+# removes it, and writes what happens to /opt/openring/update-status.
+[Unit]
+Description=Watch for update requests from the OpenRing organiser desk
+ConditionKernelCommandLine=!openring.mode=install
+ConditionKernelCommandLine=!openring.mode=copy
+
+[Path]
+PathExists=/opt/openring/requests/request
+Unit=openring-update-request.service
+
+[Install]
+WantedBy=multi-user.target

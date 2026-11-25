@@ -1,0 +1,8 @@
+[Unit]
+Description=Look for a newer OpenRing version, when there is internet
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/openring-update --auto-check
+TimeoutStartSec=5min
