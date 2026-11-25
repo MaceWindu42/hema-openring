@@ -87,7 +87,9 @@ The overview screen and the live page follow along: pool tables while the pools 
 | **Day planner** | See [The day planner](#the-day-planner). |
 | **Divisions** | Each division with its status and progress, a button to open its page, its check-in, and **Add a division**. A division's page starts with links to each of its parts, the bracket first once it is made, and **Edit this division** to rename it at any time and see what else can still change. A division's rule set (with **Read this rule set**), what the scorekeeper taps for a hit, its gear checklist and **Gear at the ring** are on the division's own page. |
 | **Fighters** | Find a person, show one division, the list, **Add one** and **Import from a spreadsheet**. |
-| **Settings** | Tabs for the event (name, code, rest time, the overview's timings), colours and logos, rule sets, the website link, backups, and the made-up tournament. |
+| **Settings** | Tabs for the event (name, code, rest time, the overview's timings, the days), colours and logos, rule sets, the website link, backups, and the made-up tournament. |
+
+On an event of several days every page says at the top which day is running, and Today, Matches, Check-in, the planner and Pools and brackets show one day at a time (see [Events over several days](#events-over-several-days)).
 
 Old links still work: `/desk` is Today, and `/desk/check-in`, `/desk/planner` and `/desk/division/<id>` are where they were.
 
@@ -98,6 +100,7 @@ The big card at the top of **Today** always shows the one next thing to do, from
 - **Four stages:** before the day (event, divisions, fighters, rings, the website link, a rehearsal on every ring), at the door (ring screens, overview screens, check-in, gear), running the divisions (for each division: pools drawn, pool matches on the rings, the gear check round at the ring when it has one, pools finished, who advances, the bracket finished, marked final), and the end (results and a backup downloaded).
 - **Worked out from what happened** wherever it can be: screens that joined, people checked in, pools drawn, a confirmed result on each ring for the rehearsal, the results file and the backup downloaded from the desk.
 - **Ticked where it cannot know:** that the divisions' settings and the number of rings are right, and a rehearsal held another way. The card shows the tick button.
+- **Several days:** before the day and the end cover the whole event; at the door and running the divisions are for one day, with a line for each other day (see [Events over several days](#events-over-several-days)).
 - **Optional steps** (the website link, overview screens) have **Skip this**. Ticks and skips are kept on the server, so every desk sees the same guide. **Every step**, below the card, lists them all with where each stands, and **Undo** takes a tick or a skip back.
 
 ### Renaming
@@ -105,6 +108,38 @@ The big card at the top of **Today** always shows the one next thing to do, from
 - **A division:** on its page, under **Edit this division**, at any time. The name is only what is shown: its people, pools, matches, screens and the website link all point at the division itself, so nothing else changes. Two divisions cannot share a name. A spreadsheet made before the rename has the old name as a column heading: download the template again, or rename the column.
 - **The event:** under **Settings**, **Event**.
 - **What else can still change** is listed under **Edit this division**, with why the rest is fixed, such as "Fixed: The pools have been drawn. Discard them to change the format."
+
+## Events over several days
+
+A club event is one day, and nothing on this page changes for it: the setup page asks for the date (today unless changed) and **How many days** (1 unless changed), and with one day no day picker, day name or day setting appears anywhere. A big event of three or four days, with a dozen rings and dozens of divisions, is set up the same way with more days, or given more days later.
+
+**The days.** Under **Settings**, **Event**, **Days** lists each day by its place ("Day 2") or a name of your own ("Saturday", "Finals"), with its date. **Add a day** adds the day after the last one. Each day can be renamed and re-dated, and given:
+
+- **Rings in use:** every ring unless you choose fewer, because the last day often runs fewer rings. The planner plans the day on these rings, and Today marks a ring not in use that day.
+- **Hall open until:** when the hall closes that day, for the planner's warning.
+
+A day's date stays once matches have been fought on it, and such a day cannot be removed. The day the event was set up with is always kept: change its date or name instead. Removing a day moves its divisions to the first day.
+
+**Divisions on their days.** On **Divisions**, the divisions are grouped by day, and each has **Pools on** (or **Day**), an optional **Planned start**, and for pools then a bracket, **Bracket on**: the same day unless you choose a later one (pools on Day 1, the bracket on Day 2). **Add a division** asks for its day. A division's day stays once matches of that part have been fought. A match belongs to a day through its division: pool, tie-break and hand-added matches to the division's day, bracket matches to the bracket's day.
+
+**The running day.** One day is running at a time, and the desk says which at the top of every page: "Day 2 of 3, Saturday". It is the day whose date is today. When today's date is none of the event's days, or a day runs past midnight, choose it at the top of **Today** (**Run Day 2 now**); the choice is kept on the server for the rest of that date and after, until the next day's date comes round or you choose again.
+
+- **The rings only offer the running day's matches.** Tomorrow's pool matches can be put on the rings early, and they wait: no scorekeeper, scoreboard, overview or live page offers them, and **Put on now** refuses them, until their day is running. A match already on carries on whatever the day.
+- **Every page shows the running day by default,** with a day picker to look at another: **Today** (the guide, check-in numbers and the day's divisions; the ring tiles always show the rings now), **Matches** (each ring's matches of that day), **Check-in**, **Day planner** and **Pools and brackets**. A link with `?day=` keeps the day picked.
+
+**Check-in by day.** People check in once on each day they fight. **Check-in** lists the day's divisions only, and the second day starts with nobody checked in. Gear is kept per division as before: gear passed on Day 1 stays passed on Day 2, unless you switch on **Check gear again each day** under **Settings**, **Event**. A division's draw takes the people checked in on its own day. Each person's row says which other days they fight on.
+
+**The planner by day.** The **Day planner** plans one day: the running day from now, another day from its first planned start (or 9 in the morning). Under the day's name each division that day has its planned start, the part fought that day, and when its matches are expected to start and end; a division not drawn yet is counted as the matches it will have (pools of about six, then its bracket). When the day's matches are expected to end after **Hall open until**, a warning says by how much: start earlier, use more rings or move a division to another day.
+
+**The Next step guide by day.** "Before the day" and "The end" cover the whole event, with one more step: every division on its day. "At the door" and "Running the divisions" are for the day shown on Today: that day's ring screens (its rings in use), check-in and gear, and each division's steps for the part fought that day (a division whose bracket is on a later day has its pool steps on the first and its bracket steps on the second). Under the card, a line for each other day says how far it has got: "Day 3: not started, 6 divisions, 12 of 80 people checked in".
+
+**The overview and the live page.** The overview shows the running day's pools and brackets; a screen set to chosen divisions, or one part of a bracket, shows them whatever the day. On the live page, **Results** and **Brackets** start on **Today** with a button for each day, and list the matches on now above whatever day is picked; final calls show on every tab as before. **My fighters** says which day and division someone fights in next once nothing of theirs is on the rings today: "Sunday: Open longsword, pools on ring 4".
+
+**Results.** Placings stay per division. Each division's results file names its day (and its bracket's day), and every match has its day.
+
+**The website link** does not carry the day: the link's agreement (version 1) has no place for it. Rings only name the running day's matches, as everywhere else.
+
+**Trying it.** Under **Settings**, **Try it**, **Try a two-day event** loads the made-up tournament over two days: the longsword division on the first day (from 09:30) and the women's division on the second (from 10:00), adding a second day if the event has one. Ring 2 then offers nothing until the second day is running. Clearing the made-up tournament keeps the days: remove one under **Settings**, **Event**.
 
 ## Running a ring
 
@@ -180,6 +215,7 @@ The page has five tabs, which stay at the top while you scroll:
 - **Brackets:** every division, including those not drawn yet, each with a plain status ("Pools under way", "Bracket not drawn yet", "Final placings"). Pick one to see its placings, its bracket (slide it sideways inside its box) and its pool tables, with the people fighting now picked out.
 - **My fighters:** search by name or club and star up to five people. For each, the page says when and where they fight next ("On now on ring 2", "Next on ring 3", "Ring 3, 2 matches before theirs", or "Final call: go to ring 3 now"), and under **Pool, bracket and results** their place in their pool with the table, their path through the bracket in plain words ("Semi-final: beat Rowan Pike 7 to 3"), their placing and their results. A person who has withdrawn shows only "Withdrawn". The stars are kept on the phone.
 - **Corner colours:** every name has a small square in its corner's colour, outlined so a black or a white corner still shows. Screen readers hear the corner's name.
+- **Several days:** Results and Brackets start on **Today**, with a button for each day, and **My fighters** says which day someone fights next (see [Events over several days](#events-over-several-days)).
 - **Final calls** show under the tabs on every tab.
 - **The top of the page** shows the event's logo, if it has one, its name, and "Updated a few seconds ago", or that the page is not connected and keeps trying.
 
@@ -432,6 +468,7 @@ In the desk's menu, choose **Check-in** (`/desk/check-in`). It is made for one p
 - **Tap a person** to open their gear controls. Gear is checked for each division they are entered in, because each weapon has its own kit. **Show the checklist** reads it out, then **Passed**, **Needs fixing** or **Not yet**. **Needs fixing** asks what to fix: tap items from the checklist or write a short note. The note shows at the door and on the division's page, never on a public screen. The row also shows the last check (who and where) and the earlier ones.
 - **The checklist** is a division setting, edited on the division's page under **Check-in and gear**, one line each. Until it is changed it is the standard list: mask with a back of head cover, jacket, gloves, gorget, knee protection, elbow protection, groin protection, and the weapon checked. It is a division setting rather than part of the rule set because the same rules are fought with different kit.
 - **The draw.** The division's page has the switch **Only people who are checked in with their gear passed go into the draw** (on unless changed). Off, everyone entered is drawn as in earlier versions. It also applies to the seeding of a division with no pools. In a division that checks gear at the ring, the switch takes everyone who is checked in (see below).
+- **Several days:** people check in once on each day they fight, and the page lists one day's divisions (see [Events over several days](#events-over-several-days)).
 - A link such as `/desk/check-in?division=<id>&show=gearToCheck` opens the page already filtered. The desk's Divisions page has an **Its check-in** button for each division.
 
 ## Gear at the ring
@@ -481,6 +518,7 @@ In the desk's menu, choose **Day planner** (`/desk/planner`).
 - **The times are a guess**, worked out the way the rings really choose: a ring passes over a match whose fighter is due on another ring or resting, and comes back to it. Each match is planned at its division's **minutes per match** (4 unless changed on the division's page, including getting the next pair on). Once matches in the division have finished, it learns from them: their average length from the clock starting to the result, plus a minute to change over, with the starting guess counted as two matches so one odd match does not swing it.
 - **Predicted bracket matches.** A bracket match only exists once both fighters are known. The ones still to come are shown, dashed and marked "Predicted", on the ring the bracket will put them on, after the matches they wait for, with "Winner of semi-final 1" in place of a name. In double elimination this includes the losers bracket drop-ins, the grand final and its second match ("If needed").
 - **People in more than one division:** each with where and when every match of theirs is due, and a warning when one person is due on two rings less than 10 minutes apart. A ring never starts a match while one of its fighters is on another ring, so a warning means a wait, not a clash.
+- **Several days:** the planner plans one day, with each division's planned start and a warning when the day will not fit before the hall closes (see [Events over several days](#events-over-several-days)).
 - **Moving matches:** **Up**, **Down**, **Move to ring** and **Put on now**, the same as the Matches page. On a computer a waiting match can also be dragged onto another ring. The live page still never shows times.
 
 ## Connecting to a club website
@@ -502,7 +540,7 @@ On the desk, under **Settings**, on the **Website link** tab:
 
 **What never leaves the hall:** private notes about an injury, reasons written against a penalty or a clock change, why someone withdrew and the note with it, gear checks and gear notes, HEMA Ratings ids and consent, photo requests, the event code, and the access code itself (it travels only as the request's sign-in, never in an address, a log, a message or a file). People who came from the website are only ever pointed at by the website's own id: their names are not sent back. Someone added here, who has no website entry, is sent with their name and club only. A withdrawn person shows as "Withdrawn", never with the reason.
 
-**What the link cannot carry yet**, because the agreement has no place for it: the corner names and colours, the logos, which part of a double elimination bracket a match feeds, a structured "sudden death" or "referee's decision" ending (it is sent as a note under the score), "both fighters lost", and who withdrew from a pool table. Those are listed for the website's owners to consider for a later version.
+**What the link cannot carry yet**, because the agreement has no place for it: the day a division or a match is fought on, and check-in on each day of an event of several days (the website sees the first day's), the corner names and colours, the logos, which part of a double elimination bracket a match feeds, a structured "sudden death" or "referee's decision" ending (it is sent as a note under the score), "both fighters lost", and who withdrew from a pool table. Those are listed for the website's owners to consider for a later version.
 
 ### Trying it with a made-up website
 

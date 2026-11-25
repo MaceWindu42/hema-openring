@@ -1,5 +1,8 @@
 # What is not built yet
 
+- **The day over the website link.** The link's agreement (version 1) has no place for the day a division or match is fought on, or for check-in on each day; the website sees the first day's check-in. Listed for version 1.1 of the agreement.
+- **Gear at the ring checked again each day.** "Check gear again each day" applies to the gear table at the door; a division that checks gear at the ring checks each fighter once, whatever the day.
+- **Time zones.** "Today" is the server's own date and time; an event whose server keeps another time zone than the hall would need its clock set to the hall's.
 - **Swiss.** The format is stored as plain text so it can be added as a further choice.
 - **Seeding the losers bracket by hand** or choosing another drop order. Double elimination uses one standard order.
 - **Tiers within a division**, and team scoring.
