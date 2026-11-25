@@ -20,6 +20,7 @@ import Database from "better-sqlite3";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "@/generated/prisma/client";
 import { BUNDLED_RULESETS } from "@/lib/scoring/bundled";
+import { startCheckpointer, type Checkpointer } from "./checkpointer";
 import { runMigrations } from "./migrate";
 import { dataDir, dbFile, migrationsDir } from "./paths";
 
@@ -30,6 +31,7 @@ export type DbOrTx = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
 interface Holder {
   file: string;
   ready: Promise<PrismaClient>;
+  checkpointer?: Checkpointer;
 }
 
 // Kept on globalThis so that the development server's reloads reuse it.
@@ -49,6 +51,15 @@ async function open(file: string): Promise<PrismaClient> {
   await client.$executeRawUnsafe("PRAGMA synchronous = FULL");
   const [mode] = await client.$queryRawUnsafe<{ journal_mode: string }[]>("PRAGMA journal_mode");
   if (mode?.journal_mode !== "wal") console.warn(`[data] The data file is in ${mode?.journal_mode} mode, not WAL. Saving will be slower.`);
+  // Copying the -wal file's pages into the data file happens in a worker,
+  // off the server's one thread (see checkpointer.ts).
+  await client.$queryRawUnsafe("PRAGMA wal_autocheckpoint = 0");
+  const checkpointer = startCheckpointer(file, (error) => {
+    console.warn(`[data] Background checkpoints stopped, so saving does them again: ${error instanceof Error ? error.message : String(error)}`);
+    void client.$queryRawUnsafe("PRAGMA wal_autocheckpoint = 1000").catch(() => undefined);
+  });
+  if (holder.__scoringDb?.file === file) holder.__scoringDb.checkpointer = checkpointer;
+  else void checkpointer.stop();
   checkpointOnExit();
   await seedBundledRuleSets(client);
   return client;
@@ -123,6 +134,7 @@ export async function closeDb(): Promise<void> {
   holder.__scoringDb = undefined;
   if (current) {
     const client = await current.ready.catch(() => null);
+    await current.checkpointer?.stop();
     await client?.$disconnect();
   }
 }

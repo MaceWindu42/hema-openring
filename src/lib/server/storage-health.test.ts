@@ -3,13 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { POLL_BOUNDS, pollWaitMs } from "@/lib/poll-hint";
-import { forgetStorageHealth, noteWriteMs, pollHeaders, probeOnce, SLOW_WRITE_MS, storageHealth, suggestedPollMs, WINDOW } from "./storage-health";
+import { forgetStorageHealth, noteStallMs, noteWriteMs, pollHeaders, probeOnce, SLOW_WRITE_MS, storageHealth, suggestedPollMs, WINDOW } from "./storage-health";
 
 afterEach(() => forgetStorageHealth());
 
 describe("how quickly the server's storage writes", () => {
   it("counts as fast before anything has been timed", () => {
-    expect(storageHealth()).toEqual({ storage: "fast", writeMs: null });
+    expect(storageHealth()).toEqual({ storage: "fast", writeMs: null, stallMs: null });
     expect(pollHeaders("score")).toEqual({ "X-Poll-Ms": "2000" });
   });
 
@@ -21,7 +21,7 @@ describe("how quickly the server's storage writes", () => {
 
   it("is slow on a stick, and asks every kind of screen to wait longer", () => {
     for (let i = 0; i < WINDOW; i += 1) noteWriteMs(i % 2 === 0 ? 5 : 400);
-    expect(storageHealth()).toEqual({ storage: "slow", writeMs: 400 });
+    expect(storageHealth()).toEqual({ storage: "slow", writeMs: 400, stallMs: null });
     expect(suggestedPollMs("score")).toBe(3000);
     expect(suggestedPollMs("board")).toBe(3000);
     expect(suggestedPollMs("overview")).toBe(3000);
@@ -34,6 +34,16 @@ describe("how quickly the server's storage writes", () => {
     for (let i = 0; i < WINDOW - 1; i += 1) noteWriteMs(3);
     noteWriteMs(2000);
     expect(storageHealth().storage).toBe("fast");
+  });
+
+  it("is slow while the server was held up for a second or more, even with quick writes", () => {
+    for (let i = 0; i < WINDOW; i += 1) noteWriteMs(3);
+    noteStallMs(40);
+    expect(storageHealth().storage).toBe("fast");
+    noteStallMs(4000);
+    expect(storageHealth()).toMatchObject({ storage: "slow", stallMs: 4000 });
+    for (let i = 0; i < WINDOW; i += 1) noteStallMs(30);
+    expect(storageHealth()).toMatchObject({ storage: "fast", stallMs: 30 });
   });
 
   it("recovers by itself once the storage is quick again", () => {

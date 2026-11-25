@@ -8,12 +8,16 @@
 //
 // Every PROBE_EVERY_MS the server writes one small file in its data folder
 // and waits until the storage says it is safely stored, timing it. That
-// runs beside the server, so it never holds a request up. The storage counts
-// as slow while the 90th percentile of the last few timings is at or over
-// SLOW_WRITE_MS, and as fast again once the slow timings have aged out.
+// runs beside the server, so it never holds a request up. It also notes the
+// longest time the server's one thread was held up in each interval (a save
+// that waited for the storage, for example). The storage counts as slow
+// while the 90th percentile of the last few write timings is at or over
+// SLOW_WRITE_MS, or the thread was held up for STALL_MS or more in that
+// time, and as fast again once those timings have aged out.
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { monitorEventLoopDelay, type IntervalHistogram } from "node:perf_hooks";
 import { POLL_BOUNDS, POLL_HEADER, type PollKind } from "@/lib/poll-hint";
 import { dataDir } from "./paths";
 
@@ -22,23 +26,30 @@ export const PROBE_EVERY_MS = 15_000;
 export const WINDOW = 12;
 // A small write that a solid-state drive does in a few milliseconds.
 export const SLOW_WRITE_MS = 40;
+// The server answering nobody for this long counts as slow too.
+export const STALL_MS = 1000;
 
 export interface StorageHealth {
   storage: "fast" | "slow";
   // The 90th percentile of the recent write timings, or null before the first.
   writeMs: number | null;
+  // The longest the server's thread was held up lately, or null before the
+  // first interval.
+  stallMs: number | null;
 }
 
 interface Holder {
   samples: number[];
+  stalls: number[];
   timer: ReturnType<typeof setInterval> | null;
   probing: boolean;
+  delays: IntervalHistogram | null;
 }
 
 const holder = globalThis as unknown as { __openringStorage?: Holder };
 
 function state(): Holder {
-  holder.__openringStorage ??= { samples: [], timer: null, probing: false };
+  holder.__openringStorage ??= { samples: [], stalls: [], timer: null, probing: false, delays: null };
   return holder.__openringStorage;
 }
 
@@ -49,11 +60,24 @@ export function noteWriteMs(ms: number): void {
   if (samples.length > WINDOW) samples.splice(0, samples.length - WINDOW);
 }
 
+// Notes the longest the server's thread was held up in one interval.
+export function noteStallMs(ms: number): void {
+  const stalls = state().stalls;
+  stalls.push(Math.max(0, ms));
+  if (stalls.length > WINDOW) stalls.splice(0, stalls.length - WINDOW);
+}
+
 export function storageHealth(): StorageHealth {
-  const samples = [...state().samples].sort((a, b) => a - b);
-  if (samples.length === 0) return { storage: "fast", writeMs: null };
-  const p90 = samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.9))];
-  return { storage: p90 >= SLOW_WRITE_MS ? "slow" : "fast", writeMs: Math.round(p90) };
+  const held = state();
+  const samples = [...held.samples].sort((a, b) => a - b);
+  const p90 = samples.length === 0 ? null : samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.9))];
+  const stall = held.stalls.length === 0 ? null : Math.max(...held.stalls);
+  const slow = (p90 !== null && p90 >= SLOW_WRITE_MS) || (stall !== null && stall >= STALL_MS);
+  return {
+    storage: slow ? "slow" : "fast",
+    writeMs: p90 === null ? null : Math.round(p90),
+    stallMs: stall === null ? null : Math.round(stall),
+  };
 }
 
 // How long a kind of screen should wait before asking again.
@@ -90,7 +114,13 @@ export async function probeOnce(folder = dataDir()): Promise<number | null> {
 export function startStorageProbe(): void {
   const held = state();
   if (held.timer || process.env.NODE_ENV === "test") return;
+  held.delays = monitorEventLoopDelay({ resolution: 20 });
+  held.delays.enable();
   const probe = async () => {
+    if (held.delays && held.delays.count > 0) {
+      noteStallMs(held.delays.max / 1e6);
+      held.delays.reset();
+    }
     if (held.probing) return;
     held.probing = true;
     try {
@@ -109,5 +139,6 @@ export function startStorageProbe(): void {
 export function forgetStorageHealth(): void {
   const held = holder.__openringStorage;
   if (held?.timer) clearInterval(held.timer);
+  held?.delays?.disable();
   holder.__openringStorage = undefined;
 }

@@ -49,7 +49,7 @@ function readCopy(file: string) {
     return {
       integrity: copy.pragma("integrity_check", { simple: true }),
       mode: copy.pragma("journal_mode", { simple: true }),
-      name: (copy.prepare(`SELECT "name" FROM "Tournament" WHERE "id" = 'main'`).get() as { name: string }).name,
+      name: (copy.prepare(`SELECT "name" FROM "Tournament" WHERE "id" = 'main'`).get() as { name: string } | undefined)?.name ?? "",
       people: (copy.prepare(`SELECT COUNT(*) AS n FROM "Person"`).get() as { n: number }).n,
     };
   } finally {
@@ -65,6 +65,19 @@ describe("the data file's settings", () => {
     expect(Number(await pragma("busy_timeout"))).toBe(5000);
     expect(fs.existsSync(`${dbFile()}-wal`)).toBe(true);
   });
+
+  it("copies saved pages into the data file in the background, not while saving", async () => {
+    expect(Number(await pragma("wal_autocheckpoint"))).toBe(0);
+    await db.tournament.update({ where: { id: "main" }, data: { name: "Saved a moment ago" } });
+    // The worker copies the -wal file's pages into the data file within
+    // a few seconds; the data file alone then holds the change.
+    let name = "";
+    for (let turn = 0; turn < 40 && name !== "Saved a moment ago"; turn += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      name = readCopy(dbFile()).name;
+    }
+    expect(name).toBe("Saved a moment ago");
+  }, 20_000);
 
   it("stays in WAL mode after a restart", async () => {
     await closeDb();
