@@ -141,7 +141,7 @@ export function Planner({ initial }: { initial: PlannerData }) {
                 <li key={item.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2" data-timeline-division={item.id}>
                   <span className="digits w-28 shrink-0 font-semibold">{item.startTime ? `From ${item.startTime}` : "No start set"}</span>
                   <span className="min-w-0 flex-1 basis-48">
-                    <a className="font-semibold underline" href={`/desk/division/${item.id}`}>
+                    <a className="inline-flex min-h-12 items-center font-semibold underline" href={`/desk/division/${item.id}`}>
                       {item.name}
                     </a>
                     <span className="block text-sm text-soft">

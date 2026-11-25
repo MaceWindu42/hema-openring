@@ -7,6 +7,7 @@
 // says its day, its planned start and, for pools then a bracket, the day
 // of its bracket.
 import { useState } from "react";
+import { shortDateText } from "@/lib/event-days";
 import { deskBadges } from "@/lib/desk-today";
 import { gearAtRingLabel } from "@/lib/gear-at-ring";
 import type { DeskData } from "@/lib/server/desk";
@@ -168,7 +169,7 @@ function DivisionDay({ division, data, act, busy }: DeskSection & { division: De
         <select id={`day-${division.id}`} className="field" value={dayId} onChange={(event) => setDayId(event.target.value)}>
           {days.map((day) => (
             <option key={day.id} value={day.id}>
-              {day.name}, {day.dateText}
+              {day.name}, {shortDateText(day.date)}
             </option>
           ))}
         </select>
@@ -187,7 +188,7 @@ function DivisionDay({ division, data, act, busy }: DeskSection & { division: De
           <select id={`bracketDay-${division.id}`} className="field" value={bracket} onChange={(event) => setBracketDayId(event.target.value)}>
             {later.map((day) => (
               <option key={day.id} value={day.id}>
-                {day.id === dayId ? "The same day" : `${day.name}, ${day.dateText}`}
+                {day.id === dayId ? "The same day" : `${day.name}, ${shortDateText(day.date)}`}
               </option>
             ))}
           </select>
@@ -246,7 +247,7 @@ function AddDivision({ data, act, busy, onDone }: DeskSection & { onDone: () => 
             <select id="divisionDay" className="field" value={dayId} onChange={(event) => setDayId(event.target.value)}>
               {data.days.list.map((day) => (
                 <option key={day.id} value={day.id}>
-                  {day.name}, {day.dateText}
+                  {day.name}, {shortDateText(day.date)}
                 </option>
               ))}
             </select>

@@ -110,7 +110,7 @@ export function MatchesPage({ initial, ring: wanted, day }: { initial: DeskData;
                           {item.status.next}
                         </>
                       ) : item.status.waiting > 0 ? (
-                        <span className="text-warn">Waiting for a fighter</span>
+                        running ? <span className="text-warn">Waiting for a fighter</span> : <span className="text-soft">Waits until {shownDay?.name ?? "its day"} is running</span>
                       ) : (
                         <span className="text-soft">Nothing waiting</span>
                       )}
