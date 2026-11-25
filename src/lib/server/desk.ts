@@ -233,6 +233,27 @@ export async function addDivision(
   });
 }
 
+// Renames a division. A name is only what is shown: everything about a
+// division (its people, matches, screens and the website link) points at
+// its id, so a rename shows everywhere at the next refresh and changes
+// nothing else. Names are unique, ignoring capitals.
+export async function renameDivision(db: Db, eventId: string, name: string): Promise<string> {
+  const tidy = name.replace(/\s+/g, " ").trim();
+  if (!tidy) throw new HttpError(400, "Enter a name for the division.");
+  if (tidy.length > 80) throw new HttpError(400, "Keep the division's name to 80 letters or fewer.");
+  return db.$transaction(async (tx) => {
+    const event = await tx.event.findUnique({ where: { id: eventId } });
+    if (!event) throw new HttpError(404, "That division no longer exists.");
+    if (event.name === tidy) return `The division is already called ${tidy}.`;
+    const all = await tx.event.findMany({ where: { tournamentId: event.tournamentId }, select: { id: true, name: true } });
+    if (all.some((other) => other.id !== eventId && other.name.toLowerCase() === tidy.toLowerCase())) {
+      throw new HttpError(409, "There is already a division with that name.");
+    }
+    await tx.event.update({ where: { id: eventId }, data: { name: tidy } });
+    return `${event.name} is now called ${tidy}. Every screen shows the new name within a few seconds.`;
+  });
+}
+
 // Changes a division's rule set. Matches that have not started follow the
 // change. Matches that have started or finished keep the rules they used.
 export async function setDivisionRuleSet(db: Db, eventId: string, ruleSetId: string): Promise<void> {

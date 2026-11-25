@@ -18,7 +18,8 @@ type IconName =
   | "clock"
   | "alert"
   | "activity"
-  | "flask";
+  | "flask"
+  | "bracket";
 
 const PATHS: Record<IconName, string> = {
   home: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
@@ -37,6 +38,7 @@ const PATHS: Record<IconName, string> = {
   alert: "M12 3l10 18H2zM12 10v5M12 18h.01",
   activity: "M3 12h4l3-8 4 16 3-8h4",
   flask: "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7 15h10",
+  bracket: "M3 4h6v6M3 20h6v-6M9 7h3v10H9M12 12h4M16 9h5v6h-5z",
 };
 
 export type { IconName };

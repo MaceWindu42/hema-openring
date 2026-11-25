@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireOrganiser } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
 import { fillPoolWithMadeUpResults } from "@/lib/server/demo";
-import { MAX_RINGS, reopenMatch, setDivisionRecording, setDivisionRuleSet } from "@/lib/server/desk";
+import { MAX_RINGS, renameDivision, reopenMatch, setDivisionRecording, setDivisionRuleSet } from "@/lib/server/desk";
 import {
   ADVANCE_COUNT,
   SEED_NUMBER,
@@ -123,6 +123,7 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("undoWithdraw"), personId: id }),
   z.object({ action: z.literal("setRuleSet"), ruleSetId: id }),
   z.object({ action: z.literal("setRecording"), level: z.enum(["points", "priority", "detail"]) }),
+  z.object({ action: z.literal("rename"), name: z.string("Enter a name for the division.").max(200, "That name is too long.") }),
 ]);
 
 type Context = { params: Promise<{ id: string }> };
@@ -145,6 +146,9 @@ export const POST = route(async (request, context: Context) => {
   switch (input.action) {
     case "setFormat":
       await setDivisionFormat(db, eventId, input);
+      break;
+    case "rename":
+      message = await renameDivision(db, eventId, input.name);
       break;
     case "setSeed":
       await setEntrySeed(db, eventId, input.personId, input.seed);

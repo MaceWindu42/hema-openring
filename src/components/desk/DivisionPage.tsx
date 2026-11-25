@@ -103,10 +103,13 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           {view.look.logo && <Logo src={view.look.logo} className="h-12 max-w-20" />}
-          <h1 className="break-words text-3xl font-bold sm:text-4xl">{view.name}</h1>
+          <h1 className="min-w-0 break-words text-3xl font-bold sm:text-4xl">{view.name}</h1>
           {view.isDemo && <Badge tone="accent">Made up</Badge>}
         </div>
         <div className="flex flex-wrap gap-2">
+          <ButtonLink small href="#edit">
+            Rename or edit
+          </ButtonLink>
           <ButtonLink small href={`/desk/check-in?division=${view.id}`}>
             Its check-in
           </ButtonLink>
@@ -141,6 +144,11 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
         </p>
       ))}
 
+      <JumpLinks view={view} />
+      {/* Once made, the bracket is what most people want to see: it comes first. */}
+      {view.bracket && <BracketCard view={view} act={act} busy={busy} rings={rings} />}
+      {view.placings && <ResultsCard view={view} act={act} busy={busy} />}
+      <EditCard view={view} act={act} busy={busy} />
       <FormatCard view={view} act={act} busy={busy} />
       <RulesCard view={view} act={act} busy={busy} />
       <CheckInCard view={view} act={act} busy={busy} />
@@ -148,12 +156,120 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
       {pooled && <PoolsCard view={view} act={act} busy={busy} preview={preview} clearPreview={() => setPreview(null)} rings={rings} />}
       {view.advance && <AdvanceCard view={view} act={act} busy={busy} rings={rings} />}
       {!view.advance && view.ties.length > 0 && <TiesCard view={view} act={act} busy={busy} />}
-      {view.bracket && <BracketCard view={view} act={act} busy={busy} rings={rings} />}
-      <ResultsCard view={view} act={act} busy={busy} />
+      {!view.bracket && view.format !== "poolsOnly" && <BracketToCome view={view} />}
+      {!view.placings && <ResultsCard view={view} act={act} busy={busy} />}
       <WithdrawCard view={view} act={act} busy={busy} />
       {view.matches.length > 0 && <MatchesCard view={view} act={act} busy={busy} ringsInUse={ringsInUse} />}
     </div>
     </DeskShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Getting around the page, renaming, and what can still change
+// ---------------------------------------------------------------------------
+
+// Links to each part of this long page. The bracket is first, because it is
+// what people most often come to see.
+function JumpLinks({ view }: { view: DivisionView }) {
+  const pooled = view.format !== "eliminationOnly";
+  const links = [
+    ...(view.format !== "poolsOnly" ? [{ href: "#bracket", label: "Bracket" }] : []),
+    ...(pooled ? [{ href: "#pools", label: "Pools" }] : []),
+    { href: "#results", label: "Placings" },
+    { href: "#edit", label: "Edit" },
+    { href: "#rules", label: "Rules" },
+    { href: "#check-in", label: "Check-in and gear" },
+    { href: "#withdrawals", label: "Withdrawals" },
+    ...(view.matches.length > 0 ? [{ href: "#matches", label: "Matches" }] : []),
+  ];
+  return (
+    <nav aria-label="On this page" className="flex flex-wrap items-center gap-2" data-jump-links>
+      <span className="text-sm font-semibold uppercase tracking-[0.08em] text-faint">On this page</span>
+      {links.map((link) => (
+        <ButtonLink key={link.href} small variant={link.href === "#bracket" ? "primary" : "secondary"} href={link.href}>
+          {link.label}
+        </ButtonLink>
+      ))}
+      <ButtonLink small variant="quiet" href={`/desk/brackets?division=${view.id}`}>
+        Pools and brackets page
+      </ButtonLink>
+    </nav>
+  );
+}
+
+// Where the bracket will be, before it is made.
+function BracketToCome({ view }: { view: DivisionView }) {
+  return (
+    <section className="card" data-card="bracket" id="bracket">
+      <h2 className="text-2xl font-bold">Bracket</h2>
+      <p className="mt-2 text-base text-soft">
+        {view.format === "eliminationOnly"
+          ? "The bracket appears here once the seeding is confirmed above."
+          : "The bracket appears here once the pools are finished and who advances is confirmed."}{" "}
+        {view.bracketType === "double" ? "It is double elimination: a winners bracket, a losers bracket and a grand final." : ""}
+      </p>
+    </section>
+  );
+}
+
+// Rename the division at any time, and see what else can still change and
+// why the rest cannot.
+function EditCard({ view, act, busy }: CardProps) {
+  const [name, setName] = useState(view.name);
+  const tidy = name.replace(/\s+/g, " ").trim();
+  const fixed = (why: string | null) => (why ? `Fixed: ${why}` : "Can change now.");
+  const rows: { label: string; text: string; href: string; open: boolean }[] = [
+    { label: "Name", text: "Can change at any time. Every screen shows the new name within a few seconds.", href: "#edit", open: true },
+    { label: "Rule set", text: "Can change at any time. Matches already started keep the rules they were fought under.", href: "#rules", open: true },
+    { label: "What the scorekeeper taps", text: "Can change at any time. It does not change what a hit scores.", href: "#rules", open: true },
+    { label: "Format", text: view.locks.format ? `Fixed: ${view.locks.format}` : "Can change until the pools are drawn (or, with no pools, the bracket is made).", href: "#format", open: view.locks.format === null },
+    ...(view.format !== "poolsOnly"
+      ? [
+          { label: "Kind of bracket", text: view.locks.bracketType ? `Fixed: ${view.locks.bracketType}` : "Can change until the bracket is made.", href: "#format", open: view.locks.bracketType === null },
+          ...(view.format !== "eliminationOnly" ? [{ label: "Who advances", text: fixed(view.locks.advance), href: "#format", open: view.locks.advance === null }] : []),
+        ]
+      : []),
+    { label: "Seed numbers", text: fixed(view.locks.seeds), href: "#people", open: view.locks.seeds === null },
+    { label: "Gear check and checklist", text: "Can change at any time.", href: "#check-in", open: true },
+  ];
+  return (
+    <section className="card" data-card="edit" id="edit">
+      <h2 className="text-2xl font-bold">Edit this division</h2>
+      <form
+        className="mt-3 flex flex-wrap items-end gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void act({ action: "rename", name: tidy });
+        }}
+      >
+        <div className="min-w-0 flex-1 basis-64">
+          <label className="label" htmlFor="divisionName">
+            Name
+          </label>
+          <input id="divisionName" className="field" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} required data-rename />
+        </div>
+        <button type="submit" className="btn btn-primary" disabled={busy || tidy === "" || tidy === view.name}>
+          Save the name
+        </button>
+      </form>
+      <p className="hint">Renaming changes only what is shown. Scores, people, screens and the website link all stay as they are.</p>
+      <h3 className="mt-4 text-lg font-bold">What can still change</h3>
+      <ul className="mt-2 flex flex-col gap-2" data-edit-locks>
+        {rows.map((row) => (
+          <li key={row.label} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line px-3 py-2">
+            <Badge tone={row.open ? "good" : "neutral"}>{row.open ? "Can change" : "Fixed"}</Badge>
+            <span className="font-semibold">{row.label}</span>
+            <span className="min-w-0 flex-1 basis-56 text-sm text-soft">{row.text}</span>
+            {row.href !== "#edit" && (
+              <a className="inline-flex min-h-12 items-center text-sm underline" href={row.href}>
+                Go there
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -262,7 +378,7 @@ function FormatCard({ view, act, busy }: CardProps) {
   const knockout = view.format !== "poolsOnly";
   const pooled = view.format !== "eliminationOnly";
   return (
-    <section className="card" data-card="format">
+    <section className="card" data-card="format" id="format">
       <h2 className="text-2xl font-bold">Format</h2>
       <div className="mt-3 grid gap-4 sm:grid-cols-2">
         <div>
@@ -463,7 +579,7 @@ function CheckInCard({ view, act, busy }: CardProps) {
   const saved = view.checkIn.checklist.join("\n");
   const drawMade = view.format === "eliminationOnly" ? view.advanced : view.poolsDrawn;
   return (
-    <section className="card" data-card="check-in">
+    <section className="card" data-card="check-in" id="check-in">
       <h2 className="text-2xl font-bold">Check-in and gear</h2>
       <fieldset className="mt-3" data-gear-at-ring>
         <legend className="label">Gear at the ring</legend>
@@ -601,7 +717,7 @@ function WithdrawCard({ view, act, busy }: CardProps) {
   const withdrawn = view.people.filter((person) => person.status === "withdrawn");
   const chosen = entered.find((person) => person.id === personId) ?? null;
   return (
-    <section className="card" data-card="withdrawals">
+    <section className="card" data-card="withdrawals" id="withdrawals">
       <h2 className="text-2xl font-bold">Withdrawals</h2>
       <p className="mt-2 text-base text-soft">
         For injury, someone leaving, or a disqualification. Nothing is given as a forfeit until you confirm here. The reason and the note
@@ -774,7 +890,7 @@ function WithdrawForm({
 
 function PeopleCard({ view, act, busy }: CardProps) {
   return (
-    <section className="card" data-card="people">
+    <section className="card" data-card="people" id="people">
       <h2 className="text-2xl font-bold">People in this division</h2>
       <p className="mt-2 text-base text-soft">
         {view.entrants.length === 1 ? "1 person is" : `${view.entrants.length} people are`} entered. Add people on the organiser desk, under Fighters, and withdraw them under Withdrawals below.
@@ -850,7 +966,7 @@ function PoolsCard({
     act({ action: "previewDraw", ...(by === "count" ? { poolCount: Number(number) } : { poolSize: Number(number) }), ...extra });
 
   return (
-    <section className="card" data-card="pools">
+    <section className="card" data-card="pools" id="pools">
       <h2 className="text-2xl font-bold">Pools</h2>
 
       {locked && view.poolsDrawn && (
@@ -1460,7 +1576,7 @@ function BracketCard({ view, act, busy, rings }: CardProps & { rings: number[] }
   const bracket = view.bracket;
   if (!bracket) return null;
   return (
-    <section className="card" data-card="bracket">
+    <section className="card" data-card="bracket" id="bracket">
       <h2 className="text-2xl font-bold">Bracket</h2>
       {view.bracketNotes.length > 0 && (
         <ul className="mt-2 flex flex-col gap-1 text-base text-soft" data-bracket-notes>
@@ -1514,7 +1630,7 @@ function BracketCard({ view, act, busy, rings }: CardProps & { rings: number[] }
 
 function ResultsCard({ view, act, busy }: CardProps) {
   return (
-    <section className="card" data-card="results">
+    <section className="card" data-card="results" id="results">
       <h2 className="text-2xl font-bold">Placings and results</h2>
       {view.placings ? (
         <div className="mt-3 text-base" data-placings>
@@ -1559,7 +1675,7 @@ function MatchesCard({ view, act, busy, ringsInUse }: CardProps & { ringsInUse: 
   const done = view.matches.filter((match) => match.status === "finished");
   const shown = all ? view.matches : [...open, ...done.slice(-6)];
   return (
-    <section className="card" data-card="matches">
+    <section className="card" data-card="matches" id="matches">
       <h2 className="text-2xl font-bold">Matches in this division</h2>
       <p className="mt-2 text-base text-soft">
         {open.length === 1 ? "1 match is" : `${open.length} matches are`} still to be decided, and {done.length === 1 ? "1 has" : `${done.length} have`} a
