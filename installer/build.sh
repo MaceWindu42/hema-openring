@@ -2,11 +2,20 @@
 # Builds the OpenRing images on any computer with Docker: Windows (Git Bash),
 # macOS or Linux. Nothing else needs installing.
 #
-#   sh installer/build.sh pc     the PC server stick image
-#   sh installer/build.sh pi     the Raspberry Pi ring station image
-#   sh installer/build.sh all    both
+#   sh installer/build.sh pc        the PC server stick image, and the
+#                                   signed update files (server and ring
+#                                   station)
+#   sh installer/build.sh pi        the Raspberry Pi ring station image
+#   sh installer/build.sh all       both
+#   sh installer/build.sh bundles   only the signed update files, from the
+#                                   app and Caddy files a pc build left
 #
 # Results go to installer/out/. See installer/README.md.
+#
+# The update files are signed with the key in OPENRING_SIGNING_KEY (the key
+# itself, as the release workflow passes it) or OPENRING_SIGNING_KEY_FILE
+# (a file holding it), or else with a test key made in installer/out/signing
+# the first time (see installer/make-bundles.sh).
 set -eu
 
 what=${1:-all}
@@ -30,6 +39,11 @@ caddy_image=$(sed -n 's/^ *image: \(caddy:[^ ]*\)$/\1/p' "$repo/docker-compose.y
 [ -n "$caddy_image" ] || { echo "Could not read Caddy's image from docker-compose.yml" >&2; exit 1; }
 mkdir -p "$repo/installer/out/cache"
 
+if [ -z "${OPENRING_SIGNING_KEY:-}" ] && [ -n "${OPENRING_SIGNING_KEY_FILE:-}" ]; then
+  OPENRING_SIGNING_KEY=$(cat "$OPENRING_SIGNING_KEY_FILE")
+  export OPENRING_SIGNING_KEY
+fi
+
 # Both builds run privileged (they need loop devices), with a filter that
 # turns whole-machine sync() into a no-op: see installer/no-global-sync.json.
 run_builder() {
@@ -46,6 +60,18 @@ run_builder() {
     "$@"
 }
 
+# make_bundles keys|station|all: the signing key and the signed update
+# files, made in the PC builder container (it has tar, openssl and
+# sha256sum). See installer/make-bundles.sh.
+make_bundles() {
+  docker build -q -t openring-pc-builder "$repo_for_docker/installer/pc" >/dev/null
+  docker run --rm --name openring-bundles -v "$repo_for_docker:/work" \
+    -e OPENRING_VERSION="$version" -e OPENRING_CADDY_IMAGE="$caddy_image" \
+    -e OPENRING_SIGNING_KEY -e GITHUB_ACTIONS \
+    -e OPENRING_BUNDLE_VERSION -e OPENRING_BUNDLE_APP_IMAGE -e OPENRING_BUNDLE_APP_IMAGE_FILE -e OPENRING_BUNDLE_OUT \
+    openring-pc-builder sh /work/installer/make-bundles.sh "$1"
+}
+
 build_pc() {
   echo "== Building the OpenRing app image for PCs (linux/amd64), version $version"
   docker build --platform linux/amd64 -t "openring-server:$version" "$repo_for_docker"
@@ -54,6 +80,8 @@ build_pc() {
   echo "== Getting Caddy ($caddy_image, linux/amd64) for the secure address"
   docker pull --platform linux/amd64 "$caddy_image"
   docker save --platform linux/amd64 "$caddy_image" | gzip -1 > "$repo/installer/out/cache/openring-caddy-amd64.tar.gz"
+  echo "== Making the signed update files"
+  make_bundles all
   echo "== Building the stick image (this takes a while)"
   docker build -t openring-pc-builder "$repo_for_docker/installer/pc"
   # The script is copied first, so editing it during a build is harmless.
@@ -62,6 +90,8 @@ build_pc() {
 }
 
 build_pi() {
+  echo "== Choosing the key ring station updates must be signed with"
+  make_bundles keys
   echo "== Building the ring station image, version $version"
   docker build -t openring-pi-builder "$repo_for_docker/installer/pi"
   run_builder openring-pi-build -v openring-pi-cache:/cache \
@@ -72,6 +102,7 @@ case $what in
   pc) build_pc ;;
   pi) build_pi ;;
   all) build_pc; build_pi ;;
-  *) echo "Usage: sh installer/build.sh pc|pi|all" >&2; exit 2 ;;
+  bundles) make_bundles all ;;
+  *) echo "Usage: sh installer/build.sh pc|pi|all|bundles" >&2; exit 2 ;;
 esac
 echo "== Done. Look in installer/out/"

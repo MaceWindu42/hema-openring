@@ -8,6 +8,11 @@
 #   /work                          the repository
 #   /work/installer/out/cache/openring-server-$OPENRING_VERSION-amd64.tar.gz
 #                                  (loaded into the stick's Docker data folder)
+#   /work/installer/out/openring-ring-station-update-$OPENRING_VERSION.tar.gz
+#   /work/installer/out/signing/trusted/*.pub
+#                                  (from installer/make-bundles.sh: the ring
+#                                  station update the server offers, and the
+#                                  keys updates must be signed with)
 #   /cache                         a Docker volume kept between builds
 #
 # Output: /work/installer/out/openring-server-$OPENRING_VERSION.img.xz
@@ -32,6 +37,9 @@ log() { printf '\n== %s\n' "$*"; }
 
 [ -s "$app_image_file" ] || { echo "Missing $app_image_file (run installer/build.sh pc)" >&2; exit 1; }
 [ -s "$caddy_image_file" ] || { echo "Missing $caddy_image_file (run installer/build.sh pc)" >&2; exit 1; }
+station_update=$out/openring-ring-station-update-$version.tar.gz
+[ -s "$station_update" ] || { echo "Missing $station_update (run installer/build.sh pc)" >&2; exit 1; }
+[ -s "$out/signing/trusted/release-key.pub" ] || { echo "Missing the release key (run installer/build.sh pc)" >&2; exit 1; }
 
 cleanup() {
   set +e
@@ -111,6 +119,20 @@ rm -f "$rootfs"/opt/openring/images/*
 install -m 644 /work/docker/https/Caddyfile "$rootfs/opt/openring/https/Caddyfile"
 install -m 755 /work/docker/https/caddy-run "$rootfs/opt/openring/https/caddy-run"
 printf 'OPENRING_CADDY_IMAGE=%s\n' "$caddy_image" > "$rootfs/opt/openring/https/.env"
+# Updates: the public keys an update must be signed with, and the ring
+# station update this version offers to ring stations (as openring-update
+# keeps it). The folders the app shares with the server for the desk's
+# Updates tab: requests belongs to the app's user (1000).
+rm -f "$rootfs"/usr/local/lib/openring/*.pub
+install -m 644 "$out"/signing/trusted/*.pub "$rootfs/usr/local/lib/openring/"
+rm -rf "$rootfs/opt/openring/station-updates"
+mkdir -p "$rootfs/opt/openring/station-updates" "$rootfs/opt/openring/requests" \
+  "$rootfs/opt/openring/update-status" "$rootfs/opt/openring/backups"
+tar -xzf "$station_update" -C "$rootfs/opt/openring/station-updates" manifest manifest.sig kiosk.tar.gz
+cp "$station_update" "$rootfs/opt/openring/station-updates/"
+chmod 644 "$rootfs"/opt/openring/station-updates/*
+chown 1000:1000 "$rootfs/opt/openring/requests"
+chmod 700 "$rootfs/opt/openring/backups"
 rm -rf "$rootfs/opt/openring/caddy"
 mkdir -p "$rootfs/opt/openring/caddy/data" "$rootfs/opt/openring/caddy/config" "$rootfs/opt/openring/caddy/public"
 echo openring > "$rootfs/etc/hostname"
@@ -132,8 +154,9 @@ chroot "$rootfs" /bin/bash -euo pipefail <<'EOF'
 id openring >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --groups sudo,docker --comment "OpenRing admin" openring
 passwd -l openring >/dev/null
 passwd -l root >/dev/null
-systemctl enable systemd-networkd systemd-resolved avahi-daemon ssh docker containerd \
-  openring-setup openring openring-https openring-console.timer openring-installer >/dev/null
+systemctl enable systemd-networkd systemd-resolved avahi-daemon ssh docker containerd >/dev/null
+# OpenRing's own units, from the same list openring-update uses.
+while read -r unit; do systemctl enable "$unit" >/dev/null; done < /usr/local/lib/openring/enabled-units
 # Changing the admin password: at least 8 characters (Debian's pam_unix
 # alone asks for 6, and its "obscure" checks only refuse the same password
 # again), with a plain explanation before the prompts and another when the

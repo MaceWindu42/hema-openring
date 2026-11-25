@@ -46,6 +46,10 @@ git -C "$pigen" clean --quiet -fdx -e work -e deploy
 rm -rf "$pigen/stage-openring"
 cp -r /work/installer/pi/stage-openring "$pigen/stage-openring"
 printf '%s\n' "$version" > "$pigen/stage-openring/00-kiosk/files/VERSION"
+# The public keys a ring station update must be signed with, chosen by
+# installer/make-bundles.sh (installer/build.sh pi runs it first).
+ls "$out"/signing/trusted/*.pub >/dev/null 2>&1 || { echo "Missing installer/out/signing/trusted (run installer/build.sh pi)" >&2; exit 1; }
+cp "$out"/signing/trusted/*.pub "$pigen/stage-openring/00-kiosk/files/"
 chmod +x "$pigen/stage-openring/prerun.sh" "$pigen/stage-openring/00-kiosk/01-run.sh"
 # Only our stage makes an image, not the plain Lite one.
 touch "$pigen/stage2/SKIP_IMAGES"
