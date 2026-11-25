@@ -395,6 +395,14 @@ export function callInfo(rules: RuleSet, state: MatchState, names: { red: string
   };
 }
 
+// The bracket matches still to be made on a ring, by stage name (see
+// src/lib/server/to-come.ts). Imported when needed: that file reads every
+// division, which reads this one.
+async function toComeOnRing(db: DbOrTx, ringNumber: number, now: number): Promise<string[]> {
+  const { loadToComeOnRing } = await import("./to-come");
+  return loadToComeOnRing(db, ringNumber, now);
+}
+
 // What each ring is offering now, by match id, for the bracket's "Next" and
 // "Final call" chips (see src/lib/bracket-next.ts): each ring's current
 // match from pickCurrent, while it has not started.
@@ -540,6 +548,7 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
     waitingCount: queue.rows.length,
     lastResult,
     gearRound: gearRoundOf(queue.rows),
+    toCome: unstarted <= 2 ? await toComeOnRing(db, ringNumber, now) : [],
   };
 }
 
@@ -601,6 +610,7 @@ export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.
 
   // On deck: the next match after the current one that could start.
   const onDeck = onDeckRows(queue, 1)[0] ?? null;
+  const queued = queue.rows.filter((row) => row.id !== queue.current?.id && row.startedAt === null).length;
 
   return {
     serverNow: now,
@@ -613,7 +623,8 @@ export async function loadBoardState(db: DbOrTx, ringNumber: number, now = Date.
     onDeck: onDeck
       ? { division: onDeck.event.name, stage: stageOf(onDeck), red: fighter(onDeck.red), blue: fighter(onDeck.blue), look: divisionLook(tournament, onDeck.event) }
       : null,
-    queued: queue.rows.filter((row) => row.id !== queue.current?.id && row.startedAt === null).length,
+    queued,
+    toCome: queued === 0 ? await toComeOnRing(db, ringNumber, now) : [],
     lastResult,
     waitingFor: waitingForLine(queue),
     gearRound: (queue.current === null || queue.current.startedAt === null) && gearRoundOpen(queue.rows),

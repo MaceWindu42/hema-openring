@@ -87,6 +87,11 @@ export interface PublicRing {
   waiting: PublicWaiting[];
   // The ring's most recent confirmed result.
   lastResult: PublicResult | null;
+  // Bracket matches still to be made on this ring, by stage name ("Final",
+  // "Bronze match"): they appear once their fighters are known, so a ring
+  // with an empty list is not finished while this has something in it (see
+  // src/lib/to-come.ts). Missing from a picture sent by an older version.
+  toCome?: string[];
 }
 
 export interface PublicState {

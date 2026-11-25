@@ -55,6 +55,7 @@ import {
   type RingQueue,
 } from "./ring-state";
 import { markDivisionsNext } from "@/lib/bracket-next";
+import { bracketMatchesToCome, toComeOnRing } from "@/lib/to-come";
 
 const publicFighter = (row: { id: string; name: string; club: string }): PublicFighter => ({
   id: row.id,
@@ -193,6 +194,12 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     };
   };
 
+  // Bracket matches still to be made on each ring, of today's brackets.
+  const toCome = bracketMatchesToCome(divisions, tournament.ringCount, (divisionId) => {
+    if (!multi) return true;
+    const event = events.find((item) => item.id === divisionId);
+    return event ? divisionDays(event, dayFilter.days).bracketDayId === dayFilter.currentDayId : true;
+  });
   const rings: PublicRing[] = [];
   const queues: RingQueue[] = [];
   for (let number = 1; number <= tournament.ringCount; number++) {
@@ -223,6 +230,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       current: queue.current ? current(queue.current) : null,
       waiting,
       lastResult: results.find((result) => result.ringNumber === number) ?? null,
+      toCome: toComeOnRing(toCome, number),
     });
   }
 

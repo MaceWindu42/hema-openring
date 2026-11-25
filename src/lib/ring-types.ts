@@ -102,6 +102,11 @@ export interface RingSnapshot {
   // to fight here in a division that checks gear at the ring. Missing from
   // a picture saved by an older version.
   gearRound?: GearRoundDivision[];
+  // Bracket matches still to be made on this ring, by stage name ("Final",
+  // "Bronze match"), so the table is not told the ring is finished during a
+  // semi-final. Only filled in when the ring's list is nearly empty. Missing
+  // from a picture saved by an older version.
+  toCome?: string[];
 }
 
 export type EntryVerdict =
@@ -177,6 +182,10 @@ export interface BoardState {
   // current one. Nothing on deck with some still listed means they are all
   // waiting for a fighter who is on another ring.
   queued: number;
+  // Bracket matches still to be made on this ring, by stage name, when
+  // nothing else is queued here (see src/lib/to-come.ts). Missing from an
+  // older server.
+  toCome?: string[];
   lastResult: LastResult | null;
   // Set when the ring's next listed match is being passed over because a
   // fighter is busy on another ring, as in "Waiting for Rowan Pike, fighting

@@ -53,6 +53,9 @@ export interface RingView {
   afterThat: SnapshotMatch | null;
   // Matches this device has finished that the server has not heard about yet.
   finishedHere: number;
+  // Bracket matches still to be made on this ring, by stage name (see
+  // src/lib/to-come.ts).
+  toCome?: readonly string[];
 }
 
 export interface GearRoundView extends Omit<GearRoundDivision, "people"> {
@@ -192,5 +195,6 @@ export function buildRingView(
     gearRound: gearRoundView(snapshot, local),
     gearChecksHere: local,
     finishedHere,
+    toCome: snapshot.toCome ?? [],
   };
 }

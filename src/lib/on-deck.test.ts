@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_MORE_MATCHES, callUpLines, pairText, scoreboardOnDeck } from "./on-deck";
+import { NO_MORE_MATCHES, callUpLines, idleRingWords, pairText, scoreboardOnDeck } from "./on-deck";
 
 const pair = (red: string, blue: string, stage: string | null = null, division = "Open longsword") => ({ division, stage, red: { name: red }, blue: { name: blue } });
 const PIKE = pair("Rowan Pike", "Kaveh Darzi", "Pool B");
@@ -68,5 +68,29 @@ describe("the two lines on the scorekeeper's screen", () => {
 
   it("do not mention a pair that is being passed over when two others can follow", () => {
     expect(callUpLines({ onDeck: PIKE, afterThat: STORM, upcoming: [{ busy }, {}, {}] }, "Open longsword")).toHaveLength(2);
+  });
+});
+
+describe("a ring whose list is empty while bracket matches are still to come", () => {
+  const toCome = ["Final", "Bronze match"];
+
+  it("names them on the scoreboard instead of saying there are no more matches", () => {
+    expect(scoreboardOnDeck({ onDeck: null, queued: 0, toCome }, "Open longsword")).toBe("Still to come: the final and the bronze match");
+    expect(scoreboardOnDeck({ onDeck: null, queued: 0, toCome: [] }, "Open longsword")).toBe(NO_MORE_MATCHES);
+  });
+
+  it("names them on the scorekeeper's screen", () => {
+    expect(callUpLines({ onDeck: null, afterThat: null, upcoming: [], toCome }, "Open longsword")).toEqual([
+      "On deck: to be decided. Still to come here: the final and the bronze match.",
+    ]);
+    expect(callUpLines({ onDeck: STORM, afterThat: null, upcoming: [{}], toCome }, "Open longsword")).toEqual([
+      "On deck: Linnea Storm against Oscar Whitlow (Pool B)",
+      "After that: the final and the bronze match, once the fighters are known",
+    ]);
+  });
+
+  it("words an empty ring's screen", () => {
+    expect(idleRingWords(toCome)).toEqual({ title: "More matches to come", detail: "Still to come here: the final and the bronze match. Each appears once its fighters are known." });
+    expect(idleRingWords([])).toEqual({ title: NO_MORE_MATCHES, detail: null });
   });
 });

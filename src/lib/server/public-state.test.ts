@@ -365,6 +365,8 @@ describe("private fields", () => {
         // call is out for it (see src/lib/bracket-next.ts).
         "upNext",
         "called",
+        // Bracket matches still to be made on each ring, by stage name.
+        "toCome",
       ].sort(),
     );
   });
