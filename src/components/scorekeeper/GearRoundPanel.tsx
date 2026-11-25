@@ -14,6 +14,7 @@
 import { useState } from "react";
 import type { GearRoundView } from "@/lib/ring-view";
 import type { Side } from "@/lib/scoring/score";
+import { Icon } from "../ui/icons";
 import type { NewEntry } from "./use-ring";
 
 type Person = GearRoundView["people"][number];
@@ -37,9 +38,12 @@ export function GearRoundBar({ round, onOpen }: { round: readonly GearRoundView[
   const { checked, total, toCheck } = gearRoundCounts(round);
   if (toCheck === 0) return null;
   return (
-    <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-accent bg-panel px-3 py-2" data-gear-round-bar>
-      <p className="text-lg font-semibold">
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-info bg-info-soft px-4 py-2" data-gear-round-bar>
+      <p className="flex items-center gap-3 text-ring-body font-semibold">
+        <Icon name="gear" className="h-6 w-6 shrink-0 text-info" />
+        <span className="digits">
         Gear check: {checked} of {total} checked. {toCheck === 1 ? "1 fighter still to check." : `${toCheck} fighters still to check.`}
+        </span>
       </p>
       <button type="button" className="btn btn-small" onClick={onOpen}>
         Open the gear check list
@@ -59,11 +63,14 @@ export function GearRoundPanel({
 }) {
   const { checked, total } = gearRoundCounts(round);
   return (
-    <section className="rounded-2xl border-2 border-accent bg-panel p-3 md:p-4" data-gear-round>
+    <section className="rounded-2xl border-2 border-info bg-panel p-4 shadow-card md:p-5" data-gear-round>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-2xl font-bold">Gear check before the first match</h2>
-          <p className="text-base text-soft">
+        <div className="min-w-0 flex-1">
+          <h2 className="flex items-center gap-3 text-ring-title font-bold">
+            <Icon name="gear" className="h-7 w-7 text-info" />
+            Gear check before the first match
+          </h2>
+          <p className="mt-1 text-ring-label text-soft">
             Check each fighter once, in any order. A match can start as soon as both of its fighters are checked. Anyone not here yet can be
             left for later.
           </p>
@@ -72,7 +79,7 @@ export function GearRoundPanel({
           Hide the list
         </button>
       </div>
-      <p className="digits mt-2 text-xl font-bold" data-gear-round-progress>
+      <p className="digits mt-3 text-ring-body font-bold" data-gear-round-progress>
         {checked} of {total} checked
       </p>
       {round.map((division) => (
@@ -87,13 +94,13 @@ function Division({ division, record, showName }: { division: GearRoundView; rec
   return (
     <div className="mt-3" data-gear-round-division={division.divisionId}>
       {showName && (
-        <h3 className="text-xl font-bold">
+        <h3 className="text-ring-body font-bold">
           {division.division}: {division.checked} of {division.people.length} checked
         </h3>
       )}
       {!sticker && division.checklist.length > 0 && (
         <details className="mt-2 rounded-xl border border-line p-3">
-          <summary className="min-h-12 cursor-pointer py-2 text-lg font-semibold">The checklist for each fighter</summary>
+          <summary className="min-h-12 cursor-pointer py-2 text-ring-label font-semibold">The checklist for each fighter</summary>
           <ul className="list-disc pl-6 text-base">
             {division.checklist.map((line) => (
               <li key={line}>{line}</li>
@@ -132,10 +139,11 @@ function PersonRow({ person, division, record }: { person: Person; division: Gea
     <li className={`rounded-xl border p-3 ${state === "done" ? "border-good" : state === "held" ? "border-warn" : "border-line"}`} data-gear-person={person.personId} data-gear-state={state}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="min-w-0">
-          <span className="block truncate text-lg font-bold">{person.name}</span>
+          <span className="block truncate text-ring-body font-bold">{person.name}</span>
           {person.club && <span className="block truncate text-sm text-soft">{person.club}</span>}
         </p>
-        <p className={`font-semibold ${state === "done" ? "text-good" : state === "held" ? "text-warn" : "text-soft"}`}>
+        <p className={`flex items-center gap-1.5 font-semibold ${state === "done" ? "text-good" : state === "held" ? "text-warn" : "text-soft"}`}>
+          <Icon name={state === "done" ? "done" : state === "held" ? "alert" : "wait"} className="h-5 w-5" />
           {state === "done" ? (sticker ? "Sticker seen" : "Gear passed") : state === "held" ? "Sent to the gear table" : "Not checked yet"}
         </p>
       </div>
@@ -164,22 +172,22 @@ function PersonRow({ person, division, record }: { person: Person; division: Gea
             </>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" className="btn btn-danger min-h-14 text-lg" onClick={fail}>
+            <button type="button" className="btn btn-danger min-h-14 text-ring-body" onClick={fail}>
               {sticker ? "Yes, no sticker" : "Yes, gear failed"}
             </button>
-            <button type="button" className="btn min-h-14 text-lg" onClick={() => setFailing(false)}>
+            <button type="button" className="btn min-h-14 text-ring-body" onClick={() => setFailing(false)}>
               Go back
             </button>
           </div>
         </div>
       ) : showButtons ? (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" className={`btn min-h-14 text-lg ${state === "done" ? "border-good" : "btn-primary"}`} onClick={pass}>
+          <button type="button" className={`btn min-h-14 text-ring-body ${state === "done" ? "border-good" : "btn-primary"}`} onClick={pass}>
             {sticker ? "Sticker seen" : "Gear passed"}
           </button>
           <button
             type="button"
-            className="btn btn-danger min-h-14 text-lg"
+            className="btn btn-danger min-h-14 text-ring-body"
             onClick={() => {
               setItems([]);
               setFailing(true);

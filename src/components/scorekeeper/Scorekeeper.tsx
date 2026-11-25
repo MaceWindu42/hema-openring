@@ -32,6 +32,9 @@ import {
   type Side,
 } from "@/lib/scoring/score";
 import { gearStates, type CurrentMatch, type RingView } from "@/lib/ring-view";
+import { OpenRingMark } from "../OpenRingMark";
+import { Icon, type IconName } from "../ui/icons";
+import { Skeleton } from "../ui/parts";
 import { ClockAdjust } from "./ClockAdjust";
 import { GearRoundBar, GearRoundPanel, gearRoundCounts } from "./GearRoundPanel";
 import { useRing, type LinkState, type NewEntry } from "./use-ring";
@@ -114,24 +117,34 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
   }, [record, viewRef]);
 
   if (!ring.ready) {
-    return <Shell ringNumber={ringNumber} link="connecting" pendingCount={0} />;
+    return (
+      <Shell ringNumber={ringNumber} link="connecting" pendingCount={0}>
+        <LoadingMatch />
+      </Shell>
+    );
   }
 
   if (!ring.snapshot) {
     return (
       <Shell ringNumber={ringNumber} link={ring.link} slow={ring.slow} pendingCount={ring.pendingCount}>
-        <div className="m-auto max-w-xl p-6 text-center">
-          {ring.link === "refused" ? (
+        {ring.link === "refused" ? (
+          <div className="m-auto max-w-xl p-6">
             <Refused message={ring.refusedMessage} />
-          ) : (
-            <>
-              <h1 className="text-3xl font-bold">Waiting for the server</h1>
-              <p className="mt-3 text-lg text-soft">
-                This screen has not reached the server yet. It will carry on by itself as soon as it does.
+          </div>
+        ) : (
+          <>
+            <div className="mx-auto w-full max-w-7xl px-4 pt-4">
+              <p className="notice notice-warn flex items-center gap-3 text-ring-body" role="status">
+                <Icon name="reconnecting" className="h-6 w-6 text-warn" />
+                <span>
+                  <span className="font-bold">Waiting for the server.</span> This screen has not reached the server yet. It will carry on
+                  by itself as soon as it does.
+                </span>
               </p>
-            </>
-          )}
-        </div>
+            </div>
+            <LoadingMatch />
+          </>
+        )}
       </Shell>
     );
   }
@@ -144,16 +157,18 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
       pendingCount={ring.pendingCount}
       title={current ? `${divisionAndStage(current.match.division, current.match.stage)} · ${current.rules.name}` : ring.snapshot.tournamentName}
     >
-      <div className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col gap-3 p-3">
+      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-3 md:p-4">
         {ring.link === "refused" && <Refused message={ring.refusedMessage} />}
         {ring.saveFailed && (
-          <p className="notice notice-warn">
+          <p className="notice notice-danger flex items-center gap-3" role="alert">
+            <Icon name="error" className="h-6 w-6 text-danger" />
             This device could not save the entries that are waiting. Keep this page open until they have been sent.
           </p>
         )}
         {ring.rejected.length > 0 && (
-          <div className="notice notice-warn flex flex-wrap items-center justify-between gap-3" role="alert">
-            <p>
+          <div className="notice notice-danger flex flex-wrap items-center justify-between gap-3" role="alert">
+            <p className="flex items-center gap-3">
+              <Icon name="error" className="h-6 w-6 text-danger" />
               {ring.rejected.length === 1 ? "One entry was not saved" : `${ring.rejected.length} entries were not saved`}
               : {ring.rejected[ring.rejected.length - 1].reason}
             </p>
@@ -193,9 +208,12 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
             onOpenGear={() => setGearListChoice(true)}
           />
         ) : view.skipped.length > 0 || view.resting.length > 0 || (view.gearHeld ?? []).length > 0 ? (
-          <div className="m-auto max-w-2xl py-10 text-center">
-            <h1 className="text-3xl font-bold">Nothing on this ring can start yet</h1>
-            <p className="mt-3 text-lg text-soft">
+          <div className="m-auto flex max-w-2xl flex-col items-center py-10 text-center">
+            <span className="grid h-16 w-16 place-items-center rounded-full bg-raised text-soft">
+              <Icon name="wait" className="h-8 w-8" />
+            </span>
+            <h1 className="mt-4 text-ring-title font-bold">Nothing on this ring can start yet</h1>
+            <p className="mt-3 text-ring-body text-soft">
               {(view.gearHeld ?? []).length > 0 && view.skipped.length === 0 && view.resting.length === 0
                 ? (view.gearHeld ?? []).some((item) => item.hold.waiting === "check")
                   ? "Every match that is waiting here needs a fighter whose gear has not been checked yet. Check them in the gear check list: a match can start as soon as both of its fighters are checked."
@@ -207,17 +225,20 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
                   : "Every match that is waiting here needs a fighter who is in a match on another ring. The next one appears here by itself as soon as both of its fighters are free."}
             </p>
             {view.resting.length > 0 && (
-              <p className="mt-3 text-base text-soft">The organiser can put a match on now from the desk if it should not wait.</p>
+              <p className="mt-3 text-ring-label text-soft">The organiser can put a match on now from the desk if it should not wait.</p>
             )}
           </div>
         ) : (
-          <div className="m-auto max-w-xl py-10 text-center">
-            <h1 className="text-3xl font-bold">No more matches on this ring</h1>
-            <p className="mt-3 text-lg text-soft">
+          <div className="m-auto flex max-w-xl flex-col items-center py-10 text-center">
+            <span className="grid h-16 w-16 place-items-center rounded-full bg-raised text-soft">
+              <Icon name="empty" className="h-8 w-8" />
+            </span>
+            <h1 className="mt-4 text-ring-title font-bold">No more matches on this ring</h1>
+            <p className="mt-3 text-ring-body text-soft">
               The next match will appear here by itself when the organiser adds one at the desk.
             </p>
             {ring.snapshot.lastResult && view.finishedHere === 0 && (
-              <p className="mt-6 text-lg">
+              <p className="digits mt-6 text-ring-body">
                 Last result: {ring.snapshot.lastResult.text} ({ring.snapshot.lastResult.score.red} to{" "}
                 {ring.snapshot.lastResult.score.blue}).
               </p>
@@ -231,10 +252,13 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
 
 function Refused({ message }: { message: string | null }) {
   return (
-    <div className="notice notice-warn flex flex-wrap items-center justify-between gap-3">
-      <p>
+    <div className="notice notice-danger flex flex-wrap items-center justify-between gap-3" role="alert">
+      <p className="flex items-center gap-3">
+        <Icon name="key" className="h-6 w-6 shrink-0 text-danger" />
+        <span>
         {message ?? "The server refused this screen."} Anything already entered is kept on this device and will be sent
         once the screen is set up again.
+        </span>
       </p>
       <Link href="/start?change=1" className="btn btn-primary">
         Set up this screen
@@ -264,34 +288,35 @@ function Skipped({
   const toCheck = gearHeld.filter((item) => item.hold.waiting === "check");
   const atTable = gearHeld.filter((item) => item.hold.waiting !== "check");
   return (
-    <div className="notice notice-warn" role="status">
+    <div className="notice notice-warn flex flex-col gap-1" role="status">
       {skipped.map(({ match, busy }) => (
-        <p key={match.id} className="text-lg">
+        <p key={match.id} className="text-ring-body">
           <span className="font-bold">{waitingForText(busy)}.</span> {match.red.name} against {match.blue.name} keeps its place and
           comes back as soon as both fighters are free.
         </p>
       ))}
       {resting.map(({ match, rest }) => (
-        <p key={match.id} className="text-lg" data-resting={match.id}>
+        <p key={match.id} className="text-ring-body" data-resting={match.id}>
           <span className="font-bold">{restingText(rest, offsetMs)}.</span> {match.red.name} against {match.blue.name} keeps its place
           and comes back by itself when the rest is over.
         </p>
       ))}
       {atTable.map(({ match, hold }) => (
-        <p key={match.id} className="text-lg" data-gear-held={match.id}>
+        <p key={match.id} className="text-ring-body" data-gear-held={match.id}>
           <span className="font-bold">{gearWaitText(hold)}.</span> {match.red.name} against {match.blue.name} keeps its place and
           comes back when the gear is passed again at the gear table or on the desk.
         </p>
       ))}
       {toCheck.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3" data-gear-waiting>
-          <p className="text-lg">
+          <p className="text-ring-body">
             <span className="font-bold">{gearWaitText(toCheck[0].hold)}.</span>{" "}
             {toCheck.length === 1
               ? `${toCheck[0].match.red.name} against ${toCheck[0].match.blue.name} keeps its place and can start once both fighters are checked.`
               : `${toCheck.length} matches keep their places and can start once both of their fighters are checked.`}
           </p>
           <button type="button" className="btn btn-small" onClick={onOpenGear}>
+            <Icon name="gear" className="h-5 w-5" />
             Open the gear check list
           </button>
         </div>
@@ -323,16 +348,21 @@ function Shell({
     window.open(`/ring/${ringNumber}/board`, `scoreboard-ring-${ringNumber}`, "popup=yes,width=1280,height=720");
   };
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-3 py-2">
-        <p className="text-xl font-bold">Ring {ringNumber}</p>
-        {title && <p className="min-w-0 flex-1 truncate text-base text-soft">{title}</p>}
+    <div className="ring-ui flex min-h-dvh flex-col">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-3 py-2 md:px-4">
+        <div className="flex items-center gap-3">
+          <OpenRingMark className="h-9 w-9" />
+          <p className="digits text-ring-title font-bold">Ring {ringNumber}</p>
+        </div>
+        {title && <p className="min-w-0 flex-1 truncate text-ring-label text-soft">{title}</p>}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <LinkPill link={link} slow={slow} pendingCount={pendingCount} />
-          <button type="button" className="btn btn-small" onClick={openBoard}>
-            Open the scoreboard in a new window
+          <button type="button" className="btn btn-small" onClick={openBoard} title="Opens this ring's scoreboard in a new window, ready to drag onto the TV">
+            <Icon name="screen" className="h-5 w-5" />
+            Open the scoreboard
           </button>
           <Link href="/start?change=1" className="btn btn-small">
+            <Icon name="rings" className="h-5 w-5" />
             Change ring
           </Link>
         </div>
@@ -346,31 +376,49 @@ function Shell({
 // requests; "Offline" only after several in a row (see use-ring.ts).
 function LinkPill({ link, slow, pendingCount }: { link: LinkState; slow: boolean; pendingCount: number }) {
   const waiting = pendingCount === 1 ? "1 entry" : `${pendingCount} entries`;
+  const chip = (look: string, icon: IconName, iconColour: string, text: string) => (
+    <p className={`flex min-h-12 items-center gap-2 rounded-full border-2 px-4 text-base font-semibold ${look}`} role="status" data-link={link}>
+      <Icon name={icon} className={`h-5 w-5 ${iconColour}`} />
+      {text}
+    </p>
+  );
   if (link === "online" && slow) {
-    return (
-      <p className="rounded-full border-2 border-warn px-3 py-1 text-sm font-semibold" role="status">
-        {pendingCount > 0 ? `Slow connection: sending ${waiting}` : "Slow connection"}
-      </p>
-    );
+    return chip("border-warn bg-warn-soft", "reconnecting", "text-warn", pendingCount > 0 ? `Slow connection: sending ${waiting}` : "Slow connection");
   }
   if (link === "online") {
-    return (
-      <p className="rounded-full border-2 border-good px-3 py-1 text-sm font-semibold" role="status">
-        {pendingCount > 0 ? `Connected: sending ${waiting}` : "Connected"}
-      </p>
-    );
+    return chip("border-good bg-good-soft", "online", "text-good", pendingCount > 0 ? `Connected: sending ${waiting}` : "Connected");
   }
-  if (link === "connecting") {
-    return (
-      <p className="rounded-full border-2 border-line px-3 py-1 text-sm font-semibold" role="status">
-        Connecting
-      </p>
-    );
-  }
+  if (link === "connecting") return chip("border-line", "loading", "text-soft", "Connecting");
+  return chip(
+    "border-warn bg-warn font-bold text-ink",
+    link === "refused" ? "key" : "offline",
+    "text-ink",
+    `${link === "refused" ? "Not signed in" : "Offline"}: ${pendingCount > 0 ? `${waiting} waiting to send` : "nothing waiting"}`,
+  );
+}
+
+// The shape of the match screen while it loads, so the screen is never
+// blank: two corner cards, the clock and the scoring buttons.
+function LoadingMatch() {
   return (
-    <p className="rounded-full border-2 border-warn bg-warn px-3 py-1 text-sm font-bold text-black" role="status">
-      {link === "refused" ? "Not signed in" : "Offline"}: {pendingCount > 0 ? `${waiting} waiting to send` : "nothing waiting"}
-    </p>
+    <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-3 md:p-4" role="status" aria-live="polite">
+      <span className="sr-only">Loading the ring</span>
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-[1fr_16rem_1fr]">
+        <Skeleton className="h-44 rounded-2xl" />
+        <Skeleton className="order-last col-span-2 h-44 rounded-2xl md:order-none md:col-span-1" />
+        <Skeleton className="h-44 rounded-2xl" />
+      </div>
+      <div className="grid grid-cols-2 gap-6">
+        <Skeleton className="h-36 rounded-2xl" />
+        <Skeleton className="h-36 rounded-2xl" />
+      </div>
+      <div className="grid grid-cols-4 gap-3">
+        <Skeleton className="h-16 rounded-xl" />
+        <Skeleton className="h-16 rounded-xl" />
+        <Skeleton className="h-16 rounded-xl" />
+        <Skeleton className="h-16 rounded-xl" />
+      </div>
+    </div>
   );
 }
 
@@ -483,7 +531,7 @@ function MatchPanel({
   return (
     <div className="contents" style={lookStyle(look)}>
       {/* Scores and clock */}
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-[1fr_auto_1fr]">
+      <section className="grid grid-cols-2 gap-4 md:grid-cols-[minmax(0,1fr)_16rem_minmax(0,1fr)]">
         <FighterCard
           side="red"
           corner={corners.red}
@@ -493,12 +541,20 @@ function MatchPanel({
           penalties={state.penalties.red}
           onNotHere={canMarkNotHere ? () => notHere("red") : undefined}
         />
-        <div className="order-last col-span-2 flex flex-row items-center justify-center gap-4 rounded-2xl border border-line bg-panel p-3 md:order-none md:col-span-1 md:w-64 md:flex-col md:gap-2">
+        <div className="order-last col-span-2 flex flex-row flex-wrap items-center justify-center gap-4 rounded-2xl border border-line bg-panel p-3 shadow-card md:order-none md:col-span-1 md:flex-col md:flex-nowrap md:gap-2">
           <div className="text-center">
-            <p className="digits text-5xl font-bold leading-none md:text-6xl" aria-label="Match clock">
+            <p
+              className={`digits text-ring-clock font-black ${state.onHold ? "text-info" : state.timeUp ? "text-accent" : ""}`}
+              aria-label="Match clock"
+              data-clock
+            >
               {formatClock(shown)}
             </p>
-            <p className={`mt-1 text-sm ${state.phase === "suddenDeath" && !state.onHold ? "font-bold uppercase text-accent" : "text-soft"}`}>
+            <p
+              className={`mt-1 text-ring-label ${
+                state.onHold ? "font-bold text-info" : state.phase === "suddenDeath" ? "font-bold uppercase text-accent" : state.timeUp ? "font-bold text-accent" : "text-soft"
+              }`}
+            >
               {state.onHold
                 ? "Medical hold"
                 : state.phase === "overtime"
@@ -515,20 +571,23 @@ function MatchPanel({
             </p>
           </div>
           {state.clock.running ? (
-            <button type="button" className="btn min-h-16 w-40 text-xl md:w-full" onClick={() => record({ kind: "clock_stop" })}>
+            <button type="button" className="btn min-h-16 w-44 text-ring-action md:w-full" onClick={() => record({ kind: "clock_stop" })}>
+              <Icon name="stop" className="h-6 w-6" />
               Stop clock
             </button>
           ) : (
             <button
               type="button"
-              className="btn btn-primary min-h-16 w-40 text-xl md:w-full"
+              className="btn btn-primary min-h-16 w-44 text-ring-action md:w-full"
               disabled={!canStartClock}
               onClick={() => record({ kind: "clock_start" })}
             >
+              <Icon name="start" className="h-6 w-6" />
               Start clock
             </button>
           )}
-          <button type="button" className="btn btn-small w-40 md:w-full" disabled={state.onHold || gearBlocks} onClick={() => setFlow({ step: "clock" })}>
+          <button type="button" className="btn btn-small w-44 text-base md:w-full" disabled={state.onHold || gearBlocks} onClick={() => setFlow({ step: "clock" })}>
+            <Icon name="timer" className="h-5 w-5" />
             Adjust clock
           </button>
         </div>
@@ -544,9 +603,9 @@ function MatchPanel({
       </section>
 
       {/* What to enter next */}
-      <section className="flex flex-1 flex-col gap-3">
+      <section className="flex flex-1 flex-col gap-4">
         {unchecked && !call && flow.step === "idle" && (
-          <p className="notice notice-warn text-lg" role="alert">
+          <p className="notice notice-warn text-ring-body" role="alert">
             When this screen last heard from the server, {unchecked.name} was fighting on ring {unchecked.ringNumber}. This screen is
             offline and cannot check. Start this match only if both fighters are here.
           </p>
@@ -560,18 +619,18 @@ function MatchPanel({
             cancelLabel={`${names[call.side]} is here: cancel the call`}
           >
             {callLeftMs === null ? (
-              <p className="text-2xl font-bold">
+              <p className="text-ring-title font-bold">
                 Called <span className="digits">{formatClock(call.at === null ? 0 : Math.max(0, now - call.at))}</span> ago. This rule set
                 gives the call no set time.
               </p>
             ) : callRunOut ? (
-              <p className="text-3xl font-bold text-accent">The call has run out.</p>
+              <p className="text-ring-title font-bold text-accent">The call has run out.</p>
             ) : (
-              <p className="text-2xl font-bold">
-                Time left to appear: <span className="digits text-5xl">{formatClock(callLeftMs + 999)}</span>
+              <p className="text-ring-title font-bold">
+                Time left to appear: <span className="digits text-ring-clock font-black">{formatClock(callLeftMs + 999)}</span>
               </p>
             )}
-            <p className="mt-2 text-lg text-soft">
+            <p className="mt-2 text-ring-body text-soft">
               The call is showing on the overview screens and on the live page. If {names[call.side]} arrives, cancel the call and
               start the match as usual.{" "}
               {callRunOut
@@ -580,7 +639,7 @@ function MatchPanel({
             </p>
             <button
               type="button"
-              className="btn btn-primary mt-4 min-h-20 w-full text-2xl sm:w-auto sm:px-12"
+              className="btn btn-primary mt-6 min-h-20 w-full text-ring-action sm:w-auto sm:px-12"
               disabled={!callRunOut}
               onClick={() => setFlow({ step: "forfeit", side: call.side })}
             >
@@ -591,8 +650,8 @@ function MatchPanel({
 
         {flow.step === "busy" && unchecked && (
           <Step title={`${names[flow.side]} may be on another ring`} tone={flow.side} onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
-            <p className="text-2xl font-bold">{noCallText(unchecked)}</p>
-            <p className="mt-2 text-lg text-soft">
+            <p className="text-ring-title font-bold">{noCallText(unchecked)}</p>
+            <p className="mt-2 text-ring-body text-soft">
               This screen is offline, so it cannot check whether that match has finished. Wait for the fighter, or carry on with
               another match once the connection is back.
             </p>
@@ -600,13 +659,14 @@ function MatchPanel({
         )}
 
         {state.onHold && isHoldStep(flow) && (
-          <Step title="Medical hold" onCancel={() => { record({ kind: "hold_end" }); setFlow(IDLE); }} cancelLabel="Resume the match">
-            <p className="text-xl">The clock is stopped and scoring is paused. The scoreboard shows that the match is on hold.</p>
-            <p className="mt-2 text-lg text-soft">
+          <Step title="Medical hold" tone="info" icon="medical" onCancel={() => { record({ kind: "hold_end" }); setFlow(IDLE); }} cancelLabel="Resume the match">
+            <p className="text-ring-body">The clock is stopped and scoring is paused. The scoreboard shows that the match is on hold.</p>
+            <p className="mt-2 text-ring-body text-soft">
               When the fighter is ready, tap Resume the match, then start the clock. If a fighter cannot carry on, end the match
               here.
             </p>
-            <button type="button" className="btn mt-4 min-h-20 px-8 text-xl" onClick={() => setFlow({ step: "stop-side" })}>
+            <button type="button" className="btn btn-danger mt-6 min-h-20 px-8 text-ring-action" onClick={() => setFlow({ step: "stop-side" })}>
+              <Icon name="medical" className="h-6 w-6" />
               A fighter cannot continue
             </button>
           </Step>
@@ -614,12 +674,14 @@ function MatchPanel({
 
         {!call && flow.step === "idle" && gearBlocks && gearWaitingFor && (
           <div className="notice notice-warn flex flex-wrap items-center justify-between gap-3" data-gear-waiting-next>
-            <p className="text-lg font-bold">
+            <p className="flex items-center gap-3 text-ring-body font-bold">
+              <Icon name="gear" className="h-6 w-6 text-warn" />
               {gear?.[gearWaitingFor] === "held"
                 ? gearWaitText({ name: names[gearWaitingFor], waiting: "table" })
                 : gearWaitText({ name: names[gearWaitingFor], waiting: "check" })}
             </p>
             <button type="button" className="btn btn-small" onClick={onOpenGear}>
+              <Icon name="gear" className="h-5 w-5" />
               Open the gear check list
             </button>
           </div>
@@ -628,9 +690,10 @@ function MatchPanel({
         {!state.onHold && !call && flow.step === "idle" && !gearBlocks && (
           <>
             {suddenDeathOffered && (
-              <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent" data-sudden-death-offer>
-                <div>
-                  <p className="text-xl font-bold">
+              <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent bg-accent-soft" data-sudden-death-offer>
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-2 text-ring-title font-bold">
+                    <Icon name="suddenDeath" className="h-6 w-6 text-accent" />
                     {fromTheStart ? "This tie-break is a sudden death match" : "Level at time. Go to sudden death"}
                   </p>
                   <p className="text-base text-soft">
@@ -640,7 +703,7 @@ function MatchPanel({
                 </div>
                 <button
                   type="button"
-                  className="btn btn-primary attention min-h-16 px-8 text-xl"
+                  className="btn btn-primary attention min-h-16 px-8 text-ring-action"
                   onClick={() => {
                     record({ kind: "sudden_death_start" });
                     if (fromTheStart && !state.clock.running) record({ kind: "clock_start" });
@@ -651,7 +714,8 @@ function MatchPanel({
               </div>
             )}
             {state.phase === "suddenDeath" && !state.finish && !suddenDeathExhausted && (
-              <p className="notice border-accent text-xl font-bold" role="status" data-sudden-death>
+              <p className="notice flex items-center gap-3 border-accent bg-accent-soft text-ring-body font-bold" role="status" data-sudden-death>
+                <Icon name="suddenDeath" className="h-6 w-6 shrink-0 text-accent" />
                 Sudden death: the first clean exchange wins.
                 {state.suddenDeath && state.suddenDeath.doubles > 0
                   ? ` Doubles in sudden death: ${state.suddenDeath.doubles}${suddenDeathRules(rules).doublesLimit !== null ? ` of ${suddenDeathRules(rules).doublesLimit}` : ""}.`
@@ -659,54 +723,58 @@ function MatchPanel({
               </p>
             )}
             {suddenDeathExhausted && !state.finish && (
-              <div className="notice border-accent" role="alert">
-                <p className="text-xl font-bold">
+              <div className="notice border-accent bg-accent-soft" role="alert">
+                <p className="text-ring-title font-bold">
                   {suddenDeathExhausted === "doubles"
                     ? "Doubles limit reached in sudden death. The referee decides the winner."
                     : "Sudden death time is up. The referee decides the winner."}
                 </p>
-                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <button type="button" className="btn btn-red min-h-20 flex-col text-2xl" onClick={() => setFlow({ step: "referee-confirm", winner: "red" })}>
+                <div className="mt-3 grid grid-cols-1 gap-6 sm:grid-cols-2">
+                  <button type="button" className="btn btn-red min-h-24 flex-col gap-0 text-ring-title" onClick={() => setFlow({ step: "referee-confirm", winner: "red" })}>
                     {corners.red} wins
-                    <span className="text-base font-normal">{names.red}</span>
+                    <span className="text-ring-label font-normal">{names.red}</span>
                   </button>
-                  <button type="button" className="btn btn-blue min-h-20 flex-col text-2xl" onClick={() => setFlow({ step: "referee-confirm", winner: "blue" })}>
+                  <button type="button" className="btn btn-blue min-h-24 flex-col gap-0 text-ring-title" onClick={() => setFlow({ step: "referee-confirm", winner: "blue" })}>
                     {corners.blue} wins
-                    <span className="text-base font-normal">{names.blue}</span>
+                    <span className="text-ring-label font-normal">{names.blue}</span>
                   </button>
                 </div>
               </div>
             )}
             {state.finish && !suddenDeathOffered && (
-              <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent">
-                <p className="text-xl font-bold">{describeFinish(rules, state.finish, names, corners)}</p>
-                <button type="button" className="btn btn-primary attention min-h-16 px-8 text-xl" onClick={() => setFlow({ step: "finish" })}>
+              <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent bg-accent-soft" data-finish-offer>
+                <p className="flex min-w-0 flex-1 items-center gap-3 text-ring-title font-bold">
+                  <Icon name="done" className="h-7 w-7 shrink-0 text-accent" />
+                  {describeFinish(rules, state.finish, names, corners)}
+                </p>
+                <button type="button" className="btn btn-primary attention min-h-16 px-8 text-ring-action" onClick={() => setFlow({ step: "finish" })}>
                   Confirm result
                 </button>
               </div>
             )}
-            <div className="grid flex-1 grid-cols-2 gap-3">
+            {/* Scoring: the two corners, far apart, then the other exchanges. */}
+            <div className="grid flex-1 grid-cols-2 gap-6" data-scoring>
               <button
                 type="button"
-                className="btn btn-red min-h-28 flex-col text-2xl md:min-h-36 md:text-3xl"
+                className="btn btn-red min-h-32 flex-col gap-1 rounded-2xl text-ring-title md:min-h-40 md:text-ring-name"
                 onClick={() => start({ step: "hit", side: "red", modifiers: [] })}
               >
                 {corners.red} scored
-                <span className="text-base font-normal md:text-lg">{match.red.name}</span>
+                <span className="max-w-full truncate text-ring-label font-normal">{match.red.name}</span>
               </button>
               <button
                 type="button"
-                className="btn btn-blue min-h-28 flex-col text-2xl md:min-h-36 md:text-3xl"
+                className="btn btn-blue min-h-32 flex-col gap-1 rounded-2xl text-ring-title md:min-h-40 md:text-ring-name"
                 onClick={() => start({ step: "hit", side: "blue", modifiers: [] })}
               >
                 {corners.blue} scored
-                <span className="text-base font-normal md:text-lg">{match.blue.name}</span>
+                <span className="max-w-full truncate text-ring-label font-normal">{match.blue.name}</span>
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <button
                 type="button"
-                className="btn min-h-16 text-lg"
+                className="btn min-h-16 text-ring-body"
                 onClick={() =>
                   start(
                     doubleKind === "none"
@@ -717,60 +785,71 @@ function MatchPanel({
                   )
                 }
               >
+                <Icon name="double" className="h-6 w-6" />
                 Double
               </button>
               <button
                 type="button"
-                className="btn min-h-16 text-lg"
+                className="btn min-h-16 text-ring-body"
                 onClick={() => start({ step: "preview", draft: { kind: "no_exchange" } })}
               >
+                <Icon name="noExchange" className="h-6 w-6" />
                 No exchange
               </button>
-              <button type="button" className="btn min-h-16 text-lg" onClick={() => start({ step: "ring-out" })}>
+              <button type="button" className="btn min-h-16 text-ring-body" onClick={() => start({ step: "ring-out" })}>
+                <Icon name="ringOut" className="h-6 w-6" />
                 Ring-out
               </button>
+              <button type="button" className="btn min-h-16 text-ring-body" disabled={!state.undoableId} onClick={() => setFlow({ step: "undo" })}>
+                <Icon name="undo" className="h-6 w-6" />
+                Undo
+              </button>
+            </div>
+
+            {/* Rarely wanted, set apart so a hurried tap lands on scoring instead. */}
+            <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4" data-rare-actions>
+              <p className="mr-auto text-ring-label font-semibold text-faint">Less often</p>
               <button
                 type="button"
-                className="btn min-h-16 text-lg"
+                className="btn btn-danger min-h-14 text-ring-label"
                 disabled={rules.penalties.types.length === 0}
                 onClick={() => start({ step: "penalty-side" })}
               >
+                <Icon name="penalty" className="h-5 w-5" />
                 Penalty
-              </button>
-              <button type="button" className="btn min-h-16 text-lg" disabled={!state.undoableId} onClick={() => setFlow({ step: "undo" })}>
-                Undo
               </button>
               <button
                 type="button"
-                className="btn min-h-16 text-lg"
+                className="btn btn-danger min-h-14 text-ring-label"
                 disabled={!state.started}
                 onClick={() => {
                   record({ kind: "hold_start" });
                   setFlow(IDLE);
                 }}
               >
+                <Icon name="medical" className="h-5 w-5" />
                 Medical hold
               </button>
+              {!state.finish && state.started && (
+                <button type="button" className="btn min-h-14 text-ring-label" onClick={() => setFlow({ step: "finish" })}>
+                  <Icon name="done" className="h-5 w-5" />
+                  Finish match early
+                </button>
+              )}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 text-base text-soft">
-              <p>
-                {state.last ? `Last: ${describeScored(rules, state.last, corners)}` : "Nothing entered yet."}
-                {state.doubles > 0 ? ` Doubles so far: ${state.doubles}.` : ""}
+
+            <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 text-ring-label text-soft">
+              <p className="min-w-0 flex-1">
+                <span className="font-semibold text-white">{state.last ? `Last: ${describeScored(rules, state.last, corners)}` : "Nothing entered yet."}</span>
+                {state.doubles > 0 ? <span className="digits"> Doubles so far: {state.doubles}.</span> : ""}
               </p>
-              <div className="flex flex-wrap items-center gap-3">
-                <div data-call-up>
-                  {callUp.map((line) => (
-                    <p key={line}>{line}</p>
-                  ))}
-                </div>
-                {!state.finish && state.started && (
-                  <button type="button" className="btn btn-small" onClick={() => setFlow({ step: "finish" })}>
-                    Finish match early
-                  </button>
-                )}
+              <div data-call-up>
+                {callUp.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
               </div>
             </div>
-            {rules.notes && <p className="text-sm text-soft">Notes: {rules.notes}</p>}
+            {rules.notes && <p className="text-base text-soft">Notes: {rules.notes}</p>}
           </>
         )}
 
@@ -789,7 +868,7 @@ function MatchPanel({
                       key={modifier.id}
                       type="button"
                       aria-pressed={on}
-                      className={`btn min-h-14 ${on ? "btn-primary" : ""}`}
+                      className={`btn min-h-14 text-ring-body ${on ? "btn-primary" : ""}`}
                       onClick={() =>
                         setFlow({
                           ...flow,
@@ -912,7 +991,7 @@ function MatchPanel({
                 <button
                   key={type.id}
                   type="button"
-                  className="btn min-h-20 text-xl"
+                  className="btn min-h-20 text-ring-action"
                   onClick={() => setFlow({ step: "preview", draft: { kind: "penalty", side: flow.side, typeId: type.id } })}
                 >
                   {type.label}
@@ -961,7 +1040,7 @@ function MatchPanel({
 
         {flow.step === "undo" && state.undoableId && (
           <Step title="Take back the last entry?" onCancel={() => setFlow(IDLE)} cancelLabel="Keep it">
-            <p className="text-2xl font-bold">
+            <p className="text-ring-title font-bold">
               {state.suddenDeath && state.suddenDeath.id === state.undoableId
                 ? "Sudden death: back to level at time"
                 : state.clockSet && state.clockSet.id === state.undoableId
@@ -970,12 +1049,12 @@ function MatchPanel({
                   ? describeScored(rules, state.last, corners)
                   : ""}
             </p>
-            <p className="mt-2 text-lg text-soft">
+            <p className="mt-2 text-ring-body text-soft">
               The entry stays in the match record, marked as taken back. The score goes back to what it was before.
             </p>
             <button
               type="button"
-              className="btn btn-primary mt-4 min-h-20 w-full text-2xl sm:w-auto sm:px-12"
+              className="btn btn-primary mt-6 min-h-20 w-full text-ring-action sm:w-auto sm:px-12"
               onClick={() => {
                 if (state.undoableId) record({ kind: "undo", undoesId: state.undoableId });
                 setFlow(IDLE);
@@ -988,17 +1067,17 @@ function MatchPanel({
 
         {flow.step === "finish" && (
           <Step title="Confirm the result" onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
-            <p className="text-2xl font-bold">{describeFinish(rules, decideOutcome(rules, {}, state.score, state.finish), names, corners)}</p>
-            <p className="digits mt-2 text-xl">
+            <p className="text-ring-title font-bold">{describeFinish(rules, decideOutcome(rules, {}, state.score, state.finish), names, corners)}</p>
+            <p className="digits mt-2 text-ring-body">
               {corners.red} {state.score.red}, {corners.blue} {state.score.blue}
             </p>
             {!state.finish && (
-              <p className="notice notice-warn mt-3">
+              <p className="notice notice-warn mt-3 text-ring-body">
                 The match has not reached its end under the rules. Only finish it now if the referee has ended it.
               </p>
             )}
             {levelBracketMatch && (
-              <p className="notice notice-warn mt-3" role="alert">
+              <p className="notice notice-warn mt-3 text-ring-body" role="alert">
                 This match needs a winner: somebody has to go through, or the tie it was made to break would stay. Go back and carry
                 on until one fighter is ahead.{" "}
                 {suddenDeathOffered
@@ -1006,10 +1085,10 @@ function MatchPanel({
                   : "If time has run out, ask the referee, then use Adjust the clock to put time back."}
               </p>
             )}
-            <p className="mt-3 text-lg text-soft">Once confirmed, the result is final on this screen and the next match loads.</p>
+            <p className="mt-3 text-ring-body text-soft">Once confirmed, the result is final on this screen and the next match loads.</p>
             <button
               type="button"
-              className="btn btn-primary mt-4 min-h-20 w-full text-2xl sm:w-auto sm:px-12"
+              className="btn btn-primary mt-6 min-h-20 w-full text-ring-action sm:w-auto sm:px-12"
               disabled={levelBracketMatch}
               onClick={() => {
                 if (state.clock.running) record({ kind: "clock_stop" });
@@ -1024,16 +1103,16 @@ function MatchPanel({
 
         {flow.step === "referee-confirm" && (
           <Step title="Confirm the referee's decision" tone={flow.winner} onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
-            <p className="text-2xl font-bold">
+            <p className="text-ring-title font-bold">
               {describeFinish(rules, decideOutcome(rules, { ending: "refereeDecision", winner: flow.winner }, state.score, state.finish), names, corners)}
             </p>
-            <p className="digits mt-2 text-xl">
+            <p className="digits mt-2 text-ring-body">
               {corners.red} {state.score.red}, {corners.blue} {state.score.blue}
             </p>
-            <p className="mt-3 text-lg text-soft">Once confirmed, the result is final on this screen and the next match loads.</p>
+            <p className="mt-3 text-ring-body text-soft">Once confirmed, the result is final on this screen and the next match loads.</p>
             <button
               type="button"
-              className="btn btn-primary mt-4 min-h-20 w-full text-2xl sm:w-auto sm:px-12"
+              className="btn btn-primary mt-6 min-h-20 w-full text-ring-action sm:w-auto sm:px-12"
               onClick={() => {
                 if (state.clock.running) record({ kind: "clock_stop" });
                 record({ kind: "result", ending: "refereeDecision", winner: flow.winner });
@@ -1047,16 +1126,16 @@ function MatchPanel({
 
         {flow.step === "forfeit" && (
           <Step title={`Give the match as a forfeit: ${names[flow.side]} did not appear`} tone={flow.side} onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
-            <p className="text-2xl font-bold">
+            <p className="text-ring-title font-bold">
               {names[otherSide(flow.side)]} ({sideName(otherSide(flow.side), corners)}) will win by forfeit.
             </p>
-            <p className="mt-2 text-lg text-soft">
+            <p className="mt-2 text-ring-body text-soft">
               Only do this when the referee has said so. The match is recorded as a forfeit with no score, and the next match
               loads.
             </p>
             <button
               type="button"
-              className="btn btn-primary mt-4 min-h-20 w-full text-2xl sm:w-auto sm:px-12"
+              className="btn btn-primary mt-6 min-h-20 w-full text-ring-action sm:w-auto sm:px-12"
               onClick={() => {
                 record({ kind: "result", ending: "forfeit", side: flow.side });
                 setFlow(IDLE);
@@ -1081,16 +1160,16 @@ function MatchPanel({
         )}
         {flow.step === "stop-winner" && (
           <Step title="What result did the referee give?" onCancel={() => setFlow({ step: "stop-side" })} cancelLabel="Go back">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <button type="button" className="btn btn-red min-h-24 flex-col text-2xl" onClick={() => setFlow({ step: "stop-confirm", side: flow.side, winner: "red" })}>
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+              <button type="button" className="btn btn-red min-h-24 flex-col gap-0 text-ring-title" onClick={() => setFlow({ step: "stop-confirm", side: flow.side, winner: "red" })}>
                 {corners.red} wins
-                <span className="text-base font-normal">{names.red}</span>
+                <span className="text-ring-label font-normal">{names.red}</span>
               </button>
-              <button type="button" className="btn btn-blue min-h-24 flex-col text-2xl" onClick={() => setFlow({ step: "stop-confirm", side: flow.side, winner: "blue" })}>
+              <button type="button" className="btn btn-blue min-h-24 flex-col gap-0 text-ring-title" onClick={() => setFlow({ step: "stop-confirm", side: flow.side, winner: "blue" })}>
                 {corners.blue} wins
-                <span className="text-base font-normal">{names.blue}</span>
+                <span className="text-ring-label font-normal">{names.blue}</span>
               </button>
-              <button type="button" className="btn min-h-24 text-2xl" onClick={() => setFlow({ step: "stop-confirm", side: flow.side, winner: "draw" })}>
+              <button type="button" className="btn min-h-24 text-ring-title" onClick={() => setFlow({ step: "stop-confirm", side: flow.side, winner: "draw" })}>
                 Draw
               </button>
             </div>
@@ -1098,7 +1177,7 @@ function MatchPanel({
         )}
         {flow.step === "stop-confirm" && (
           <Step title="End the match: a fighter cannot continue" onCancel={() => setFlow(IDLE)} cancelLabel="Go back">
-            <p className="text-2xl font-bold">
+            <p className="text-ring-title font-bold">
               {describeFinish(
                 rules,
                 decideOutcome(rules, { ending: "couldNotContinue", side: flow.side, winner: flow.winner }, state.score, state.finish),
@@ -1106,7 +1185,7 @@ function MatchPanel({
                 corners,
               )}
             </p>
-            <p className="digits mt-2 text-xl">
+            <p className="digits mt-2 text-ring-body">
               {corners.red} {state.score.red}, {corners.blue} {state.score.blue}
             </p>
             <label className="label mt-4" htmlFor="endNote">
@@ -1122,7 +1201,7 @@ function MatchPanel({
             <p className="hint">Only the organiser can see this. It is never shown on a scoreboard.</p>
             <button
               type="button"
-              className="btn btn-primary mt-4 min-h-20 w-full text-2xl sm:w-auto sm:px-12"
+              className="btn btn-primary mt-6 min-h-20 w-full text-ring-action sm:w-auto sm:px-12"
               onClick={() => {
                 record({
                   kind: "result",
@@ -1168,45 +1247,68 @@ function FighterCard({
   penalties: { calls: number; lastLabel: string | null };
   onNotHere?: () => void;
 }) {
+  // The second corner is drawn as a mirror of the first, so both scores sit
+  // next to the clock in the middle.
+  const mirror = side === "blue";
   return (
-    <div className={`flex min-w-0 flex-col rounded-2xl p-3 md:p-4 ${side === "red" ? "corner-red" : "corner-blue"}`}>
-      <p className="text-sm font-bold uppercase tracking-wide">{corner}</p>
-      <p className="truncate text-xl font-bold md:text-2xl">{name}</p>
-      <p className="truncate text-sm md:text-base">{club || " "}</p>
-      <div className="mt-1 flex items-end justify-between gap-2">
-        <p className="digits text-6xl font-bold leading-none md:text-7xl">{score}</p>
-        {onNotHere && (
-          <button type="button" className="btn btn-small border-white bg-black/60" onClick={onNotHere}>
-            Not here
-          </button>
+    <div className={`flex min-w-0 flex-col gap-1 rounded-2xl p-3 md:p-4 ${side === "red" ? "corner-red" : "corner-blue"}`} data-corner={side}>
+      <div className={`flex min-h-8 flex-wrap items-center justify-between gap-2 ${mirror ? "flex-row-reverse" : ""}`}>
+        <p className="text-ring-label font-bold uppercase tracking-label">{corner}</p>
+        {penalties.calls > 0 && (
+          <p className="flex items-center gap-1.5 rounded-full bg-ink/85 px-3 py-0.5 text-base font-semibold text-white" data-penalties>
+            <Icon name="penalty" className="h-4 w-4 text-danger" />
+            Penalties: <span className="digits">{penalties.calls}</span>
+            <span className="text-soft">(last: {penalties.lastLabel ?? ""})</span>
+          </p>
         )}
       </div>
-      <p className="mt-2 min-h-5 text-sm">
-        {penalties.calls > 0 ? `Penalties: ${penalties.calls} (last: ${penalties.lastLabel ?? ""})` : "No penalties"}
-      </p>
+      <div className={`flex flex-1 items-end justify-between gap-3 ${mirror ? "flex-row-reverse text-right" : ""}`}>
+        <div className={`flex min-w-0 flex-col ${mirror ? "items-end" : "items-start"}`}>
+          <p className="max-w-full truncate text-xl font-bold md:text-ring-name">{name}</p>
+          <p className="max-w-full truncate text-base md:text-ring-label">{club || " "}</p>
+          {onNotHere && (
+            <button type="button" className="btn btn-small mt-2 border-ink bg-ink/85 text-white hover:border-white" onClick={onNotHere}>
+              <Icon name="notHere" className="h-5 w-5 text-danger" />
+              Not here
+            </button>
+          )}
+        </div>
+        <p className="digits text-6xl font-black leading-none md:text-ring-score" data-score>
+          {score}
+        </p>
+      </div>
     </div>
   );
 }
 
+// One step of entering something: the question, the way back at the top
+// right, and the choices below. The way back is always far from the button
+// that confirms, which sits at the bottom left.
 function Step({
   title,
   tone,
+  icon,
   onCancel,
   cancelLabel = "Cancel",
   children,
 }: {
   title: string;
-  tone?: Side;
+  tone?: Side | "info";
+  icon?: IconName;
   onCancel: () => void;
   cancelLabel?: string;
   children: React.ReactNode;
 }) {
-  const border = tone === "red" ? "border-red" : tone === "blue" ? "border-blue" : "border-line";
+  const border = tone === "red" ? "border-red" : tone === "blue" ? "border-blue" : tone === "info" ? "border-info" : "border-line";
   return (
-    <div className={`flex-1 rounded-2xl border-4 bg-panel p-3 md:p-4 ${border}`}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-2xl font-bold">{title}</h2>
-        <button type="button" className="btn min-h-14 px-6 text-lg" onClick={onCancel}>
+    <div className={`flex-1 rounded-2xl border-4 bg-panel p-4 shadow-card md:p-5 ${border}`} data-step-panel>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="flex min-w-0 items-center gap-3 text-ring-title font-bold">
+          {icon && <Icon name={icon} className={`h-7 w-7 ${tone === "info" ? "text-info" : "text-soft"}`} />}
+          {title}
+        </h2>
+        <button type="button" className="btn min-h-14 px-6 text-ring-body" onClick={onCancel}>
+          <Icon name="close" className="h-5 w-5" />
           {cancelLabel}
         </button>
       </div>
@@ -1217,14 +1319,14 @@ function Step({
 
 function SidePicker({ names, corners, onPick }: { names: { red: string; blue: string }; corners: CornerNames; onPick: (side: Side) => void }) {
   return (
-    <div className="grid grid-cols-2 gap-3">
-      <button type="button" className="btn btn-red min-h-28 flex-col text-2xl" onClick={() => onPick("red")}>
+    <div className="grid grid-cols-2 gap-6">
+      <button type="button" className="btn btn-red min-h-28 flex-col gap-0 text-ring-title" onClick={() => onPick("red")}>
         {corners.red}
-        <span className="text-base font-normal">{names.red}</span>
+        <span className="text-ring-label font-normal">{names.red}</span>
       </button>
-      <button type="button" className="btn btn-blue min-h-28 flex-col text-2xl" onClick={() => onPick("blue")}>
+      <button type="button" className="btn btn-blue min-h-28 flex-col gap-0 text-ring-title" onClick={() => onPick("blue")}>
         {corners.blue}
-        <span className="text-base font-normal">{names.blue}</span>
+        <span className="text-ring-label font-normal">{names.blue}</span>
       </button>
     </div>
   );
@@ -1232,16 +1334,16 @@ function SidePicker({ names, corners, onPick }: { names: { red: string; blue: st
 
 function HigherChooser({ names, corners, onPick }: { names: { red: string; blue: string }; corners: CornerNames; onPick: (higher: Higher) => void }) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-      <button type="button" className="btn btn-red min-h-24 flex-col text-2xl" onClick={() => onPick("red")}>
+    <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+      <button type="button" className="btn btn-red min-h-24 flex-col gap-0 text-ring-title" onClick={() => onPick("red")}>
         {corners.red}&apos;s hit
-        <span className="text-base font-normal">{names.red}</span>
+        <span className="text-ring-label font-normal">{names.red}</span>
       </button>
-      <button type="button" className="btn btn-blue min-h-24 flex-col text-2xl" onClick={() => onPick("blue")}>
+      <button type="button" className="btn btn-blue min-h-24 flex-col gap-0 text-ring-title" onClick={() => onPick("blue")}>
         {corners.blue}&apos;s hit
-        <span className="text-base font-normal">{names.blue}</span>
+        <span className="text-ring-label font-normal">{names.blue}</span>
       </button>
-      <button type="button" className="btn min-h-24 text-2xl" onClick={() => onPick("equal")}>
+      <button type="button" className="btn min-h-24 text-ring-title" onClick={() => onPick("equal")}>
         Equal
       </button>
     </div>
@@ -1267,7 +1369,7 @@ function HitChooser({
   onPick: (recorded: Recorded) => void;
 }) {
   const categories = rules.categories.filter((category) => !answersOnly || category.afterblow);
-  const big = "btn min-h-20 flex-col gap-0 text-2xl md:min-h-28 md:text-3xl";
+  const big = "btn min-h-20 flex-col gap-0 text-ring-action md:min-h-28 md:text-ring-name";
 
   if (level === "points") {
     const values = answersOnly ? [...new Set(categories.map((category) => category.points))].sort((a, b) => b - a) : pointChoices(rules);
@@ -1288,7 +1390,7 @@ function HitChooser({
         {categories.map((category) => (
           <button key={category.id} type="button" className={big} onClick={() => onPick({ categoryId: category.id })}>
             {category.label}
-            <span className="text-base font-normal text-soft">{pointsText(category.points)}</span>
+            <span className="text-ring-label font-normal text-soft">{pointsText(category.points)}</span>
           </button>
         ))}
       </div>
@@ -1302,13 +1404,13 @@ function HitChooser({
     .map((category) => ({ category, targets: rules.targets.filter((target) => target.category === category.id) }))
     .filter((group) => group.targets.length > 0);
   if (groups.length === 0) {
-    return <p className="text-lg text-soft">This rule set lists no targets for that call.</p>;
+    return <p className="text-ring-body text-soft">This rule set lists no targets for that call.</p>;
   }
   return (
     <div className="flex flex-col gap-3">
       {groups.map(({ category, targets }) => (
         <div key={category.id}>
-          <p className="mb-2 text-base font-semibold text-soft">
+          <p className="mb-2 text-ring-label font-semibold text-soft">
             {category.label}: {pointsText(category.points)}
           </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
@@ -1316,7 +1418,7 @@ function HitChooser({
               <button
                 key={target.id}
                 type="button"
-                className="btn min-h-16 text-lg md:min-h-20 md:text-xl"
+                className="btn min-h-16 text-ring-body md:min-h-20 md:text-ring-action"
                 onClick={() => onPick({ targetId: target.id })}
               >
                 {target.label}
@@ -1364,32 +1466,33 @@ function Preview({
 
   return (
     <Step title="Check, then confirm" onCancel={onCancel}>
-      <p className="text-2xl font-bold md:text-3xl">{describeScored(rules, scored, corners)}</p>
-      <p className="digits mt-2 text-xl text-soft">
+      <p className="text-ring-title font-bold md:text-ring-name">{describeScored(rules, scored, corners)}</p>
+      <p className="digits mt-2 text-ring-body text-soft">
         Score will be {corners.red} {after.score.red}, {corners.blue} {after.score.blue}.
       </p>
       {after.suddenDeath && !before.finish && after.finish && (
-        <p className="mt-2 text-xl font-bold text-accent">This ends sudden death: {describeFinish(rules, after.finish, undefined, corners)}.</p>
+        <p className="mt-2 text-ring-body font-bold text-accent">This ends sudden death: {describeFinish(rules, after.finish, undefined, corners)}.</p>
       )}
       {after.suddenDeath && !before.finish && !after.finish && (scored.entry.kind === "double" || (scored.entry.kind === "hit" && scored.entry.afterblow)) && (
-        <p className="mt-2 text-xl font-bold">In sudden death this scores nothing and the match goes on.</p>
+        <p className="mt-2 text-ring-body font-bold">In sudden death this scores nothing and the match goes on.</p>
       )}
-      <div className="mt-4 flex flex-wrap gap-3">
-        <button type="button" className="btn btn-primary min-h-24 flex-1 px-10 text-3xl sm:min-w-72 sm:flex-none md:min-h-32" onClick={onConfirm}>
+      <div className="mt-6 flex flex-wrap gap-6">
+        <button type="button" className="btn btn-primary min-h-24 flex-1 px-10 text-ring-name sm:min-w-72 sm:flex-none md:min-h-32" onClick={onConfirm}>
+          <Icon name="check" className="h-8 w-8" />
           Confirm
         </button>
         {canAfterblow && draft.kind === "hit" && (
           <button
             type="button"
             aria-pressed={Boolean(draft.afterblow)}
-            className={`btn min-h-24 flex-1 px-8 text-2xl sm:min-w-56 sm:flex-none md:min-h-32 ${draft.afterblow ? "border-accent" : ""}`}
+            className={`btn min-h-24 flex-1 px-8 text-ring-action sm:min-w-56 sm:flex-none md:min-h-32 ${draft.afterblow ? "border-accent" : ""}`}
             onClick={() => onAfterblow(draft)}
           >
             {draft.afterblow ? "Remove afterblow" : "Afterblow"}
           </button>
         )}
         {canAddDetail && draft.kind === "hit" && (
-          <button type="button" className="btn min-h-24 flex-1 px-8 text-xl sm:flex-none md:min-h-32" onClick={() => onAddDetail(draft)}>
+          <button type="button" className="btn min-h-24 flex-1 px-8 text-ring-body sm:flex-none md:min-h-32" onClick={() => onAddDetail(draft)}>
             Add detail
           </button>
         )}

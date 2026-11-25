@@ -5,6 +5,7 @@
 // time left when the rule set has a time limit, time gone when it has none.
 import { useState } from "react";
 import { formatClock } from "@/lib/scoring/describe";
+import { Icon } from "../ui/icons";
 
 export function ClockAdjust({
   readingMs,
@@ -31,10 +32,13 @@ export function ClockAdjust({
 
   if (running) {
     return (
-      <div className="flex-1 rounded-2xl border-4 border-line bg-panel p-4">
-        <h2 className="text-2xl font-bold">Stop the clock first</h2>
-        <p className="mt-2 text-lg text-soft">The clock can only be adjusted while it is stopped. Stop it, then tap Adjust clock again.</p>
-        <button type="button" className="btn mt-4 min-h-14 px-6 text-lg" onClick={onCancel}>
+      <div className="flex-1 rounded-2xl border-4 border-line bg-panel p-4 shadow-card md:p-5">
+        <h2 className="flex items-center gap-3 text-ring-title font-bold">
+          <Icon name="stop" className="h-7 w-7 text-soft" />
+          Stop the clock first
+        </h2>
+        <p className="mt-2 text-ring-body text-soft">The clock can only be adjusted while it is stopped. Stop it, then tap Adjust clock again.</p>
+        <button type="button" className="btn mt-4 min-h-14 px-6 text-ring-body" onClick={onCancel}>
           OK
         </button>
       </div>
@@ -47,14 +51,18 @@ export function ClockAdjust({
   const changed = seconds !== shownNow;
 
   return (
-    <div className="flex-1 rounded-2xl border-4 border-line bg-panel p-3 md:p-4">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-2xl font-bold">Adjust the clock</h2>
-        <button type="button" className="btn min-h-14 px-6 text-lg" onClick={onCancel}>
+    <div className="flex-1 rounded-2xl border-4 border-line bg-panel p-4 shadow-card md:p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="flex items-center gap-3 text-ring-title font-bold">
+          <Icon name="timer" className="h-7 w-7 text-soft" />
+          Adjust the clock
+        </h2>
+        <button type="button" className="btn min-h-14 px-6 text-ring-body" onClick={onCancel}>
+          <Icon name="close" className="h-5 w-5" />
           Cancel
         </button>
       </div>
-      <p className="text-lg text-soft">
+      <p className="text-ring-body text-soft">
         The clock shows {formatClock(shownNow * 1000)} {label}. Set what it should show, as the referee asks.
       </p>
 
@@ -94,7 +102,7 @@ export function ClockAdjust({
             <button
               key={step}
               type="button"
-              className="btn min-h-20 min-w-20 text-xl"
+              className="btn digits min-h-20 min-w-20 text-ring-action"
               aria-label={`${step > 0 ? "Add" : "Take off"} ${Math.abs(step)} ${Math.abs(step) === 1 ? "second" : "seconds"}`}
               onClick={() => setSeconds(clamp(seconds + step))}
             >
@@ -121,14 +129,14 @@ export function ClockAdjust({
         </div>
         <button
           type="button"
-          className="btn btn-primary min-h-20 w-full text-2xl sm:w-auto sm:px-10"
+          className="btn btn-primary min-h-20 w-full text-ring-action sm:w-auto sm:px-10"
           disabled={!changed}
           onClick={() => onSet(newReadingMs, reason.trim())}
         >
           {changed ? `Set the clock to ${formatClock(seconds * 1000)}` : "Set the clock"}
         </button>
       </div>
-      <p className="mt-2 text-base text-soft">
+      <p className="mt-3 text-ring-label text-soft">
         The change is kept in the match record and shown on the scoreboard for a few seconds. Undo takes it back.
       </p>
     </div>
