@@ -58,3 +58,6 @@ next-env.d.ts
 
 # the secure address's folder (certificate authority) from docker compose --profile https
 /caddy/
+
+# Design review screenshots: made by npm run screenshots, kept local (too big for git)
+/docs/screenshots/review/

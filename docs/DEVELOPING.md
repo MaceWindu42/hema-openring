@@ -80,5 +80,18 @@ If the development server ever reloads a page over and over, stop it, delete the
 
 `npm run smoke` runs a scripted pass against a running copy. Only point it at a freshly started copy with an empty data folder: it sets the event up.
 
+## Screenshots
+
+`npm run screenshots` photographs every screen in realistic states, for a design review. It needs a freshly started copy with an empty data folder, because it sets a busy made-up event up through the app's own addresses (the made-up tournament over two days, about 40 more made-up fighters, pools part played, single and double elimination brackets, sudden death, a medical hold, a final call, a gear check round, a withdrawal, twelve rings and overview screens told what to show). It refuses a server that is already set up.
+
+```
+npx playwright install chromium     # once
+docker compose up -d --build        # with no data folder, or an empty one
+npm run screenshots                 # or: node scripts/screenshots.mjs http://localhost:3500
+docker compose down                 # then delete the data folder
+```
+
+It takes about half an hour. The pictures go in `docs/screenshots/review` on your own computer (that folder is kept out of git, because a full set is about 40 MB), named `<area>-<page>-<state>-<size>.png`, with `index.md` listing them and `checks.json` holding automatic checks for each one: sideways scrolling, text under the sizes in [DESIGN.md](DESIGN.md), touch targets under 48px (56px on the ring table), text below WCAG AA contrast, text cut off with no way to read it, em or en dashes, and console errors.
+
 The folder this project lives in may have a different name from the project. That is fine.
 
