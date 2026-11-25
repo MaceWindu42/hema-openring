@@ -90,7 +90,7 @@ sh installer/pc/test/run-vm-tests.sh                   # all of them
 sh installer/pc/test/run-vm-tests.sh stick install     # some
 ```
 
-QEMU runs in the `openring-qemu-test` container, with KVM when Docker offers it. OpenRing inside the virtual PC is forwarded to `http://localhost:18401` on this computer while a test runs. Screenshots of each virtual screen go to `installer/out/vm-*.png`. The virtual disks are deleted afterwards. See `installer/pc/test/vm-test.sh` for what each test checks. The `update` and `interrupted` tests sign in over SSH and run `installer/pc/test/vm-screen-check.sh` inside the virtual PC (from a second virtual USB stick) to put the server into each state the screen describes; `interrupted` pulls the power twice during a load and damages Docker's records on purpose. The app file for `interrupted` is `installer/out/cache/openring-server-VERSION-amd64.tar.gz`, which `sh installer/build.sh pc` makes.
+QEMU runs in the `openring-qemu-test` container, with KVM when Docker offers it. The `slow` test slows the virtual stick's writes to a cheap USB 2 stick's (3 MB/s and 80 writes a second, with QEMU's `block_set_io_throttle`, after the first start) and runs `installer/pc/test/slow-load.py` against it for 4 minutes: three ring stations (scorekeeper, scoreboard, and the TV window asking which ring), an overview and the desk, first at the pages' usual pace and then following the server's suggested pace (`X-Poll-Ms`). It passes when 99% of requests answer within 1 second and none takes over 3. It also times single-row commits on the slowed stick with `synchronous` FULL and NORMAL. The figures go to `installer/out/vm-slow-results.txt`. `OPENRING_VM_IMAGE=/work/installer/out/OTHER.img.xz` runs the tests on another image, for example an older build kept to compare against; `OPENRING_SLOW_MINUTES`, `OPENRING_SLOW_PHASES` (`plain`, `hints`) and `OPENRING_SLOW_BPS_WR` / `OPENRING_SLOW_IOPS_WR` change the load and the speed. OpenRing inside the virtual PC is forwarded to `http://localhost:18401` on this computer while a test runs. Screenshots of each virtual screen go to `installer/out/vm-*.png`. The virtual disks are deleted afterwards. See `installer/pc/test/vm-test.sh` for what each test checks. The `update` and `interrupted` tests sign in over SSH and run `installer/pc/test/vm-screen-check.sh` inside the virtual PC (from a second virtual USB stick) to put the server into each state the screen describes; `interrupted` pulls the power twice during a load and damages Docker's records on purpose. The app file for `interrupted` is `installer/out/cache/openring-server-VERSION-amd64.tar.gz`, which `sh installer/build.sh pc` makes.
 
 ## The Raspberry Pi ring station image
 
@@ -104,6 +104,8 @@ pi-gen rather than rpi-image-gen: pi-gen is what builds the official image, so t
 - A system user `openring-kiosk` that signs in by itself on the first screen (`getty@tty1` autologin) and runs `startx` with `openring-kiosk-session`. No sign-in prompt, no desktop, no panels, no update pop-ups, screen blanking off, pointer hidden until a mouse moves.
 - `openring-kiosk`, the script that puts each page on its screen (below).
 - `openring-kiosk-boot.service`, which reads `openring.txt` from the card's FAT partition at every start.
+- `openring-kiosk-helper`, a small Python program the kiosk starts as its own user, listening on 127.0.0.1:3499 only, that saves a server address typed on the waiting page (below), and `openring-kiosk-server.path`, which writes that address into `openring.txt` as root.
+- An openbox shortcut, Ctrl+Alt+S, that opens the server address page.
 - The Waveshare 10.1-DSI-TOUCH-A overlay in `config.txt`: `dtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a` (Waveshare's line for the Pi 5's DSI port 1).
 - The system log kept in memory (`Storage=volatile`).
 
@@ -123,7 +125,21 @@ Every 3 seconds `openring-kiosk` reads `xrandr --current`:
 
 Both windows are windows of one Chromium with one profile (`/var/lib/openring-kiosk/browser`), so `/board` shares the touchscreen's sign-in and follows its ring. Until a ring is chosen, `/board` says it is waiting for the station to choose its ring, and to enter the code and tap the ring on the touchscreen.
 
-When a TV is plugged in later, the scoreboard opens on it. When it is unplugged, the scoreboard window closes, so it cannot land on top of the scorekeeper page. The scorekeeper window is never closed by the script, so nothing typed into it is lost. A window that stops being full screen is put back. While the server cannot be reached, each window shows a local "Looking for the OpenRing server" page that opens the real page as soon as the server answers.
+When a TV is plugged in later, the scoreboard opens on it. When it is unplugged, the scoreboard window closes, so it cannot land on top of the scorekeeper page. The scorekeeper window is only closed by the script when the server address changes (below); entries still waiting are kept in the browser profile for the old address. A window that stops being full screen is put back. While the server cannot be reached, each window shows a local "Looking for the OpenRing server" page that opens the real page as soon as the server answers.
+
+Before the browser starts (whenever it is not already running), the kiosk removes `SingletonLock`, `SingletonSocket` and `SingletonCookie` from the profile. Chromium writes the computer's name into them, so a station renamed after the image was built (by Imager or `openring.txt`), or switched off while the browser ran, would otherwise be told "The profile appears to be in use by another Chromium process ... on another computer". The kiosk is the profile's only user.
+
+### The waiting page and the server address
+
+Every few seconds the kiosk writes `/tmp/openring-kiosk/station.js` (in memory, and only when it changes): the station's own IPv4 addresses with "Wi-Fi" and the network's name or "cable", the server address in use, and whether that address is a number on a different /24 network from every address the station has. The waiting page reads it and shows "This station: ..." and, when the networks differ, "The server is on a different network from this station. Put both on the same network, or check the address."
+
+After 20 seconds without the server, the page shows a **Server address** box with the current address, which has the keyboard; Enter saves. Ctrl+Alt+S (an openbox shortcut that leaves a request file for the kiosk) opens the same page over the scorekeeper page at any time, for a station that found the wrong server; pressed again, it closes it. The page is a local file and cannot save anything itself, so `openring-kiosk-helper` does it, which was chosen over other ways for being small and easy to check:
+
+- it listens on 127.0.0.1 only, runs as the kiosk's user, and accepts one thing: `POST /server` with a random token the kiosk makes at each start (in `station.js`, which only local pages can read; a page from a server cannot) and the address, with `Host: 127.0.0.1:3499` (so a web page cannot reach it under another name);
+- it accepts `192.168.10.111`, `192.168.10.111:3400`, a name, or a whole `http://` or `https://` address, fills in `http://` and `:3400`, drops any path, and refuses anything else with a reason for the screen;
+- it saves the result in `/var/lib/openring-kiosk/server-address`, which counts before `openring.txt`; an empty box removes it.
+
+The kiosk sees the new address within 3 seconds and opens its pages again there. `openring-kiosk-server.path` sees the file change and runs `openring-kiosk-boot --save-server` as root, which checks the address again and writes it into `openring.txt`'s `server=` line, so the card stays the truth. At the next start, if `openring.txt` holds a different address from the one last written there, someone changed the card by hand on a computer, and the card wins: the typed address is forgotten.
 
 ### openring.txt
 
@@ -144,6 +160,8 @@ sh installer/pi/test/run-tests.sh
 ```
 
 runs shellcheck on every installer script and the window placement test: Xvfb with a virtual screen split into a 1280x800 "touchscreen" and a 1920x1080 "TV", with openbox and Chromium as on the Pi and a stand-in server. It checks that each page lands on its screen, that a TV unplugged and plugged back in is handled, that a window taken out of full screen is put back, the TV-only and touch-only cases, and the waiting page. A screenshot goes to `installer/out/test-two-screens.png`.
+
+Before the placement test, `installer/pi/test/unit-test.sh` checks the address tidying (good and bad addresses), the station's addresses and the different network hint with made-up network commands, `station.js`, the profile marks being removed only while the browser is not running, the helper (wrong token, another Host, GET, a bad address, a good one, clearing) and `openring-kiosk-boot` writing the address into `openring.txt` and letting a hand-edited card win. The placement test also presses Ctrl+Alt+S, types a second stand-in server's address and Enter, and checks the pages open again there.
 
 `sh installer/pi/test/run-qemu-test.sh` starts the built image's own system in a generic arm64 virtual machine (QEMU `virt`, with Debian's arm64 kernel, since a Pi 5 cannot be emulated) to check that cloud-init applies Imager-style settings, that `openring.txt`'s Wi-Fi is saved and its password removed, and that the kiosk starts by itself, shows the waiting page and opens `/start` on the screen named as the touchscreen. It takes about 30 minutes, almost all of it emulation. In the test copy only, Chromium runs as one process without its sandbox or the graphics card, because under emulation its helper processes start too slowly to connect in time. QEMU shows no second screen without a display window, so the TV side is left to the placement test.
 

@@ -67,6 +67,8 @@ If you leave the menu alone, the PC runs from the stick. Nothing is ever install
 - **Never pull the stick out while the server is on.** To switch off, press the PC's power button once and wait until it has switched itself off.
 - Keep a second stick written and ready.
 
+**A stick can make the server slow.** USB sticks are slow at small writes, and every score entry is a small write that the server waits for, so that a score it has accepted is safe even if the power goes. On a cheap stick one such wait can take a second or more, and the server answers nobody meanwhile. With a few ring stations, overview screens and desk laptops all asking for news, that adds up: screens show "Slow connection" and the desk feels sluggish. **For real events, use a solid-state drive**: the PC's own drive (choose an install line in the menu), or a USB SSD written like the stick. The server times its own writes; when its storage is slow, it asks the screens to check in less often (scoreboards every 3 seconds instead of every second, phones every 15), which keeps it answering. Score entries are always sent at once. It goes back to the usual pace by itself within a few minutes once writes are quick again.
+
 ### Start the PC from the stick
 
 1. Plug the stick into the PC (a blue USB 3 socket if it has one), and plug the PC into your network with a cable.
@@ -185,7 +187,19 @@ Write the card the same way (name it `overview1`). Use a Pi with only a TV, no t
 
 ### Changing a station's settings later
 
-Put its SD card in any computer and open **openring.txt** on the **bootfs** drive. It explains each setting. The one you are most likely to need is `server`: if the stations cannot find `openring.local`, put the server's number there instead, for example `server=http://192.168.1.10:3400`.
+Put its SD card in any computer and open **openring.txt** on the **bootfs** drive. It explains each setting. The one you are most likely to need is `server`: if the stations cannot find `openring.local`, put the server's number there instead, for example `server=192.168.1.10` (`http://` and `:3400` are added for you).
+
+**If Windows shows no bootfs drive** when the card is in: right-click the Start button and choose **Disk Management**. Find the card (a small disk of 32 GB or so), right-click its first partition (about 512 MB, FAT32, labelled bootfs), choose **Change Drive Letter and Paths**, press **Add**, pick a letter and press **OK**. Do not let Windows format anything on the card: if it offers to, press **Cancel**. The letter stays for that card. Or set the address on the station itself, below.
+
+### Setting the server address on the station itself
+
+Plug a USB keyboard into the station.
+
+- **When the station cannot find the server**, its screen says "Looking for the OpenRing server" and shows the address it is trying. Below that it shows the station's own address and network, for example "This station: 192.168.20.14 (Wi-Fi Home) / 192.168.10.37 (cable)". If the server's number is on a different network from the station (the first three parts of the number differ), it says so in a yellow box: "The server is on a different network from this station". Then the station and the server are not on the same Wi-Fi or router: put both on the same network, or check the address.
+- **After 20 seconds** a box appears: **Server address**, filled in with the current one. Type the server's number as shown on the server's own screen, for example `192.168.10.111` (or `192.168.10.111:3400`, or the whole `http://` address), and press **Enter** or **Save**. The station tries the new address at once and opens the pages there.
+- **If the station found a server, but the wrong one**, press **Ctrl+Alt+S**. The same page opens on the touchscreen with the box ready. Press Ctrl+Alt+S again to close it without changing anything.
+
+What you type is kept on the station and also written into `openring.txt` on the card, so the card always shows the address in use. Leave the box empty and save to go back to what `openring.txt` says. If someone later changes `openring.txt` on a computer, the card wins at the next start. When the address changes, the station opens its pages again at the new address; scores still waiting to be sent to the old server stay on the station and are sent if it is set back.
 
 ## When it does not work
 
@@ -201,7 +215,12 @@ Put its SD card in any computer and open **openring.txt** on the **bootfs** driv
 | Signing in says "Authentication token manipulation error" | The password was not changed. At `Current password:` type the first-time password again, then the new password twice, the same both times and at least 8 characters. See [Signing in the first time](#the-first-start). |
 | The server's screen says "Server address: none yet" | Check the network cable and that the router is on. |
 | `http://openring.local:3400` does not open | Use the address with numbers shown on the server's screen. Some Windows PCs and Android phones do not understand `.local` names. |
-| A ring station says "Looking for the OpenRing server" | Check the server is on, and the station is on the scoring Wi-Fi. If the name does not work on your network, put the server's number in `openring.txt`. |
+| A ring station says "Looking for the OpenRing server" | Check the server is on, and the station is on the scoring Wi-Fi. If the name does not work on your network, type the server's number in the box that appears after 20 seconds (with a USB keyboard), or put it in `openring.txt`. See [Setting the server address on the station itself](#setting-the-server-address-on-the-station-itself). |
+| A ring station says "The server is on a different network from this station" | The station and the server have numbers on different networks, so they cannot reach each other. Its screen shows the station's own number and network. Put the station on the same Wi-Fi as the server (or the server on the same router), or check the server address. |
+| A ring station opened the wrong server, or an old address | Plug in a USB keyboard and press **Ctrl+Alt+S**. Type the right address and press Enter. |
+| Windows shows no **bootfs** drive for the SD card | Give it a drive letter in Disk Management: see [Changing a station's settings later](#changing-a-stations-settings-later). Or set the address on the station with Ctrl+Alt+S. |
+| Screens say "Slow connection", or the desk is slow, while the server runs from a USB stick | The stick is slow at small writes. The server already asks screens to check in less often. Fewer screens help; for real events, use a solid-state drive (the PC's own drive, or a USB SSD). See [A stick can make the server slow](#two-ways-to-use-the-stick). |
+| A screen says "Reconnecting" or "Offline" | Several requests in a row got no answer, or nothing for 10 seconds or more. Check the Wi-Fi and that the server is on. A scorekeeper keeps every entry and sends it when the server answers again. |
 | The touchscreen stays black | Check the ribbon cable and the power lead between the screen and the Pi, as in Waveshare's instructions. If the screen is on the Pi's other display connector, see the note at the end of `config.txt` on the bootfs drive. |
 | The touchscreen picture is sideways or upside down | Change `touchscreen_rotation` in `openring.txt` to `left`, `right`, `normal` or `inverted`. |
 | The TV shows nothing | Use the Pi's HDMI port nearest the power socket, switch the TV to that input, and wait a few seconds. |
