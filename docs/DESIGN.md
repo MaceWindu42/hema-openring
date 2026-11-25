@@ -26,14 +26,16 @@ Use the role, never a raw colour. Each token gives `bg-`, `text-` and `border-` 
 | Text | `white` | `#ffffff` | everything people must read |
 | Muted text | `soft` | `#c9d2df` | descriptions, hints |
 | Faint text | `faint` | `#9aa6b8` | small labels only, never a sentence |
-| Accent | `accent` (text on it: `on-accent`) | `#ffd60a` | the next thing to press, the focus ring, the active tab |
+| Accent | `accent` (text on it: `on-accent`) | `#ffd60a` | the next thing to press, the focus ring, the active tab, a toggle that is on, and the states that want someone to act now (sudden death, a final call) |
 | Success | `good` | `#3ddc84` | done, connected, passed |
 | Warning | `warn` | `#ffa630` | needs a look soon: slow, waiting, offline |
 | Danger | `danger` | `#ff6b6b` | cannot be undone, or rarely wanted: delete, penalty, not here |
-| Info | `info` | `#5cb8ff` | a state to know about: medical hold, gear check |
+| Info | `info` | `#5cb8ff` | a state to know about: medical hold, gear check, a division in progress, progress bars |
 | First corner | `red` (text on it: `on-red`) | from the event's look | the first fighter |
 | Second corner | `blue` (text on it: `on-blue`) | from the event's look | the second fighter |
 
+- **At most one primary (accent) button in view.** Everything else is secondary. A status is never drawn in the accent: in progress is info, done is success, not started is neutral.
+- **The state of a match has one colour on every screen**, from [`src/lib/match-state-tone.ts`](../src/lib/match-state-tone.ts): medical hold and gear check info, sudden death, overtime, time up, result to confirm and a final call accent, not connected warning.
 - Each of accent, success, warning, danger and info has a `-soft` wash (`bg-good-soft`) for the inside of a chip or notice. The words on a wash stay white.
 - The corner colours are never written into a page. `lookStyle` in [`src/lib/look.ts`](../src/lib/look.ts) sets them on the element that holds a match, with a text colour that reads on each. Draw a corner with `corner-red`, `btn-red` or `dot-red` (and the `blue` ones). "Red" and "blue" in code mean first and second corner, whatever the event calls them.
 - Danger is not the first corner's red. On the ring table a danger button is an outline, never a filled block, so it can never be taken for a corner.
@@ -113,6 +115,19 @@ Tailwind's 4px steps, from this short list only: 1 (4px), 1.5 (6px), 2 (8px), 3 
 | `shadow-tab` | the accent line under the active tab |
 
 Borders do most of the work. Never stack a shadow on a corner block.
+
+## Buttons
+
+| Look | Class | Use |
+| --- | --- | --- |
+| Primary | `btn-primary` | the one next thing to press on the screen |
+| Secondary | `btn` | everything else, and both of two actions side by side |
+| Quiet | `btn-quiet` | a way back or a small aside; the words are underlined so it never reads as a label |
+| Danger | `btn-danger` | an outline, for what cannot be undone or is rarely wanted: remove, forfeit, go back a version |
+| On | `btn-on` | a toggle that is switched on (`aria-pressed`): an accent edge and wash, never a filled accent block |
+| Disabled | any, `disabled` | grey words on the panel with a dashed edge, never a dimmed colour, so it cannot be taken for a live button |
+
+A fold (`Disclosure` in `ui/parts.tsx`, which **How this works** also uses) has a "+" at the right that turns into a cross when open. A guide is linked with `GuideLink`, in plain words, never by its file path. A time is typed in `TimeField`, on the 24-hour clock.
 
 ## Touch targets
 
