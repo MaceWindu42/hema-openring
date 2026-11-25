@@ -297,7 +297,7 @@ function MatchCard({ match, ringNumber, rings, busy, act }: { match: PlannerMatc
         {match.division}
         {match.stage ? `, ${match.stage}` : ""}
         {label ? (
-          <span className={`ml-2 font-semibold ${match.status === "on now" || match.status === "next" ? "text-accent" : "text-soft"}`}>{label}</span>
+          <span className={`ml-2 font-semibold ${match.status === "on now" || match.status === "next" ? "text-white" : "text-soft"}`}>{label}</span>
         ) : null}
       </p>
       {match.waitingFor && (

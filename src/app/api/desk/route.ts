@@ -18,6 +18,7 @@ import {
   putMatchOnNow,
   REST_SECONDS,
   removeDevice,
+  renameDevice,
   setOverviewView,
   removeDivision,
   removeMatch,
@@ -169,6 +170,7 @@ const action = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("removeRuleSet"), ruleSetId: id }),
   z.object({ action: z.literal("removeDevice"), deviceId: id }),
+  z.object({ action: z.literal("renameDevice"), deviceId: id, label: name("a name for the screen", 60) }),
   z.object({ action: z.literal("setOverviewView"), deviceId: id, view: overviewViewSchema }),
   z.object({ action: z.literal("loadDemo") }),
   z.object({ action: z.literal("clearDemo") }),
@@ -314,6 +316,9 @@ export const POST = route(async (request) => {
       break;
     case "removeDevice":
       await removeDevice(db, input.deviceId);
+      break;
+    case "renameDevice":
+      message = await renameDevice(db, input.deviceId, input.label);
       break;
     case "setOverviewView":
       message = await setOverviewView(db, input.deviceId, input.view);

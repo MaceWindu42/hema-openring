@@ -7,7 +7,7 @@ import { EVERYTHING } from "@/lib/overview-view";
 import type { DeviceInfo } from "@/lib/ring-types";
 import { deviceCookie } from "./auth";
 import { closeDb, type Db } from "./db";
-import { loadDeskData, setOverviewView, updateSettings } from "./desk";
+import { loadDeskData, renameDevice, setOverviewView, updateSettings } from "./desk";
 import { loadPublicScorecard, loadPublicState } from "./public-state";
 import { receiveEntries } from "./receive";
 import { freshThreeRings } from "@/test/helpers";
@@ -125,5 +125,18 @@ describe("a finished match's scorecard on the live page", () => {
     );
     const missing = await scorecardRoute(new Request("http://scores.test/api/live/match/demo-match-2"), { params: Promise.resolve({ id: "demo-match-2" }) });
     expect(missing.status).toBe(404);
+  });
+});
+
+describe("naming a screen (m24)", () => {
+  it("gives a screen the organiser's name, trimmed, and shows it on the desk", async () => {
+    expect(await renameDevice(db, overviewId, "  TV   by the door ")).toBe("Screen 7 is now called TV by the door.");
+    const desk = await loadDeskData(db, "desk");
+    expect(desk.devices.find((device) => device.id === overviewId)?.label).toBe("TV by the door");
+  });
+
+  it("refuses an empty name and a screen that has gone", async () => {
+    await expect(renameDevice(db, overviewId, "   ")).rejects.toThrow("Enter a name for the screen.");
+    await expect(renameDevice(db, "no-such-screen", "TV")).rejects.toThrow("no longer listed");
   });
 });

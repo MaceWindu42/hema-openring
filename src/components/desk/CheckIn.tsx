@@ -267,7 +267,7 @@ function PersonRow({
           </span>
         </button>
         {!person.checkedIn && (
-          <Button variant="primary" className="shrink-0 self-center" disabled={busy} onClick={() => act({ action: "checkIn", personId: person.id, checkedIn: true })}>
+          <Button className="shrink-0 self-center" disabled={busy} onClick={() => act({ action: "checkIn", personId: person.id, checkedIn: true })}>
             Check in
           </Button>
         )}

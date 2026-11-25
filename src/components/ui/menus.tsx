@@ -28,7 +28,7 @@ export function Tabs({ items, value, onChange, label }: { items: TabItem[]; valu
           <>
             {item.label}
             {item.badge !== undefined && item.badge !== "" && (
-              <span className={`digits rounded-full px-2 text-sm ${selected ? "bg-accent text-on-accent" : "bg-raised text-soft"}`}>{item.badge}</span>
+              <span className={`digits rounded-full px-2 text-sm ${selected ? "bg-ink text-white" : "bg-raised text-soft"}`}>{item.badge}</span>
             )}
           </>
         );

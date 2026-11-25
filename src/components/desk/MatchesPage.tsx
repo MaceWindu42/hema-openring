@@ -101,7 +101,7 @@ export function MatchesPage({ initial, ring: wanted, day }: { initial: DeskData;
                     <span className="min-w-0 flex-1 basis-56 truncate">
                       {item.status.onNow ? (
                         <>
-                          <span className="font-semibold text-accent">On now: </span>
+                          <span className="font-semibold text-soft">On now: </span>
                           {item.status.onNow}
                         </>
                       ) : item.status.next ? (
@@ -141,7 +141,7 @@ export function MatchesPage({ initial, ring: wanted, day }: { initial: DeskData;
 }
 
 const STATUS: Record<Match["status"], { tone: Tone; text: string }> = {
-  "on now": { tone: "accent", text: "On now" },
+  "on now": { tone: "info", text: "On now" },
   next: { tone: "good", text: "Next" },
   waiting: { tone: "neutral", text: "Waiting" },
   finished: { tone: "neutral", text: "Finished" },

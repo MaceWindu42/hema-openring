@@ -167,7 +167,7 @@ function PersonRow({ person, division, record }: { person: Person; division: Gea
                       key={line}
                       type="button"
                       aria-pressed={on}
-                      className={`btn btn-small text-ring-label ${on ? "btn-primary" : ""}`}
+                      className={`btn btn-small text-ring-label ${on ? "btn-on" : ""}`}
                       onClick={() => setItems(on ? items.filter((item) => item !== line) : [...items, line])}
                     >
                       {line}

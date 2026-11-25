@@ -924,7 +924,7 @@ function MatchPanel({
                       key={modifier.id}
                       type="button"
                       aria-pressed={on}
-                      className={`btn min-h-14 text-ring-body ${on ? "btn-primary" : ""}`}
+                      className={`btn min-h-14 text-ring-body ${on ? "btn-on" : ""}`}
                       onClick={() =>
                         setFlow({
                           ...flow,

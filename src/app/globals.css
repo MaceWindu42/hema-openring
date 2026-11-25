@@ -242,17 +242,25 @@ table {
   }
   /* A button that stays in the background until pointed at: menus and
      secondary actions in a row. */
+  /* Still a button at rest: no fill, but the words are underlined so it
+     never reads as a plain label. Two actions side by side are both
+     secondary instead. */
   .btn-quiet {
-    @apply border-transparent bg-transparent;
+    @apply border-transparent bg-transparent underline decoration-faint decoration-2 underline-offset-4;
   }
   .btn-quiet:hover {
     @apply border-line bg-raised;
+  }
+  /* A toggle that is switched on (aria-pressed): an accent edge and wash,
+     not a filled accent block, which is kept for the next thing to press. */
+  .btn-on {
+    @apply border-accent bg-accent-soft text-white;
   }
   .btn-small {
     @apply min-h-12 px-3 text-sm;
   }
   /* A button that cannot be pressed yet: grey words on the panel with a
-     dashed edge, never a dimmed colour, so it can not be taken for a live
+     dashed edge, never a dimmed colour, so it cannot be taken for a live
      button at arm's length. The words stay, so it is clear what will become
      possible. Written last so it wins over every colour above. */
   .btn:disabled,

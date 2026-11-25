@@ -628,6 +628,17 @@ export async function setOverviewView(db: Db, deviceId: string, view: OverviewVi
   return `${device.label} now shows: ${text}. It changes within a few seconds.`;
 }
 
+// Gives a screen a name the organiser will know it by, such as "TV by the
+// door". The name is trimmed and its spaces folded.
+export async function renameDevice(db: Db, deviceId: string, label: string): Promise<string> {
+  const name = label.trim().replace(/\s+/g, " ");
+  if (!name) throw new HttpError(400, "Enter a name for the screen.");
+  const device = await db.device.findUnique({ where: { id: deviceId } });
+  if (!device) throw new HttpError(404, "That screen is no longer listed. It may have been removed.");
+  await db.device.update({ where: { id: deviceId }, data: { label: name } });
+  return `${device.label.split(",")[0]} is now called ${name}.`;
+}
+
 export async function removeDevice(db: Db, deviceId: string): Promise<void> {
   await db.device.deleteMany({ where: { id: deviceId } });
 }

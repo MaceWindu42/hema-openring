@@ -235,7 +235,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
             key={number}
             type="button"
             disabled={busy}
-            className={`btn digits font-black ${rings.length > 9 ? "min-h-24 text-3xl sm:min-h-28 sm:text-4xl" : "min-h-32 text-4xl sm:min-h-40 sm:text-5xl"} ${number === currentRing || heldRings.includes(number) ? "btn-primary" : ""}`}
+            className={`btn digits font-black ${rings.length > 9 ? "min-h-24 text-3xl sm:min-h-28 sm:text-4xl" : "min-h-32 text-4xl sm:min-h-40 sm:text-5xl"} ${number === currentRing || heldRings.includes(number) ? "btn-on" : ""}`}
             onClick={() => void claim("ring", number)}
           >
             Ring {number}
@@ -244,7 +244,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
         <button
           type="button"
           disabled={busy}
-          className={`btn min-h-32 text-2xl font-bold sm:min-h-40 sm:text-3xl ${device?.role === "overview" ? "btn-primary" : ""}`}
+          className={`btn min-h-32 text-2xl font-bold sm:min-h-40 sm:text-3xl ${device?.role === "overview" ? "btn-on" : ""}`}
           onClick={() => void claim("overview")}
         >
           <Icon name="screen" className="h-8 w-8" />

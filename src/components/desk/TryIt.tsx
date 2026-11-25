@@ -25,7 +25,7 @@ export function TryIt({ data, act, busy, place = "today" }: DeskSection & { plac
             </p>
           </HowThisWorks>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button variant="primary" disabled={busy} onClick={() => act({ action: "loadDemo" })}>
+            <Button disabled={busy} onClick={() => act({ action: "loadDemo" })}>
               Load the made-up tournament
             </Button>
             <Button disabled={busy} onClick={() => act({ action: "loadTwoDayDemo" })}>
@@ -44,7 +44,6 @@ export function TryIt({ data, act, busy, place = "today" }: DeskSection & { plac
   return (
     <div className="flex flex-col gap-5">
       <Card
-        tone="accent"
         title="Made-up tournament loaded"
         description={`${madeUp === 1 ? "1 invented fighter" : `${madeUp} invented fighters`}${demoDivisions.length > 0 ? ` in ${demoDivisions.length === 1 ? "1 made-up division" : `${demoDivisions.length} made-up divisions`}` : ""}. Everything made up is cleared with one button.`}
         data-try-it
@@ -53,7 +52,7 @@ export function TryIt({ data, act, busy, place = "today" }: DeskSection & { plac
           {demoDivisions.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {demoDivisions.map((division) => (
-                <ButtonLink key={division.id} variant="primary" small href={`/desk/division/${division.id}`}>
+                <ButtonLink key={division.id} small href={`/desk/division/${division.id}`}>
                   Run {division.name}
                 </ButtonLink>
               ))}
@@ -66,7 +65,7 @@ export function TryIt({ data, act, busy, place = "today" }: DeskSection & { plac
                 <ButtonLink small href={`/start?ring=${number}`} target="_blank" rel="noreferrer">
                   Scorekeeper
                 </ButtonLink>
-                <ButtonLink small variant="quiet" href={`/ring/${number}/board`} target="_blank" rel="noreferrer">
+                <ButtonLink small href={`/ring/${number}/board`} target="_blank" rel="noreferrer">
                   Scoreboard
                 </ButtonLink>
               </li>
@@ -184,7 +183,7 @@ function AddMadeUpFighters({ data, act, busy }: DeskSection) {
             added there are removed again when you clear the made-up tournament, with any matches they are in. Clear them before the real event.
           </p>
         )}
-        <Button type="submit" variant="primary" className="self-start" disabled={busy || !valid}>
+        <Button type="submit" className="self-start" disabled={busy || !valid}>
           Add {valid ? (number === 1 ? "1 made-up fighter" : `${number} made-up fighters`) : "made-up fighters"}
         </Button>
       </form>

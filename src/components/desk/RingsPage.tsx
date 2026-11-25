@@ -7,9 +7,10 @@ import { useEffect, useState } from "react";
 import { deskBadges } from "@/lib/desk-today";
 import type { OverviewView } from "@/lib/overview-view";
 import type { DeskData } from "@/lib/server/desk";
-import { Badge, Button, ButtonLink, Card, EmptyState, HowThisWorks, PageHeader, type Tone } from "../ui/parts";
+import { Badge, Button, ButtonLink, Card, EmptyState, HowThisWorks, PageHeader } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 import { deskDayTitle } from "./days";
+import { RingGrid } from "./RingTile";
 import { DeskNotice, useDesk, type DeskSection } from "./use-desk";
 
 // Kept in step with MAX_RINGS in src/lib/server/desk.ts, which checks it.
@@ -33,8 +34,8 @@ export function RingsPage({ initial }: { initial: DeskData }) {
 
       <div className="grid gap-3 md:grid-cols-2">
         <Card title="Start-up address for ring screens">
-          <p className="break-all text-2xl font-bold" data-start-address>
-            {origin ? `${origin}/start` : "/start"}
+          <p className="break-words text-2xl font-bold" data-start-address>
+            <Address origin={origin} path="start" />
           </p>
           {local && (
             <p className="hint">
@@ -46,7 +47,7 @@ export function RingsPage({ initial }: { initial: DeskData }) {
             On a server with the secure address, a laptop or phone can trust it once so the browser stops warning. Ring stations do this by
             themselves.
           </p>
-          <ButtonLink small variant="quiet" className="mt-2" href="/certificate" target="_blank" rel="noreferrer">
+          <ButtonLink small className="mt-3" href="/certificate" target="_blank" rel="noreferrer">
             Trust the secure address on this device
           </ButtonLink>
         </Card>
@@ -54,8 +55,8 @@ export function RingsPage({ initial }: { initial: DeskData }) {
           <p className="text-4xl font-black tracking-widest" data-event-code>
             {data.tournament.eventCode}
           </p>
-          <ButtonLink small variant="quiet" className="mt-2" href="/desk/settings">
-            Change it under Settings
+          <ButtonLink small className="mt-3" href="/desk/settings">
+            Change the code
           </ButtonLink>
         </Card>
       </div>
@@ -68,11 +69,19 @@ export function RingsPage({ initial }: { initial: DeskData }) {
       ))}
 
       <Card title="Rings" description={`${data.tournament.ringCount} ${data.tournament.ringCount === 1 ? "ring" : "rings"}. Open a ring's scorekeeper or scoreboard here.`} actions={<RingCount data={data} act={act} busy={busy} />}>
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" data-ring-grid>
-          {data.rings.map((ring) => (
-            <RingTile key={ring.number} ring={ring} />
-          ))}
-        </ul>
+        <RingGrid
+          data={data}
+          actions={(ring) => (
+            <>
+              <ButtonLink small href={`/start?ring=${ring.number}`} target="_blank" rel="noreferrer" aria-label={`Ring ${ring.number} scorekeeper on this computer`}>
+                Scorekeeper
+              </ButtonLink>
+              <ButtonLink small href={`/ring/${ring.number}/board`} target="_blank" rel="noreferrer" aria-label={`Ring ${ring.number} scoreboard`}>
+                Scoreboard
+              </ButtonLink>
+            </>
+          )}
+        />
         <div className="mt-3">
           <HowThisWorks>
             <p>
@@ -101,14 +110,18 @@ export function RingsPage({ initial }: { initial: DeskData }) {
         <dl className="grid gap-3 md:grid-cols-2">
           <div className="rounded-xl border border-line p-4">
             <dt className="text-base font-semibold text-soft">Overview screen, for a TV away from the rings</dt>
-            <dd className="mt-1 break-all text-xl font-bold">{origin ? `${origin}/overview` : "/overview"}</dd>
+            <dd className="mt-1 break-words text-xl font-bold">
+              <Address origin={origin} path="overview" />
+            </dd>
             <ButtonLink small className="mt-3" href="/overview" target="_blank" rel="noreferrer">
               Open the overview
             </ButtonLink>
           </div>
           <div className="rounded-xl border border-line p-4">
             <dt className="text-base font-semibold text-soft">Live page, for phones</dt>
-            <dd className="mt-1 break-all text-xl font-bold">{origin ? `${origin}/live` : "/live"}</dd>
+            <dd className="mt-1 break-words text-xl font-bold">
+              <Address origin={origin} path="live" />
+            </dd>
             <p className="hint">Put this address on a poster by the door.{local ? " Use this computer's network address in place of \"localhost\"." : ""}</p>
             <ButtonLink small className="mt-3" href="/live" target="_blank" rel="noreferrer">
               Open the live page
@@ -153,49 +166,15 @@ function RingCount({ data, act, busy }: DeskSection) {
   );
 }
 
-function RingTile({ ring }: { ring: DeskData["rings"][number] }) {
-  const status = ring.status;
-  const screen: { tone: Tone; text: string } =
-    status.screens === 0
-      ? { tone: "neutral", text: "No screen yet" }
-      : status.connectedScreens === 0
-        ? { tone: "warn", text: "Not connected" }
-        : { tone: "good", text: status.connectedScreens === 1 ? "Connected" : `${status.connectedScreens} connected` };
+// A screen's address, allowed to break only after the host and before the
+// page's name, never in the middle of a word.
+function Address({ origin, path }: { origin: string; path: string }) {
+  if (!origin) return <>{`/${path}`}</>;
   return (
-    <li id={`ring-${ring.number}`} className="flex flex-col gap-2 rounded-xl border border-line p-3" data-ring-status={ring.number}>
-      <div className="flex items-center justify-between gap-2">
-        <a className="inline-flex min-h-12 items-center text-lg font-bold hover:underline" href={`/desk/matches?ring=${ring.number}`}>
-          Ring {ring.number}
-        </a>
-        <Badge tone={screen.tone}>{screen.text}</Badge>
-      </div>
-      <p className="line-clamp-2 text-base">
-        {status.onNow ? (
-          <>
-            <span className="font-semibold text-accent">On now: </span>
-            {status.onNow}
-          </>
-        ) : status.next ? (
-          <>
-            <span className="text-soft">Next: </span>
-            {status.next}
-          </>
-        ) : status.waiting > 0 ? (
-          <span className="text-warn">Waiting for a fighter</span>
-        ) : (
-          <span className="text-soft">Nothing waiting</span>
-        )}
-      </p>
-      <p className="text-sm text-soft">{status.waiting === 1 ? "1 waiting" : `${status.waiting} waiting`}</p>
-      <div className="grid grid-cols-2 gap-2">
-        <ButtonLink small href={`/start?ring=${ring.number}`} target="_blank" rel="noreferrer" aria-label={`Ring ${ring.number} scorekeeper on this computer`}>
-          Scorekeeper
-        </ButtonLink>
-        <ButtonLink small variant="quiet" href={`/ring/${ring.number}/board`} target="_blank" rel="noreferrer" aria-label={`Ring ${ring.number} scoreboard`}>
-          Scoreboard
-        </ButtonLink>
-      </div>
-    </li>
+    <>
+      {origin}
+      <wbr />/{path}
+    </>
   );
 }
 
@@ -209,6 +188,8 @@ function describeRole(device: DeskData["devices"][number]): string {
 
 function DeviceRow({ device, data, act, busy }: DeskSection & { device: DeskData["devices"][number] }) {
   const [changing, setChanging] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const [label, setLabel] = useState(device.label.split(",")[0]);
   return (
     <li className="flex flex-col gap-2 rounded-xl border border-line p-3" data-device={device.role}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -222,15 +203,37 @@ function DeviceRow({ device, data, act, busy }: DeskSection & { device: DeskData
             {changing ? "Close" : "What it shows"}
           </Button>
         )}
+        <Button small aria-expanded={naming} onClick={() => setNaming((now) => !now)}>
+          {naming ? "Close" : "Rename"}
+        </Button>
         <Button
           small
-          variant="quiet"
+          variant="danger"
           disabled={busy}
           onClick={() => act({ action: "removeDevice", deviceId: device.id }, { confirm: `Remove ${device.label}? It will have to enter the event code again before it can score.` })}
         >
           Remove
         </Button>
       </div>
+      {naming && (
+        <form
+          className="flex flex-wrap items-end gap-2 rounded-lg bg-raised p-3"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (await act({ action: "renameDevice", deviceId: device.id, label })) setNaming(false);
+          }}
+        >
+          <div className="min-w-0 flex-1 basis-56">
+            <label className="label" htmlFor={`deviceName-${device.id}`}>
+              Name of this screen
+            </label>
+            <input id={`deviceName-${device.id}`} className="field" value={label} maxLength={60} onChange={(event) => setLabel(event.target.value)} placeholder="TV by the door" required />
+          </div>
+          <Button type="submit" disabled={busy || !label.trim()}>
+            Save the name
+          </Button>
+        </form>
+      )}
       {device.role === "overview" && (
         <p className="text-base">
           <span className="text-soft">Shows now: </span>
@@ -288,7 +291,7 @@ function OverviewScreenSettings({ device, data, act, busy }: DeskSection & { dev
               key={number}
               type="button"
               aria-pressed={chosenRings.includes(number)}
-              className={`btn min-w-20 ${chosenRings.includes(number) ? "btn-primary" : ""}`}
+              className={`btn min-w-20 ${chosenRings.includes(number) ? "btn-on" : ""}`}
               onClick={() => setChosenRings(toggle(chosenRings, number))}
             >
               Ring {number}

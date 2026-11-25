@@ -243,14 +243,14 @@ function RuleSets({ data, act, busy }: DeskSection) {
               </p>
               <p className="text-sm text-soft">{rules.description}</p>
             </div>
-            <ButtonLink small variant="primary" href={`/desk/rulesets/${rules.id}`} data-read-rules={rules.id}>
+            <ButtonLink small href={`/desk/rulesets/${rules.id}`} data-read-rules={rules.id}>
               Read this rule set
             </ButtonLink>
             <ButtonLink small href={`/api/desk/rulesets/${rules.id}`}>
               Export
             </ButtonLink>
             {!rules.builtIn && !rules.inUse && (
-              <Button small variant="quiet" disabled={busy} onClick={() => act({ action: "removeRuleSet", ruleSetId: rules.id }, { confirm: `Remove ${rules.name} version ${rules.version}?` })}>
+              <Button small variant="danger" disabled={busy} onClick={() => act({ action: "removeRuleSet", ruleSetId: rules.id }, { confirm: `Remove ${rules.name} version ${rules.version}?` })}>
                 Remove
               </Button>
             )}

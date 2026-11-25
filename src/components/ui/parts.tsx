@@ -5,6 +5,7 @@
 // spacing and shadows come from the tokens in src/app/globals.css, and the
 // rules for them are in docs/DESIGN.md.
 import type { ReactNode } from "react";
+import { guideUrl } from "@/lib/app";
 import { Icon, type IconName } from "./icons";
 
 // ---------------------------------------------------------------------------
@@ -74,7 +75,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
   );
 }
 
-const CARD_BORDER = { accent: "border-accent", warn: "border-warn", good: "border-good", danger: "border-danger" } as const;
+const CARD_BORDER = { accent: "border-accent", warn: "border-warn", good: "border-good", danger: "border-danger", info: "border-info" } as const;
 
 // A card with a title, a one-line description and optional actions at the
 // top right.
@@ -156,7 +157,7 @@ export function ProgressBar({ done, total, label }: { done: number; total: numbe
   return (
     <div className="flex items-center gap-3">
       <div className="h-2 flex-1 overflow-hidden rounded-full bg-raised" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={label}>
-        <div className={`h-full rounded-full ${share >= 1 ? "bg-good" : "bg-accent"}`} style={{ width: `${percent}%` }} />
+        <div className={`h-full rounded-full ${share >= 1 ? "bg-good" : "bg-info"}`} style={{ width: `${percent}%` }} />
       </div>
       <span className="digits w-12 text-right text-sm text-soft">{percent}%</span>
     </div>
@@ -259,6 +260,17 @@ export function HowThisWorks({ children, title = "How this works" }: { children:
       </summary>
       <div className="flex flex-col gap-2 px-4 pb-4 text-base text-soft">{children}</div>
     </details>
+  );
+}
+
+// A link to one of the project's guides on its website, in plain words:
+// never a file path. A small button of its own rather than a link inside a
+// sentence, so it is easy to tap. Opens in a new tab.
+export function GuideLink({ page, anchor, children, className }: { page: string; anchor?: string; children: ReactNode; className?: string }) {
+  return (
+    <ButtonLink small icon="external" className={className} href={guideUrl(page, anchor)} target="_blank" rel="noreferrer">
+      {children}
+    </ButtonLink>
   );
 }
 

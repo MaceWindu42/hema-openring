@@ -117,7 +117,7 @@ function DayRow({ day, data, act, busy }: DeskSection & { day: DeskDay }) {
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-xl font-bold">{day.name}</h3>
         <span className="text-base text-soft">{day.dateText}</span>
-        {day.id === data.days.currentId && <Badge tone="accent">Running</Badge>}
+        {day.id === data.days.currentId && <Badge tone="info">Running</Badge>}
         <span className="text-sm text-soft">{day.divisions === 1 ? "1 division" : `${day.divisions} divisions`}</span>
       </div>
       <form

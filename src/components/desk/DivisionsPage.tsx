@@ -63,7 +63,7 @@ export function DivisionsPage({ initial }: { initial: DeskData }) {
                     <p className="text-base text-soft">{division.format}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {division.isDemo && <Badge tone="accent">Made up</Badge>}
+                    {division.isDemo && <Badge>Made up</Badge>}
                     <Badge tone={divisionTone(division.progress)}>{division.progress}</Badge>
                   </div>
                 </div>
@@ -85,7 +85,7 @@ export function DivisionsPage({ initial }: { initial: DeskData }) {
                 </p>
                 {multi && <DivisionDay key={`${division.dayId}-${division.bracketDayId}-${division.startTime}`} division={division} data={data} act={act} busy={busy} />}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <ButtonLink variant="primary" href={`/desk/division/${division.id}`} data-division-link={division.id}>
+                  <ButtonLink href={`/desk/division/${division.id}`} data-division-link={division.id}>
                     Open the division
                   </ButtonLink>
                   <ButtonLink small variant="quiet" href={`/desk/check-in?division=${division.id}`}>

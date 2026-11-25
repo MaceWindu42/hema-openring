@@ -161,7 +161,7 @@ export function Updates() {
         <Card
           title={check.available ? `Update available: OpenRing ${check.latest}` : "OpenRing is up to date"}
           description={check.available ? `This server has ${version}.` : `${version} is the newest version.`}
-          tone={check.available ? "accent" : undefined}
+          tone={check.available ? "info" : undefined}
         >
           {check.available && (
             <>

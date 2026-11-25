@@ -104,7 +104,7 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
         <div className="flex min-w-0 items-center gap-3">
           {view.look.logo && <Logo src={view.look.logo} className="h-12 max-w-20" />}
           <h1 className="min-w-0 break-words text-3xl font-bold sm:text-4xl">{view.name}</h1>
-          {view.isDemo && <Badge tone="accent">Made up</Badge>}
+          {view.isDemo && <Badge>Made up</Badge>}
         </div>
         <div className="flex flex-wrap gap-2">
           <ButtonLink small href="#edit">
@@ -120,7 +120,7 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
       </header>
 
       <p className="notice border-accent text-lg" role="status" data-next-step>
-        <span className="font-bold text-accent">Next: </span>
+        <span className="font-bold text-soft">Next: </span>
         {nextStep(view)}
       </p>
 
@@ -1051,7 +1051,7 @@ function PoolsCard({
                         <li key={member.id} className="min-w-0">
                           <span className="block truncate font-semibold">
                             {member.name}
-                            {member.seed !== null && <span className="ml-2 text-sm font-normal text-accent">seed {member.seed}</span>}
+                            {member.seed !== null && <span className="ml-2 text-sm font-normal text-soft">seed {member.seed}</span>}
                           </span>
                           <span className="block truncate text-sm text-soft">{member.club}</span>
                         </li>
@@ -1405,7 +1405,7 @@ function AdvanceCard({ view, act, busy, rings }: CardProps & { rings: number[] }
           <ol className="mt-2 grid gap-2 sm:grid-cols-2" data-advancers>
             {advance.advancers.map((person) => (
               <li key={person.id} className="flex items-center gap-3 rounded-xl border border-line p-2 pl-3">
-                <span className="digits w-8 shrink-0 text-xl font-black text-accent">{person.seed}</span>
+                <span className="digits w-8 shrink-0 text-xl font-black text-soft">{person.seed}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{person.name}</span>
                   <span className="block truncate text-sm text-soft">{[person.from, person.club].filter(Boolean).join(". ")}</span>
@@ -1528,7 +1528,7 @@ function BracketRingsPicker({ view, act, busy, rings, later = false }: CardProps
               key={number}
               type="button"
               aria-pressed={on}
-              className={`btn min-w-24 ${on ? "btn-primary" : ""}`}
+              className={`btn min-w-24 ${on ? "btn-on" : ""}`}
               disabled={busy || (on && plan.rings.length === 1)}
               onClick={() => toggle(number)}
             >
@@ -1693,12 +1693,12 @@ function MatchesCard({ view, act, busy, ringsInUse }: CardProps & { ringsInUse: 
       <ul className="mt-3 flex flex-col gap-2">
         {shown.map((match) => (
           <li key={match.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line p-3" data-division-match={match.id}>
-            <p className="w-32 text-sm font-semibold text-accent">{match.stage}</p>
+            <p className="w-32 text-sm font-semibold text-soft">{match.stage}</p>
             <p className="min-w-52 flex-1">
               <span className="font-semibold">{match.red}</span> <span className="text-soft">against</span> <span className="font-semibold">{match.blue}</span>
             </p>
             <p className="digits w-20 font-semibold">{match.score ? `${match.score.red} to ${match.score.blue}` : ""}</p>
-            <p className={`w-36 text-sm ${match.status === "on now" ? "font-bold text-accent" : "text-soft"}`}>
+            <p className={`w-36 text-sm ${match.status === "on now" ? "font-bold text-white" : "text-soft"}`}>
               {match.status === "finished" ? "Finished" : match.status === "on now" ? `On now, ring ${match.ringNumber}` : `Waiting, ring ${match.ringNumber}`}
             </p>
             {match.canReopen ? (

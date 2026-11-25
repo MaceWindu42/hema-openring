@@ -53,7 +53,7 @@ export function RuleSetPage({
         />
         <p className="hidden text-base print:block">Printed from the {frame.eventName} organiser desk.</p>
         <div className="flex flex-wrap items-center gap-2">
-          {rules.builtIn && <Badge tone="accent">Comes with the app</Badge>}
+          {rules.builtIn && <Badge>Comes with the app</Badge>}
           {divisions.length > 0 ? (
             <Badge tone="good">Used by {divisions.map((division) => division.name).join(", ")}</Badge>
           ) : (
