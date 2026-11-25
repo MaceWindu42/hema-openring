@@ -1,0 +1,298 @@
+#!/bin/sh
+# Installs a ring station update that the kiosk fetched from the OpenRing
+# server, as root, and goes back to the previous version if the new one
+# does not start. Ring stations never fetch anything from the internet:
+# the server keeps the latest ring station update, and the kiosk
+# (openring-kiosk) asks it for that when it starts and once an hour while
+# no match is running on this station.
+#
+#   openring-kiosk-update --apply
+#      Run by openring-kiosk-update.path when the kiosk has left an update
+#      in /var/lib/openring-kiosk/update (manifest, manifest.sig and
+#      kiosk.tar.gz, then "ready"). The kiosk runs as an ordinary user, so
+#      nothing it leaves is believed: the files are copied to root's own
+#      folder and checked again there. The manifest must be signed by a key
+#      built into this station (release-key.pub, and test-key.pub on a test
+#      build), be for a ring station, be newer than this station's version,
+#      and give kiosk.tar.gz's SHA-256. Every file in kiosk.tar.gz must be a
+#      plain file in one of the kiosk's own places (see allowed). Then the
+#      files in use are kept for going back, the new ones installed, and the
+#      kiosk's screen session started again.
+#
+#   openring-kiosk-update --trial
+#      Run by openring-kiosk-trial.service after an update, and at start-up
+#      while an update is on trial: waits for the new kiosk to say it has
+#      started (it writes its version into /tmp/openring-kiosk/started once
+#      it has been running for a little while). If it does not, the session
+#      is started again; after two failed starts the previous files are put
+#      back and the session started once more.
+#
+#   openring-kiosk-update --back
+#      Goes back to the version kept before the last update, by hand.
+#
+# The OPENRING_KIOSK_UPDATE_* variables exist for the tests in
+# installer/pi/test.
+set -u
+
+ROOT=${OPENRING_KIOSK_UPDATE_ROOT:-}
+STATE=${OPENRING_KIOSK_UPDATE_STATE:-/var/lib/openring-kiosk-updates}
+INCOMING=${OPENRING_KIOSK_UPDATE_INCOMING:-/var/lib/openring-kiosk/update}
+KEYS=${OPENRING_KIOSK_UPDATE_KEYS:-$ROOT/usr/local/share/openring-kiosk}
+STARTED=${OPENRING_KIOSK_UPDATE_STARTED:-/tmp/openring-kiosk/started}
+SYSTEMCTL=${OPENRING_KIOSK_UPDATE_SYSTEMCTL:-systemctl}
+RESTART=${OPENRING_KIOSK_UPDATE_RESTART:-restart_session}
+# Seconds a new kiosk has to say it started.
+TRIAL_SECONDS=${OPENRING_KIOSK_UPDATE_TRIAL_SECONDS:-240}
+# The largest kiosk.tar.gz believed (the real one is well under 1 MB).
+MAX_BYTES=20000000
+
+say() { printf '%s\n' "$*"; }
+
+installed_version() {
+  cat "$ROOT/usr/local/share/openring-kiosk/VERSION" 2>/dev/null || echo 0
+}
+
+# True when version A is newer than version B.
+newer() {
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+}
+
+# A short note for the kiosk and for people looking at the station later.
+result() {
+  mkdir -p "$STATE"
+  printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" > "$STATE/result.new" && mv -f "$STATE/result.new" "$STATE/result"
+  say "$*"
+}
+
+# The places the ring station's own files may go, as a path inside the
+# tar file (no leading slash). Nothing else is ever written.
+allowed() {
+  case $1 in
+    *..*|*//*|/*) return 1 ;;
+    usr/local/bin/openring-kiosk|usr/local/bin/openring-kiosk-[a-z]*) ;;
+    usr/local/share/openring-kiosk/[A-Za-z0-9]*) ;;
+    etc/systemd/system/openring-kiosk-*.service|etc/systemd/system/openring-kiosk-*.path|etc/systemd/system/openring-kiosk-*.timer) ;;
+    etc/systemd/system/getty@tty1.service.d/openring-kiosk.conf) ;;
+    etc/X11/xorg.conf.d/99-openring-vc4.conf) ;;
+    etc/systemd/journald.conf.d/openring.conf) ;;
+    *) return 1 ;;
+  esac
+  case $1 in
+    *[!A-Za-z0-9._@/-]*) return 1 ;;
+  esac
+  return 0
+}
+
+# Every file of the kiosk's own that is on the station now.
+current_files() {
+  for dir in usr/local/bin usr/local/share/openring-kiosk etc/systemd/system etc/systemd/system/getty@tty1.service.d \
+      etc/X11/xorg.conf.d etc/systemd/journald.conf.d; do
+    [ -d "$ROOT/$dir" ] || continue
+    for file in "$ROOT/$dir"/*; do
+      [ -f "$file" ] || continue
+      path=$dir/${file##*/}
+      allowed "$path" && say "$path"
+    done
+  done
+}
+
+# True when the signature in DIR/manifest.sig is a trusted key's.
+signed() {
+  for key in "$KEYS/release-key.pub" "$KEYS/test-key.pub"; do
+    [ -s "$key" ] || continue
+    openssl pkeyutl -verify -pubin -inkey "$key" -rawin -in "$1/manifest" -sigfile "$1/manifest.sig" >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+
+field() { awk -v key="$1" '$1 == key { print $2; exit }' "$2"; }
+
+# A plain, single file the kiosk left, copied to root's folder.
+take() {
+  [ -f "$INCOMING/$1" ] && [ ! -L "$INCOMING/$1" ] || return 1
+  size=$(stat -c %s "$INCOMING/$1" 2>/dev/null) || return 1
+  [ "$size" -le "$MAX_BYTES" ] || return 1
+  cp "$INCOMING/$1" "$2/$1"
+}
+
+restart_session() {
+  loginctl terminate-user openring-kiosk >/dev/null 2>&1 || pkill -KILL -u openring-kiosk 2>/dev/null
+  sleep 2
+  $SYSTEMCTL restart getty@tty1.service
+}
+
+# Turns on the units the new files list (enabled-units), once each.
+enable_units() {
+  list=$ROOT/usr/local/share/openring-kiosk/enabled-units
+  [ -f "$list" ] || return 0
+  while read -r unit; do
+    case $unit in
+      openring-kiosk-*.service|openring-kiosk-*.path|openring-kiosk-*.timer)
+        case $unit in *[!A-Za-z0-9.@-]*) continue ;; esac
+        $SYSTEMCTL enable "$unit" >/dev/null 2>&1 || say "Could not turn on $unit" ;;
+    esac
+  done < "$list"
+}
+
+# Puts the files kept in STATE/previous back, and removes the ones the
+# update added.
+restore_previous() {
+  [ -s "$STATE/previous/files.tar" ] || return 1
+  if [ -f "$STATE/installed.list" ]; then
+    while read -r path; do
+      allowed "$path" || continue
+      grep -qxF "$path" "$STATE/previous/files.list" 2>/dev/null || rm -f "$ROOT/$path"
+    done < "$STATE/installed.list"
+  fi
+  tar -xf "$STATE/previous/files.tar" -C "$ROOT/" || return 1
+  $SYSTEMCTL daemon-reload >/dev/null 2>&1
+  enable_units
+  rm -f "$STATE/installed.list"
+}
+
+apply() {
+  # Taken at once, so a second "ready" starts afresh.
+  rm -f "$INCOMING/ready"
+  work=$STATE/work
+  rm -rf "$work"
+  mkdir -p "$work/files"
+  chmod 755 "$STATE"
+  chmod 700 "$work"
+  for name in manifest manifest.sig kiosk.tar.gz; do
+    take "$name" "$work" || { result "refused: the update was incomplete"; return 1; }
+  done
+  signed "$work" || { result "refused: the update is not signed by the OpenRing release key"; return 1; }
+  if [ "$(head -n 1 "$work/manifest")" != "openring-update 1" ] || [ "$(field kind "$work/manifest")" != ring-station ]; then
+    result "refused: that is not a ring station update"
+    return 1
+  fi
+  version=$(field version "$work/manifest")
+  min_from=$(field min-from "$work/manifest")
+  have=$(installed_version)
+  case $version in ""|*[!A-Za-z0-9.+-]*) result "refused: the update has no version"; return 1 ;; esac
+  newer "$version" "$have" || { result "refused: $version is not newer than $have"; return 1; }
+  if [ -n "$min_from" ] && newer "$min_from" "$have"; then
+    result "refused: $version needs this station to have $min_from or newer first (it has $have)"
+    return 1
+  fi
+  want=$(awk '$1 == "part" && $3 == "kiosk.tar.gz" { print $2; exit }' "$work/manifest")
+  if [ -z "$want" ] || [ "$(sha256sum "$work/kiosk.tar.gz" | cut -d' ' -f1)" != "$want" ]; then
+    result "refused: kiosk.tar.gz does not match the signed manifest"
+    return 1
+  fi
+
+  # Only plain files and folders, each in one of the kiosk's own places.
+  tar -tvzf "$work/kiosk.tar.gz" > "$work/listing" 2>/dev/null || { result "refused: kiosk.tar.gz cannot be read"; return 1; }
+  : > "$work/new.list"
+  while read -r kind _ _ _ _ name rest; do
+    [ -z "$rest" ] || { result "refused: a file name with a space"; return 1; }
+    name=${name#./}
+    case $kind in
+      d*) continue ;;
+      -*) allowed "$name" || { result "refused: $name is not a ring station file"; return 1; }
+          say "$name" >> "$work/new.list" ;;
+      *) result "refused: $name is not a plain file"; return 1 ;;
+    esac
+  done < "$work/listing"
+  [ -s "$work/new.list" ] || { result "refused: the update holds no files"; return 1; }
+  tar -xzf "$work/kiosk.tar.gz" -C "$work/files" --no-same-owner || { result "refused: kiosk.tar.gz cannot be unpacked"; return 1; }
+
+  # Keep what is there now, for going back.
+  rm -rf "$STATE/previous.new"
+  mkdir -p "$STATE/previous.new"
+  current_files > "$STATE/previous.new/files.list"
+  (cd "$ROOT/" && tar -cf "$STATE/previous.new/files.tar" -T "$STATE/previous.new/files.list") \
+    || { result "refused: the files in use could not be kept for going back"; return 1; }
+  printf '%s\n' "$have" > "$STATE/previous.new/VERSION"
+  rm -rf "$STATE/previous"
+  mv "$STATE/previous.new" "$STATE/previous"
+
+  say "Installing ring station version $version (it had $have)"
+  cp "$work/new.list" "$STATE/installed.list"
+  failed=0
+  while read -r path; do
+    mkdir -p "$ROOT/$(dirname "$path")"
+    # A new file, then renamed over the old one: a script that is running
+    # carries on reading its old copy.
+    new=$ROOT/$path.openring-new
+    if cp "$work/files/$path" "$new" && chmod "$(stat -c %a "$work/files/$path")" "$new"; then
+      chown 0:0 "$new" 2>/dev/null
+      mv -f "$new" "$ROOT/$path" || failed=1
+    else
+      rm -f "$new"
+      failed=1
+    fi
+  done < "$work/new.list"
+  if [ "$failed" = 1 ]; then
+    restore_previous
+    result "failed: the files could not be installed, so the station went back to $have"
+    return 1
+  fi
+  $SYSTEMCTL daemon-reload >/dev/null 2>&1
+  enable_units
+  printf 'version=%s\nfailures=0\nprevious=%s\n' "$version" "$have" > "$STATE/trial"
+  rm -rf "$work"
+  result "installed: $version (it had $have)"
+  rm -f "$STARTED"
+  $SYSTEMCTL start --no-block openring-kiosk-trial.service >/dev/null 2>&1
+  $RESTART
+}
+
+# Waits for the kiosk to write its version into STARTED: 0 when it did.
+wait_started() {
+  waited=0
+  while [ "$waited" -lt "$TRIAL_SECONDS" ]; do
+    [ "$(cat "$STARTED" 2>/dev/null)" = "$1" ] && return 0
+    sleep 2
+    waited=$((waited + 2))
+  done
+  return 1
+}
+
+trial() {
+  while [ -f "$STATE/trial" ]; do
+    version=$(sed -n 's/^version=//p' "$STATE/trial")
+    failures=$(sed -n 's/^failures=//p' "$STATE/trial")
+    previous=$(sed -n 's/^previous=//p' "$STATE/trial")
+    if wait_started "$version"; then
+      rm -f "$STATE/trial"
+      result "started: $version"
+      return 0
+    fi
+    failures=$((${failures:-0} + 1))
+    if [ "$failures" -ge 2 ]; then
+      rm -f "$STATE/trial"
+      if restore_previous; then
+        result "went back: $version did not start twice, so the station went back to $previous"
+      else
+        result "failed: $version did not start twice, and the previous version could not be put back"
+      fi
+      rm -f "$STARTED"
+      $RESTART
+      return 0
+    fi
+    printf 'version=%s\nfailures=%s\nprevious=%s\n' "$version" "$failures" "$previous" > "$STATE/trial"
+    say "The new kiosk ($version) did not start: starting it once more"
+    rm -f "$STARTED"
+    $RESTART
+  done
+}
+
+back() {
+  [ -s "$STATE/previous/files.tar" ] || { say "There is no earlier version to go back to."; return 1; }
+  have=$(installed_version)
+  rm -f "$STATE/trial"
+  restore_previous || { say "The earlier version could not be put back."; return 1; }
+  result "went back: from $have to $(installed_version), by hand"
+  rm -rf "$STATE/previous"
+  $RESTART
+}
+
+[ "$(id -u)" = 0 ] || [ -n "${OPENRING_KIOSK_UPDATE_ROOT:-}" ] || { say "Run this as root."; exit 1; }
+mkdir -p "$STATE"
+case ${1:-} in
+  --apply) apply ;;
+  --trial) trial ;;
+  --back) back ;;
+  *) sed -n '2,35p' "$0"; exit 2 ;;
+esac

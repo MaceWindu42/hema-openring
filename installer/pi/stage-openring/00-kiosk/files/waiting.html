@@ -80,6 +80,10 @@
   var next = query.get("next") || "";
   var stationFile = query.get("station") || "";
   var settings = query.get("settings") === "1";
+  // updating=1: the kiosk is installing a ring station update from the
+  // server (openring-kiosk-update). Nothing to do but wait: the station
+  // starts again by itself.
+  var updating = query.get("updating") === "1";
   var origin = "";
   try { origin = new URL(next).origin; } catch (e) { origin = ""; }
   var started = Date.now();
@@ -95,7 +99,13 @@
     $("at").append(before, code, after);
   }
   sayWhere("at ", "");
-  if (settings) {
+  if (updating) {
+    document.title = "OpenRing: updating this station";
+    $("title").textContent = "Updating this station…";
+    $("at").textContent = "This takes a minute or two. Do not switch it off.";
+    $("opens").textContent = "The station starts again by itself when it is done.";
+    $("again").style.display = "none";
+  } else if (settings) {
     document.title = "OpenRing: server address";
     $("title").textContent = "Server address for this station";
     $("opens").style.display = "none";
@@ -177,7 +187,7 @@
 
   function showStation() {
     var station = window.openringStation;
-    if (!station) return;
+    if (!station || updating) return;
     showCertificate(station);
     $("station").textContent = station.addresses
       ? "This station: " + station.addresses
@@ -188,7 +198,7 @@
   setInterval(readStation, 3000);
 
   function check() {
-    if (!origin || found) return;
+    if (!origin || found || updating) return;
     var probe = new Image();
     var tried = origin;
     probe.onload = function () {

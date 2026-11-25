@@ -1,0 +1,23 @@
+# The ring station's own files: SOURCE (in this folder), where it goes on
+# the station, and its mode. Used by 01-run.sh to build the image, and by
+# installer/make-bundles.sh to make the ring station update, so both hold
+# the same files. VERSION and the release keys are added by the build.
+openring-kiosk /usr/local/bin/openring-kiosk 755
+openring-kiosk-session /usr/local/bin/openring-kiosk-session 755
+openring-kiosk-boot /usr/local/bin/openring-kiosk-boot 755
+openring-kiosk-helper /usr/local/bin/openring-kiosk-helper 755
+openring-kiosk-update /usr/local/bin/openring-kiosk-update 755
+waiting.html /usr/local/share/openring-kiosk/waiting.html 644
+openbox-rc.xml /usr/local/share/openring-kiosk/openbox-rc.xml 644
+enabled-units /usr/local/share/openring-kiosk/enabled-units 644
+openring-kiosk-boot.service /etc/systemd/system/openring-kiosk-boot.service 644
+openring-kiosk-server.path /etc/systemd/system/openring-kiosk-server.path 644
+openring-kiosk-server.service /etc/systemd/system/openring-kiosk-server.service 644
+openring-kiosk-clock.service /etc/systemd/system/openring-kiosk-clock.service 644
+openring-kiosk-clock.timer /etc/systemd/system/openring-kiosk-clock.timer 644
+openring-kiosk-update.path /etc/systemd/system/openring-kiosk-update.path 644
+openring-kiosk-update.service /etc/systemd/system/openring-kiosk-update.service 644
+openring-kiosk-trial.service /etc/systemd/system/openring-kiosk-trial.service 644
+getty-autologin.conf /etc/systemd/system/getty@tty1.service.d/openring-kiosk.conf 644
+99-openring-vc4.conf /etc/X11/xorg.conf.d/99-openring-vc4.conf 644
+journald-openring.conf /etc/systemd/journald.conf.d/openring.conf 644

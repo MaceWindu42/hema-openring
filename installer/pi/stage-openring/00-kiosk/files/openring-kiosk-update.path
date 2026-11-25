@@ -1,0 +1,11 @@
+# A ring station update the kiosk has downloaded from the server, waiting
+# to be checked and installed as root (openring-kiosk-update --apply).
+[Unit]
+Description=Watch for a ring station update fetched from the OpenRing server
+
+[Path]
+PathExists=/var/lib/openring-kiosk/update/ready
+Unit=openring-kiosk-update.service
+
+[Install]
+WantedBy=multi-user.target

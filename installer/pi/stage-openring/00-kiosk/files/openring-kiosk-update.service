@@ -1,0 +1,7 @@
+[Unit]
+Description=Check and install a ring station update fetched from the OpenRing server
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/openring-kiosk-update --apply
+TimeoutStartSec=10min

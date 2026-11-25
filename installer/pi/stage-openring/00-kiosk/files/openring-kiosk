@@ -27,6 +27,14 @@
 # the plain address and shows both fingerprints until someone accepts the
 # new one with a keyboard. See check_secure.
 #
+# Updates: the station asks the server for the latest ring station update
+# when it starts, and once an hour after that (GET /station-update/manifest,
+# which also tells the server this station's version). A newer one, signed
+# by the release key built into the station, is fetched, checked and left
+# for openring-kiosk-update to install as root, while the screen says
+# "Updating this station". Never while a match is running on this station:
+# the server says so in its answer. See check_station_update.
+#
 # The OPENRING_KIOSK_* variables exist for the tests in installer/pi/test.
 set -u
 
@@ -63,6 +71,20 @@ SECURE_PORT=${OPENRING_KIOSK_SECURE_PORT:-}
 # plain address, and while they use the secure one.
 CA_INTERVAL=${OPENRING_KIOSK_CA_INTERVAL:-10}
 CA_SECURE_INTERVAL=${OPENRING_KIOSK_CA_SECURE_INTERVAL:-60}
+# Ring station updates from the server: this station's version, the keys
+# an update must be signed with, where a fetched update is left for
+# openring-kiosk-update (run as root), and what that last said.
+SHARE=${OPENRING_KIOSK_SHARE:-/usr/local/share/openring-kiosk}
+MY_VERSION=$(cat "$SHARE/VERSION" 2>/dev/null || echo 0)
+UPDATE_DIR=$STATE/update
+UPDATE_RESULT=${OPENRING_KIOSK_UPDATE_RESULT:-/var/lib/openring-kiosk-updates/result}
+# Seconds between looks for an update once the server has answered, and
+# before it has.
+UPDATE_INTERVAL=${OPENRING_KIOSK_UPDATE_INTERVAL:-3600}
+UPDATE_RETRY=${OPENRING_KIOSK_UPDATE_RETRY:-60}
+# Seconds of running before the kiosk counts as started, for the check
+# after an update (openring-kiosk-update --trial).
+STARTED_AFTER=${OPENRING_KIOSK_STARTED_AFTER:-30}
 
 MAIN_WIN=""
 BOARD_WIN=""
@@ -80,6 +102,10 @@ PLAIN_COUNT=0
 # accepted on the station, and whether to show it on the screen now.
 CA_PENDING=""
 CA_NOTICE=0
+NEXT_UPDATE_CHECK=0
+UPDATING=0
+UPDATING_SINCE=0
+UPDATE_WIN=""
 
 log() {
   printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG"
@@ -419,6 +445,96 @@ keep_helper() {
   HELPER_PID=$!
 }
 
+# ---- Ring station updates ----------------------------------------------------
+
+# True when version A is newer than version B.
+newer_version() {
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+}
+
+# True when DIR/manifest.sig is a signature of DIR/manifest by a key built
+# into this station.
+update_signed() {
+  for key in "$SHARE/release-key.pub" "$SHARE/test-key.pub"; do
+    [ -s "$key" ] || continue
+    openssl pkeyutl -verify -pubin -inkey "$key" -rawin -in "$1/manifest" -sigfile "$1/manifest.sig" >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+
+# Asks the server for its ring station update, at start-up and then every
+# UPDATE_INTERVAL seconds. A newer, signed one is fetched and left in
+# UPDATE_DIR with a "ready" mark, which starts openring-kiosk-update as
+# root (openring-kiosk-update.path). That checks it all again itself,
+# installs it and starts the screen session again. The server's answer
+# says whether a match is running on this station (X-OpenRing-Busy: yes):
+# then nothing is fetched until the next look.
+check_station_update() {
+  [ "$UPDATING" = 0 ] || return 0
+  now=$(date +%s)
+  [ "$now" -ge "$NEXT_UPDATE_CHECK" ] || return 0
+  NEXT_UPDATE_CHECK=$((now + UPDATE_RETRY))
+  plain=$(plain_address "$SERVER")
+  look=$UPDATE_DIR/look
+  mkdir -p "$look" || return 0
+  rm -f "$look/manifest" "$look/manifest.sig" "$look/kiosk.tar.gz" "$look/headers"
+  name=$(hostname 2>/dev/null | tr -cd 'A-Za-z0-9-' | cut -c 1-63)
+  code=$(curl -s --connect-timeout 2 --max-time 10 -D "$look/headers" -o "$look/manifest" -w '%{http_code}' \
+    "$plain/station-update/manifest?station=${name:-station}&version=$MY_VERSION" 2>/dev/null)
+  case $code in
+    200) ;;
+    404) NEXT_UPDATE_CHECK=$((now + UPDATE_INTERVAL)); return 0 ;;
+    *) return 0 ;;
+  esac
+  NEXT_UPDATE_CHECK=$((now + UPDATE_INTERVAL))
+  version=$(awk '$1 == "version" { print $2; exit }' "$look/manifest")
+  newer_version "$version" "$MY_VERSION" || return 0
+  if ! curl -fs --connect-timeout 2 --max-time 10 -o "$look/manifest.sig" "$plain/station-update/manifest.sig" 2>/dev/null \
+      || ! update_signed "$look"; then
+    log "The server offers ring station version $version, but it is not signed by the OpenRing release key: not installing it"
+    return 0
+  fi
+  if grep -qi '^x-openring-busy: *yes' "$look/headers"; then
+    log "The server offers ring station version $version, but a match is running on this station: trying again later"
+    return 0
+  fi
+  want=$(awk '$1 == "part" && $3 == "kiosk.tar.gz" { print $2; exit }' "$look/manifest")
+  if ! curl -fs --connect-timeout 2 --max-time 60 -o "$look/kiosk.tar.gz" "$plain/station-update/kiosk.tar.gz" 2>/dev/null \
+      || [ -z "$want" ] || [ "$(sha256sum "$look/kiosk.tar.gz" | cut -d' ' -f1)" != "$want" ]; then
+    log "Could not fetch ring station version $version from the server whole: trying again later"
+    return 0
+  fi
+  for file in manifest manifest.sig kiosk.tar.gz; do
+    mv -f "$look/$file" "$UPDATE_DIR/$file" || return 0
+  done
+  log "Updating this station from $MY_VERSION to $version (from the server at $plain)"
+  UPDATING=1
+  UPDATING_SINCE=$now
+  : > "$UPDATE_DIR/ready"
+}
+
+# While an update is being installed: openring-kiosk-update starts the
+# screen session again when it is done. If it refuses the update instead,
+# or nothing happens for 5 minutes, carry on as before.
+watch_update() {
+  [ "$UPDATING" = 1 ] || return 0
+  now=$(date +%s)
+  said=""
+  if [ -f "$UPDATE_RESULT" ] && [ "$(stat -c %Y "$UPDATE_RESULT" 2>/dev/null || echo 0)" -ge "$UPDATING_SINCE" ]; then
+    said=$(cut -d' ' -f2- "$UPDATE_RESULT")
+  fi
+  case $said in
+    refused:*|failed:*) ;;
+    *) [ $((now - UPDATING_SINCE)) -ge 300 ] || return 0
+       said=${said:-nothing happened for 5 minutes} ;;
+  esac
+  log "The update was not installed: $said"
+  rm -f "$UPDATE_DIR/ready"
+  UPDATING=0
+  close_window "$UPDATE_WIN"
+  UPDATE_WIN=""
+}
+
 # ---- Windows -------------------------------------------------------------
 
 browser_windows() {
@@ -436,7 +552,7 @@ is_fullscreen() {
 waiting_url() {
   # Only the characters a page address can carry need care here, and the
   # server address has been checked when it was saved.
-  echo "file://$WAITING?next=$1&station=$STATION_JS${2:+&settings=1}"
+  echo "file://$WAITING?next=$1&station=$STATION_JS${2:+&$2=1}"
 }
 
 # True while the browser runs with this station's profile.
@@ -459,7 +575,9 @@ clear_profile_lock() {
 }
 
 # Opens a page in a new window of the one browser and prints the window's
-# number once it appears. A second argument opens the server address page.
+# number once it appears. A second argument, "settings" or "updating",
+# opens the waiting page that way instead (the server address page, or
+# "Updating this station").
 open_window() {
   before_file="${TMPDIR:-/tmp}/openring-kiosk-windows.$$"
   browser_windows > "$before_file"
@@ -519,10 +637,11 @@ close_window() {
 # to the trusted certificates, waits for the browser to stop, so that it
 # reads them again when it starts.
 close_pages() {
-  for win in "$SETTINGS_WIN" "$BOARD_WIN" "$MAIN_WIN"; do close_window "$win"; done
+  for win in "$UPDATE_WIN" "$SETTINGS_WIN" "$BOARD_WIN" "$MAIN_WIN"; do close_window "$win"; done
   MAIN_WIN=""
   BOARD_WIN=""
   SETTINGS_WIN=""
+  UPDATE_WIN=""
   if [ "$RESTART_BROWSER" = 1 ]; then
     tries=0
     while browser_running && [ $tries -lt 20 ]; do
@@ -553,12 +672,15 @@ main() {
   mkdir -p "$PROFILE"
   if [ -f "$LOG" ]; then mv -f "$LOG" "$LOG.old"; fi
   SERVER=$(current_server)
-  log "OpenRing kiosk $(cat /usr/local/share/openring-kiosk/VERSION 2>/dev/null) starting. Server: $SERVER"
+  log "OpenRing kiosk $MY_VERSION starting. Server: $SERVER"
   calm_browser
   (umask 077 && mkdir -p "$RUN")
   TOKEN=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
   (umask 077 && printf '%s\n' "$TOKEN" > "$RUN/token")
-  rm -f "${RUN:?}/settings-request" "${RUN:?}/ca-accept"
+  rm -f "${RUN:?}/settings-request" "${RUN:?}/ca-accept" "${RUN:?}/started"
+  mkdir -p "$UPDATE_DIR"
+  rm -f "$UPDATE_DIR/ready"
+  began=$(date +%s)
   write_bundle
   # The helper stops with the kiosk.
   trap '[ -n "$HELPER_PID" ] && kill "$HELPER_PID" 2>/dev/null; exit 0' TERM INT
@@ -580,6 +702,8 @@ main() {
     fi
     accept_certificate
     check_secure
+    check_station_update
+    watch_update
     # The pages open at BASE. When it changes (the secure address starts
     # or stops answering), or after a new certificate is trusted, they are
     # opened again.
@@ -664,12 +788,19 @@ main() {
       fi
     fi
     if [ -n "$SETTINGS_WIN" ] && ! alive "$SETTINGS_WIN"; then SETTINGS_WIN=""; fi
+    # An update being installed: "Updating this station" over everything.
+    if [ "$UPDATING" = 1 ] && [ -n "$main_screen" ] && ! alive "$UPDATE_WIN"; then
+      UPDATE_WIN=$(open_window "$BASE/start" updating) || UPDATE_WIN=""
+      log "Showing that this station is updating (window ${UPDATE_WIN:-none})"
+      replace=1
+    fi
 
     # Put the windows back if the screens changed, or if one has stopped
     # being full screen.
     if alive "$MAIN_WIN" && ! is_fullscreen "$MAIN_WIN"; then replace=1; fi
     if alive "$BOARD_WIN" && ! is_fullscreen "$BOARD_WIN"; then replace=1; fi
     if alive "$SETTINGS_WIN" && ! is_fullscreen "$SETTINGS_WIN"; then replace=1; fi
+    if alive "$UPDATE_WIN" && ! is_fullscreen "$UPDATE_WIN"; then replace=1; fi
     if [ "$replace" = 1 ]; then
       [ -n "$main_screen" ] && place "$MAIN_WIN" "$(geometry "$main_screen")"
       [ -n "$touch" ] && [ -n "$tv" ] && place "$BOARD_WIN" "$(geometry "$tv")"
@@ -678,7 +809,16 @@ main() {
         place "$SETTINGS_WIN" "$(geometry "$main_screen")"
         xdotool windowactivate "$SETTINGS_WIN" 2>/dev/null
       fi
+      if alive "$UPDATE_WIN"; then
+        place "$UPDATE_WIN" "$(geometry "$main_screen")"
+        xdotool windowactivate "$UPDATE_WIN" 2>/dev/null
+      fi
       log "Placed: main=${MAIN_WIN:-none} on ${main_screen:-nothing} $(geometry "${main_screen:-none}"), board=${BOARD_WIN:-none} on ${tv:-nothing}"
+    fi
+    # Running for a little while: the kiosk has started, which the check
+    # after an update waits for (openring-kiosk-update --trial).
+    if [ ! -e "$RUN/started" ] && [ $(($(date +%s) - began)) -ge "$STARTED_AFTER" ]; then
+      printf '%s\n' "$MY_VERSION" > "$RUN/started"
     fi
     sleep "$INTERVAL"
   done

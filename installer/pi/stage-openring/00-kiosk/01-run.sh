@@ -2,17 +2,17 @@
 # The OpenRing ring station: a kiosk that shows the scorekeeper page on the
 # touchscreen and the scoreboard on the TV. See installer/README.md.
 
-install -d "${ROOTFS_DIR}/usr/local/share/openring-kiosk"
-install -m 755 files/openring-kiosk files/openring-kiosk-session files/openring-kiosk-boot files/openring-kiosk-helper "${ROOTFS_DIR}/usr/local/bin/"
-install -m 644 files/waiting.html files/openbox-rc.xml files/VERSION "${ROOTFS_DIR}/usr/local/share/openring-kiosk/"
-install -m 644 files/openring-kiosk-boot.service files/openring-kiosk-server.path files/openring-kiosk-server.service \
-  files/openring-kiosk-clock.service files/openring-kiosk-clock.timer "${ROOTFS_DIR}/etc/systemd/system/"
-install -d "${ROOTFS_DIR}/etc/systemd/system/getty@tty1.service.d"
-install -m 644 files/getty-autologin.conf "${ROOTFS_DIR}/etc/systemd/system/getty@tty1.service.d/openring-kiosk.conf"
-install -d "${ROOTFS_DIR}/etc/X11/xorg.conf.d"
-install -m 644 files/99-openring-vc4.conf "${ROOTFS_DIR}/etc/X11/xorg.conf.d/"
-install -d "${ROOTFS_DIR}/etc/systemd/journald.conf.d"
-install -m 644 files/journald-openring.conf "${ROOTFS_DIR}/etc/systemd/journald.conf.d/openring.conf"
+# The kiosk's own files, from the same list as the ring station update
+# (installer/make-bundles.sh), so an updated station has what a new one has.
+grep -v '^#' files/kiosk-layout | while read -r source target mode; do
+  [ -n "$source" ] || continue
+  install -D -m "$mode" "files/$source" "${ROOTFS_DIR}${target}"
+done
+# The version, and the public keys an update must be signed with (put in
+# files/ by installer/pi/build.sh).
+install -m 644 files/VERSION files/*.pub "${ROOTFS_DIR}/usr/local/share/openring-kiosk/"
+# Root's own folder for installing updates and going back.
+install -d -m 755 "${ROOTFS_DIR}/var/lib/openring-kiosk-updates"
 
 # The settings file on the card's FAT partition, readable from any computer.
 install -m 644 files/openring.txt "${ROOTFS_DIR}/boot/firmware/openring.txt"
@@ -28,9 +28,9 @@ if ! id openring-kiosk >/dev/null 2>&1; then
   adduser --system --group --home /var/lib/openring-kiosk --shell /bin/bash openring-kiosk
 fi
 usermod -aG video,render,input,audio openring-kiosk
-systemctl enable openring-kiosk-boot.service
-systemctl enable openring-kiosk-server.path
-systemctl enable openring-kiosk-clock.timer
+# openring-kiosk-boot.service, the server address and clock helpers, and
+# the ring station updates (see enabled-units).
+while read -r unit; do systemctl enable "$unit"; done < /usr/local/share/openring-kiosk/enabled-units
 # The built-in account has a random password from the build; lock it.
 passwd -l pi >/dev/null 2>&1 || true
 # A kiosk shows no package change notes, and filling their database at the

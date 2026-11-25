@@ -1,0 +1,15 @@
+# After a ring station update: waits for the new kiosk to start. If it
+# fails to start twice, the station goes back to the version it had.
+# Also runs at start-up while an update is still on trial (for example
+# after a power cut).
+[Unit]
+Description=Check that a newly updated OpenRing ring station starts
+After=openring-kiosk-boot.service
+ConditionPathExists=/var/lib/openring-kiosk-updates/trial
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/openring-kiosk-update --trial
+
+[Install]
+WantedBy=multi-user.target
