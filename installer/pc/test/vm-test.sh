@@ -27,6 +27,22 @@
 #                         certificate authority), and what the screen says while
 #                         setting up, starting, running and failing, and
 #                         with a damaged app image that keeps stopping
+#   vm-test.sh bundle     using the stick from "stick", with a second USB stick
+#                         of update files signed with the local test key
+#                         (run-vm-tests.sh and make-test-bundles.sh make
+#                         them): the desk's Updates tab (sign-in, the
+#                         server's version, Check for updates with no
+#                         internet, looking on the USB stick, refusing
+#                         anything but its actions), the ring station update
+#                         route (manifest, signature, files, also over
+#                         https, the station's version on the desk), the
+#                         screen's "Update available", a tampered and a
+#                         damaged file refused, a signed file installed
+#                         (data copied first, event and certificate
+#                         authority kept, the new ring station update
+#                         offered), a signed update that does not start
+#                         undone by itself, --back, and installing from the
+#                         USB stick and going back from the desk
 #   vm-test.sh interrupted  a stick whose Docker lost the app, with the app's
 #                         file to load: the power is pulled twice while it
 #                         loads, and the third start must run OpenRing
@@ -545,6 +561,200 @@ test_update() {
   sleep 3
   shot update update-console-read-only
   stop_vm update
+}
+
+# ---- The bundle test: signed update files, the desk's Updates tab, and
+# ring stations' updates --------------------------------------------------
+
+# The desk's API, signed in as the organiser with a cookie.
+desk() { curl -s --max-time 20 -b /vm/desk-cookies -c /vm/desk-cookies "$@"; }
+desk_updates() { desk "http://127.0.0.1:$port/api/desk/updates"; }
+# A value from JSON on stdin: json_get updates.server.version
+json_get() {
+  python3 -c '
+import json, sys
+try:
+    value = json.load(sys.stdin)
+    for key in sys.argv[1].split("."):
+        value = value[int(key)] if isinstance(value, list) else value.get(key)
+except Exception:
+    value = None
+if isinstance(value, bool):
+    print("true" if value else "false")
+elif isinstance(value, (dict, list)):
+    print(json.dumps(value))
+elif value is not None:
+    print(value)
+' "$1"
+}
+
+# desk_ask ACTION [FILE] [TRIES]: asks the server's updater from the desk,
+# then waits (5 seconds a try, 120 tries) for that request to be done or to
+# have failed, and prints which, or "refused" or "timeout".
+desk_ask() {
+  local body id json state
+  body="{\"action\":\"$1\"${2:+,\"file\":$2}}"
+  id=$(desk -H 'Content-Type: application/json' -d "$body" "http://127.0.0.1:$port/api/desk/updates" | json_get id)
+  [ -n "$id" ] || { echo refused; return; }
+  for _ in $(seq 1 "${3:-120}"); do
+    sleep 5
+    json=$(desk_updates) || continue
+    [ "$(printf '%s' "$json" | json_get updates.status.id)" = "$id" ] || continue
+    state=$(printf '%s' "$json" | json_get updates.status.state)
+    case $state in done|failed) echo "$state"; return ;; esac
+  done
+  echo timeout
+}
+
+# The id of a file the last look on the USB stick found, by its name.
+usb_id() {
+  desk_updates | python3 -c '
+import json, sys
+for item in json.load(sys.stdin)["updates"]["usb"]["files"]:
+    if item["name"] == sys.argv[1]:
+        print(item["id"])
+' "$1"
+}
+
+test_bundle() {
+  [ -s /vm/stick-with-event.img ] || { fail "run the stick test first"; return; }
+  local dir=/work/installer/out/test-bundles new=Longsword2026 first out_log json state id manifest
+  local good=$version-update-test
+  local file=/mnt/updates/openring-server-update
+  [ -s "$dir/SHA256SUMS" ] || { fail "no test update files (run-vm-tests.sh makes them)"; return; }
+  cp --sparse=always /vm/stick-with-event.img /vm/stick.img
+  first=$(debugfs -c -R "cat /var/lib/openring/admin-password" "/vm/stick.img?offset=$(system_offset /vm/stick.img)" 2>/dev/null | tr -d '\r\n ')
+  [ -n "$first" ] || { fail "could not read the first-time password from the stick"; return; }
+  # A second USB stick with the update files and the release's SHA256SUMS.
+  rm -rf /vm/bundle-files /vm/bundles.img
+  mkdir -p /vm/bundle-files
+  cp "$dir"/openring-server-update-*.tar.gz "$dir/SHA256SUMS" /vm/bundle-files/
+  mke2fs -q -t ext4 -L UPDATE -d /vm/bundle-files /vm/bundles.img 2G
+  # shellcheck disable=SC2046
+  start_vm bundle uefi user $(stick_args) -drive if=none,id=upd,format=raw,file=/vm/bundles.img -device usb-storage,bus=xhci.0,drive=upd
+  wait_http 900 || { fail "OpenRing did not answer"; stop_vm bundle; return; }
+  ssh_as "$first" true "Retype new password" "$new" "New password" "$new" "Current password" "$first" >/dev/null
+  # as_root COMMAND: runs it as root with the update stick at /mnt/updates.
+  as_root() {
+    ssh_as "$new" "sudo mkdir -p /mnt/updates && sudo mount -o ro LABEL=UPDATE /mnt/updates; $1; echo \"exit=\$?\"; sudo umount /mnt/updates" | tr -d '\r'
+  }
+
+  note "The desk's Updates tab"
+  rm -f /vm/desk-cookies
+  [ "$(desk -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"name":"organiser","password":"vm-test-only-password"}' "http://127.0.0.1:$port/api/auth/sign-in")" = 200 ] \
+    && pass "bundle: the organiser signs in" || fail "bundle: the organiser could not sign in"
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api/desk/updates")" = 401 ] \
+    && pass "bundle: the Updates tab needs the organiser sign-in" || fail "bundle: the Updates tab answered without signing in"
+  json=$(desk_updates)
+  [ "$(printf '%s' "$json" | json_get updates.available)" = true ] && [ "$(printf '%s' "$json" | json_get updates.server.version)" = "$version" ] \
+    && pass "bundle: the desk sees the server's updater and its version ($version)" || fail "bundle: the desk does not see the updater: $json"
+  [ "$(printf '%s' "$json" | json_get updates.stationBundle.version)" = "$version" ] \
+    && pass "bundle: the new stick offers the ring station update of its own version" || fail "bundle: the stick offers no ring station update: $json"
+
+  note "The ring station update route"
+  rm -rf /vm/station && mkdir -p /vm/station
+  curl -s -D /vm/station/headers -o /vm/station/manifest "http://127.0.0.1:$port/station-update/manifest?station=ring-test&version=0.0.1"
+  curl -s -o /vm/station/manifest.sig "http://127.0.0.1:$port/station-update/manifest.sig"
+  curl -s -o /vm/station/kiosk.tar.gz "http://127.0.0.1:$port/station-update/kiosk.tar.gz"
+  grep -qx "version $version" /vm/station/manifest && grep -qx "kind ring-station" /vm/station/manifest \
+    && pass "bundle: /station-update/manifest serves the ring station manifest" || fail "bundle: the manifest: $(cat /vm/station/manifest)"
+  grep -qi '^x-openring-busy: no' /vm/station/headers && pass "bundle: and says no match is running on the asking station" || fail "bundle: no busy answer: $(cat /vm/station/headers)"
+  openssl pkeyutl -verify -pubin -inkey /work/installer/out/signing/trusted/release-key.pub -rawin -in /vm/station/manifest -sigfile /vm/station/manifest.sig >/dev/null 2>&1 \
+    && pass "bundle: its signature checks with the release key" || fail "bundle: the manifest's signature does not check"
+  [ "$(sha256sum /vm/station/kiosk.tar.gz | cut -d' ' -f1)" = "$(awk '$1 == "part" && $3 == "kiosk.tar.gz" { print $2 }' /vm/station/manifest)" ] \
+    && pass "bundle: kiosk.tar.gz matches the manifest" || fail "bundle: kiosk.tar.gz does not match"
+  [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --cacert /vm/ca-stick.pem --resolve "openring.local:$https_port:127.0.0.1" "https://openring.local:$https_port/station-update/manifest")" = 200 ] \
+    && pass "bundle: the station update is also served on the secure address" || fail "bundle: not on the secure address"
+  desk_updates | json_get updates.stations | grep -q '"name": "ring-test", "address": "[^"]*", "version": "0.0.1"' \
+    && pass "bundle: the desk lists the station and the version it reported" || fail "bundle: the station is not listed: $(desk_updates | json_get updates.stations)"
+
+  note "Asking from the desk: look for a newer version (there is no internet) and look on the USB stick"
+  state=$(desk_ask check)
+  json=$(desk_updates)
+  [ "$state" = "done" ] && [ "$(printf '%s' "$json" | json_get updates.check.online)" = false ] \
+    && printf '%s' "$json" | json_get updates.check.message | grep -q "no internet" \
+    && pass "bundle: Check for updates with no internet says so, and nothing fails" || fail "bundle: check with no internet: $state $(printf '%s' "$json" | json_get updates.check)"
+  ssh_as "$new" "ls /opt/openring/requests" | tr -d '\r' | grep -q . && fail "bundle: the request file was left behind" || pass "bundle: the server took the request file away"
+  state=$(desk_ask usb-list)
+  json=$(desk_updates)
+  [ "$state" = "done" ] && [ "$(printf '%s' "$json" | json_get updates.usb.files | grep -o '"name"' | wc -l)" = 4 ] \
+    && pass "bundle: Look on the USB stick finds the four update files" || fail "bundle: the USB stick: $state $(printf '%s' "$json" | json_get updates.usb)"
+  [ "$(desk -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"action":"usb-install","file":"1; reboot"}' "http://127.0.0.1:$port/api/desk/updates")" = 400 ] \
+    && pass "bundle: the desk refuses anything but a file number" || fail "bundle: the desk took a file that is not a number"
+  [ "$(desk -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"action":"shell"}' "http://127.0.0.1:$port/api/desk/updates")" = 400 ] \
+    && pass "bundle: the desk refuses an unknown action" || fail "bundle: the desk took an unknown action"
+
+  out_log=$(ssh_as "$new" "sudo openring-update --check; echo exit=\$?" | tr -d '\r')
+  printf '%s' "$out_log" | grep -q "There is no internet just now" && printf '%s' "$out_log" | grep -q "exit=0" \
+    && pass "bundle: openring-update --check with no internet says so and does not fail" || fail "bundle: --check offline: $out_log"
+  out_log=$(ssh_as "$new" "echo latest=9.9.9 | sudo tee /var/lib/openring/update-check/result >/dev/null; sudo /usr/local/sbin/openring-console; sed 1d /etc/issue; sudo rm -f /var/lib/openring/update-check/result; sudo /usr/local/sbin/openring-console" | tr -d '\r')
+  printf '%s' "$out_log" | expect "Update available: OpenRing 9.9.9." "bundle: the server's screen says when a newer version was found"
+
+  note "Refused update files"
+  out_log=$(as_root "sudo openring-update $file-$version-tampered.tar.gz")
+  printf '%s' "$out_log" | grep -q "not signed with the OpenRing release key" && printf '%s' "$out_log" | grep -q "exit=1" \
+    && pass "bundle: a tampered update file is refused" || fail "bundle: the tampered file: $out_log"
+  out_log=$(as_root "sudo openring-update $file-$version-damaged.tar.gz")
+  printf '%s' "$out_log" | grep -q "is damaged" && printf '%s' "$out_log" | grep -q "exit=1" \
+    && pass "bundle: an update file with a damaged part is refused" || fail "bundle: the damaged file: $out_log"
+  [ "$(ssh_as "$new" "cat /opt/openring/VERSION" | tr -d '\r\n')" = "$version" ] && device_info | grep -q 'Stick Test Open' \
+    && pass "bundle: after the refusals nothing changed" || fail "bundle: something changed after a refusal"
+
+  note "Installing a signed update file"
+  out_log=$(as_root "sudo openring-update $file-$good.tar.gz")
+  printf '%s\n' "$out_log" | tail -n 4
+  printf '%s' "$out_log" | grep -q "OpenRing is now version $good" && printf '%s' "$out_log" | grep -q "exit=0" \
+    && pass "bundle: a signed update file installs (version $good)" || fail "bundle: the update did not install: $out_log"
+  out_log=$(ssh_as "$new" "cat /opt/openring/VERSION; sudo docker inspect --format '{{.Config.Image}}' openring; sudo cat /var/lib/openring/versions/previous/VERSION; sudo ls /opt/openring/backups" | tr -d '\r')
+  printf '%s' "$out_log" | grep -qx "$good" && printf '%s' "$out_log" | grep -qx "openring-server:$good" \
+    && pass "bundle: the server now runs the new app and says the new version" || fail "bundle: after the update: $out_log"
+  printf '%s' "$out_log" | grep -qx "$version" && pass "bundle: the version before is kept for going back" || fail "bundle: nothing kept for going back"
+  printf '%s' "$out_log" | grep -q "^before-update-to-$good-" && pass "bundle: a copy of the data file was made first, in /opt/openring/backups" || fail "bundle: no copy of the data file"
+  device_info | grep -q 'Stick Test Open' && pass "bundle: the event is still there after the update" || fail "bundle: the event was lost in the update"
+  same_ca bundle-update stick
+  manifest=$(curl -s "http://127.0.0.1:$port/station-update/manifest")
+  printf '%s' "$manifest" | grep -qx "version $good" && pass "bundle: the server now offers ring stations the update's own station version" \
+    || fail "bundle: the ring station update was not kept: $manifest"
+
+  note "A signed update that does not start: the server goes back by itself"
+  out_log=$(as_root "sudo env OPENRING_UPDATE_WAIT=60 openring-update $file-$version-update-test2.tar.gz")
+  printf '%s\n' "$out_log" | tail -n 4
+  printf '%s' "$out_log" | grep -q "did not work, so OpenRing went back to $good" && printf '%s' "$out_log" | grep -q "exit=1" \
+    && pass "bundle: an update that does not answer is undone by itself, and says so" || fail "bundle: no automatic rollback: $out_log"
+  out_log=$(ssh_as "$new" "cat /opt/openring/VERSION; grep -c '3400:3400' /opt/openring/compose.yaml" | tr -d '\r')
+  printf '%s' "$out_log" | grep -qx "$good" && printf '%s' "$out_log" | grep -qx 1 \
+    && pass "bundle: the version and the server's own files are the ones from before" || fail "bundle: after the rollback: $out_log"
+  if wait_http 120 && device_info | grep -q 'Stick Test Open'; then pass "bundle: OpenRing answers again with the event"; else fail "bundle: OpenRing did not come back after the rollback"; fi
+  same_ca bundle-rollback stick
+
+  note "Going back with openring-update --back"
+  out_log=$(ssh_as "$new" "sudo openring-update --back; echo exit=\$?" | tr -d '\r')
+  printf '%s' "$out_log" | grep -q "OpenRing is back on version $version" && printf '%s' "$out_log" | grep -q "exit=0" \
+    && pass "bundle: --back goes back to the previous version" || fail "bundle: --back: $out_log"
+  out_log=$(ssh_as "$new" "cat /opt/openring/VERSION; sudo docker inspect --format '{{.Config.Image}}' openring" | tr -d '\r')
+  printf '%s' "$out_log" | grep -qx "$version" && printf '%s' "$out_log" | grep -qx "openring-server:$version" \
+    && pass "bundle: the app and the version are the earlier ones again" || fail "bundle: after --back: $out_log"
+  device_info | grep -q 'Stick Test Open' && pass "bundle: the event is still there after going back" || fail "bundle: the event was lost going back"
+  same_ca bundle-back stick
+
+  note "Installing from the USB stick and going back, from the desk"
+  desk_ask usb-list >/dev/null
+  id=$(usb_id "openring-server-update-$good.tar.gz")
+  state=$(desk_ask usb-install "$id" 180)
+  json=$(desk_updates)
+  [ "$state" = "done" ] && [ "$(printf '%s' "$json" | json_get updates.server.version)" = "$good" ] \
+    && pass "bundle: Install from the USB stick on the desk installs the update" || fail "bundle: the desk's USB install: $state $(printf '%s' "$json" | json_get updates.status)"
+  printf '%s' "$json" | json_get updates.status.log | grep -q "matches the SHA256SUMS beside it" \
+    && pass "bundle: the file was checked against the SHA256SUMS beside it" || fail "bundle: SHA256SUMS was not checked"
+  device_info | grep -q 'Stick Test Open' && pass "bundle: the event is still there" || fail "bundle: the event was lost"
+  state=$(desk_ask back)
+  json=$(desk_updates)
+  [ "$state" = "done" ] && [ "$(printf '%s' "$json" | json_get updates.server.version)" = "$version" ] \
+    && pass "bundle: Go back to the previous version on the desk goes back" || fail "bundle: the desk's back: $state $(printf '%s' "$json" | json_get updates.status)"
+  device_info | grep -q 'Stick Test Open' && pass "bundle: the event is still there at the end" || fail "bundle: the event was lost at the end"
+  sleep 10
+  shot bundle bundle-console
+  stop_vm bundle
 }
 
 test_interrupted() {

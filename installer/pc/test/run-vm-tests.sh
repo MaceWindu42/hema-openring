@@ -13,18 +13,32 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 export MSYS_NO_PATHCONV=1
 if pwd -W >/dev/null 2>&1; then repo_for_docker=$(cd "$repo" && pwd -W); else repo_for_docker=$repo; fi
-tests=${*:-stick install copy update interrupted nodisk bios secureboot slow}
+tests=${*:-stick install copy update bundle interrupted nodisk bios secureboot slow}
 version=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "$repo/package.json" | head -n 1)
 
-# The update test needs an "update": the same app under a new name.
+# The update and bundle tests need an "update": the same app under a new name.
 case " $tests " in
-  *" update "*)
+  *" update "*|*" bundle "*)
     update="$repo/installer/out/cache/openring-server-$version-update-test-amd64.tar.gz"
     if [ ! -s "$update" ]; then
       docker tag "openring-server:$version" "openring-server:$version-update-test"
       docker save "openring-server:$version-update-test" | gzip -1 > "$update"
       docker rmi "openring-server:$version-update-test" >/dev/null
     fi
+    ;;
+esac
+# The bundle test needs update files signed with this computer's test key
+# (the one the image was built to trust): a good one with that app, and the
+# tampered, damaged and broken ones make-test-bundles.sh makes from it.
+case " $tests " in
+  *" bundle "*)
+    rm -rf "$repo/installer/out/test-bundles"
+    OPENRING_BUNDLE_VERSION="$version-update-test" OPENRING_BUNDLE_APP_IMAGE="openring-server:$version-update-test" \
+    OPENRING_BUNDLE_APP_IMAGE_FILE="/work/installer/out/cache/openring-server-$version-update-test-amd64.tar.gz" \
+    OPENRING_BUNDLE_OUT=/work/installer/out/test-bundles \
+      sh "$repo/installer/build.sh" bundles
+    docker run --rm --name openring-test-bundles -v "$repo_for_docker:/work" -e OPENRING_VERSION="$version" \
+      openring-pc-builder sh /work/installer/pc/test/make-test-bundles.sh
     ;;
 esac
 
