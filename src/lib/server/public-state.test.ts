@@ -255,6 +255,8 @@ describe("private fields", () => {
         "division",
         "elapsedMs",
         "finishText",
+        // Who the rules say has won, and how, before the table confirms it.
+        "finish",
         "finished",
         "finishedAt",
         "id",
@@ -292,6 +294,8 @@ describe("private fields", () => {
         "logo",
         // Divisions: pool tables, brackets and placings.
         "divisions",
+        // Every division by name and format, including those not started.
+        "allDivisions",
         "format",
         "columns",
         "label",

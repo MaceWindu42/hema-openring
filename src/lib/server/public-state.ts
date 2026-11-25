@@ -28,6 +28,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { howItEnded } from "@/lib/overview";
 import { describeFinish, describeScored, formatClock, type CornerNames } from "@/lib/scoring/describe";
 import type { RuleSet } from "@/lib/scoring/ruleset-schema";
+import { formatLabel } from "@/lib/tournament/formats";
 import { computeMatchState, type FinishReason, type Side, type Winner } from "@/lib/scoring/score";
 import { getTournament } from "./auth";
 import type { Db } from "./db";
@@ -176,6 +177,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       phase: state.phase,
       onHold: state.onHold,
       finishText: state.finish ? describeFinish(rules, state.finish, names, cornersOf(row.eventId)) : null,
+      finish: state.finish ? { winner: state.finish.winner, reason: state.finish.reason } : null,
       call: callInfo(rules, state, names),
     };
   };
@@ -220,6 +222,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     rings,
     finished: results,
     divisions,
+    allDivisions: events.map((event) => ({ id: event.id, name: event.name, format: formatLabel(event.format, event.bracketType) })),
   };
 }
 

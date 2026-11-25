@@ -48,6 +48,9 @@ export interface PublicCurrent extends PublicMatchBase {
   onHold: boolean;
   // Set when the rules say the match is over but the result is not confirmed.
   finishText: string | null;
+  // Who the rules say has won, and how, while "finishText" is set. Null
+  // otherwise. Missing from a picture sent by an older version.
+  finish?: { winner: Winner; reason: FinishReason } | null;
   // The final call out for one of the fighters, before the match starts.
   call: CallInfo | null;
 }
@@ -104,6 +107,10 @@ export interface PublicState {
   // Every division that has pools or a bracket, with its tables, bracket
   // and placings.
   divisions: PublicDivision[];
+  // Every division of the event, in the desk's order, including those with
+  // no pools or bracket yet, so the live page can list them all. Missing
+  // from a picture sent by an older version.
+  allDivisions?: { id: string; name: string; format: string }[];
 }
 
 // A finished match's scorecard on the live page: the result and every
