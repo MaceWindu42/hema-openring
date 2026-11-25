@@ -12,7 +12,7 @@ How to run an event with OpenRing, screen by screen. To build the kit for an eve
 - **Sudden death.** A bracket match or a tie-break match that is level when time runs out goes to sudden death: the first clean exchange wins. See [Sudden death](#sudden-death).
 - **Several rings at once.** Each ring has its own list of matches, its own scorekeeper and its own scoreboard. Nobody can be in a match on two rings at the same time: a ring passes over a match whose fighter is busy elsewhere and offers the next one that can start.
 - **Rest between fights.** A ring also passes over a match whose fighter has just finished another one, until the event's rest time is up (5 minutes unless you change it). The organiser can put a match on now anyway. See [Rest between fights](#rest-between-fights).
-- **An organiser desk in pages.** Today (every ring at a glance and what needs attention), Rings and screens, Matches, Check-in, Day planner, Divisions, Fighters and Settings, in a side menu, or behind a Menu button on a phone. See [The organiser desk](#the-organiser-desk).
+- **An organiser desk in pages.** Today (the next step, every ring at a glance and what needs attention), Rings and screens, Matches, Check-in, Day planner, Pools and brackets, Divisions, Fighters and Settings, in a side menu, or behind a Menu button on a phone. See [The organiser desk](#the-organiser-desk).
 - **Check-in and gear check.** A check-in page for a phone or a laptop at the door: find a person, filter by division, check them in with one tap, then check their gear for each division they are entered in, against that division's checklist. The draw only takes people who are ready, and says who it left out and why. See [Check-in and gear](#check-in-and-gear).
 - **Gear checked again at the ring.** A division can have the scorekeeper confirm each fighter's gear sticker, or run the whole gear checklist, once per fighter, in a gear check round before the ring's matches begin. A match starts as soon as both of its fighters are checked. A fighter with no sticker is sent to the gear table and the desk is told. See [Gear at the ring](#gear-at-the-ring).
 - **Withdrawals.** Injury, leaving, disqualification: the organiser withdraws a person with a private reason, and the app does the right thing for how far the division has got, in the pools and in a single or double elimination bracket. It can be taken back. See [Withdrawals](#withdrawals).
@@ -79,16 +79,32 @@ The overview screen and the live page follow along: pool tables while the pools 
 
 | Page | What is there |
 | --- | --- |
-| **Today** | Every ring as a small tile (screen connected, on now or next, how many waiting), four numbers (rings running, matches waiting, people checked in, gear to check), **Needs attention** (two screens on one ring, rings with matches and no screen, final calls, fighters busy or resting, people sent to the gear table), each division's progress, recent activity, and the made-up tournament while it is loaded. For a first event, a **Getting ready** list: event set up, divisions added, fighters added, rings set, ring screens joined, people checked in, pools drawn, each linking to its page. It folds away when everything is done, or with **Hide this list**. A calm note says when the server's storage is slow. |
+| **Today** | The **Next step** guide: the one next thing to do as a big card with one button that opens the right page, and **Every step** of the event below it (see [The Next step guide](#the-next-step-guide)). Every ring as a small tile (screen connected, on now or next, how many waiting), four numbers (rings running, matches waiting, people checked in, gear to check), **Needs attention** (two screens on one ring, rings with matches and no screen, final calls, fighters busy, resting or waiting for a gear check, people sent to the gear table), each division's progress, recent activity, and the made-up tournament while it is loaded. A calm note says when the server's storage is slow. |
 | **Rings and screens** | The start-up address and the event code, the number of rings (up to 20), every ring as a tile with its **Scorekeeper** and **Scoreboard**, the screens that entered the code (and what each overview screen shows), and the overview and live page addresses. |
+| **Pools and brackets** | Each division's placings, bracket (every part of a double elimination bracket) and pool tables, one division at a time from the tabs, following results as they are confirmed. **Print** and a link to the live page for phones. |
 | **Matches** | One ring at a time from the tabs, or **All rings** as a short list. Each match has one **More** menu: Put on now, Move up, Move down, Move to ring, Remove (or Reopen once finished). **Add a match** is at the top. |
 | **Check-in** | See [Check-in and gear](#check-in-and-gear). |
 | **Day planner** | See [The day planner](#the-day-planner). |
-| **Divisions** | Each division with its status and progress, a button to open its page, its check-in, and **Add a division**. A division's rule set (with **Read this rule set**), what the scorekeeper taps for a hit, its gear checklist and **Gear at the ring** are on the division's own page. |
+| **Divisions** | Each division with its status and progress, a button to open its page, its check-in, and **Add a division**. A division's page starts with links to each of its parts, the bracket first once it is made, and **Edit this division** to rename it at any time and see what else can still change. A division's rule set (with **Read this rule set**), what the scorekeeper taps for a hit, its gear checklist and **Gear at the ring** are on the division's own page. |
 | **Fighters** | Find a person, show one division, the list, **Add one** and **Import from a spreadsheet**. |
 | **Settings** | Tabs for the event (name, code, rest time, the overview's timings), colours and logos, rule sets, the website link, backups, and the made-up tournament. |
 
 Old links still work: `/desk` is Today, and `/desk/check-in`, `/desk/planner` and `/desk/division/<id>` are where they were.
+
+### The Next step guide
+
+The big card at the top of **Today** always shows the one next thing to do, from setting the event up to downloading the backup at the end, with one button that opens the right page. [Running your first tournament](FIRST-TOURNAMENT.md) walks through every step.
+
+- **Four stages:** before the day (event, divisions, fighters, rings, the website link, a rehearsal on every ring), at the door (ring screens, overview screens, check-in, gear), running the divisions (for each division: pools drawn, pool matches on the rings, the gear check round at the ring when it has one, pools finished, who advances, the bracket finished, marked final), and the end (results and a backup downloaded).
+- **Worked out from what happened** wherever it can be: screens that joined, people checked in, pools drawn, a confirmed result on each ring for the rehearsal, the results file and the backup downloaded from the desk.
+- **Ticked where it cannot know:** that the divisions' settings and the number of rings are right, and a rehearsal held another way. The card shows the tick button.
+- **Optional steps** (the website link, overview screens) have **Skip this**. Ticks and skips are kept on the server, so every desk sees the same guide. **Every step**, below the card, lists them all with where each stands, and **Undo** takes a tick or a skip back.
+
+### Renaming
+
+- **A division:** on its page, under **Edit this division**, at any time. The name is only what is shown: its people, pools, matches, screens and the website link all point at the division itself, so nothing else changes. Two divisions cannot share a name. A spreadsheet made before the rename has the old name as a column heading: download the template again, or rename the column.
+- **The event:** under **Settings**, **Event**.
+- **What else can still change** is listed under **Edit this division**, with why the rest is fixed, such as "Fixed: The pools have been drawn. Discard them to change the format."
 
 ## Running a ring
 
@@ -153,15 +169,20 @@ The screen picks the change up within about four seconds. A screen opened straig
 
 `http://<server>:3400/live` is for spectators and fighters. The desk shows the address on the **Rings and screens** page, under **Screens for everyone**, so you can put it on a poster.
 
-- **On now:** every ring's current match and score.
-- **Up next:** the matches waiting on each ring, in order.
-- **Finished:** every confirmed result with its score, newest first. Tap one to open its scorecard: how it ended and every exchange that counted, in order, with the clock reading for each, in the division's corner names. An exchange that was taken back is left out, and nothing private is shown.
-- **Pools and brackets:** every division with pools or a bracket, folded away until tapped: its placings (marked provisional until the organiser marks the division final), its bracket round by round, and its pool tables.
-- **Find a fighter:** type part of a name or a club and pick the person. The page then shows their place in their pool with the pool's table, their path through the bracket in plain words ("Semi-final: beat Rowan Pike 7 to 3", "Final: waits for the winner of semi-final 2"), their placing, and their matches across every ring: on now, still to fight, and finished. The phone remembers who was picked.
-- **No start times.** A waiting match says "3 matches before this one on ring 1", never a clock time, because fights overrun.
-- **Final calls** show at the top, and a fighter who is being called sees "Final call: go to ring 2 now" on their own match.
+The page has five tabs, which stay at the top while you scroll:
 
-It only reads. It has no buttons that change anything and needs no sign-in. It asks the server for news every five seconds and stops asking while the phone's screen is off. The overview and the live page read the same small address, which the server works out at most once a second however many phones ask, and a phone that already has the latest picture is told "nothing new" instead of being sent it again.
+- **Now:** one card per ring, every ring once, in ring order. A ring with a match on shows both fighters with their corner colours, the score in large figures, and the clock or how the match stands ("Sudden death", "Medical hold"). A match the rules have ended but the table has not confirmed says so: "Match over: Rowan Pike wins by 8. Waiting for the table to confirm." A ring between matches names the next pair ("Next: Kaveh Darzi against Oscar Whitlow"), with a final call or the reason a pair is held back (a fighter on another ring, resting, or waiting for a gear check). A ring with nothing at all says "No matches waiting".
+- **Next:** each ring's next few pairs, on deck first, with a button for the whole list. Matches go in this order; when each starts depends on the matches before it, so no clock times are given.
+- **Results:** final placings for each division the organiser has marked final, then every confirmed result, newest first, worded shortly ("Freya Lindqvist beat Marit Solberg 12 to 4", with "Sudden death" or "Forfeit" when that is how it ended). A division filter narrows the list. Tap a result to open its scorecard: how it ended and every exchange that counted, in order, with the clock reading for each, in the division's corner names. An exchange that was taken back is left out, and nothing private is shown.
+- **Brackets:** every division, including those not drawn yet, each with a plain status ("Pools under way", "Bracket not drawn yet", "Final placings"). Pick one to see its placings, its bracket (slide it sideways inside its box) and its pool tables, with the people fighting now picked out.
+- **My fighters:** search by name or club and star up to five people. For each, the page says when and where they fight next ("On now on ring 2", "Next on ring 3", "Ring 3, 2 matches before theirs", or "Final call: go to ring 3 now"), and under **Pool, bracket and results** their place in their pool with the table, their path through the bracket in plain words ("Semi-final: beat Rowan Pike 7 to 3"), their placing and their results. A person who has withdrawn shows only "Withdrawn". The stars are kept on the phone.
+- **Corner colours:** every name has a small square in its corner's colour, outlined so a black or a white corner still shows. Screen readers hear the corner's name.
+- **Final calls** show under the tabs on every tab.
+- **The top of the page** shows the event's logo, if it has one, its name, and "Updated a few seconds ago", or that the page is not connected and keeps trying.
+
+**Linking to one tab.** Add the tab to the address: `/live#now`, `/live#next`, `/live#results`, `/live#brackets` or `/live#my-fighters` (or `/live?tab=next`). A poster's QR code can open straight on the tab you want. Otherwise the page opens on the tab last used on that phone, or on **Now**.
+
+It only reads. It has no buttons that change anything and needs no sign-in. It asks the server for news at the pace the server sets (every five seconds, up to fifteen while the server is busy) and stops asking while the phone's screen is off or the page is in the background. The overview and the live page read the same small address, which the server works out at most once a second however many phones ask, and a phone that already has the latest picture is told "nothing new" instead of being sent it again.
 
 Phones that join a Wi-Fi network with no internet often warn about it, and some quietly go back to mobile data, which cannot reach a server in the hall. Say so on the poster: "Scores only. Stay connected when your phone asks."
 

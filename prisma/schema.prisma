@@ -40,6 +40,10 @@ model Tournament {
   blueColour          String   @default("#1d5fd6")
   // The event's logo (a Logo row), or null for none.
   logoId              String?
+  // The desk's "Next step" guide (see src/lib/guide.ts), as a small JSON
+  // object: steps the organiser ticked or skipped, and when the results and
+  // a backup were last downloaded. Empty means none of those yet.
+  guideState          String   @default("")
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 

@@ -2,7 +2,7 @@
 // against a real data file with the made-up tournament.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { freshDemo } from "@/test/helpers";
-import { deskAlerts, deskBadges, readySteps, ringList } from "./desk-today";
+import { deskAlerts, deskBadges, ringList } from "./desk-today";
 import { setGear } from "./server/check-in";
 import { closeDb, type Db } from "./server/db";
 import { loadDeskData, updateSettings } from "./server/desk";
@@ -54,21 +54,5 @@ describe("what needs attention", () => {
 
     await setGear(db, "demo-fighter-9", "demo-division-2", "passed");
     expect(deskAlerts(await loadDeskData(db, "desk")).some((alert) => alert.gearHold)).toBe(false);
-  });
-});
-
-describe("getting ready", () => {
-  it("lists the steps in order, with how far each has got", async () => {
-    const steps = readySteps(await loadDeskData(db, "desk"));
-    expect(steps.map((step) => [step.id, step.done, step.detail])).toEqual([
-      ["event", true, "Test event"],
-      ["divisions", true, "3 divisions"],
-      ["fighters", true, "12 fighters"],
-      ["rings", true, "3 rings"],
-      ["screens", false, "0 of 3"],
-      ["checkIn", false, "10 of 12"],
-      ["pools", false, "0 of 2 divisions"],
-    ]);
-    expect(steps.every((step) => step.href.startsWith("/desk"))).toBe(true);
   });
 });

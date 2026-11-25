@@ -3,44 +3,20 @@
 // Today: the desk's home page. Every ring at a glance, what needs attention
 // now, how far getting ready has got (for a first event), each division's
 // progress and what happened lately.
-import { useEffect, useState } from "react";
-import { deskAlerts, deskBadges, readySteps, type Alert } from "@/lib/desk-today";
+import { deskAlerts, deskBadges, type Alert } from "@/lib/desk-today";
 import { useServerHealth } from "@/lib/client/server-health";
 import { clockTime } from "@/lib/queue";
 import type { DeskData } from "@/lib/server/desk";
-import { Icon } from "../ui/icons";
 import { Badge, Button, ButtonLink, Card, EmptyState, PageHeader, ProgressBar, StatTile, type Tone } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
+import { NextStep } from "./NextStep";
 import { TryIt } from "./TryIt";
 import { DeskNotice, useDesk } from "./use-desk";
-
-const HIDE_READY = "openring-desk-hide-getting-ready";
 
 export function TodayPage({ initial }: { initial: DeskData }) {
   const { data, message, setMessage, busy, act, passGear } = useDesk(initial);
   const storage = useServerHealth();
   const alerts = deskAlerts(data);
-  const steps = readySteps(data);
-  const stepsDone = steps.filter((step) => step.done).length;
-  const [readyHidden, setReadyHidden] = useState(false);
-  useEffect(() => {
-    try {
-      // Remembered on this computer only. Reading it needs the browser.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setReadyHidden(window.localStorage.getItem(HIDE_READY) === "1");
-    } catch {
-      // Not being able to remember only means the list shows again.
-    }
-  }, []);
-  const hideReady = () => {
-    setReadyHidden(true);
-    try {
-      window.localStorage.setItem(HIDE_READY, "1");
-    } catch {
-      // See above.
-    }
-  };
-
   // People, not entries: someone in two divisions checks in once.
   const entered = data.fighters.filter((fighter) => fighter.divisions.length > 0).length;
   const checkedIn = data.fighters.filter((fighter) => fighter.divisions.length > 0 && fighter.checkedIn).length;
@@ -72,6 +48,8 @@ export function TodayPage({ initial }: { initial: DeskData }) {
         </p>
       )}
 
+      <NextStep data={data} act={act} busy={busy} />
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="Rings running" value={`${running} of ${data.tournament.ringCount}`} hint={`${connected} with a screen connected`} icon="rings" href="/desk/rings" />
         <StatTile label="Matches waiting" value={waiting} hint={waiting === 0 ? "Nothing listed yet" : "Across every ring"} icon="matches" href="/desk/matches" />
@@ -93,42 +71,6 @@ export function TodayPage({ initial }: { initial: DeskData }) {
               <AlertRow key={alert.text} alert={alert} busy={busy} onPass={passGear} />
             ))}
           </ul>
-        </Card>
-      )}
-
-      {stepsDone < steps.length && !readyHidden && (
-        <Card
-          title="Getting ready"
-          description={`${stepsDone} of ${steps.length} done. Each step opens its page.`}
-          actions={
-            <Button small variant="quiet" onClick={hideReady}>
-              Hide this list
-            </Button>
-          }
-          data-getting-ready
-        >
-          <ProgressBar done={stepsDone} total={steps.length} label="Getting ready" />
-          <ol className="mt-3 grid gap-2 sm:grid-cols-2">
-            {steps.map((step, index) => (
-              <li key={step.id}>
-                <a href={step.href} className="flex min-h-12 items-center gap-3 rounded-xl border border-line px-3 py-2 hover:border-soft" data-step={step.id} data-done={step.done}>
-                  <span
-                    className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold ${step.done ? "bg-good text-black" : "border border-line text-soft"}`}
-                    aria-hidden="true"
-                  >
-                    {step.done ? <Icon name="checkIn" className="h-4 w-4" /> : index + 1}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-semibold">{step.label}</span>
-                    <span className="block text-sm text-soft">
-                      {step.done ? "Done. " : ""}
-                      {step.detail}
-                    </span>
-                  </span>
-                </a>
-              </li>
-            ))}
-          </ol>
         </Card>
       )}
 

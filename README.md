@@ -38,6 +38,7 @@ Then try [three rings and the overview](docs/USER-GUIDE.md#try-three-rings-and-t
 |---|---|
 | Set up the server and ring stations by writing one file to a USB stick or an SD card | [The easy way: ready-made images](docs/setup/0-easy-install.md) |
 | Build the kit for real events: what to buy, the server, the network, ring stations, packing, the day itself | [Setup guide](docs/setup/README.md) |
+| Run my first tournament, step by step, the way the desk's Next step guide does | [Running your first tournament](docs/FIRST-TOURNAMENT.md) |
 | Run an event: rings, pools, brackets, check-in, withdrawals, the website link | [User guide](docs/USER-GUIDE.md) |
 | Know what has been tried and what has not | [What was tested](docs/TESTING.md) |
 | See what is missing | [What is not built yet](docs/ROADMAP.md) |

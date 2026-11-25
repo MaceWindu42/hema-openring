@@ -20,6 +20,9 @@
 // middle of the pools (forfeits, and the reason kept private), rest time
 // holding a match back until the organiser puts it on now, and the day
 // planner's data with its clash table and predicted bracket matches.
+// Then a rule set's plain words page and two compared, 64 made-up
+// fighters drawn into eight pools, a division renamed, and the Next step
+// guide's ticks and skips.
 // Then the website link: set up, tested, entrants fetched and saved, a
 // match played and sent. That part needs the made-up website running
 // (node scripts/fake-website.mjs, on port 3401); without it, it is skipped
@@ -153,7 +156,7 @@ check(
 check("with a warning when one is due on two rings close together", planner.clashes.find((person) => person.name === "Marit Solberg").warnings.length > 0, JSON.stringify(planner.clashes.find((person) => person.name === "Marit Solberg")?.warnings));
 r = await stranger("/api/desk/planner");
 check("the planner needs the organiser sign-in", r.status === 401);
-for (const page of ["/desk", "/desk/rings", "/desk/matches", "/desk/matches?ring=2", "/desk/fighters", "/desk/divisions", "/desk/settings", "/desk/check-in", "/desk/check-in?division=demo-division-2&show=gearToCheck", "/desk/planner"]) {
+for (const page of ["/desk", "/desk/rings", "/desk/matches", "/desk/matches?ring=2", "/desk/fighters", "/desk/divisions", "/desk/settings", "/desk/check-in", "/desk/check-in?division=demo-division-2&show=gearToCheck", "/desk/planner", "/desk/brackets", "/desk/brackets?division=demo-division"]) {
   r = await organiser(page);
   check(`${page} opens for the organiser`, r.status === 200 && r.text.includes("<html"), `${r.status}`);
 }
@@ -918,6 +921,39 @@ r = await device("/api/rings/1/score");
 const outOne = r.status;
 r = await deviceTwo("/api/rings/3/score");
 check("changing the event code signs every device out of every ring", outOne === 401 && r.status === 401, r.json.error);
+
+// ---------------------------------------------------------------------------
+// Rule sets in plain words, made-up fighters, renaming and the guide
+// ---------------------------------------------------------------------------
+
+r = await organiser("/api/desk");
+const ruleSetIds = r.json.ruleSets.map((rules) => rules.id);
+check("the guide notices the results file was downloaded", typeof r.json.guide?.results?.["demo-division"] === "number", JSON.stringify(r.json.guide));
+r = await organiser(`/desk/rulesets/${ruleSetIds[0]}`);
+check("a rule set's page explains it in plain words", r.status === 200 && r.text.includes("What a hit scores") && r.text.includes("How pools are ranked") && r.text.includes("Written for this app"), `${r.status}`);
+r = await organiser(`/desk/rulesets/compare?a=${ruleSetIds[0]}&b=${ruleSetIds[1]}`);
+check("two rule sets can be compared side by side", r.status === 200 && r.text.includes("Two rule sets side by side") && r.text.includes("Differs"), `${r.status}`);
+r = await stranger(`/desk/rulesets/${ruleSetIds[0]}`);
+check("the rule set page needs the organiser sign-in", r.status !== 200 || !r.text.includes("What a hit scores"), `${r.status}`);
+r = await organiser("/api/desk", { action: "addDivision", name: "Smoke big longsword", ruleSetId: ruleSetIds[0] });
+const big = r.json.data.divisions.find((division) => division.name === "Smoke big longsword");
+r = await organiser("/api/desk", { action: "addMadeUpFighters", count: 64, divisionIds: [big.id], ready: true });
+check("64 made-up fighters are added in one go, checked in with gear passed", r.status === 200 && /^64 made-up fighters were added/.test(r.json.message ?? ""), r.json.message ?? r.json.error);
+r = await organiser("/api/desk", { action: "addMadeUpFighters", count: 10, divisionIds: [big.id], ready: false });
+const allNames = r.json.data.fighters.map((fighter) => fighter.name.toLowerCase());
+check("a second addition never repeats a name", r.status === 200 && new Set(allNames).size === allNames.length, `${allNames.length}`);
+r = await organiser("/api/desk", { action: "addMadeUpFighters", count: 201, divisionIds: [big.id] });
+check("more than 200 at once is refused in plain words", r.status === 400 && /200/.test(r.json.error ?? ""), r.json.error);
+r = await organiser(`/api/desk/divisions/${big.id}`, { action: "previewDraw", poolCount: 8 });
+check("64 people draw into eight pools of eight", r.status === 200 && r.json.preview?.sizes === "8 pools: 8 of 8", r.json.preview?.sizes ?? r.json.error);
+r = await organiser(`/api/desk/divisions/${big.id}`, { action: "rename", name: "Smoke open longsword" });
+check("a division can be renamed", r.status === 200 && r.json.view.name === "Smoke open longsword", r.json.message ?? r.json.error);
+r = await organiser(`/api/desk/divisions/${big.id}`, { action: "rename", name: "try-it longsword" });
+check("but not to another division's name", r.status === 409, r.json.error);
+r = await organiser("/api/desk", { action: "guide", step: "rings", change: "tick" });
+check("a guide step can be ticked, and it is remembered", r.status === 200 && r.json.data.guide.ticked.includes("rings"), JSON.stringify(r.json.data.guide));
+r = await organiser("/api/desk", { action: "guide", step: "website", change: "skip" });
+check("an optional step can be skipped", r.status === 200 && r.json.data.guide.skipped.includes("website"));
 
 r = await organiser("/api/desk", { action: "clearDemo" });
 check(

@@ -1,7 +1,9 @@
 // What the organiser can do from the desk page: set the event up, manage
 // divisions, matches and rule sets, and see the ring devices. People and
 // the spreadsheet import are in people.ts.
-import { gearAtRingOf, gearWaitText, type GearAtRing } from "@/lib/gear-at-ring";
+import { gearAtRingOf, gearWaitText, sideNeedsCheck, type GearAtRing } from "@/lib/gear-at-ring";
+import { changeGuide, readGuideState, type GuideChange, type GuideState } from "@/lib/guide";
+import { linkReady, loadLink } from "./website-link/settings";
 import { waitingForText } from "@/lib/queue";
 import { DEVICE_ONLINE_MS } from "@/lib/ring-types";
 import { deviceSeenAt, ringSeenAt } from "./presence";
@@ -607,6 +609,13 @@ export interface DeskData {
   };
   // The event's and each division's corners and logo, and the saved looks.
   looks: DeskLooks;
+  // The "Next step" guide's ticks and skips, and when results and a backup
+  // were last downloaded (see src/lib/guide.ts).
+  guide: GuideState;
+  // True when the website link is set up (an address and an access code).
+  websiteLinked: boolean;
+  // The rings that have at least one confirmed result, for the rehearsal.
+  rehearsal: { ringsWithResult: number[] };
   demoLoaded: boolean;
   devices: {
     id: string;
@@ -651,6 +660,23 @@ export interface DeskData {
     stageFinished: number;
     // True when the division has pools (or a bracket) drawn or made.
     started: boolean;
+    // How far the division has got, step by step, for the guide.
+    run: {
+      pooled: boolean;
+      bracketed: boolean;
+      started: boolean;
+      poolsDrawn: boolean;
+      poolMatchesMade: boolean;
+      poolsComplete: boolean;
+      advanced: boolean;
+      // Every match has a result: the placings are ready.
+      complete: boolean;
+      final: boolean;
+      finalAt: number | null;
+      // People due to fight in a waiting match whose gear has not been
+      // checked at the ring yet, in a division that checks it there.
+      gearToCheck: number;
+    };
     matches: number;
     isDemo: boolean;
   }[];
@@ -751,7 +777,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     loadRestInfo(db, tournament.restSeconds, now),
     db.entry.findMany({ where: { status: "entered" }, select: { eventId: true, gearStatus: true, person: { select: { checkedIn: true } } } }),
   ]);
-  const [gearHolds, activity] = await Promise.all([loadGearHolds(db), loadActivity(db)]);
+  const [gearHolds, activity, link] = await Promise.all([loadGearHolds(db), loadActivity(db), loadLink(db)]);
 
   const publicDivisions = await loadPublicDivisions(db);
   const sectionList = publicDivisions
@@ -892,6 +918,11 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     },
     bracketSections: sectionList,
     looks,
+    guide: readGuideState(tournament.guideState),
+    websiteLinked: linkReady(link),
+    rehearsal: {
+      ringsWithResult: [...new Set(matches.filter((match) => match.status === "finished").map((match) => match.ring.number))].sort((a, b) => a - b),
+    },
     demoLoaded: events.some((event) => event.isDemo) || fighters.some((row) => row.isDemo),
     devices: deviceRows,
     ringClashes: [...claims.entries()]
@@ -917,6 +948,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       stageMatches: matches.filter((match) => match.eventId === event.id && match.stage !== null).length,
       stageFinished: matches.filter((match) => match.eventId === event.id && match.stage !== null && match.status === "finished").length,
       started: event._count.pools > 0 || event.advancedAt !== null,
+      run: divisionRun(event, matches, publicDivisions),
       matches: event._count.matches,
       isDemo: event.isDemo,
     })),
@@ -948,6 +980,63 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     activity,
     rings,
   };
+}
+
+// How far one division has got, step by step, for the guide.
+function divisionRun(
+  event: { id: string; format: string; gearAtRing: string; advancedAt: Date | null; finalAt: Date | null; _count: { pools: number } },
+  matches: QueuedRow[],
+  shown: { id: string; placings: unknown[] | null }[],
+): DeskData["divisions"][number]["run"] {
+  const own = matches.filter((match) => match.eventId === event.id);
+  const pools = own.filter((match) => match.stage === "pool" || match.stage === "tiebreak");
+  const poolMatchesMade = own.some((match) => match.stage === "pool");
+  const mode = gearAtRingOf(event.gearAtRing);
+  const toCheck = new Set<string>();
+  if (mode !== "none") {
+    for (const match of own) {
+      if (match.status !== "queued" || match.startedAt !== null) continue;
+      for (const person of [match.red, match.blue]) {
+        const entry = person.entries.find((item) => item.eventId === event.id) ?? null;
+        if (sideNeedsCheck(mode, entry)) toCheck.add(person.id);
+      }
+    }
+  }
+  return {
+    pooled: event.format !== "eliminationOnly",
+    bracketed: event.format !== "poolsOnly",
+    started: event._count.pools > 0 || event.advancedAt !== null,
+    poolsDrawn: event._count.pools > 0,
+    poolMatchesMade,
+    poolsComplete: poolMatchesMade && pools.every((match) => match.status === "finished"),
+    advanced: event.advancedAt !== null,
+    complete: (shown.find((item) => item.id === event.id)?.placings ?? null) !== null,
+    final: event.finalAt !== null,
+    finalAt: event.finalAt?.getTime() ?? null,
+    gearToCheck: toCheck.size,
+  };
+}
+
+// Ticks, skips or takes back one step of the "Next step" guide.
+export async function changeGuideStep(db: Db, stepId: string, change: GuideChange): Promise<string> {
+  const tournament = await requireTournament(db);
+  const next = changeGuide(readGuideState(tournament.guideState), stepId, change);
+  await db.tournament.update({ where: { id: TOURNAMENT_ID }, data: { guideState: JSON.stringify(next) } });
+  return change === "tick" ? "Marked as done." : change === "skip" ? "Skipped. It stays in the list if you want it later." : "Back in the list.";
+}
+
+// Remembers that a division's results, or a backup, were downloaded, for
+// the guide's last steps. Never stops the download.
+export async function noteDownload(db: Db, what: { results: string } | { backup: true }, at = Date.now()): Promise<void> {
+  try {
+    const tournament = await getTournament(db);
+    if (!tournament) return;
+    const state = readGuideState(tournament.guideState);
+    const next: GuideState = "backup" in what ? { ...state, backupAt: at } : { ...state, results: { ...state.results, [what.results]: at } };
+    await db.tournament.update({ where: { id: TOURNAMENT_ID }, data: { guideState: JSON.stringify(next) } });
+  } catch {
+    // The guide only asks again.
+  }
 }
 
 // What happened lately at the event, newest first, for the desk's "Recent

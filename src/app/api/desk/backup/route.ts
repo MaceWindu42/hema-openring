@@ -8,6 +8,7 @@ import { APP_SHORT_NAME } from "@/lib/app";
 import { requireOrganiser } from "@/lib/server/auth";
 import { writeBackup } from "@/lib/server/backup";
 import { getDb } from "@/lib/server/db";
+import { noteDownload } from "@/lib/server/desk";
 import { route } from "@/lib/server/http";
 import { dataDir } from "@/lib/server/paths";
 
@@ -20,6 +21,8 @@ export const GET = route(async (request) => {
   try {
     await writeBackup(db, temporary);
     const bytes = fs.readFileSync(temporary);
+    // For the guide's "Backup downloaded" step.
+    await noteDownload(db, { backup: true });
     const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
     return new Response(new Uint8Array(bytes), {
       headers: {

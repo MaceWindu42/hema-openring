@@ -1,0 +1,116 @@
+"use client";
+
+// The "Next step" guide on Today: the one next thing to do as a big card
+// with one button that opens the right page, and every step of the event
+// below it with where it stands. The steps are worked out in
+// src/lib/guide.ts.
+import { GUIDE_STAGES, guideSteps, nextGuideStep, type GuideStep } from "@/lib/guide";
+import { Icon } from "../ui/icons";
+import { Badge, Button, ButtonLink, Card, ProgressBar } from "../ui/parts";
+import type { DeskSection } from "./use-desk";
+
+export function NextStep({ data, act, busy }: DeskSection) {
+  const steps = guideSteps(data);
+  const next = nextGuideStep(steps);
+  const done = steps.filter((step) => step.state !== "todo").length;
+  const change = (step: GuideStep, what: "tick" | "skip" | "undo") => act({ action: "guide", step: step.id, change: what });
+  return (
+    <div className="flex flex-col gap-3" data-guide>
+      {next ? (
+        <Card tone="accent" data-next-step-card={next.id}>
+          <p className="text-sm font-semibold uppercase tracking-[0.08em] text-accent">
+            Next step{next.division ? `: ${next.division.name}` : ""}
+          </p>
+          <h2 className="mt-1 break-words text-2xl font-bold sm:text-3xl">{next.label}</h2>
+          <p className="mt-2 text-lg">{next.todo}</p>
+          <p className="mt-1 text-base text-soft">Now: {next.detail}.</p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <ButtonLink variant="primary" href={next.href} className="min-h-14 px-6 text-lg">
+              {next.action}
+            </ButtonLink>
+            {next.tick && (
+              <Button disabled={busy} onClick={() => change(next, "tick")}>
+                {next.tick}
+              </Button>
+            )}
+            {next.optional && (
+              <Button variant="quiet" disabled={busy} onClick={() => change(next, "skip")}>
+                Skip this
+              </Button>
+            )}
+          </div>
+        </Card>
+      ) : (
+        <Card tone="good" title="Every step is done" description="The event has run from start to finish. Keep the backup copy somewhere safe." data-next-step-card="none" />
+      )}
+      <details className="group rounded-2xl border border-line bg-panel" data-guide-steps>
+        <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-2 text-base font-semibold">
+          <span>
+            Every step: {done} of {steps.length} done or skipped
+          </span>
+          <span className="text-xl text-soft transition-transform group-open:rotate-45" aria-hidden="true">
+            +
+          </span>
+        </summary>
+        <div className="flex flex-col gap-5 px-4 pb-4">
+          <ProgressBar done={done} total={steps.length} label="Steps done" />
+          {GUIDE_STAGES.map((stage) => {
+            const own = steps.filter((step) => step.stage === stage.id);
+            if (own.length === 0) {
+              return stage.id === "divisions" ? (
+                <section key={stage.id}>
+                  <h3 className="text-lg font-bold">{stage.label}</h3>
+                  <p className="text-base text-soft">Each division&apos;s steps appear here once it has people entered.</p>
+                </section>
+              ) : null;
+            }
+            const groups = stage.id === "divisions" ? [...new Map(own.map((step) => [step.division?.id ?? "", step.division?.name ?? ""])).entries()] : [["", ""] as const];
+            return (
+              <section key={stage.id} data-guide-stage={stage.id}>
+                <h3 className="text-lg font-bold">{stage.label}</h3>
+                {groups.map(([id, name]) => (
+                  <div key={id} className="mt-2">
+                    {name && <p className="text-base font-semibold text-soft">{name}</p>}
+                    <ol className="mt-1 grid gap-2 md:grid-cols-2">
+                      {own
+                        .filter((step) => (step.division?.id ?? "") === id)
+                        .map((step) => (
+                          <StepRow key={step.id} step={step} current={step.id === next?.id} busy={busy} onUndo={() => change(step, "undo")} />
+                        ))}
+                    </ol>
+                  </div>
+                ))}
+              </section>
+            );
+          })}
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function StepRow({ step, current, busy, onUndo }: { step: GuideStep; current: boolean; busy: boolean; onUndo: () => void }) {
+  const done = step.state === "done";
+  return (
+    <li className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2 ${current ? "border-accent" : "border-line"}`} data-step={step.id} data-state={step.state}>
+      <span
+        className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold ${done ? "bg-good text-black" : step.state === "skipped" ? "border border-line text-faint" : "border border-line text-soft"}`}
+        aria-hidden="true"
+      >
+        {done ? <Icon name="checkIn" className="h-4 w-4" /> : step.state === "skipped" ? "-" : ""}
+      </span>
+      <a href={step.href} className="flex min-h-12 min-w-0 flex-1 basis-40 flex-col justify-center hover:underline">
+        <span className="font-semibold">{step.label}</span>
+        <span className="text-sm text-soft">{step.detail}</span>
+      </a>
+      {current && <Badge tone="accent">Next</Badge>}
+      {step.state === "skipped" && <Badge>Skipped</Badge>}
+      {step.ticked && <Badge tone="good">Ticked</Badge>}
+      {(step.state === "skipped" || step.ticked) && (
+        <Button small variant="quiet" disabled={busy} onClick={onUndo}>
+          Undo
+        </Button>
+      )}
+    </li>
+  );
+}

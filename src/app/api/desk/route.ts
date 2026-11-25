@@ -8,6 +8,7 @@ import {
   MAX_RINGS,
   addDivision,
   addMatch,
+  changeGuideStep,
   PAGE_SECONDS,
   SCORECARD_SECONDS,
   importRuleSet,
@@ -140,6 +141,7 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("setOverviewView"), deviceId: id, view: overviewViewSchema }),
   z.object({ action: z.literal("loadDemo") }),
   z.object({ action: z.literal("clearDemo") }),
+  z.object({ action: z.literal("guide"), step: z.string().min(1).max(120), change: z.enum(["tick", "skip", "undo"]) }),
   z.object({
     action: z.literal("addMadeUpFighters"),
     count: z
@@ -264,6 +266,9 @@ export const POST = route(async (request) => {
     case "loadDemo":
       await loadDemo(db);
       message = "The made-up tournament is loaded. Rings 1, 2 and 3 have matches waiting, and each division has a page where its pools and bracket are run.";
+      break;
+    case "guide":
+      message = await changeGuideStep(db, input.step, input.change);
       break;
     case "addMadeUpFighters":
       message = await addMadeUpFighters(db, input);

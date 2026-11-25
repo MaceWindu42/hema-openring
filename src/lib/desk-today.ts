@@ -1,6 +1,6 @@
 // What the desk's Today page points out, worked out from the desk's data:
-// the things that need attention now, and for a first-time organiser, how
-// far getting ready has got. Plain functions, so they can be tested.
+// the things that need attention now, and the menu's counts. The "Next
+// step" guide is src/lib/guide.ts. Plain functions, so they can be tested.
 //
 // No server-only imports: used by pages in the browser as well.
 import type { DeskData } from "./server/desk";
@@ -63,55 +63,6 @@ export function deskAlerts(data: DeskData): Alert[] {
     }
   }
   return alerts;
-}
-
-export interface ReadyStep {
-  id: string;
-  label: string;
-  // How far it has got, in a few words.
-  detail: string;
-  done: boolean;
-  href: string;
-}
-
-// The steps to get an event ready, in order. The list folds away once
-// every step is done.
-export function readySteps(data: DeskData): ReadyStep[] {
-  // People, not entries: someone in two divisions checks in once.
-  const entered = data.fighters.filter((fighter) => fighter.divisions.length > 0).length;
-  const checkedIn = data.fighters.filter((fighter) => fighter.divisions.length > 0 && fighter.checkedIn).length;
-  const touched = data.divisions.length > 1 || data.divisions.some((division) => division.name !== "Open" || division.fighters > 0);
-  const withScreen = data.rings.filter((ring) => ring.status.screens > 0).length;
-  const drawable = data.divisions.filter((division) => division.fighters >= 2);
-  const drawn = drawable.filter((division) => division.started);
-  const count = (value: number, what: string) => `${value} ${what}${value === 1 ? "" : "s"}`;
-  return [
-    { id: "event", label: "Event set up", detail: data.tournament.name, done: true, href: "/desk/settings" },
-    { id: "divisions", label: "Divisions added", detail: count(data.divisions.length, "division"), done: touched, href: "/desk/divisions" },
-    { id: "fighters", label: "Fighters added", detail: count(data.fighters.length, "fighter"), done: data.fighters.length >= 2, href: "/desk/fighters" },
-    {
-      id: "rings",
-      label: "Rings set",
-      detail: count(data.tournament.ringCount, "ring"),
-      done: data.tournament.ringCount > 1 || withScreen > 0,
-      href: "/desk/rings",
-    },
-    {
-      id: "screens",
-      label: "Ring screens joined",
-      detail: `${withScreen} of ${data.tournament.ringCount}`,
-      done: withScreen >= data.tournament.ringCount,
-      href: "/desk/rings",
-    },
-    { id: "checkIn", label: "People checked in", detail: `${checkedIn} of ${entered}`, done: entered > 0 && checkedIn >= entered, href: "/desk/check-in" },
-    {
-      id: "pools",
-      label: "Pools drawn",
-      detail: drawable.length === 0 ? "No division has two people yet" : `${drawn.length} of ${count(drawable.length, "division")}`,
-      done: drawable.length > 0 && drawn.length === drawable.length,
-      href: "/desk/divisions",
-    },
-  ];
 }
 
 // The counts beside the desk menu: things needing attention on Today, and
