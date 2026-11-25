@@ -38,11 +38,13 @@
 .ov-u-name {
   font-size: calc(35 * var(--u));
 }
+/* Never under the caption size, even when an announcement bar makes the
+   tiles a little shorter than the smallest planned one. */
 .ov-u-small {
-  font-size: calc(30 * var(--u));
+  font-size: max(calc(30 * var(--u)), calc(29 * var(--px)));
 }
 .ov-u-line {
-  font-size: calc(30 * var(--u));
+  font-size: max(calc(30 * var(--u)), calc(29 * var(--px)));
   line-height: 1.15;
 }
 /* The score grows with a tall tile, so the room of a few rings is used. */

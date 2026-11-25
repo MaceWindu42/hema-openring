@@ -311,7 +311,7 @@ function Tile({ tile, state, serverNow, lost, layout }: { tile: RingTile; state:
   if (small.length === 0 && main.kind !== "held" && !call) {
     const toCome = stillToComeLine(tile.toCome);
     small.push(
-      <p key="none" className={`ov-u-line truncate ${toCome ? "text-soft" : "text-faint"}`} title={toCome ?? undefined}>
+      <p key="none" className={`ov-u-line ${wrap ? "line-clamp-2" : "truncate"} ${toCome ? "text-soft" : "text-faint"}`} title={toCome ?? undefined}>
         {toCome ?? "No more matches waiting"}
       </p>,
     );
@@ -349,8 +349,8 @@ function Tile({ tile, state, serverNow, lost, layout }: { tile: RingTile; state:
             data-ov-call
           >
             <span className="min-w-0 flex-1 truncate" title={finalCallText(call.name, tile.number)}>
-              {/* On a small tile the called fighter is ringed just below, so the chip has room for the countdown. */}
-              {clubs ? `Final call: ${call.name}` : "Final call"}
+              {/* The called fighter is ringed just below and named in the bar, so the chip keeps room for the countdown. */}
+              Final call
             </span>
             {call.endsAt !== null && (
               <span className="digits shrink-0">{call.endsAt > serverNow ? formatClock(call.endsAt - serverNow + 999) : "Time is up"}</span>
@@ -389,7 +389,8 @@ function Tile({ tile, state, serverNow, lost, layout }: { tile: RingTile; state:
 
         {small.length > 0 && (
           <div className="shrink-0 border-t border-line" style={{ paddingTop: "calc(4 * var(--u))" }}>
-            {small.slice(0, lines)}
+            {/* Whole pairs take two lines each, so a roomy tile shows two of them and keeps room for the names above. */}
+            {small.slice(0, wrap ? Math.min(lines, 2) : lines)}
           </div>
         )}
       </div>
