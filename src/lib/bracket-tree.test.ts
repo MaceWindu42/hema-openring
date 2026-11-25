@@ -68,7 +68,7 @@ describe("the tree's shape", () => {
     expect(centres(layout, 0)).toEqual([TREE.header + TREE.cardHeight / 2]);
     // The final has one feeder on the page: level with it, joined by a straight line.
     expect(centres(layout, 1)).toEqual(centres(layout, 0));
-    expect(layout.connectors).toEqual([{ kind: "line", x: TREE.cardWidth, y: centres(layout, 0)[0], length: TREE.gapX }]);
+    expect(layout.connectors).toEqual([{ kind: "line", column: 1, x: TREE.cardWidth, y: centres(layout, 0)[0], length: TREE.gapX }]);
     // A column with feeders missing entirely still never overlaps.
     const loose = layoutTree([{ round: 8, name: "Quarter-finals", matches: [bracketMatch(8, 2, null, null), bracketMatch(8, 3, null, null)] }], null);
     expect(centres(loose, 0)[1] - centres(loose, 0)[0]).toBeCloseTo(step);
@@ -84,6 +84,29 @@ describe("the tree's shape", () => {
       }
       expect(Math.min(...all)).toBeGreaterThanOrEqual(TREE.header - 1e-9);
     }
+  });
+});
+
+describe("a tree too wide for one page", () => {
+  it("draws only the columns asked for, each match where it is in the whole tree", () => {
+    const losers = doubleBracketOf(16).losers;
+    const whole = layoutTree(losers, null);
+    const later = layoutTree(losers, null, TREE, { from: 3, to: 5 });
+    expect(later.columns.map((column) => column.name)).toEqual(losers.slice(3).map((round) => round.name));
+    expect(later.columns[0].x).toBe(0);
+    expect(later.width).toBe(3 * TREE.cardWidth + 2 * TREE.gapX);
+    expect(later.height).toBe(whole.height);
+    // The same heights as in the whole tree.
+    expect(centres(later, 0)).toEqual(centres(whole, 3));
+    // Only the lines between the columns shown.
+    expect(later.connectors.every((item) => item.column >= 1 && item.column <= 2)).toBe(true);
+    expect(later.connectors).toHaveLength(whole.connectors.filter((item) => item.column >= 4).length);
+  });
+
+  it("keeps the bronze match only with the last column", () => {
+    const bracket = bracketOf(16);
+    expect(layoutTree(bracket.rounds, bracket.bronze, TREE, { from: 0, to: 1 }).bronze).toBeNull();
+    expect(layoutTree(bracket.rounds, bracket.bronze, TREE, { from: 2, to: 3 }).bronze?.column).toBe(1);
   });
 });
 

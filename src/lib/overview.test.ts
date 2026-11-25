@@ -1,5 +1,5 @@
-// What the overview screen shows: how the ring panels are laid out, which
-// page is up, and what is announced.
+// What the overview screen shows: the ring tiles and how they are laid out,
+// which page is up, and what is announced.
 import { describe, expect, it } from "vitest";
 import {
   ACHTERBERG,
@@ -22,164 +22,255 @@ import {
   tableRow,
   waiting,
 } from "@/test/public-fixtures";
+import { pickOnDeck } from "./queue";
 import {
   ANNOUNCE_EACH_MS,
-  BIG_POOLS_PER_PAGE,
   CALL_LINGER_MS,
   FINAL_LINGER_MS,
-  POOLS_PER_PAGE,
-  bracketSections,
-  divisionShowing,
+  JUST_FINISHED_MS,
   OPEN_CALL_MS,
+  PAGE_AREA,
   RESULT_LINGER_MS,
-  UP_NEXT_PER_RING,
-  UP_NEXT_PER_RING_CROWDED,
+  TILE_LINES,
+  TILE_SIZE,
   WINNER_ANNOUNCE_MS,
   announcementAt,
   announcementsAt,
+  bracketSections,
   buildPages,
   callShowing,
-  chooseLayout,
   clockLabel,
   clockShown,
+  divisionShowing,
+  dueNext,
   finalCallText,
+  heldShort,
   intoPages,
   pageIndexAt,
+  poolCard,
+  poolGrid,
+  poolsPerPage,
   resultLine,
-  upNextFor,
-  visibleRings,
+  ringList,
+  ringTile,
+  stripHeight,
+  tileLayout,
+  tilesPerPage,
+  treeWindows,
+  type OverviewPage,
 } from "./overview";
 
 const NOW = 2_000_000;
 const rings = (count: number) => Array.from({ length: count }, (_, index) => busyRing(index + 1));
+const ringsPages = (pages: OverviewPage[]) => pages.flatMap((page) => (page.kind === "rings" ? [page] : []));
 
-describe("the layout chooser", () => {
-  it("puts one to three rings in a single row", () => {
-    expect(chooseLayout(1)).toEqual({ columns: 1, rows: 1 });
-    expect(chooseLayout(2)).toEqual({ columns: 2, rows: 1 });
-    expect(chooseLayout(3)).toEqual({ columns: 3, rows: 1 });
+describe("laying out the ring tiles", () => {
+  it("puts one to three rings side by side, larger than the smallest readable tile", () => {
+    expect(tileLayout(1)).toMatchObject({ columns: 1, rows: 1 });
+    expect(tileLayout(2)).toMatchObject({ columns: 2, rows: 1 });
+    expect(tileLayout(3)).toMatchObject({ columns: 3, rows: 1 });
+    for (const count of [1, 2, 3]) expect(tileLayout(count).scale).toBeGreaterThan(1.3);
   });
 
-  it("makes four rings two by two", () => {
-    expect(chooseLayout(4)).toEqual({ columns: 2, rows: 2 });
+  it("uses the extra room of a few rings for more lines of who is next", () => {
+    expect(tileLayout(3).lines).toBe(TILE_LINES);
+    expect(tileLayout(12).lines).toBe(2);
   });
 
-  it("makes five or six rings three by two", () => {
-    expect(chooseLayout(5)).toEqual({ columns: 3, rows: 2 });
-    expect(chooseLayout(6)).toEqual({ columns: 3, rows: 2 });
+  it("fits twelve rings on one page, four by three, every tile readable", () => {
+    expect(tileLayout(12)).toMatchObject({ columns: 4, rows: 3 });
+    expect(tileLayout(12).scale).toBeGreaterThanOrEqual(1);
+    expect(tilesPerPage()).toBe(12);
   });
 
-  it("makes seven to nine rings three by three", () => {
-    for (const count of [7, 8, 9]) expect(chooseLayout(count)).toEqual({ columns: 3, rows: 3 });
-  });
-
-  it("always has room for every panel on the page", () => {
-    for (let count = 1; count <= 9; count++) {
-      const layout = chooseLayout(count);
-      expect(layout.columns * layout.rows).toBeGreaterThanOrEqual(count);
+  it("has room for every tile, and a readable size, from 1 to 20 rings once paged", () => {
+    for (let count = 1; count <= 20; count++) {
+      const pages = intoPages(Array.from({ length: count }, (_, index) => index), tilesPerPage());
+      expect(pages.flat()).toHaveLength(count);
+      for (const page of pages) {
+        const layout = tileLayout(page.length);
+        expect(layout.columns * layout.rows).toBeGreaterThanOrEqual(page.length);
+        expect(layout.scale).toBeGreaterThanOrEqual(1);
+        // Never a row or a column with nothing in it.
+        expect(layout.columns * (layout.rows - 1)).toBeLessThan(page.length);
+      }
     }
+  });
+
+  it("uses one page up to twelve rings, and two only beyond that", () => {
+    const pageCount = (count: number) => ringsPages(buildPages(publicState(rings(count)), NOW)).length;
+    expect([1, 3, 8, 12, 13, 20].map(pageCount)).toEqual([1, 1, 1, 1, 2, 2]);
+    const twenty = ringsPages(buildPages(publicState(rings(20)), NOW));
+    expect(twenty.map((page) => page.tiles.length)).toEqual([10, 10]);
+    expect(twenty.flatMap((page) => page.tiles.map((tile) => tile.number))).toEqual(Array.from({ length: 20 }, (_, index) => index + 1));
+  });
+
+  it("gives a chosen-rings screen only those tiles, larger", () => {
+    const state = publicState(rings(12));
+    const [page] = ringsPages(buildPages(state, NOW, { show: "rings", rings: [2, 5] }));
+    expect(page.tiles.map((tile) => tile.number)).toEqual([2, 5]);
+    expect(page.layout.scale).toBeGreaterThan(ringsPages(buildPages(state, NOW))[0].layout.scale);
   });
 
   it("still gives a grid for nothing at all", () => {
-    expect(chooseLayout(0)).toEqual({ columns: 1, rows: 1 });
+    expect(tileLayout(0)).toMatchObject({ columns: 1, rows: 1 });
+  });
+
+  it("is worked out for a 1080p screen, and the smallest tile is a sensible size", () => {
+    expect(PAGE_AREA.width).toBeLessThanOrEqual(1920);
+    expect(TILE_SIZE.width * 4).toBeLessThanOrEqual(PAGE_AREA.width);
   });
 });
 
-describe("paging through more than nine rings", () => {
-  it("keeps up to nine on one page", () => {
-    expect(intoPages([1, 2, 3, 4, 5, 6, 7, 8, 9], 9)).toEqual([[1, 2, 3, 4, 5, 6, 7, 8, 9]]);
-  });
-
-  it("splits ten into two even pages, not nine and one", () => {
+describe("splitting into pages", () => {
+  it("splits evenly, not a full page and a scrap", () => {
     expect(intoPages([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 9).map((page) => page.length)).toEqual([5, 5]);
-  });
-
-  it("splits twelve into two pages of six", () => {
-    const pages = intoPages([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 9);
-    expect(pages.map((page) => page.length)).toEqual([6, 6]);
-    expect(pages.flat()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-  });
-
-  it("makes no pages from nothing", () => {
     expect(intoPages([], 9)).toEqual([]);
   });
+});
 
-  it("gives each group of rings its own page with its own grid", () => {
-    const pages = buildPages(publicState(rings(12)), NOW);
-    expect(pages.map((page) => page.kind)).toEqual(["rings", "rings"]);
-    for (const page of pages) {
-      if (page.kind !== "rings") continue;
-      expect(page.rings).toHaveLength(6);
-      expect(page.layout).toEqual({ columns: 3, rows: 2 });
-    }
+describe("the who goes where strip", () => {
+  it("lists the pair due next on every ring: the pair about to start, or the pair on deck", () => {
+    const between = ring(1, { current: current("n1", VENN, SOLBERG, { started: false }), waiting: [waiting("w1", PIKE, DARZI)] });
+    const busy = ring(2, { current: current("on2", ACHTERBERG, CARVALHO), waiting: [waiting("w2", PIKE, VENN, "Waiting for Rowan Pike, fighting on ring 1"), waiting("w3", DARZI, SOLBERG)] });
+    expect(dueNext(between)).toEqual({ ringNumber: 1, red: VENN, blue: SOLBERG });
+    // The held pair is passed over, as on the ring's own screens.
+    expect(dueNext(busy)).toEqual({ ringNumber: 2, red: DARZI, blue: SOLBERG });
+    expect(dueNext(busyRing(3))).toBeNull();
+    expect(dueNext(ring(4))).toBeNull();
+  });
+
+  it("shows on the page when it fits beside readable tiles", () => {
+    const some = (number: number) => ring(number, { current: current(`c${number}`, VENN, SOLBERG), waiting: [waiting(`w${number}`, PIKE, DARZI)] });
+    const three = ringsPages(buildPages(publicState([1, 2, 3].map(some)), NOW))[0];
+    expect(three.strip?.map((item) => item.ringNumber)).toEqual([1, 2, 3]);
+    expect(three.layout.scale).toBeGreaterThanOrEqual(1);
+    const eight = ringsPages(buildPages(publicState([1, 2, 3, 4, 5, 6, 7, 8].map(some)), NOW))[0];
+    expect(eight.strip).toHaveLength(8);
+    expect(eight.layout).toMatchObject({ columns: 4, rows: 2 });
+  });
+
+  it("gives way to the tiles when there is no room for both", () => {
+    const some = (number: number) => ring(number, { current: current(`c${number}`, VENN, SOLBERG), waiting: [waiting(`w${number}`, PIKE, DARZI)] });
+    const twelve = ringsPages(buildPages(publicState(Array.from({ length: 12 }, (_, index) => some(index + 1))), NOW))[0];
+    expect(twelve.strip).toBeNull();
+    expect(twelve.layout.scale).toBeGreaterThanOrEqual(1);
+  });
+
+  it("is left off when nobody is due anywhere", () => {
+    expect(ringsPages(buildPages(publicState(rings(3)), NOW))[0].strip).toBeNull();
+  });
+
+  it("takes a heading and a line for every four pairs", () => {
+    expect(stripHeight(0)).toBe(0);
+    expect(stripHeight(4)).toBeLessThan(stripHeight(5));
+    expect(stripHeight(5)).toBe(stripHeight(8));
   });
 });
 
-describe("which rings are shown", () => {
-  it("shows a ring with a match on, and a ring with matches waiting", () => {
-    const state = publicState([busyRing(1), ring(2, { waiting: [waiting("w", VENN, SOLBERG)] }), ring(3)]);
-    expect(visibleRings(state, NOW).map((item) => item.number)).toEqual([1, 2]);
+describe("a ring's tile", () => {
+  it("shows a match under way as the main thing, with the next two pairs underneath", () => {
+    const busy = ring(1, { current: current("on", VENN, SOLBERG), waiting: [waiting("w1", PIKE, DARZI), waiting("w2", ACHTERBERG, CARVALHO)] });
+    const tile = ringTile(busy, NOW);
+    expect(tile?.main).toMatchObject({ kind: "live", match: { id: "on" } });
+    expect(tile?.lines.map((line) => [line.label, line.match.id])).toEqual([
+      ["Next", "w1"],
+      ["Then", "w2"],
+    ]);
+    expect(tile?.held).toBeNull();
   });
 
-  it("keeps a ring that has just finished its last match for a while, then lets it go", () => {
+  it("uses the same queue rules as the rings: a held pair is not next, and the tile says why it waits", () => {
+    const why = "Waiting for Rowan Pike, fighting on ring 2";
+    const busy = ring(1, { current: current("on", VENN, SOLBERG), waiting: [waiting("w1", PIKE, DARZI, why), waiting("w2", ACHTERBERG, CARVALHO)] });
+    const tile = ringTile(busy, NOW);
+    expect(tile?.lines.map((line) => line.match.id)).toEqual(["w2"]);
+    expect(tile?.held).toBe(why);
+    // The same pairs pickOnDeck offers, given the same holds.
+    const entries = busy.waiting.map((match) => ({ id: match.id, started: false, busy: match.waitingFor ? { side: "red" as const, name: "Rowan Pike", ringNumber: 2 } : null }));
+    expect(pickOnDeck(entries, "on").map((match) => match.id)).toEqual(tile?.lines.map((line) => line.match.id));
+  });
+
+  it("shows the result just confirmed for a short while, with the next pair underneath", () => {
+    const finishedAt = NOW - 5_000;
+    const between = ring(1, {
+      current: current("n", PIKE, DARZI, { started: false }),
+      waiting: [waiting("w", ACHTERBERG, CARVALHO)],
+      lastResult: result("r", 1, VENN, SOLBERG, { finishedAt }),
+    });
+    const early = ringTile(between, NOW);
+    expect(early?.main).toMatchObject({ kind: "finished", result: { id: "r" } });
+    expect(early?.lines.map((line) => [line.label, line.match.id])).toEqual([
+      ["Next", "n"],
+      ["Then", "w"],
+    ]);
+    // Then the next pair is the main thing, and the line underneath is the pair after.
+    const later = ringTile(between, finishedAt + JUST_FINISHED_MS);
+    expect(later?.main).toMatchObject({ kind: "next", match: { id: "n" } });
+    expect(later?.lines.map((line) => [line.label, line.match.id])).toEqual([["Then", "w"]]);
+  });
+
+  it("goes straight to the pair being called when there is a final call", () => {
+    const call = { side: "blue" as const, name: "Kaveh Darzi", startedAt: NOW - 1_000, endsAt: NOW + 59_000 };
+    const between = ring(1, { current: current("n", PIKE, DARZI, { started: false, call }), lastResult: result("r", 1, VENN, SOLBERG, { finishedAt: NOW - 2_000 }) });
+    expect(ringTile(between, NOW)?.main).toMatchObject({ kind: "next", match: { id: "n" } });
+  });
+
+  it("says why nothing can start when every waiting pair is held", () => {
+    const why = "Waiting for Marit Solberg, resting between fights";
+    const held = ring(1, { waiting: [waiting("w", VENN, SOLBERG, why)] });
+    const tile = ringTile(held, NOW);
+    expect(tile?.main).toMatchObject({ kind: "held", match: { waitingFor: why } });
+    expect(tile?.held).toBeNull();
+    expect(tile?.lines).toEqual([]);
+  });
+
+  it("keeps a ring's last result for a few minutes when nothing more is waiting, then the ring is idle", () => {
     const finishedAt = NOW - 10_000;
-    const state = publicState([ring(1, { lastResult: result("r", 1, VENN, SOLBERG, { finishedAt }) })]);
-    expect(visibleRings(state, NOW)).toHaveLength(1);
-    expect(visibleRings(state, finishedAt + RESULT_LINGER_MS + 1)).toHaveLength(0);
+    const done = ring(1, { lastResult: result("r", 1, VENN, SOLBERG, { finishedAt }) });
+    expect(ringTile(done, finishedAt + JUST_FINISHED_MS + 1)?.main.kind).toBe("finished");
+    expect(ringTile(done, finishedAt + RESULT_LINGER_MS + 1)).toBeNull();
+    expect(ringTile(ring(2), NOW)).toBeNull();
+  });
+
+  it("lists at most a few pairs underneath", () => {
+    const many = ring(1, { current: current("on", VENN, SOLBERG), waiting: Array.from({ length: 9 }, (_, index) => waiting(`w${index}`, PIKE, DARZI)) });
+    expect(ringTile(many, NOW)?.lines.map((line) => line.label)).toEqual(["Next", "Then", "Later", "Later"].slice(0, TILE_LINES));
+  });
+
+  it("puts idle rings on one quiet line instead of a tile each", () => {
+    const state = publicState([busyRing(1), ring(2), busyRing(3), ring(4), ring(5), ring(6)]);
+    const [page] = ringsPages(buildPages(state, NOW));
+    expect(page.tiles.map((tile) => tile.number)).toEqual([1, 3]);
+    expect(page.idle).toEqual([2, 4, 5, 6]);
+    expect(ringList(page.idle)).toBe("Rings 2 and 4 to 6");
+  });
+
+  it("says why a pair waits in a few words, the ring first", () => {
+    expect(heldShort("Waiting for Wren Cindershaw, fighting on ring 7")).toBe("Wren Cindershaw is on ring 7");
+    expect(heldShort("Waiting for Marit Solberg, resting between fights")).toBe("Marit Solberg is resting");
+    expect(heldShort("Waiting for Rowan Pike")).toBe("Waiting for Rowan Pike");
+  });
+
+  it("names rings plainly", () => {
+    expect(ringList([4])).toBe("Ring 4");
+    expect(ringList([7, 4])).toBe("Rings 4 and 7");
+    expect(ringList([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20])).toBe("Rings 4 to 20");
+    expect(ringList([1, 3, 5, 6, 7, 8, 9])).toBe("Rings 1, 3 and 5 to 9");
+    expect(ringList([1, 2])).toBe("Rings 1 and 2");
   });
 });
 
 describe("the page rotation", () => {
-  const threeRings = publicState([
-    busyRing(1),
-    ring(2, { current: current("n2", VENN, SOLBERG, { started: false }), waiting: [waiting("w2", ACHTERBERG, CARVALHO)] }),
-    busyRing(3),
-  ]);
-
-  it("is the live grid, then what is up next", () => {
-    const pages = buildPages(threeRings, NOW);
-    expect(pages.map((page) => page.kind)).toEqual(["rings", "upNext"]);
+  it("is one page of ring tiles, with no separate up next page", () => {
+    const state = publicState([busyRing(1), ring(2, { current: current("n2", VENN, SOLBERG, { started: false }), waiting: [waiting("w2", ACHTERBERG, CARVALHO)] }), busyRing(3)]);
+    const pages = buildPages(state, NOW);
+    expect(pages.map((page) => page.kind)).toEqual(["rings"]);
     expect(pages[0]).toMatchObject({ kind: "rings", layout: { columns: 3, rows: 1 } });
-  });
-
-  it("has only the live grid when nothing is waiting anywhere", () => {
-    expect(buildPages(publicState(rings(3)), NOW).map((page) => page.kind)).toEqual(["rings"]);
   });
 
   it("has no pages at all when no ring has anything on or waiting", () => {
     expect(buildPages(publicState([ring(1), ring(2)]), NOW)).toEqual([]);
-  });
-
-  it("lists a ring's next matches in order, starting with the one about to begin", () => {
-    const next = upNextFor(threeRings.rings[1]);
-    expect(next.matches.map((match) => match.id)).toEqual(["n2", "w2"]);
-    expect(next.more).toBe(0);
-  });
-
-  it("does not list a match that is already under way as up next", () => {
-    const busy = ring(1, { current: current("on", VENN, SOLBERG), waiting: [waiting("w", PIKE, DARZI)] });
-    expect(upNextFor(busy).matches.map((match) => match.id)).toEqual(["w"]);
-  });
-
-  it("cuts a long list short and says how many more there are", () => {
-    const many = ring(1, { waiting: Array.from({ length: 9 }, (_, index) => waiting(`w${index}`, VENN, SOLBERG)) });
-    const next = upNextFor(many);
-    expect(next.matches).toHaveLength(UP_NEXT_PER_RING);
-    expect(next.more).toBe(9 - UP_NEXT_PER_RING);
-  });
-
-  it("lists one match fewer for each ring when more than three rings share the page", () => {
-    const long = (number: number) => ring(number, { waiting: Array.from({ length: 6 }, (_, index) => waiting(`w${number}-${index}`, VENN, SOLBERG)) });
-    const three = buildPages(publicState([long(1), long(2), long(3)]), NOW).find((page) => page.kind === "upNext");
-    const five = buildPages(publicState([long(1), long(2), long(3), long(4), long(5)]), NOW).find((page) => page.kind === "upNext");
-    expect(three?.kind === "upNext" && three.rings.map((item) => [item.matches.length, item.more])).toEqual(Array(3).fill([UP_NEXT_PER_RING, 2]));
-    expect(five?.kind === "upNext" && five.rings.map((item) => [item.matches.length, item.more])).toEqual(Array(5).fill([UP_NEXT_PER_RING_CROWDED, 3]));
-  });
-
-  it("splits what is up next over more pages when more than six rings have matches waiting", () => {
-    const some = (number: number) => ring(number, { waiting: [waiting(`w${number}`, VENN, SOLBERG)] });
-    const pages = buildPages(publicState([1, 2, 3, 4, 5, 6, 7, 8].map(some)), NOW);
-    expect(pages.map((page) => (page.kind === "upNext" ? `next ${page.rings.length}` : page.kind === "rings" ? `rings ${page.rings.length}` : page.kind))).toEqual(["rings 8", "next 4", "next 4"]);
   });
 
   it("stays on each page for the time set on the desk, then moves on and comes round again", () => {
@@ -312,37 +403,73 @@ describe("pool tables and brackets in the rotation", () => {
     expect(kinds(buildPages(withDivisions(division("d1")), HERE))).toEqual(["rings"]);
   });
 
-  it("adds a division's pool tables after the rings and what is up next", () => {
+  it("adds a division's pools after the rings", () => {
     const state = publicState([busyRing(1), ring(2, { waiting: [waiting("w", VENN, SOLBERG)] })], [], 12, [
       division("d1", { name: "Open longsword", pools: [pool(1, people(4, "a")), pool(2, people(4, "b"))] }),
     ]);
     const pages = buildPages(state, HERE);
-    expect(kinds(pages)).toEqual(["rings", "upNext", "pools"]);
-    const page = pages[2];
-    expect(page.kind === "pools" && [page.division, page.part, page.pools.map((item) => item.name), page.columns.map((column) => column.label)]).toEqual([
+    expect(kinds(pages)).toEqual(["rings", "pools"]);
+    const page = pages[1];
+    expect(page.kind === "pools" && [page.division, page.part, page.pools.map((item) => item.name), page.columns.map((column) => column.label), page.grid]).toEqual([
       "Open longsword",
       null,
       ["Pool A", "Pool B"],
       ["W-L", "Clean-dirty"],
+      { columns: 2, rows: 1 },
     ]);
   });
 
-  it("puts at most four pool tables on a page, split evenly, and says which pools a page has", () => {
+  it("packs as many pools on a page as stay readable, split evenly, and says which pools a page has", () => {
+    expect(poolsPerPage(4)).toEqual({ columns: 3, rows: 2 });
     const six = division("d1", { pools: [1, 2, 3, 4, 5, 6].map((number) => pool(number, people(4, `q${number}`))) });
-    const pages = buildPages(withDivisions(six), HERE).filter((page) => page.kind === "pools");
-    expect(pages.map((page) => page.kind === "pools" && [page.pools.length, page.part])).toEqual([
-      [3, "Pool A to Pool C"],
-      [3, "Pool D to Pool F"],
+    const one = buildPages(withDivisions(six), HERE).filter((page) => page.kind === "pools");
+    expect(one.map((page) => page.kind === "pools" && [page.pools.length, page.part, page.grid])).toEqual([[6, null, { columns: 3, rows: 2 }]]);
+    const nine = division("d2", { pools: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((number) => pool(number, people(5, `r${number}`))) });
+    const two = buildPages(withDivisions(nine), HERE).filter((page) => page.kind === "pools");
+    expect(two.map((page) => page.kind === "pools" && [page.pools.length, page.part])).toEqual([
+      [5, "Pool A to Pool E"],
+      [4, "Pool F to Pool I"],
     ]);
-    expect(POOLS_PER_PAGE).toBe(4);
-    const four = division("d2", { pools: [1, 2, 3, 4].map((number) => pool(number, people(5, `r${number}`))) });
-    expect(buildPages(withDivisions(four), HERE).filter((page) => page.kind === "pools")).toHaveLength(1);
+    // Four cards make two by two, not three and one.
+    expect(poolGrid(4, { columns: 3, rows: 2 })).toEqual({ columns: 2, rows: 2 });
   });
 
   it("puts fewer big pools on a page, so the rows stay readable", () => {
+    expect(poolsPerPage(8)).toEqual({ columns: 3, rows: 1 });
     const big = division("d1", { pools: [1, 2, 3, 4].map((number) => pool(number, people(8, `q${number}`))) });
     const pages = buildPages(withDivisions(big), HERE).filter((page) => page.kind === "pools");
-    expect(pages.map((page) => page.kind === "pools" && page.pools.length)).toEqual([BIG_POOLS_PER_PAGE, BIG_POOLS_PER_PAGE]);
+    expect(pages.map((page) => page.kind === "pools" && page.pools.length)).toEqual([2, 2]);
+    // A very big pool still gets a page of its own.
+    expect(poolsPerPage(30).rows).toBe(1);
+  });
+
+  it("marks who in a pool is fighting now", () => {
+    const members = people(4, "f");
+    const live = ring(2, { current: current("pm", members[0], members[2], { divisionId: "d1", stage: "Pool A" }) });
+    const other = ring(3, { current: current("om", members[1], members[3], { divisionId: "d1", stage: "Pool B" }) });
+    const card = poolCard(pool(1, members), division("d1"), [live, other]);
+    expect(card.fighting).toEqual([members[0].id, members[2].id]);
+    // Not yet started: not fighting.
+    const waitingRing = ring(2, { current: current("pm", members[0], members[2], { divisionId: "d1", stage: "Pool A", started: false }) });
+    expect(poolCard(pool(1, members), division("d1"), [waitingRing]).fighting).toEqual([]);
+  });
+
+  it("says a pool is finished, and who goes on when the division takes the same number from each pool", () => {
+    const members = people(5, "g");
+    const rows = members.map((fighter, index) => tableRow(fighter, index + 1, { fought: 4 }));
+    const finished = pool(1, members, { rows, done: 10, total: 10 });
+    expect(poolCard(finished, division("d1", { advancePerPool: 2 }), [])).toMatchObject({ finished: true, advancing: [members[0].id, members[1].id], levelAtCut: false });
+    // Taking the best overall: nothing is said per pool.
+    expect(poolCard(finished, division("d1", { advancePerPool: null }), [])).toMatchObject({ finished: true, advancing: null });
+    // Not finished yet: nobody goes on yet.
+    expect(poolCard({ ...finished, done: 9 }, division("d1", { advancePerPool: 2 }), [])).toMatchObject({ finished: false, advancing: null });
+  });
+
+  it("says when two people are level across the cut, and names only those clear of it", () => {
+    const members = people(4, "h");
+    const rows = [tableRow(members[0], 1), tableRow(members[1], 2, { tied: true }), tableRow(members[2], 2, { tied: true }), tableRow(members[3], 4)];
+    const card = poolCard(pool(1, members, { rows, done: 6, total: 6 }), division("d1", { advancePerPool: 2 }), []);
+    expect(card).toMatchObject({ levelAtCut: true, advancing: [members[0].id] });
   });
 
   it("shows the bracket in place of the pool tables once the bracket is made", () => {
@@ -459,6 +586,23 @@ describe("pool tables and brackets in the rotation", () => {
     const state = withDivisions(division("d1", { pools: [pool(1, [VENN, SOLBERG, DARZI], { rows, done: 2 })] }));
     const page = buildPages(state, HERE).find((item) => item.kind === "pools");
     expect(page?.kind === "pools" && page.pools[0].rows).toEqual(rows);
+  });
+
+  it("shows a bracket a few rounds at a time when it has too many rounds for one page", () => {
+    expect(treeWindows(bracketOf(16).rounds)).toEqual([null]);
+    const losers = doubleBracketOf(16).losers;
+    expect(treeWindows(losers)).toEqual([
+      { from: 0, to: 2, label: "Losers round 1 to losers round 3" },
+      { from: 3, to: 5, label: "Losers round 4 to losers final" },
+    ]);
+    const state = withDivisions(division("d1", { bracket: doubleBracketOf(16) }));
+    const pages = buildPages(state, HERE).filter((page) => page.kind === "bracket" && page.section === "losers-whole");
+    expect(pages.map((page) => page.kind === "bracket" && [page.key, page.window?.from])).toEqual([
+      ["bracket-d1-losers-whole", 0],
+      ["bracket-d1-losers-whole-2", 3],
+    ]);
+    // A screen fixed on that part of the bracket shows both pages in turn.
+    expect(buildPages(state, HERE, { show: "section", divisionId: "d1", section: "losers-whole" })).toHaveLength(2);
   });
 
   it("shows a double elimination bracket of 8 as the winners bracket, the losers bracket and the grand final", () => {

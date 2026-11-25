@@ -6,10 +6,9 @@
 // itself if the server goes away and comes back.
 //
 // What to show is worked out in src/lib/overview.ts. This file only draws.
-// The type sizes come from each panel's own size (see ".ov-panel" in
-// globals.css), so the same panel reads well alone on the screen or as one
-// of nine.
-import { useEffect, useRef, useState } from "react";
+// Sizes are pixels on a 1080p screen times --px, and a ring's tile sizes
+// itself from its own box (see overview.css).
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { APP_NAME } from "@/lib/app";
 import {
   announcementAt,
@@ -20,32 +19,40 @@ import {
   clockLabel,
   clockShown,
   finalCallText,
+  heldShort,
   howItEnded,
   pageIndexAt,
   resultLine,
+  ringList,
+  STRIP_PER_LINE,
   startScorecards,
   stepScorecards,
   type Announcement,
+  type DueNext,
   type OverviewPage,
+  type PoolCard,
+  type RingTile,
   type ScorecardQueue,
-  type UpNextRing,
 } from "@/lib/overview";
 import { describeOverviewView, EVERYTHING, readOverviewView, type OverviewView } from "@/lib/overview-view";
 import { lookStyle, type Look } from "@/lib/look";
-import { lookForDivision, type PublicCurrent, type PublicFighter, type PublicResult, type PublicRing, type PublicState } from "@/lib/public-types";
-import type { CallInfo } from "@/lib/ring-types";
+import { lookForDivision, type PublicCurrent, type PublicFighter, type PublicResult, type PublicState, type PublicWaiting } from "@/lib/public-types";
 import { formatClock } from "@/lib/scoring/describe";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { FullScreenButton } from "../FullScreenButton";
 import { Logo } from "../Logo";
-import { BracketDiagram } from "../division/Bracket";
+import { BracketTree, treeSize } from "../division/Bracket";
 import { placeText } from "../division/Placings";
-import { PoolTable, poolProgress } from "../division/PoolTable";
+import { poolProgress } from "../division/PoolTable";
 import { linkStatusOf, useNow, usePublicState } from "../use-public-state";
+import "./overview.css";
 
 // How often the screen checks in, which is also how soon it picks up a new
 // setting from the desk.
 const CHECK_IN_MS = 4000;
+
+// A size in pixels on a 1080p screen.
+const px = (value: number) => `calc(${value} * var(--px))`;
 
 export function Overview() {
   const live = usePublicState("overview");
@@ -84,20 +91,20 @@ export function Overview() {
   const pagesForCards = state ? buildPages(state, serverNowForCards, view) : [];
   const pageForCards = state ? (pagesForCards[pageIndexAt(pagesForCards.length, serverNowForCards, state.pageSeconds)] ?? null) : null;
   // A card must never hide a match under way for long.
-  const covering = pageForCards?.kind === "rings" && pageForCards.rings.some((ring) => ring.current?.started);
+  const covering = pageForCards?.kind === "rings" && pageForCards.tiles.some((tile) => tile.main.kind === "live");
   const scorecard = useScorecard(state, view, live.offsetMs, covering);
   if (!state) {
     return (
       <Frame>
-        <div className="m-auto p-[4vw] text-center">
-          <p className="text-[clamp(1.5rem,4vw,4rem)] font-bold">{APP_NAME}</p>
-          <p className="mt-[3vh] text-[clamp(1.5rem,5vw,5rem)] font-bold text-accent">
+        <div className="m-auto text-center" style={{ padding: px(60) }}>
+          <p className="font-bold" style={{ fontSize: px(48) }}>
+            {APP_NAME}
+          </p>
+          <p className="font-bold text-accent" style={{ fontSize: px(64), marginTop: px(24) }}>
             {live.notSetUp ? "The event has not been set up yet" : "Connecting to the server"}
           </p>
-          <p className="mt-[3vh] text-[clamp(1rem,2.2vw,2.2rem)] text-soft">
-            {live.notSetUp
-              ? "The organiser sets the event up at the server. This screen will carry on by itself after that."
-              : "This screen keeps trying by itself."}
+          <p className="text-soft" style={{ fontSize: px(32), marginTop: px(24) }}>
+            {live.notSetUp ? "The organiser sets the event up at the server. This screen will carry on by itself after that." : "This screen keeps trying by itself."}
           </p>
         </div>
       </Frame>
@@ -110,8 +117,7 @@ export function Overview() {
   // reconnecting, and then no score on it can be trusted, so every ring is
   // shown as not connected until the server answers again.
   const link = linkStatusOf(live, now);
-  const stale = link === "offline";
-  const lost = stale;
+  const lost = link === "offline";
 
   const pages = buildPages(state, serverNow, view);
   const index = pageIndexAt(pages.length, serverNow, state.pageSeconds);
@@ -129,46 +135,47 @@ export function Overview() {
 
   return (
     <Frame>
-      <header className="flex items-center gap-[2vw] px-[1.5vw] pt-[1vh] text-[clamp(1rem,min(2.2vw,3.6vh),2.4rem)]">
-        {state.look?.logo && <Logo src={state.look.logo} className="-my-[0.3vh] h-[clamp(1.6rem,min(3.6vw,6vh),4rem)] max-w-[16vw]" />}
+      <header className="flex shrink-0 items-center" style={{ gap: px(24), padding: `${px(12)} ${px(18)} 0`, height: px(66), fontSize: px(30) }}>
+        {state.look?.logo && (
+          <span className="flex shrink-0" style={{ height: px(46) }}>
+            <Logo src={state.look.logo} className="h-full max-w-[16vw]" />
+          </span>
+        )}
         <p className="min-w-0 flex-1 truncate font-bold">
           {state.tournamentName}
-          {viewText && <span className="font-normal text-soft"> · {viewText}</span>}
+          {viewText && <span className="font-normal text-soft">. {viewText}</span>}
         </p>
-        {stale && (
-          <p className="shrink-0 rounded-full bg-warn px-[1.2vw] py-[0.3vh] font-bold text-black" role="status">
+        {lost && (
+          <p className="shrink-0 rounded-full bg-warn font-bold text-black" style={{ padding: `${px(4)} ${px(18)}` }} role="status">
             Reconnecting
           </p>
         )}
         {link === "slow" && (
-          <p className="shrink-0 rounded-full border-2 border-warn px-[1.2vw] py-[0.3vh] font-bold" role="status">
+          <p className="shrink-0 rounded-full border-2 border-warn font-bold" style={{ padding: `${px(4)} ${px(18)}` }} role="status">
             Slow connection
           </p>
         )}
         {pages.length > 1 && (
-          <p className="flex shrink-0 items-center gap-[0.6vw]" aria-label={`Page ${index + 1} of ${pages.length}`}>
+          <p className="flex shrink-0 items-center" style={{ gap: px(10) }} aria-label={`Page ${index + 1} of ${pages.length}`}>
             {pages.map((item, position) => (
-              <span key={item.key} className={`block h-[1.4vh] w-[1.4vh] rounded-full ${position === index ? "bg-accent" : "bg-line"}`} />
+              <span key={item.key} className={`block rounded-full ${position === index ? "bg-accent" : "bg-line"}`} style={{ width: px(14), height: px(14) }} />
             ))}
           </p>
         )}
       </header>
 
-      <main className="flex min-h-0 flex-1 flex-col p-[1vw]">
-        {!page && view.show === "everything" && (
+      <main className="flex min-h-0 flex-1 flex-col" style={{ padding: px(16) }}>
+        {!page && (
           <div className="m-auto text-center">
-            <p className="text-[clamp(2rem,6vw,6rem)] font-bold">No matches are on or waiting</p>
-            <p className="mt-[2vh] text-[clamp(1rem,2.4vw,2.4rem)] text-soft">Rings appear here by themselves as soon as they have matches.</p>
+            <p className="font-bold" style={{ fontSize: px(72) }}>
+              {view.show === "everything" ? "No matches are on or waiting" : "Nothing to show here yet"}
+            </p>
+            <p className="text-soft" style={{ fontSize: px(34), marginTop: px(20) }}>
+              {view.show === "everything" ? "Rings appear here by themselves as soon as they have matches." : `This screen is set to show: ${lowerFirst(viewText ?? "")}. It fills in by itself.`}
+            </p>
           </div>
         )}
-        {!page && view.show !== "everything" && (
-          <div className="m-auto text-center">
-            <p className="text-[clamp(2rem,6vw,6rem)] font-bold">Nothing to show here yet</p>
-            <p className="mt-[2vh] text-[clamp(1rem,2.4vw,2.4rem)] text-soft">This screen is set to show: {lowerFirst(viewText ?? "")}. It fills in by itself.</p>
-          </div>
-        )}
-        {page?.kind === "rings" && <RingGrid page={page} state={state} serverNow={serverNow} lost={lost} />}
-        {page?.kind === "upNext" && <UpNextPage rings={page.rings} state={state} />}
+        {page?.kind === "rings" && <RingsPage page={page} state={state} serverNow={serverNow} lost={lost} />}
         {page?.kind === "pools" && <PoolsPage page={page} />}
         {page?.kind === "bracket" && <BracketPage page={page} look={lookForDivision(state, page.divisionId)} />}
       </main>
@@ -198,368 +205,486 @@ function useScorecard(state: PublicState | null, view: OverviewView, offsetMs: n
   return queue?.showing?.result ?? null;
 }
 
-// A match's result, large, over the page for a few seconds: both fighters
-// in their corner colours with the score, the winner, how it ended, and the
-// division and stage.
-function Scorecard({ result, state }: { result: PublicResult; state: Looks }) {
-  const look = lookForDivision(state, result.divisionId);
-  const side = (corner: "red" | "blue") => {
-    const fighter = result[corner];
-    const won = result.winner === corner;
-    return (
-      <div
-        className={`flex min-w-0 flex-col items-center justify-center gap-[1vh] rounded-[1.5vw] p-[2vw] text-center ${corner === "red" ? "corner-red" : "corner-blue"} ${
-          result.winner === "red" || result.winner === "blue" ? (won ? "" : "opacity-70") : ""
-        }`}
-      >
-        <p className="text-[clamp(1rem,min(2vw,3.4vh),2.4rem)] font-bold uppercase tracking-widest">
-          {look[corner].name}
-          {won ? ": winner" : ""}
-        </p>
-        <p className="line-clamp-2 max-w-full break-words text-[clamp(1.8rem,min(4.6vw,8vh),6rem)] font-black leading-[1.1]">{fighter.name}</p>
-        <p className="max-w-full truncate text-[clamp(1rem,min(2.2vw,3.6vh),2.6rem)]">{fighter.club}</p>
-        <p className="digits text-[clamp(3rem,min(11vw,20vh),14rem)] font-black leading-none">{result.score[corner]}</p>
-      </div>
-    );
-  };
+function Frame({ children }: { children: ReactNode }) {
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center bg-black/70 p-[3vh_4vw]" role="status" data-ov-scorecard>
-      <div className="winner-in flex max-h-full w-full max-w-[92vw] flex-col gap-[2vh] rounded-[2vw] border-4 border-accent bg-panel p-[2.5vh_2.5vw]" style={lookStyle(look)}>
-        <div className="flex flex-wrap items-baseline justify-between gap-x-[2vw]">
-          <p className="truncate text-[clamp(1.4rem,min(3.4vw,6vh),4.4rem)] font-black leading-tight">
-            <span className="text-accent">Ring {result.ringNumber}</span> {divisionAndStage(result.division, result.stage)}
-          </p>
-          <p className="text-[clamp(1.2rem,min(2.8vw,5vh),3.4rem)] font-bold text-soft">{howItEnded(result.reason)}</p>
-        </div>
-        <div className="grid min-h-0 grid-cols-2 gap-[2vw]">
-          {side("red")}
-          {side("blue")}
-        </div>
-        <p className="text-center text-[clamp(1.4rem,min(3.4vw,6vh),4.4rem)] font-black leading-tight">{result.text}</p>
-      </div>
-    </div>
-  );
-}
-
-function Frame({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-ink">
+    <div className="ov-root flex h-dvh flex-col overflow-hidden bg-ink">
       <FullScreenButton fadeAfterMs={8000} />
       {children}
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// The live grid
-// ---------------------------------------------------------------------------
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 // Which looks to draw with: the event's, and each division's.
 type Looks = Pick<PublicState, "look" | "divisionLooks">;
 
-function RingGrid({ page, state, serverNow, lost }: { page: Extract<OverviewPage, { kind: "rings" }>; state: Looks; serverNow: number; lost: boolean }) {
+// ---------------------------------------------------------------------------
+// The rings page
+// ---------------------------------------------------------------------------
+
+function RingsPage({ page, state, serverNow, lost }: { page: Extract<OverviewPage, { kind: "rings" }>; state: Looks; serverNow: number; lost: boolean }) {
   return (
-    <div
-      className="grid min-h-0 flex-1 gap-[1vw]"
-      style={{
-        gridTemplateColumns: `repeat(${page.layout.columns}, minmax(0, 1fr))`,
-        gridTemplateRows: `repeat(${page.layout.rows}, minmax(0, 1fr))`,
-      }}
-    >
-      {page.rings.map((ring) => (
-        <RingPanel key={ring.number} ring={ring} state={state} serverNow={serverNow} lost={lost} />
-      ))}
+    <div className="flex min-h-0 flex-1 flex-col" style={{ gap: px(16) }}>
+      <div
+        className="grid min-h-0 flex-1"
+        style={{
+          gap: px(16),
+          gridTemplateColumns: `repeat(${page.layout.columns}, minmax(0, 1fr))`,
+          gridTemplateRows: `repeat(${page.layout.rows}, minmax(0, 1fr))`,
+        }}
+      >
+        {page.tiles.map((tile) => (
+          <Tile key={tile.number} tile={tile} state={state} serverNow={serverNow} lost={lost} lines={page.layout.lines} />
+        ))}
+      </div>
+      {page.strip && <Strip pairs={page.strip} />}
+      {page.idle.length > 0 && (
+        <p className="shrink-0 truncate text-faint" style={{ fontSize: px(24), lineHeight: px(32) }} data-ov-idle>
+          {ringList(page.idle)}: no matches waiting
+        </p>
+      )}
     </div>
   );
 }
 
-function RingPanel({ ring, state, serverNow, lost }: { ring: PublicRing; state: Looks; serverNow: number; lost: boolean }) {
-  const current = ring.current;
-  const look = lookForDivision(state, current?.divisionId ?? ring.lastResult?.divisionId);
-  // A division with a logo of its own shows it beside its name.
+// The match a tile is about, for its look and its heading.
+function tileMatch(tile: RingTile): PublicCurrent | PublicWaiting | PublicResult {
+  return tile.main.kind === "finished" ? tile.main.result : tile.main.match;
+}
+
+function Tile({ tile, state, serverNow, lost, lines }: { tile: RingTile; state: Looks; serverNow: number; lost: boolean; lines: number }) {
+  const match = tileMatch(tile);
+  const look = lookForDivision(state, match.divisionId);
+  // A division with a logo of its own shows it beside the ring number.
   const ownLogo = look.logo && look.logo !== state.look?.logo ? look.logo : null;
-  // A match is under way but nothing has been heard from the ring's screen:
-  // the score could be minutes old, so it is not shown.
-  const notConnected = current !== null && current.started && (lost || ring.connected !== true);
+  const main = tile.main;
+  const live = main.kind === "live" ? main.match : null;
+  // A match under way but nothing heard from the ring's screen lately: the
+  // score could be minutes old, so it is not shown.
+  const notConnected = live !== null && (lost || tile.connected !== true);
+  const call = main.kind === "next" && main.match.call && callShowing(main.match.call, serverNow) ? main.match.call : null;
+  const shown = live ? clockShown(live, serverNow) : null;
+  const label = live && shown ? clockLabel(live, shown.timeUp) : null;
+  // Anything that changes what happens at the ring is a chip people notice.
+  const urgent = live && label && (live.onHold || live.finishText || live.phase !== "regular" || shown?.timeUp) ? label : null;
+
+  let chip: { text: string; tone: "accent" | "good" | "soft" | "warn" } | null = null;
+  if (notConnected) chip = { text: "Not connected", tone: "warn" };
+  else if (urgent) chip = { text: urgent, tone: "accent" };
+  else if (call) chip = { text: "Final call", tone: "accent" };
+  else if (main.kind === "finished") chip = { text: "Just finished", tone: "good" };
+  else if (main.kind === "next") chip = { text: "Next, get ready", tone: "soft" };
+  else if (main.kind === "held") chip = { text: "Waiting", tone: "warn" };
+
+  // The small lines underneath: the pairs to come, then why one waits.
+  const small: ReactNode[] = tile.lines.map((line) => (
+    <p key={line.match.id} className="ov-u-line truncate">
+      <span className="font-bold text-faint">{line.label}: </span>
+      {line.match.red.name} against {line.match.blue.name}
+    </p>
+  ));
+  if (tile.held) {
+    small.push(
+      <p key="held" className="ov-u-line truncate text-warn" title={tile.held}>
+        {heldShort(tile.held)}
+      </p>,
+    );
+  }
+  if (small.length === 0 && main.kind !== "held") {
+    small.push(
+      <p key="none" className="ov-u-line truncate text-faint">
+        No more matches waiting
+      </p>,
+    );
+  }
 
   return (
     <section
-      className="ov-panel min-h-0 min-w-0 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel"
-      aria-label={`Ring ${ring.number}`}
-      style={lookStyle(look)}
+      className="ov-tile ov-u-radius min-h-0 min-w-0 overflow-hidden border border-line bg-panel shadow-[var(--shadow-card)]"
+      style={{ ...lookStyle(look), borderRadius: px(18), borderColor: live && !notConnected ? "var(--color-line)" : undefined }}
+      aria-label={`Ring ${tile.number}`}
+      data-ov-tile={tile.number}
+      data-ov-main={main.kind}
     >
-      <div className="ov-inner flex h-full flex-col">
-        <div className="flex items-center gap-[3cqw]">
-          <p className="ov-l shrink-0 font-black leading-none">Ring {ring.number}</p>
-          {ownLogo && <Logo src={ownLogo} className="h-[var(--ov-l)] max-w-[20cqw]" />}
-          <p className="ov-s min-w-0 flex-1 truncate text-soft">{current ? divisionAndStage(current.division, current.stage) : ""}</p>
+      <div className="ov-tile-in">
+        <div className="ov-u-gap flex shrink-0 items-center">
+          <p className="ov-u-ring shrink-0 font-black leading-none">Ring {tile.number}</p>
+          {ownLogo && (
+            <span className="flex shrink-0" style={{ height: "calc(30 * var(--u))" }}>
+              <Logo src={ownLogo} className="h-full max-w-[20cqw]" />
+            </span>
+          )}
+          <p className="ov-u-small min-w-0 flex-1 truncate leading-none text-soft">{divisionAndStage(match.division, match.stage)}</p>
+          {live && shown && !notConnected && (
+            <p className={`ov-u-clock digits shrink-0 font-black leading-none ${shown.timeUp ? "text-accent" : live.clock.running ? "" : "text-soft"}`}>{formatClock(shown.ms)}</p>
+          )}
         </div>
-        {notConnected && current ? (
-          <NotConnected match={current} />
-        ) : current && current.started ? (
-          <LiveScore match={current} serverNow={serverNow} />
-        ) : (
-          <BetweenMatches ring={ring} serverNow={serverNow} />
+        {chip && <Chip tone={chip.tone}>{chip.text}</Chip>}
+
+        <div className="flex min-h-0 flex-1 flex-col justify-center" style={{ gap: "calc(6 * var(--u))" }}>
+          {main.kind === "live" && (
+            <>
+              <FighterRow corner="red" fighter={main.match.red} score={notConnected ? null : main.match.score.red} />
+              <FighterRow corner="blue" fighter={main.match.blue} score={notConnected ? null : main.match.score.blue} />
+            </>
+          )}
+          {main.kind === "finished" && (
+            <>
+              <FighterRow corner="red" fighter={main.result.red} score={main.result.score.red} won={main.result.winner === "red"} lost={main.result.winner === "blue" || main.result.winner === "doubleLoss"} />
+              <FighterRow corner="blue" fighter={main.result.blue} score={main.result.score.blue} won={main.result.winner === "blue"} lost={main.result.winner === "red" || main.result.winner === "doubleLoss"} />
+            </>
+          )}
+          {(main.kind === "next" || main.kind === "held") && (
+            <>
+              <FighterRow corner="red" fighter={main.match.red} called={call?.side === "red"} quiet={main.kind === "held"} />
+              <FighterRow corner="blue" fighter={main.match.blue} called={call?.side === "blue"} quiet={main.kind === "held"} />
+            </>
+          )}
+          {main.kind === "held" && main.match.waitingFor && (
+            <p className="ov-u-line truncate font-bold text-warn" title={main.match.waitingFor}>
+              {heldShort(main.match.waitingFor)}
+            </p>
+          )}
+          {call && (
+            <p className="ov-u-line font-bold text-accent">
+              {finalCallText(call.name, tile.number)}
+              {call.endsAt !== null && <span className="digits"> {call.endsAt > serverNow ? formatClock(call.endsAt - serverNow + 999) : "Time is up"}</span>}
+            </p>
+          )}
+          {main.kind === "finished" && <p className="ov-u-line truncate text-soft">{howItEnded(main.result.reason)}</p>}
+        </div>
+
+        {small.length > 0 && (
+          <div className="shrink-0 border-t border-line" style={{ paddingTop: "calc(4 * var(--u))" }}>
+            {small.slice(0, lines)}
+          </div>
         )}
       </div>
     </section>
   );
 }
 
-function LiveScore({ match, serverNow }: { match: PublicCurrent; serverNow: number }) {
-  const shown = clockShown(match, serverNow);
-  const label = clockLabel(match, shown.timeUp);
-  const paused = match.onHold;
+function Chip({ tone, children }: { tone: "accent" | "good" | "soft" | "warn"; children: ReactNode }) {
+  const look = tone === "accent" ? "bg-accent text-black" : tone === "good" ? "bg-[var(--color-good-soft)] text-good" : tone === "warn" ? "bg-warn text-black" : "bg-raised text-soft";
   return (
-    <div className="ov-fighters min-h-0 flex-1">
-      <ScoreBlock side="red" fighter={match.red} score={match.score.red} />
-      <div className="ov-mid flex flex-col items-center justify-center text-center">
-        <p className={`ov-clock digits font-black leading-none ${shown.timeUp ? "text-accent" : ""}`}>{formatClock(shown.ms)}</p>
-        <p
-          className={`ov-s mt-[0.3em] rounded-[0.7em] px-[0.7em] py-[0.15em] font-bold leading-[1.15] ${
-            paused || match.finishText || shown.timeUp || match.phase === "suddenDeath"
-              ? "bg-accent text-black"
-              : match.clock.running
-                ? "bg-good text-black"
-                : "bg-raised text-white"
-          } ${match.phase === "suddenDeath" && !match.finishText ? "uppercase" : ""}`}
-        >
-          {label}
+    <p className={`ov-u-small w-fit max-w-full shrink-0 truncate rounded-full font-black uppercase leading-none tracking-wide ${look}`} style={{ padding: "0.25em 0.7em" }}>
+      {children}
+    </p>
+  );
+}
+
+// One fighter on a tile: a bar in their corner's colour, the name, the club
+// small, and the score in a block of the corner's colour.
+function FighterRow({
+  corner,
+  fighter,
+  score,
+  won,
+  lost,
+  called,
+  quiet,
+}: {
+  corner: "red" | "blue";
+  fighter: PublicFighter;
+  score?: number | null;
+  won?: boolean;
+  lost?: boolean;
+  called?: boolean;
+  quiet?: boolean;
+}) {
+  return (
+    <div className={`ov-u-gap flex min-h-0 min-w-0 items-center ${lost ? "opacity-50" : ""} ${quiet ? "opacity-75" : ""} ${called ? "ov-called attention" : ""}`} style={{ borderRadius: "calc(8 * var(--u))" }}>
+      <span className={`ov-u-bar shrink-0 self-stretch ${corner === "red" ? "dot-red" : "dot-blue"}`} aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="flex min-w-0 items-baseline" style={{ gap: "0.3em" }}>
+          <span className={`ov-u-name min-w-0 truncate leading-[1.15] ${won ? "font-black" : "font-bold"}`}>{fighter.name}</span>
+          {won && (
+            <span className="ov-u-small shrink-0 text-accent" aria-label="Winner">
+              {"◀"}
+            </span>
+          )}
         </p>
+        {fighter.club && <p className="ov-u-small truncate leading-[1.2] text-soft">{fighter.club}</p>}
       </div>
-      <ScoreBlock side="blue" fighter={match.blue} score={match.score.blue} />
-    </div>
-  );
-}
-
-function ScoreBlock({ side, fighter, score }: { side: "red" | "blue"; fighter: PublicFighter; score: number }) {
-  return (
-    <div className={`ov-block flex min-h-0 min-w-0 flex-col items-center justify-center overflow-hidden text-center ${side === "red" ? "corner-red" : "corner-blue"}`}>
-      <p className="ov-l line-clamp-2 max-w-full break-words font-bold leading-[1.2]">{fighter.name}</p>
-      <p className="ov-s max-w-full truncate">{fighter.club}</p>
-      <p className="ov-xl digits font-black leading-[0.95]">{score}</p>
-    </div>
-  );
-}
-
-function NotConnected({ match }: { match: PublicCurrent }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-[0.4em] text-center">
-      <p className="ov-l rounded-[0.4em] bg-warn px-[0.6em] py-[0.1em] font-black text-black">Not connected</p>
-      <p className="ov-m line-clamp-3 font-bold leading-tight">
-        {match.red.name} against {match.blue.name}
-      </p>
-      <p className="ov-s text-soft">The score shows again when this ring&apos;s screen is back.</p>
-    </div>
-  );
-}
-
-// A ring between matches: the result just finished, and who is next.
-function BetweenMatches({ ring, serverNow }: { ring: PublicRing; serverNow: number }) {
-  const next = ring.current;
-  const blocked = ring.waiting.find((match) => match.waitingFor) ?? null;
-  const call = next?.call && callShowing(next.call, serverNow) ? next.call : null;
-  return (
-    <div className="flex min-h-0 flex-1 flex-col justify-center gap-[var(--ov-gap)] overflow-hidden">
-      {ring.lastResult && <LastResult result={ring.lastResult} />}
-      {next ? (
-        <>
-          <p className="ov-s font-bold uppercase tracking-widest text-accent">Up next</p>
-          <div className="ov-next-pair">
-            <NameBlock side="red" fighter={next.red} called={call?.side === "red"} />
-            <NameBlock side="blue" fighter={next.blue} called={call?.side === "blue"} />
-          </div>
-          {call && <CallLine call={call} ringNumber={ring.number} serverNow={serverNow} />}
-          {!call && blocked?.waitingFor && <p className="ov-s text-soft">Before that: {lowerFirst(blocked.waitingFor)}.</p>}
-        </>
-      ) : blocked?.waitingFor ? (
-        <p className="ov-m font-bold leading-tight">{blocked.waitingFor}</p>
-      ) : (
-        <p className="ov-m text-soft">No more matches waiting on this ring.</p>
+      {score !== undefined && score !== null && (
+        <p className={`ov-u-score digits shrink-0 text-center font-black leading-none ${corner === "red" ? "corner-red" : "corner-blue"}`} style={{ borderRadius: "calc(10 * var(--u))", padding: "0.08em 0.15em" }}>
+          {score}
+        </p>
       )}
     </div>
   );
 }
 
-const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
-
-function LastResult({ result }: { result: PublicResult }) {
+// "Who goes where": the pair due next on every ring, so a fighter finds
+// their name and where to be.
+function Strip({ pairs }: { pairs: DueNext[] }) {
   return (
-    <div>
-      <p className="ov-s font-bold uppercase tracking-widest text-soft">Just finished</p>
-      <p className="ov-m line-clamp-2 font-bold leading-tight">{resultLine(result)}</p>
-    </div>
-  );
-}
-
-function NameBlock({ side, fighter, called }: { side: "red" | "blue"; fighter: PublicFighter; called: boolean }) {
-  return (
-    <div className={`ov-block flex min-w-0 flex-col justify-center overflow-hidden ${side === "red" ? "corner-red" : "corner-blue"} ${called ? "outline-accent ov-called" : ""}`}>
-      <p className="ov-l line-clamp-2 break-words font-bold leading-[1.2]">{fighter.name}</p>
-      <p className="ov-s truncate">{fighter.club}</p>
-    </div>
-  );
-}
-
-function CallLine({ call, ringNumber, serverNow }: { call: CallInfo; ringNumber: number; serverNow: number }) {
-  const left = call.endsAt === null ? null : Math.max(0, call.endsAt - serverNow);
-  return (
-    <p className="ov-m rounded-[0.4em] bg-accent px-[0.5em] py-[0.1em] font-black leading-tight text-black">
-      {finalCallText(call.name, ringNumber)}
-      {left !== null && <span className="digits"> {left > 0 ? formatClock(left + 999) : "Time is up"}</span>}
-    </p>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// The "Up next" page
-// ---------------------------------------------------------------------------
-
-function UpNextPage({ rings, state }: { rings: UpNextRing[]; state: Looks }) {
-  const columns = rings.length <= 3 ? rings.length : rings.length === 4 ? 2 : 3;
-  const rows = Math.ceil(rings.length / columns);
-  // The most matches any ring lists, which sets the type size for them all.
-  const lines = Math.max(2, ...rings.map((ring) => ring.matches.length));
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[1vh]">
-      <p className="text-[clamp(1.2rem,min(3.4vw,5.5vh),4rem)] font-black leading-none text-accent">Up next</p>
-      <div
-        className="grid min-h-0 flex-1 gap-[1vw]"
-        style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
-      >
-        {rings.map((ring) => (
-          <section key={ring.number} className="ov-panel min-h-0 min-w-0 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel" aria-label={`Up next on ring ${ring.number}`}>
-            <div className="ov-inner ov-list flex h-full flex-col" style={{ "--ov-rows": lines } as React.CSSProperties}>
-              <p className="ov-l font-black leading-none">Ring {ring.number}</p>
-              <ol className="flex min-h-0 flex-1 flex-col justify-around">
-                {ring.matches.map((match, position) => (
-                  <li key={match.id} className="flex min-w-0 items-start gap-[0.4em]" style={lookStyle(lookForDivision(state, match.divisionId))}>
-                    <span className="ov-m digits w-[1.1em] shrink-0 leading-[1.2] text-soft">{position + 1}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="ov-m block truncate font-bold leading-[1.2]">
-                        <span className="ov-dot dot-red" />
-                        {match.red.name}
-                      </span>
-                      <span className="ov-m block truncate font-bold leading-[1.2]">
-                        <span className="ov-dot dot-blue" />
-                        {match.blue.name}
-                      </span>
-                      <span className="ov-s block truncate text-soft">
-                        {divisionAndStage(match.division, match.stage)}
-                        {"waitingFor" in match && match.waitingFor ? `. ${match.waitingFor}` : ""}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              {ring.more > 0 && <p className="ov-s text-soft">and {ring.more} more</p>}
-            </div>
-          </section>
+    <section className="shrink-0 border border-line bg-panel" style={{ borderRadius: px(18), padding: `${px(10)} ${px(18)}` }} aria-label="Who goes where" data-ov-strip>
+      <p className="font-bold uppercase tracking-wider text-faint" style={{ fontSize: px(22), lineHeight: px(34) }}>
+        Who goes where next
+      </p>
+      <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.min(STRIP_PER_LINE, pairs.length)}, minmax(0, 1fr))`, columnGap: px(24) }}>
+        {pairs.map((pair) => (
+          <p key={pair.ringNumber} className="truncate" style={{ fontSize: px(27), lineHeight: px(44) }}>
+            <span className="font-black text-accent">Ring {pair.ringNumber}</span>{" "}
+            <span className="font-semibold">
+              {pair.red.name}, {pair.blue.name}
+            </span>
+          </p>
         ))}
       </div>
-    </div>
+    </section>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Announcements
+// Announcements and scorecards
 // ---------------------------------------------------------------------------
 
 function AnnouncementBar({ announcement, state, serverNow }: { announcement: Announcement; state: Looks; serverNow: number }) {
+  const text = { fontSize: px(52), lineHeight: 1.1 };
   if (announcement.kind === "finalCall") {
     const left = announcement.endsAt === null ? null : Math.max(0, announcement.endsAt - serverNow);
     return (
-      <div className="flex items-center justify-center gap-[3vw] bg-accent px-[2vw] py-[1.2vh] text-black" role="status">
-        <p className="min-w-0 text-center text-[clamp(1.4rem,min(4.2vw,8vh),6rem)] font-black leading-[1.1]">
+      <div className="flex shrink-0 items-center justify-center bg-accent text-black" style={{ gap: px(48), padding: `${px(12)} ${px(32)}` }} role="status">
+        <p className="min-w-0 text-center font-black" style={text}>
           {finalCallText(announcement.name, announcement.ringNumber)}
         </p>
-        {left !== null && <p className="digits shrink-0 text-[clamp(1.4rem,min(4.2vw,8vh),6rem)] font-black leading-none">{formatClock(left + 999)}</p>}
+        {left !== null && (
+          <p className="digits shrink-0 font-black" style={text}>
+            {formatClock(left + 999)}
+          </p>
+        )}
       </div>
     );
   }
   const { result } = announcement;
   const tone = result.reason === "forfeit" ? "bg-raised" : result.winner === "red" ? "corner-red" : result.winner === "blue" ? "corner-blue" : "bg-raised";
   return (
-    <div className={`flex items-center justify-center px-[2vw] py-[1.2vh] ${tone}`} role="status" style={lookStyle(lookForDivision(state, result.divisionId))}>
-      <p className="min-w-0 text-center text-[clamp(1.4rem,min(4.2vw,8vh),6rem)] font-black leading-[1.1]">
+    <div className={`flex shrink-0 items-center justify-center ${tone}`} style={{ ...lookStyle(lookForDivision(state, result.divisionId)), padding: `${px(12)} ${px(32)}` }} role="status">
+      <p className="min-w-0 text-center font-black" style={text}>
         Ring {announcement.ringNumber}: {resultLine(result)}
       </p>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Pool tables and brackets
-// ---------------------------------------------------------------------------
-
-function PageTitle({ division, what, part }: { division: string; what: string; part: string | null }) {
+// A match's result over the page for a few seconds: both fighters with
+// their corner colours and scores, the winner, how it ended, and the
+// division and stage.
+function Scorecard({ result, state }: { result: PublicResult; state: Looks }) {
+  const look = lookForDivision(state, result.divisionId);
+  const side = (corner: "red" | "blue") => {
+    const fighter = result[corner];
+    const decided = result.winner === "red" || result.winner === "blue";
+    const won = result.winner === corner;
+    return (
+      <div className={`flex min-w-0 items-center border border-line bg-raised ${decided && !won ? "opacity-60" : ""}`} style={{ gap: px(28), borderRadius: px(20), padding: px(28) }}>
+        <span className={`shrink-0 self-stretch ${corner === "red" ? "dot-red" : "dot-blue"}`} style={{ width: px(14), borderRadius: px(8) }} aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <p className="font-bold uppercase tracking-widest text-soft" style={{ fontSize: px(28) }}>
+            {look[corner].name}
+            {won ? ", winner" : ""}
+          </p>
+          <p className="line-clamp-2 break-words font-black" style={{ fontSize: px(72), lineHeight: 1.1 }}>
+            {fighter.name}
+          </p>
+          {fighter.club && (
+            <p className="truncate text-soft" style={{ fontSize: px(34) }}>
+              {fighter.club}
+            </p>
+          )}
+        </div>
+        <p className={`digits shrink-0 text-center font-black leading-none ${corner === "red" ? "corner-red" : "corner-blue"}`} style={{ fontSize: px(170), minWidth: "1.4em", borderRadius: px(24), padding: "0.08em 0.12em" }}>
+          {result.score[corner]}
+        </p>
+      </div>
+    );
+  };
   return (
-    <p className="truncate text-[clamp(1.2rem,min(3.4vw,5.5vh),4rem)] font-black leading-none">
-      <span className="text-accent">{division}</span> <span className="text-soft">{what}</span>
-      {part && <span className="text-soft">, {part}</span>}
-    </p>
+    <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center bg-black/70" style={{ padding: `${px(40)} ${px(80)}` }} role="status" data-ov-scorecard>
+      <div
+        className="winner-in flex max-h-full w-full flex-col border border-line bg-panel shadow-[var(--shadow-card)]"
+        style={{ ...lookStyle(look), maxWidth: px(1600), gap: px(24), borderRadius: px(32), padding: px(40), borderTop: `${px(8)} solid var(--color-accent)` }}
+      >
+        <div className="flex flex-wrap items-baseline justify-between" style={{ columnGap: px(40) }}>
+          <p className="truncate font-black" style={{ fontSize: px(52) }}>
+            <span className="text-accent">Ring {result.ringNumber}</span> {divisionAndStage(result.division, result.stage)}
+          </p>
+          <p className="font-bold text-soft" style={{ fontSize: px(40) }}>
+            {howItEnded(result.reason)}
+          </p>
+        </div>
+        <div className="grid min-h-0" style={{ gap: px(20) }}>
+          {side("red")}
+          {side("blue")}
+        </div>
+        <p className="text-center font-black" style={{ fontSize: px(48), lineHeight: 1.15 }}>
+          {result.text}
+        </p>
+      </div>
+    </div>
   );
 }
 
-// Some of a division's pool tables, each in its own panel. The type in a
-// panel is as large as the number of rows leaves room for.
+// ---------------------------------------------------------------------------
+// Pools and brackets
+// ---------------------------------------------------------------------------
+
+function PageTitle({ division, what, part, children }: { division: string; what: string; part: string | null; children?: ReactNode }) {
+  return (
+    <div className="flex shrink-0 items-baseline" style={{ gap: px(24), height: px(48) }}>
+      <p className="min-w-0 flex-1 truncate font-black leading-none" style={{ fontSize: px(44) }}>
+        <span className="text-accent">{division}</span> <span className="text-soft">{what}</span>
+        {part && <span className="text-soft">, {part}</span>}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+// Some of a division's pools, each a card with its progress and table.
 function PoolsPage({ page }: { page: Extract<OverviewPage, { kind: "pools" }> }) {
-  const layout = page.pools.length === 4 ? { columns: 2, rows: 2 } : { columns: page.pools.length, rows: 1 };
   const rows = Math.max(2, ...page.pools.map((pool) => pool.rows.length));
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[1vh]">
+    <div className="flex min-h-0 flex-1 flex-col" style={{ gap: px(12) }}>
       <PageTitle division={page.division} what="pools" part={page.part} />
       <div
-        className="grid min-h-0 flex-1 gap-[1vw]"
-        style={{ gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))` }}
+        className="grid min-h-0 flex-1"
+        style={{ gap: px(16), gridTemplateColumns: `repeat(${page.grid.columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${page.grid.rows}, minmax(0, 1fr))` }}
       >
         {page.pools.map((pool) => (
-          <section key={pool.number} className="ov-panel min-h-0 min-w-0 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel" aria-label={pool.name} data-ov-pool={pool.number}>
-            <div className="flex h-full flex-col p-[2.4cqh]" style={{ fontSize: `min(calc(86cqh / (${rows} * 2.25 + 3.4)), 4.4cqw)` }}>
-              <div className="flex items-baseline justify-between gap-[0.6em]">
-                <p className="text-[1.35em] font-black leading-none">{pool.name}</p>
-                <p className="truncate text-[0.8em] text-soft">
-                  Ring {pool.ringNumber}. {poolProgress(pool)}
-                </p>
-              </div>
-              <div className="mt-[0.4em] min-h-0 flex-1">
-                <PoolTable rows={pool.rows} columns={page.columns} caption={`${pool.name} table`} />
-              </div>
-            </div>
-          </section>
+          <PoolCardView key={pool.number} pool={pool} columns={page.columns} rows={rows} />
         ))}
       </div>
     </div>
   );
 }
 
-// A division's bracket, or one part of a big one, across the whole screen.
-// A bracket of 16 is one page: eight first-round matches down the left.
+function PoolCardView({ pool, columns, rows }: { pool: PoolCard; columns: { label: string; hint: string }[]; rows: number }) {
+  const key = columns[0] ?? null;
+  const fighting = new Set(pool.fighting);
+  const advancing = new Set(pool.advancing ?? []);
+  const started = pool.rows.some((row) => row.fought > 0);
+  const share = pool.total > 0 ? Math.min(1, pool.done / pool.total) : 0;
+  const num = "digits text-right";
+  return (
+    <section
+      className="ov-box min-h-0 min-w-0 overflow-hidden border border-line bg-panel shadow-[var(--shadow-card)]"
+      style={{ borderRadius: px(18) }}
+      aria-label={pool.name}
+      data-ov-pool={pool.number}
+    >
+      <div className="flex h-full flex-col" style={{ padding: "0.6em 0.8em", fontSize: `min(calc(34 * var(--px)), calc(100cqh / (${rows} * 2.05 + 5.4)), calc(100cqw / 19))` }}>
+        <div className="flex items-baseline justify-between" style={{ gap: "0.6em" }}>
+          <p className="truncate font-black leading-tight" style={{ fontSize: "1.25em" }}>
+            {pool.name}
+            <span className="font-semibold text-soft">, ring {pool.ringNumber}</span>
+          </p>
+          {pool.finished ? (
+            <p className="shrink-0 rounded-full bg-[var(--color-good-soft)] font-bold text-good" style={{ fontSize: "0.75em", padding: "0.15em 0.7em" }}>
+              Pool finished
+            </p>
+          ) : (
+            <p className="shrink-0 text-soft" style={{ fontSize: "0.75em" }}>
+              {poolProgress(pool)}
+            </p>
+          )}
+        </div>
+        <div className="overflow-hidden rounded-full bg-raised" style={{ height: "0.22em", marginTop: "0.35em" }} aria-hidden="true">
+          <div className={`h-full rounded-full ${share >= 1 ? "bg-good" : "bg-accent"}`} style={{ width: `${Math.round(share * 100)}%` }} />
+        </div>
+        <table className="mt-[0.4em] w-full border-collapse text-left">
+          <caption className="sr-only">{pool.name} table</caption>
+          <thead>
+            <tr className="text-faint">
+              <th scope="col" className="w-[1.8em] font-semibold">
+                <span className="sr-only">Place</span>
+              </th>
+              <th scope="col" className="font-semibold">
+                <span style={{ fontSize: "0.68em" }}>Name</span>
+              </th>
+              <th scope="col" className="w-[2.2em] text-right font-semibold" title="Wins">
+                <span style={{ fontSize: "0.68em" }}>W</span>
+              </th>
+              <th scope="col" className="w-[2.2em] text-right font-semibold" title="Losses">
+                <span style={{ fontSize: "0.68em" }}>L</span>
+              </th>
+              {key && (
+                <th scope="col" className="whitespace-nowrap pl-[0.8em] text-right font-semibold" title={key.hint}>
+                  <span style={{ fontSize: "0.68em" }}>{key.label}</span>
+                </th>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {pool.rows.map((row) => {
+              const now = fighting.has(row.fighter.id);
+              const goes = advancing.has(row.fighter.id);
+              return (
+                <tr key={row.fighter.id} className={`border-t border-line ${now ? "bg-[var(--color-accent-soft)]" : ""}`} data-fighting={now || undefined} data-advancing={goes || undefined}>
+                  <td className={`digits font-black ${now ? "text-accent" : goes ? "text-good" : "text-soft"}`} style={{ padding: "0.12em 0.3em 0.12em 0.2em" }}>
+                    {started ? `${row.rank}${row.tied ? "=" : ""}` : ""}
+                  </td>
+                  <td className="w-full max-w-0" style={{ padding: "0.12em 0" }}>
+                    <p className="truncate font-bold leading-[1.15]">
+                      {row.fighter.name}
+                      {now && <span className="font-black text-accent"> on now</span>}
+                      {goes && <span className="font-black text-good"> goes on</span>}
+                    </p>
+                    {row.fighter.club && (
+                      <p className="truncate leading-[1.15] text-soft" style={{ fontSize: "0.68em" }}>
+                        {row.fighter.club}
+                      </p>
+                    )}
+                  </td>
+                  <td className={num}>{row.wins}</td>
+                  <td className={num}>{row.losses}</td>
+                  {key && <td className={`${num} pl-[0.8em] font-semibold`}>{row.values[0] ?? ""}</td>}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {pool.finished && pool.levelAtCut && (
+          <p className="mt-auto pt-[0.3em] text-warn" style={{ fontSize: "0.72em" }}>
+            People are level at the cut. The desk settles who goes on.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+// A division's bracket, or one section of a big one, as a tree as large as
+// the page allows.
 function BracketPage({ page, look }: { page: Extract<OverviewPage, { kind: "bracket" }>; look: Look }) {
-  const tallest = Math.max(1, ...page.rounds.map((round) => round.matches.length + (round.round === 2 && page.bronze ? 1.4 : 0)));
-  const columns = Math.max(1, page.rounds.length);
   // A part of a double elimination bracket names itself: "Open longsword
   // losers bracket, ring 2" rather than "Open longsword bracket, losers
   // bracket, ring 2".
   const own = page.part ? /^(winners bracket|losers bracket|grand final)(?:, (.*))?$/.exec(page.part) : null;
-  // The losers bracket and the grand final have longer "where from" lines
-  // ("Winner of the losers final"), so their type is a little smaller, and
-  // the grand final's two matches are not drawn wider than three columns'.
-  const wordy = own !== null && own[1] !== "winners bracket";
-  const perColumn = wordy ? 14 : 12;
-  const across = own?.[1] === "grand final" ? Math.max(3, columns) : columns;
+  const rounds = own?.[1] === "grand final" ? page.rounds.map((round) => (round.round === 0 ? { ...round, name: "If needed" } : round)) : page.rounds;
+  const size = treeSize(rounds, page.bronze, page.window);
+  const fit: CSSProperties = {
+    // As large as fits, but never so large that a short section looks odd.
+    fontSize: `min(calc(100cqh / ${size.height + 0.6}), calc(100cqw / ${size.width + 0.6}), calc(52 * var(--px)))`,
+  };
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[1vh]" style={lookStyle(look)}>
-      <PageTitle division={page.division} what={own ? own[1] : "bracket"} part={own ? (own[2] ?? null) : page.part} />
-      {page.podium && page.podium.length > 0 && (
-        <p className="truncate text-[clamp(1rem,min(2.6vw,4.4vh),3rem)] font-bold" data-ov-podium>
-          <span className={page.final ? "text-good" : "text-warn"}>{page.final ? "Final placings: " : "Provisional placings: "}</span>
-          {page.podium.map((placing) => `${placeText(placing)} ${placing.fighter.name}`).join(". ")}
-        </p>
-      )}
-      <section className="ov-panel min-h-0 flex-1 overflow-hidden rounded-[1.2vw] border-2 border-line bg-panel" aria-label={`${page.division} bracket`} data-ov-bracket>
-        <div className="h-full p-[2cqh]" style={{ fontSize: `min(calc(90cqh / (${tallest} * 3.9 + 3.5)), calc(96cqw / (${across} * ${perColumn})))` }}>
-          <BracketDiagram rounds={page.rounds} bronze={page.bronze} showStatus={false} />
+    <div className="flex min-h-0 flex-1 flex-col" style={{ ...lookStyle(look), gap: px(12) }}>
+      <PageTitle division={page.division} what={own ? own[1] : "bracket"} part={[own ? (own[2] ?? null) : page.part, page.window ? lowerFirst(page.window.label) : null].filter(Boolean).join(", ") || null}>
+        {page.podium && page.podium.length > 0 && (
+          <p className="max-w-[55%] shrink truncate font-bold" style={{ fontSize: px(30) }} data-ov-podium>
+            <span className={page.final ? "text-good" : "text-warn"}>{page.final ? "Final placings: " : "Provisional placings: "}</span>
+            {page.podium.map((placing) => `${placeText(placing)} ${placing.fighter.name}`).join(". ")}
+          </p>
+        )}
+      </PageTitle>
+      <section className="ov-box min-h-0 flex-1 overflow-hidden border border-line bg-panel" style={{ borderRadius: px(18), padding: px(20) }} aria-label={`${page.division} bracket`} data-ov-bracket>
+        <div className="ov-box h-full w-full">
+          <div className="flex h-full w-full items-center justify-center" style={fit}>
+            <BracketTree rounds={rounds} bronze={page.bronze} window={page.window} />
+          </div>
         </div>
       </section>
     </div>

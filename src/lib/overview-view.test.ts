@@ -45,7 +45,7 @@ function hall(): PublicState {
 }
 
 const describe2 = (pages: ReturnType<typeof buildPages>) =>
-  pages.map((page) => (page.kind === "rings" ? `rings ${page.rings.map((ring) => ring.number).join(",")}` : page.kind === "bracket" ? `bracket ${page.division} ${page.section}` : page.kind === "pools" ? `pools ${page.division} ${page.pools.map((item) => item.name).join(",")}` : page.kind));
+  pages.map((page) => (page.kind === "rings" ? `rings ${page.tiles.map((tile) => tile.number).join(",")}` : page.kind === "bracket" ? `bracket ${page.division} ${page.section}` : page.kind === "pools" ? `pools ${page.division} ${page.pools.map((item) => item.name).join(",")}` : "other"));
 
 describe("a screen's setting", () => {
   it("is everything when there is none, or when it cannot be read", () => {

@@ -1,7 +1,7 @@
 // Up to 20 rings: big events run 8, 9 or even 12. The desk, the ring
 // screens, the overview and the planner all take 20.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { MAX_PANELS, chooseLayout, intoPages, UP_NEXT_RINGS } from "@/lib/overview";
+import { intoPages, tileLayout, tilesPerPage } from "@/lib/overview";
 import { freshThreeRings } from "@/test/helpers";
 import { closeDb, type Db } from "./db";
 import { addMatch, loadDeskData, MAX_RINGS, moveMatch, updateSettings } from "./desk";
@@ -46,11 +46,11 @@ describe("twenty rings", () => {
     expect(state?.rings).toHaveLength(20);
   });
 
-  it("fits twenty busy rings on the overview in pages of at most nine panels", () => {
+  it("fits twenty busy rings on the overview in two pages of ten readable tiles", () => {
     const rings = Array.from({ length: 20 }, (_, index) => index + 1);
-    const pages = intoPages(rings, MAX_PANELS);
-    expect(pages.map((page) => page.length)).toEqual([7, 7, 6]);
-    for (const page of pages) expect(chooseLayout(page.length).columns * chooseLayout(page.length).rows).toBeGreaterThanOrEqual(page.length);
-    expect(intoPages(rings, UP_NEXT_RINGS).flat()).toEqual(rings);
+    const pages = intoPages(rings, tilesPerPage());
+    expect(pages.map((page) => page.length)).toEqual([10, 10]);
+    for (const page of pages) expect(tileLayout(page.length).scale).toBeGreaterThanOrEqual(1);
+    expect(pages.flat()).toEqual(rings);
   });
 });

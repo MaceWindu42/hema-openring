@@ -256,6 +256,10 @@ export interface PublicDivision {
   // aside is in no table and has no placing, only this. Missing from a
   // picture sent by an older version.
   withdrawn?: PublicFighter[];
+  // How many go on to the bracket from each pool, when the division takes
+  // the same number from every pool. Null when it takes the best overall,
+  // or has no bracket. Missing from a picture sent by an older version.
+  advancePerPool?: number | null;
   // False while the placings are provisional. "finalAt" is when the
   // organiser marked the division final, on the server's clock.
   final: boolean;

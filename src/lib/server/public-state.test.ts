@@ -136,7 +136,7 @@ describe("what the public is sent", () => {
 
   it("feeds the overview's pages and the fighter filter", async () => {
     const state = (await loadPublicState(db, NOW)) as PublicState;
-    expect(buildPages(state, NOW).map((page) => page.kind)).toEqual(["rings", "upNext"]);
+    expect(buildPages(state, NOW).map((page) => page.kind)).toEqual(["rings"]);
     expect(searchFighters(state, "linnea").map((fighter) => fighter.name)).toEqual(["Linnea Storm"]);
     // Linnea Storm is entered in both divisions and has matches on all three rings.
     const storm = fighterMatches(state, "demo-fighter-7");
@@ -340,6 +340,8 @@ describe("private fields", () => {
         "shared",
         "final",
         "finalAt",
+        // How many go on from each pool, for the overview's pool cards.
+        "advancePerPool",
         // How long the overview pops up a scorecard.
         "scorecardSeconds",
       ].sort(),

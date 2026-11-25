@@ -46,9 +46,10 @@ export interface PlacedMatch {
 // A line from one round to the next. "fork" is the "]" shape that joins two
 // matches and runs on to the match they feed; "line" is a straight line,
 // from a match that feeds the next on its own.
+// "column" is the column the line leads into.
 export type Connector =
-  | { kind: "fork"; x: number; top: number; bottom: number; pocket: number; stem: number }
-  | { kind: "line"; x: number; y: number; length: number };
+  | { kind: "fork"; column: number; x: number; top: number; bottom: number; pocket: number; stem: number }
+  | { kind: "line"; column: number; x: number; y: number; length: number };
 
 export interface TreeLayout {
   width: number;
@@ -88,7 +89,30 @@ export function feedersOf(match: PublicBracketMatch, previous: PublicBracketRoun
 // Where everything goes. "rounds" may be a section of a bigger bracket: a
 // match whose feeders are not on the page is stacked under the one before
 // it in its column.
-export function layoutTree(rounds: readonly PublicBracketRound[], bronze: PublicBracketMatch | null, metrics: TreeMetrics = TREE): TreeLayout {
+//
+// "window" draws only some of the columns, first and last counted from 0,
+// for a tree too wide for one page. The matches keep the places they have
+// in the whole tree, so each window reads as part of the same bracket.
+export function layoutTree(
+  rounds: readonly PublicBracketRound[],
+  bronze: PublicBracketMatch | null,
+  metrics: TreeMetrics = TREE,
+  window: { from: number; to: number } | null = null,
+): TreeLayout {
+  const whole = wholeTree(rounds, bronze, metrics);
+  if (!window || (window.from <= 0 && window.to >= rounds.length - 1)) return whole;
+  const from = Math.max(0, window.from);
+  const to = Math.min(rounds.length - 1, window.to);
+  const shift = from * (metrics.cardWidth + metrics.gapX);
+  const inside = (column: number) => column >= from && column <= to;
+  const matches = whole.matches.filter((item) => inside(item.column)).map((item) => ({ ...item, column: item.column - from, x: item.x - shift }));
+  const connectors = whole.connectors.filter((item) => item.column > from && item.column <= to).map((item) => ({ ...item, column: item.column - from, x: item.x - shift }));
+  const columns = whole.columns.slice(from, to + 1).map((column) => ({ ...column, x: column.x - shift }));
+  const placedBronze = whole.bronze && inside(whole.bronze.column) ? { ...whole.bronze, column: whole.bronze.column - from, x: whole.bronze.x - shift } : null;
+  return { width: (to - from) * (metrics.cardWidth + metrics.gapX) + metrics.cardWidth, height: whole.height, columns, matches, connectors, bronze: placedBronze };
+}
+
+function wholeTree(rounds: readonly PublicBracketRound[], bronze: PublicBracketMatch | null, metrics: TreeMetrics): TreeLayout {
   const step = metrics.cardHeight + metrics.gapY;
   const columnX = (index: number) => index * (metrics.cardWidth + metrics.gapX);
   const placed: PlacedMatch[] = [];
@@ -110,9 +134,9 @@ export function layoutTree(rounds: readonly PublicBracketRound[], bronze: Public
 
       const from = x - metrics.gapX;
       if (fed.length >= 2) {
-        connectors.push({ kind: "fork", x: from, top: Math.min(...fed), bottom: Math.max(...fed), pocket: metrics.gapX / 2, stem: metrics.gapX / 2 });
+        connectors.push({ kind: "fork", column, x: from, top: Math.min(...fed), bottom: Math.max(...fed), pocket: metrics.gapX / 2, stem: metrics.gapX / 2 });
       } else if (fed.length === 1) {
-        connectors.push({ kind: "line", x: from, y: fed[0], length: metrics.gapX });
+        connectors.push({ kind: "line", column, x: from, y: fed[0], length: metrics.gapX });
       }
     }
   });

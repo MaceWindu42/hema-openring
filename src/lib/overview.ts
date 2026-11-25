@@ -13,6 +13,7 @@ import type {
   PublicBracketRound,
   PublicCurrent,
   PublicDivision,
+  PublicFighter,
   PublicPlacing,
   PublicPool,
   PublicResult,
@@ -22,75 +23,247 @@ import type {
 } from "./public-types";
 
 // ---------------------------------------------------------------------------
-// Which rings to show, and how to lay them out
+// The rings page: one compact tile per ring
 // ---------------------------------------------------------------------------
 
-// A ring with nothing left to fight stays on the screen this long after its
-// last result, so the result is not wiped the moment it is confirmed.
+// A ring with nothing left to fight keeps its last result on its tile this
+// long, so the result is not wiped the moment it is confirmed. After that
+// the ring is idle.
 export const RESULT_LINGER_MS = 3 * 60 * 1000;
 
-// The most ring panels on one page.
-export const MAX_PANELS = 9;
+// A ring between matches shows the result just confirmed this long, then
+// the pair to fight next as the main thing on its tile. The next pair is on
+// the tile all along, in the small lines underneath.
+export const JUST_FINISHED_MS = 30_000;
 
-// Every ring that has a match on or waiting, plus any that has only just
-// finished its last match.
-export function visibleRings(state: PublicState, now: number): PublicRing[] {
-  return state.rings.filter(
-    (ring) =>
-      ring.current !== null ||
-      ring.waiting.length > 0 ||
-      (ring.lastResult !== null && now - ring.lastResult.finishedAt < RESULT_LINGER_MS),
-  );
+// The most small lines under a tile's main content: "Next", "Then", and
+// "Later" for the rest. A tile shows two, or more when it has the room
+// (see TileLayout.lines).
+export const TILE_LINES = 4;
+
+// What fills most of a ring's tile.
+export type TileMain =
+  // A match under way: the biggest thing on the tile.
+  | { kind: "live"; match: PublicCurrent }
+  // The result just confirmed, for a short while.
+  | { kind: "finished"; result: PublicResult }
+  // The pair to fight next, who should be getting ready.
+  | { kind: "next"; match: PublicCurrent }
+  // Matches are waiting, but none can start: why, in match.waitingFor.
+  | { kind: "held"; match: PublicWaiting };
+
+export interface TileLine {
+  label: "Next" | "Then" | "Later";
+  match: PublicCurrent | PublicWaiting;
 }
 
-export interface GridLayout {
+export interface RingTile {
+  number: number;
+  connected: boolean | null;
+  main: TileMain;
+  // The pairs after the main content, in the order the ring will fight
+  // them: the same pairs a ring's own screens show on deck.
+  lines: TileLine[];
+  // A pair that is being passed over for now, and why, as in "Waiting for
+  // Rowan Pike, fighting on ring 2". Null when none is (or when the main
+  // content already says so).
+  held: string | null;
+}
+
+// The pairs that could start next on a ring, in order. The server has
+// already worked the ring out with pickCurrent and marked every match it is
+// passing over (busy elsewhere, resting, or sent to the gear table) with
+// "waitingFor", so these are the matches pickOnDeck would offer.
+function startable(ring: PublicRing): PublicWaiting[] {
+  return ring.waiting.filter((match) => !match.waitingFor);
+}
+
+// One ring's tile at "now" (server time), or null when the ring is idle:
+// nothing on, nothing waiting, and no result in the last few minutes.
+export function ringTile(ring: PublicRing, now: number): RingTile | null {
+  const current = ring.current;
+  const last = ring.lastResult;
+  const sinceLast = last ? now - last.finishedAt : Infinity;
+  const open = startable(ring);
+  const firstHeld = ring.waiting.find((match) => match.waitingFor) ?? null;
+  const label = (index: number): TileLine["label"] => (index === 0 ? "Next" : index === 1 ? "Then" : "Later");
+  const lines = (pairs: (PublicCurrent | PublicWaiting)[], first: number): TileLine[] =>
+    pairs.slice(0, TILE_LINES).map((match, index) => ({ label: label(index + first), match }));
+  const tile = (main: TileMain, upcoming: (PublicCurrent | PublicWaiting)[], first: number): RingTile => ({
+    number: ring.number,
+    connected: ring.connected,
+    main,
+    lines: lines(upcoming, first),
+    held: main.kind === "held" ? null : (firstHeld?.waitingFor ?? null),
+  });
+
+  if (current?.started) return tile({ kind: "live", match: current }, open, 0);
+  // A final call is urgent: it goes straight to the pair being called.
+  if (last && sinceLast < JUST_FINISHED_MS && !current?.call) {
+    return tile({ kind: "finished", result: last }, current ? [current, ...open] : open, 0);
+  }
+  if (current) return tile({ kind: "next", match: current }, open, 1);
+  if (ring.waiting.length > 0) return tile({ kind: "held", match: ring.waiting[0] }, [], 0);
+  if (last && sinceLast < RESULT_LINGER_MS) return tile({ kind: "finished", result: last }, [], 0);
+  return null;
+}
+
+// The pair due to fight next on a ring, for the "Who goes where" strip: the
+// pair about to start, or the pair on deck while a match is under way.
+export interface DueNext {
+  ringNumber: number;
+  red: PublicFighter;
+  blue: PublicFighter;
+}
+
+export function dueNext(ring: PublicRing): DueNext | null {
+  const pair = ring.current && !ring.current.started ? ring.current : ring.current?.started ? (startable(ring)[0] ?? null) : null;
+  return pair ? { ringNumber: ring.number, red: pair.red, blue: pair.blue } : null;
+}
+
+// Why a pair waits, short enough for one line of a small tile, with the
+// part that matters first: "Wren Cindershaw is on ring 7", "Marit Solberg
+// is resting". Anything else ("Waiting for Rowan Pike") is kept as it is.
+export function heldShort(text: string): string {
+  const busy = /^Waiting for (.+), fighting on ring (\d+)$/.exec(text);
+  if (busy) return `${busy[1]} is on ring ${busy[2]}`;
+  const resting = /^Waiting for (.+), resting between fights$/.exec(text);
+  if (resting) return `${resting[1]} is resting`;
+  return text;
+}
+
+// "Ring 4", "Rings 4 and 7", "Rings 4 to 20", "Rings 1, 3 and 5 to 9".
+export function ringList(numbers: readonly number[]): string {
+  const sorted = [...new Set(numbers)].sort((a, b) => a - b);
+  if (sorted.length === 0) return "";
+  if (sorted.length === 1) return `Ring ${sorted[0]}`;
+  const runs: string[] = [];
+  for (let index = 0; index < sorted.length; ) {
+    let end = index;
+    while (end + 1 < sorted.length && sorted[end + 1] === sorted[end] + 1) end++;
+    if (end - index >= 2) runs.push(`${sorted[index]} to ${sorted[end]}`);
+    else for (let each = index; each <= end; each++) runs.push(String(sorted[each]));
+    index = end + 1;
+  }
+  return `Rings ${runs.length === 1 ? runs[0] : `${runs.slice(0, -1).join(", ")} and ${runs[runs.length - 1]}`}`;
+}
+
+// ---------------------------------------------------------------------------
+// Laying the tiles out
+// ---------------------------------------------------------------------------
+//
+// Sizes are in pixels on a 1080p screen. The page scales as a whole with
+// the screen, so the same choice reads the same on a 720p TV.
+
+// The room for the page under the header.
+export const PAGE_AREA = { width: 1888, height: 970 };
+// The smallest tile a match under way reads well in from across a hall:
+// names about 36 pixels high, the score larger, small text about 24.
+export const TILE_SIZE = { width: 440, height: 290 };
+export const TILE_GAP = 16;
+// One of the small lines on a tile, for working out how many fit.
+export const TILE_LINE_HEIGHT = 34;
+// The "Who goes where" strip: a heading, then four pairs to a line.
+export const STRIP_PER_LINE = 4;
+export const STRIP_LINE_HEIGHT = 44;
+export const STRIP_HEADING = 74;
+// The quiet line naming the idle rings.
+export const IDLE_LINE_HEIGHT = 48;
+
+// How much an empty place counts against a grid, as a share of its size.
+const EMPTY_PLACE_COST = 0.5;
+
+export interface TileLayout {
   columns: number;
   rows: number;
+  // How much larger than TILE_SIZE each tile is drawn: 1 is the smallest
+  // that reads well.
+  scale: number;
+  // How many small lines each tile has room for, 2 to TILE_LINES.
+  lines: number;
 }
 
-// The grid for a number of ring panels on one page: one to three in a single
-// row, four as two by two, five or six as three by two, seven to nine as
-// three by three.
-export function chooseLayout(count: number): GridLayout {
-  if (count <= 3) return { columns: Math.max(1, count), rows: 1 };
-  if (count === 4) return { columns: 2, rows: 2 };
-  if (count <= 6) return { columns: 3, rows: 2 };
-  return { columns: 3, rows: 3 };
+// The grid that draws "count" tiles largest in an area: every choice of
+// columns is tried, and the one whose tiles can be drawn largest wins. An
+// empty place in the grid counts against it, so three rings sit
+// in a row rather than two by two with a gap. Two equally good grids: the
+// one with fewer columns.
+export function tileLayout(count: number, area: { width: number; height: number } = PAGE_AREA): TileLayout {
+  let best: TileLayout & { worth: number } = { columns: 1, rows: 1, scale: 0, lines: 2, worth: -1 };
+  const n = Math.max(1, count);
+  for (let columns = 1; columns <= n; columns++) {
+    const rows = Math.ceil(n / columns);
+    const width = (area.width - TILE_GAP * (columns - 1)) / columns;
+    const height = (area.height - TILE_GAP * (rows - 1)) / rows;
+    const scale = Math.min(width / TILE_SIZE.width, height / TILE_SIZE.height);
+    const empty = columns * rows - n;
+    const worth = scale * (1 - (EMPTY_PLACE_COST * empty) / n);
+    if (worth > best.worth + 1e-9) {
+      const spare = height / Math.max(scale, 1e-9) - TILE_SIZE.height;
+      const lines = Math.min(TILE_LINES, 2 + Math.max(0, Math.floor(spare / TILE_LINE_HEIGHT)));
+      best = { columns, rows, scale, lines, worth };
+    }
+  }
+  return { columns: best.columns, rows: best.rows, scale: best.scale, lines: best.lines };
 }
 
-// Splits a list into pages of at most "size", as evenly as it can: ten rings
-// make two pages of five, not a page of nine and a page of one.
-export function intoPages<T>(items: readonly T[], size: number): T[][] {
-  if (items.length === 0) return [];
-  const pageCount = Math.ceil(items.length / size);
-  const each = Math.ceil(items.length / pageCount);
-  const pages: T[][] = [];
-  for (let start = 0; start < items.length; start += each) pages.push(items.slice(start, start + each));
-  return pages;
+// The most tiles one page holds with every tile at least TILE_SIZE. Twelve
+// on a 1080p screen (four by three). Never fewer than one.
+export function tilesPerPage(area: { width: number; height: number } = PAGE_AREA): number {
+  let most = 1;
+  for (let count = 1; count <= 99; count++) if (tileLayout(count, area).scale >= 1) most = count;
+  return most;
+}
+
+// The height the strip takes for this many pairs.
+export function stripHeight(pairs: number): number {
+  return pairs === 0 ? 0 : TILE_GAP + STRIP_HEADING + STRIP_LINE_HEIGHT * Math.ceil(pairs / STRIP_PER_LINE);
 }
 
 // ---------------------------------------------------------------------------
 // The pages the screen rotates through
 // ---------------------------------------------------------------------------
 
-// The matches still to come on one ring, for the "Up next" page.
-export interface UpNextRing {
-  number: number;
-  // The first few, in order. A ring between matches lists the one about to
-  // start first.
-  matches: (PublicWaiting | PublicCurrent)[];
-  // How many more are waiting beyond the ones listed.
-  more: number;
+// A pool's card on a pools page.
+export interface PoolCard extends PublicPool {
+  // People in a match of this pool that is under way now.
+  fighting: string[];
+  // Every match of the pool is fought.
+  finished: boolean;
+  // Who goes on to the bracket from this pool, once it is finished and the
+  // division takes the same number from each pool. Null otherwise.
+  advancing: string[] | null;
+  // True when two people are level across the cut, so the desk settles
+  // who goes on.
+  levelAtCut: boolean;
 }
 
 // One page of the rotation. To add a kind of page: add the kind here, a
 // function that makes its pages to PAGE_MAKERS below, and a way to draw it
 // on the overview screen.
 export type OverviewPage =
-  | { kind: "rings"; key: string; rings: PublicRing[]; layout: GridLayout }
-  | { kind: "upNext"; key: string; rings: UpNextRing[] }
-  // Some of a division's pool tables.
-  | { kind: "pools"; key: string; division: string; divisionId: string; part: string | null; columns: PublicDivision["columns"]; pools: PublicPool[] }
+  | {
+      kind: "rings";
+      key: string;
+      tiles: RingTile[];
+      layout: TileLayout;
+      // Everyone due next on every ring the screen follows, or null when
+      // there is no room for it.
+      strip: DueNext[] | null;
+      // Rings with nothing on, nothing waiting and no recent result.
+      idle: number[];
+    }
+  // Some of a division's pools.
+  | {
+      kind: "pools";
+      key: string;
+      division: string;
+      divisionId: string;
+      part: string | null;
+      columns: PublicDivision["columns"];
+      pools: PoolCard[];
+      grid: { columns: number; rows: number };
+    }
   // A division's bracket, or one section of a big one.
   | {
       kind: "bracket";
@@ -105,56 +278,66 @@ export type OverviewPage =
       part: string | null;
       rounds: PublicBracketRound[];
       bronze: PublicBracketMatch | null;
+      // Some of the rounds only, for a section too wide for one page.
+      window: TreeWindow | null;
       // The first three places, once they are known, and whether they are final.
       podium: PublicPlacing[] | null;
       final: boolean;
     };
 
-// How many matches the "Up next" page lists for each ring, and how many
-// rings it shows at once. With more than three rings on the page the panels
-// are short, so each lists one match fewer to keep the type large.
-export const UP_NEXT_PER_RING = 4;
-export const UP_NEXT_PER_RING_CROWDED = 3;
-export const UP_NEXT_RINGS = 6;
+// Splits a list into pages of at most "size", as evenly as it can: ten rings
+// make two pages of five, not a page of nine and a page of one.
+export function intoPages<T>(items: readonly T[], size: number): T[][] {
+  if (items.length === 0) return [];
+  const pageCount = Math.ceil(items.length / Math.max(1, size));
+  const each = Math.ceil(items.length / pageCount);
+  const pages: T[][] = [];
+  for (let start = 0; start < items.length; start += each) pages.push(items.slice(start, start + each));
+  return pages;
+}
 
 type PageMaker = (state: PublicState, now: number) => OverviewPage[];
 
-const ringPages: PageMaker = (state, now) =>
-  intoPages(visibleRings(state, now), MAX_PANELS).map((rings) => ({
-    kind: "rings",
-    key: `rings-${rings.map((ring) => ring.number).join("-")}`,
-    rings,
-    layout: chooseLayout(rings.length),
-  }));
-
-export function upNextFor(ring: PublicRing, limit = UP_NEXT_PER_RING): UpNextRing {
-  const toCome: (PublicWaiting | PublicCurrent)[] = [];
-  if (ring.current && !ring.current.started) toCome.push(ring.current);
-  toCome.push(...ring.waiting);
-  return { number: ring.number, matches: toCome.slice(0, limit), more: Math.max(0, toCome.length - limit) };
-}
-
-const upNextPages: PageMaker = (state) => {
-  const rings = state.rings.filter((ring) => upNextFor(ring).matches.length > 0);
-  return intoPages(rings, UP_NEXT_RINGS).map((group) => ({
-    kind: "upNext",
-    key: `next-${group.map((ring) => ring.number).join("-")}`,
-    rings: group.map((ring) => upNextFor(ring, group.length > 3 ? UP_NEXT_PER_RING_CROWDED : UP_NEXT_PER_RING)),
-  }));
+// Every ring with something on, waiting or just finished, as tiles, as
+// many to a page as stay readable, and the "Who goes where" strip on each
+// page that has room for it.
+const ringPages: PageMaker = (state, now) => {
+  const tiles: RingTile[] = [];
+  const idle: number[] = [];
+  for (const ring of state.rings) {
+    const tile = ringTile(ring, now);
+    if (tile) tiles.push(tile);
+    else idle.push(ring.number);
+  }
+  if (tiles.length === 0) return [];
+  const area = { ...PAGE_AREA, height: PAGE_AREA.height - (idle.length > 0 ? IDLE_LINE_HEIGHT : 0) };
+  const due = state.rings.map(dueNext).filter((item): item is DueNext => item !== null);
+  return intoPages(tiles, tilesPerPage(area)).map((group) => {
+    const withStrip = due.length > 0 ? tileLayout(group.length, { ...area, height: area.height - stripHeight(due.length) }) : null;
+    const strip = withStrip !== null && withStrip.scale >= 1;
+    return {
+      kind: "rings",
+      key: `rings-${group.map((tile) => tile.number).join("-")}`,
+      tiles: group,
+      layout: strip && withStrip ? withStrip : tileLayout(group.length, area),
+      strip: strip ? due : null,
+      idle,
+    };
+  });
 };
 
 // ---------------------------------------------------------------------------
-// Pool tables and brackets
+// Pools and brackets
 // ---------------------------------------------------------------------------
 
 // A division that has been marked final stays in the rotation this long, so
 // people can read the result.
 export const FINAL_LINGER_MS = 10 * 60 * 1000;
 
-// The most pool tables on one page, and the most when a pool is big.
-export const POOLS_PER_PAGE = 4;
-export const BIG_POOL = 6;
-export const BIG_POOLS_PER_PAGE = 2;
+// A pool card on a 1080p screen: never narrower than this, and as tall as
+// its heading and one line per person. The page title takes the rest.
+export const POOL_CARD = { minWidth: 560, heading: 130, row: 56 };
+export const POOL_PAGE_TITLE = 60;
 
 // The most first-round matches on one bracket page. Four (eight people)
 // leaves the names about 40 pixels high on a 1080p TV, readable across a
@@ -169,12 +352,49 @@ export function divisionShowing(division: PublicDivision, now: number): "pools" 
   return division.pools.length > 0 ? "pools" : null;
 }
 
+// How many pool cards fit on a page when the biggest pool has this many
+// people: as many columns as stay wide enough, and as many rows as stay
+// tall enough. At least one.
+export function poolsPerPage(biggest: number): { columns: number; rows: number } {
+  const height = PAGE_AREA.height - POOL_PAGE_TITLE;
+  const columns = Math.max(1, Math.floor((PAGE_AREA.width + TILE_GAP) / (POOL_CARD.minWidth + TILE_GAP)));
+  const rows = Math.max(1, Math.floor((height + TILE_GAP) / (POOL_CARD.heading + POOL_CARD.row * Math.max(1, biggest) + TILE_GAP)));
+  return { columns, rows };
+}
+
+// The grid for "count" cards on one page, as even as it can be: four make
+// two by two, not three and one.
+export function poolGrid(count: number, most: { columns: number; rows: number }): { columns: number; rows: number } {
+  const rows = Math.min(most.rows, Math.max(1, Math.ceil(count / most.columns)));
+  return { columns: Math.max(1, Math.ceil(count / rows)), rows };
+}
+
+// A pool's card: who is fighting in it now, whether it is finished, and
+// who goes on from it.
+export function poolCard(pool: PublicPool, division: Pick<PublicDivision, "id" | "advancePerPool">, rings: readonly PublicRing[]): PoolCard {
+  const fighting = rings.flatMap((ring) =>
+    ring.current?.started && ring.current.divisionId === division.id && ring.current.stage === pool.name ? [ring.current.red.id, ring.current.blue.id] : [],
+  );
+  const finished = pool.total > 0 && pool.done >= pool.total;
+  const count = division.advancePerPool ?? null;
+  let advancing: string[] | null = null;
+  let levelAtCut = false;
+  if (finished && count !== null && count > 0) {
+    const goes = pool.rows.slice(0, count);
+    const stays = pool.rows[count];
+    levelAtCut = Boolean(stays && goes.length > 0 && stays.rank === goes[goes.length - 1].rank);
+    advancing = levelAtCut ? goes.filter((row) => row.rank < (stays?.rank ?? Infinity)).map((row) => row.fighter.id) : goes.map((row) => row.fighter.id);
+  }
+  return { ...pool, fighting, finished, advancing, levelAtCut };
+}
+
 const poolPages: PageMaker = (state, now) =>
   state.divisions
     .filter((division) => divisionShowing(division, now) === "pools")
     .flatMap((division) => {
       const biggest = Math.max(...division.pools.map((pool) => pool.rows.length));
-      const pages = intoPages(division.pools, biggest > BIG_POOL ? BIG_POOLS_PER_PAGE : POOLS_PER_PAGE);
+      const most = poolsPerPage(biggest);
+      const pages = intoPages(division.pools, most.columns * most.rows);
       return pages.map(
         (pools, index): OverviewPage => ({
           kind: "pools",
@@ -183,10 +403,39 @@ const poolPages: PageMaker = (state, now) =>
           divisionId: division.id,
           part: pages.length > 1 ? `${pools[0].name} to ${pools[pools.length - 1].name}` : null,
           columns: division.columns,
-          pools,
+          pools: pools.map((pool) => poolCard(pool, division, state.rings)),
+          grid: poolGrid(pools.length, most),
         }),
       );
     });
+
+// The most round columns a bracket page draws. Four leave the names about
+// 28 pixels high on a 1080p TV. A section with more rounds (a losers
+// bracket has twice as many) is shown a few rounds at a time, at most
+// WINDOW_COLUMNS to a page, every match where it sits in the whole tree.
+export const MOST_TREE_COLUMNS = 4;
+export const WINDOW_COLUMNS = 3;
+
+export interface TreeWindow {
+  from: number;
+  to: number;
+  // "Losers round 1 to losers round 3".
+  label: string;
+}
+
+// The pages a section's rounds are drawn on: one, with no window, when it
+// fits; otherwise even runs of rounds.
+export function treeWindows(rounds: readonly PublicBracketRound[]): (TreeWindow | null)[] {
+  if (rounds.length <= MOST_TREE_COLUMNS) return [null];
+  const indices = rounds.map((_, index) => index);
+  return intoPages(indices, WINDOW_COLUMNS).map((run) => {
+    const from = run[0];
+    const to = run[run.length - 1];
+    const first = rounds[from].name;
+    const last = rounds[to].name;
+    return { from, to, label: `${first} to ${last.charAt(0).toLowerCase()}${last.slice(1)}` };
+  });
+}
 
 // One page of a bracket.
 export interface BracketSection {
@@ -344,26 +593,29 @@ const bracketPages: PageMaker = (state, now) =>
   state.divisions
     .filter((division) => divisionShowing(division, now) === "bracket" && division.bracket)
     .flatMap((division) =>
-      bracketSections(division.bracket as PublicBracket).map(
-        (section): OverviewPage => ({
-          kind: "bracket",
-          key: `bracket-${division.id}-${section.key}`,
-          division: division.name,
-          divisionId: division.id,
-          section: section.key,
-          ringNumber: section.ringNumber,
-          part: section.label,
-          rounds: section.rounds,
-          bronze: section.bronze,
-          podium: division.placings ? division.placings.filter((placing) => placing.place <= 3) : null,
-          final: division.final,
-        }),
+      bracketSections(division.bracket as PublicBracket).flatMap((section) =>
+        treeWindows(section.rounds).map(
+          (window, index): OverviewPage => ({
+            kind: "bracket",
+            key: `bracket-${division.id}-${section.key}${index > 0 ? `-${index + 1}` : ""}`,
+            division: division.name,
+            divisionId: division.id,
+            section: section.key,
+            ringNumber: section.ringNumber,
+            part: section.label,
+            rounds: section.rounds,
+            bronze: section.bronze,
+            window,
+            podium: division.placings ? division.placings.filter((placing) => placing.place <= 3) : null,
+            final: division.final,
+          }),
+        ),
       ),
     );
 
-// The rotation, in order: the live grid, what is up next, then the pool
+// The rotation, in order: the ring tiles, then the pool
 // tables and brackets of the divisions that are running.
-const PAGE_MAKERS: PageMaker[] = [ringPages, upNextPages, poolPages, bracketPages];
+const PAGE_MAKERS: PageMaker[] = [ringPages, poolPages, bracketPages];
 
 // The pages for one screen. "view" is what the organiser set for it on the
 // desk (see overview-view.ts). Left out, everything.

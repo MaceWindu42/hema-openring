@@ -3,10 +3,9 @@
 // of the event, with no keyboard at the TV. A screen with no setting (or a
 // setting it cannot read) shows everything, as every screen always has.
 //
-//   everything  every ring, what is up next, and every pool table and
-//               bracket, in turn
-//   rings       only the chosen rings: their live panels, what is up next
-//               on them, the pools fought on them, and the parts of a
+//   everything  every ring, and every pool and bracket, in turn
+//   rings       only the chosen rings: their tiles (larger, as there are
+//               fewer), the pools fought on them, and the parts of a
 //               bracket they run
 //   divisions   only the chosen divisions' pool tables and brackets
 //   section     one part of one division's bracket, all the time
