@@ -674,7 +674,9 @@ test_bundle() {
   [ "$state" = "done" ] && [ "$(printf '%s' "$json" | json_get updates.check.online)" = false ] \
     && printf '%s' "$json" | json_get updates.check.message | grep -q "no internet" \
     && pass "bundle: Check for updates with no internet says so, and nothing fails" || fail "bundle: check with no internet: $state $(printf '%s' "$json" | json_get updates.check)"
-  ssh_as "$new" "ls /opt/openring/requests" | tr -d '\r' | grep -q . && fail "bundle: the request file was left behind" || pass "bundle: the server took the request file away"
+  # Counted on the server: what ssh prints also holds its password prompt.
+  ssh_as "$new" "echo requests=\$(ls -A /opt/openring/requests | wc -l)" | tr -d '\r' | grep -qx "requests=0" \
+    && pass "bundle: the server took the request file away" || fail "bundle: the request file was left behind"
   state=$(desk_ask usb-list)
   json=$(desk_updates)
   [ "$state" = "done" ] && [ "$(printf '%s' "$json" | json_get updates.usb.files | grep -o '"name"' | wc -l)" = 4 ] \
