@@ -41,6 +41,13 @@ export function RingsPage({ initial }: { initial: DeskData }) {
               with the same number after the colon.
             </p>
           )}
+          <p className="hint mt-2">
+            On a server with the secure address, a laptop or phone can trust it once so the browser stops warning. Ring stations do this by
+            themselves.
+          </p>
+          <ButtonLink small variant="quiet" className="mt-2" href="/certificate" target="_blank" rel="noreferrer">
+            Trust the secure address on this device
+          </ButtonLink>
         </Card>
         <Card title="Event code" description="A screen cannot score until it has entered this.">
           <p className="text-4xl font-black tracking-widest" data-event-code>
