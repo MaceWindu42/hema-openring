@@ -6,18 +6,25 @@
 #                         OpenRing answers quickly on the first start (the
 #                         app is already in Docker), setup works, the data
 #                         survives a clean restart and a power cut, the
-#                         drive stays blank
+#                         drive stays blank. The secure address (https)
+#                         answers for openring.local and the number with a
+#                         certificate from the stick's own authority, which
+#                         /certificate offers, and the authority is the
+#                         same after the restart and the power cut
 #   vm-test.sh install    the install choice, with no network, from the
 #                         stick used in "stick" when there is one: the drive
 #                         then starts OpenRing on its own, empty, with no
-#                         app file to load
+#                         app file to load, and a new certificate authority
+#                         of its own for the secure address
 #   vm-test.sh copy       the copy choice, using the stick from "stick": the
-#                         drive starts with the stick's event data
+#                         drive starts with the stick's event data, and the
+#                         stick's certificate authority
 #   vm-test.sh update     using the stick from "stick": sign in over SSH with
 #                         the first-time password (a wrong one first, then
 #                         changing it), check the first start loaded
 #                         nothing, then openring-update from a second USB
-#                         stick and back, and what the screen says while
+#                         stick and back (the secure address keeps its
+#                         certificate authority), and what the screen says while
 #                         setting up, starting, running and failing, and
 #                         with a damaged app image that keeps stopping
 #   vm-test.sh interrupted  a stick whose Docker lost the app, with the app's
@@ -53,6 +60,8 @@ version=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' /work/package.json | head 
 image=${OPENRING_VM_IMAGE:-/work/installer/out/openring-server-$version.img.xz}
 out=/work/installer/out
 port=18400
+# The virtual PC's port 443, the secure address (https).
+https_port=18443
 failures=0
 qemu_pid=""
 
@@ -97,7 +106,7 @@ start_vm() {
   esac
   case $network in
     none) args+=(-nic none) ;;
-    user) args+=(-netdev "user,id=n0,restrict=on,hostfwd=tcp::$port-:3400,hostfwd=tcp::18422-:22" -device virtio-net-pci,netdev=n0,romfile=) ;;
+    user) args+=(-netdev "user,id=n0,restrict=on,hostfwd=tcp::$port-:3400,hostfwd=tcp::$https_port-:443,hostfwd=tcp::18422-:22" -device virtio-net-pci,netdev=n0,romfile=) ;;
   esac
   rm -f "/vm/$name.sock"
   qemu-system-x86_64 "${args[@]}" "$@" > "/vm/$name-qemu.log" 2>&1 &
@@ -157,6 +166,65 @@ ssh_answers() {
 
 device_info() { curl -s --max-time 10 "http://127.0.0.1:$port/api/device/me"; }
 
+# The secure address's root certificate, as the server offers it to devices
+# at /certificate: fetch_ca FILE
+fetch_ca() { curl -fs --max-time 10 -o "$1" "http://127.0.0.1:$port/certificate/openring-ca.pem"; }
+ca_fingerprint() { openssl x509 -in "$1" -noout -fingerprint -sha256 2>/dev/null | sed 's/^[^=]*=//'; }
+
+# True when the secure address answers by its number with a certificate
+# from the authority in FILE: https_by_number FILE. Curl sends no name for
+# a number, so Caddy has to make the certificate for the address it was
+# reached at. QEMU's network gives the virtual PC 10.0.2.15.
+https_by_number() {
+  curl -fs -o /dev/null --max-time 10 --cacert "$1" --connect-to "10.0.2.15:$https_port:127.0.0.1:$https_port" \
+    "https://10.0.2.15:$https_port/api/device/me"
+}
+https_by_name() {
+  curl -fs -o /dev/null --max-time 10 --cacert "$1" --resolve "openring.local:$https_port:127.0.0.1" \
+    "https://openring.local:$https_port/api/device/me"
+}
+
+# check_https WHAT: the secure address works as it should, and its
+# authority's fingerprint goes in /vm/ca-WHAT.txt for comparing later.
+# Caddy starts after OpenRing, so this waits up to two minutes for it.
+check_https() {
+  local what=$1 ca=/vm/ca-$1.pem fingerprint page
+  rm -f "$ca" "/vm/ca-$what.txt"
+  for _ in $(seq 1 24); do
+    fetch_ca "$ca" && https_by_number "$ca" && break
+    sleep 5
+  done
+  if ! [ -s "$ca" ]; then fail "$what: /certificate/openring-ca.pem offers no certificate"; return 1; fi
+  fingerprint=$(ca_fingerprint "$ca")
+  [ -n "$fingerprint" ] && pass "$what: /certificate offers the root certificate ($fingerprint)" \
+    || { fail "$what: /certificate/openring-ca.pem is not a certificate"; return 1; }
+  echo "$fingerprint" > "/vm/ca-$what.txt"
+  https_by_number "$ca" && pass "$what: https://10.0.2.15 answers with a certificate for the number, from the server's own authority" \
+    || fail "$what: https by the number did not answer with a certificate from the server's authority"
+  https_by_name "$ca" && pass "$what: https://openring.local answers with a certificate for the name, from the server's own authority" \
+    || fail "$what: https by the name did not answer with a certificate from the server's authority"
+  [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:$port/start")" = 200 ] \
+    && pass "$what: the plain address on port 3400 still works" || fail "$what: the plain address stopped working"
+  page=$(curl -s --max-time 10 "http://127.0.0.1:$port/certificate")
+  printf '%s' "$page" | grep -qF "$(printf '%s' "$fingerprint" | cut -d: -f1-8)" \
+    && printf '%s' "$page" | grep -q "openring-ca.crt" \
+    && pass "$what: the /certificate page shows the fingerprint and offers the download" \
+    || fail "$what: the /certificate page does not show the fingerprint"
+  [ "$(curl -s -o /dev/null -w '%{content_type}' --max-time 10 "http://127.0.0.1:$port/certificate/openring-ca.crt")" = "application/x-x509-ca-cert" ] \
+    && pass "$what: the certificate downloads as a certificate authority file" || fail "$what: openring-ca.crt has the wrong type"
+}
+
+# same_ca WHAT EARLIER: the secure address works, and its authority is
+# still the one seen as EARLIER.
+same_ca() {
+  local before
+  before=$(cat "/vm/ca-$2.txt" 2>/dev/null)
+  check_https "$1" || return
+  [ -n "$before" ] && [ "$(cat "/vm/ca-$1.txt")" = "$before" ] \
+    && pass "$1: the secure address keeps the same certificate authority" \
+    || fail "$1: the certificate authority changed (it was $before, it is $(cat "/vm/ca-$1.txt"))"
+}
+
 check_setup_page() {
   local code body
   code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/setup")
@@ -198,6 +266,7 @@ test_stick() {
       || fail "the first start took $waited seconds (more than 150)"
   fi
   check_setup_page
+  check_https stick
   ssh_answers && pass "SSH answers, for looking after the server" || fail "SSH does not answer"
   # The relay must answer from outside this container too, which is how
   # http://localhost:18401 on the computer running Docker reaches it.
@@ -224,6 +293,7 @@ test_stick() {
   else
     fail "the event was lost after a restart: $(device_info)"
   fi
+  same_ca stick-restart stick
 
   note "Pulling the power"
   stop_vm stick
@@ -234,6 +304,7 @@ test_stick() {
   else
     fail "the event was lost after a power cut: $(device_info)"
   fi
+  same_ca stick-power-cut stick
   sleep 20
   shot stick stick-after-power-cut
   stop_vm stick
@@ -285,6 +356,11 @@ test_install() {
   check_setup_page
   ssh_answers && pass "SSH answers on the installed server" || fail "SSH does not answer on the installed server"
   device_info | grep -q '"setUp":false' && pass "the installed server starts empty" || fail "the installed server is not empty: $(device_info)"
+  if check_https install && [ -s /vm/ca-stick.txt ]; then
+    [ "$(cat /vm/ca-install.txt)" != "$(cat /vm/ca-stick.txt)" ] \
+      && pass "the fresh install made a certificate authority of its own" \
+      || fail "the fresh install kept the stick's certificate authority"
+  fi
   sleep 20
   shot install install-console
   stop_vm install
@@ -302,6 +378,7 @@ test_copy() {
   else
     fail "the copied drive does not have the stick's event: $(device_info)"
   fi
+  same_ca copy stick
   sleep 20
   shot copy copy-console
   stop_vm copy
@@ -398,6 +475,9 @@ test_update() {
   screen=$(screen_check running)
   printf '%s' "$screen" | section running | expect "OpenRing is running." "the screen says OpenRing is running"
   printf '%s' "$screen" | section running | expect_address "while running"
+  printf '%s' "$screen" | section running | expect "Secure address: https://10.0.2.15   (also https://openring.local)" "the screen shows the secure address"
+  printf '%s' "$screen" | section running | expect "To trust it on a device, open http://10.0.2.15:3400/certificate" "the screen says where devices get the certificate"
+  printf '%s' "$screen" | section running | expect "Certificate fingerprint begins: $(cut -d: -f1-8 /vm/ca-stick.txt 2>/dev/null)" "the screen shows the start of the certificate's fingerprint"
   screen=$(screen_check storage)
   if printf '%s' "$screen" | section storage | grep -q '^overlay2 ' && ! printf '%s' "$screen" | section storage | grep -q 'containerd'; then
     pass "the stick's Docker uses overlay2, as set in /etc/docker/daemon.json"
@@ -416,6 +496,7 @@ test_update() {
   ssh_as "$new" "sudo docker inspect --format '{{.Config.Image}}' openring" | grep -q update-test \
     && pass "OpenRing now runs the updated image" || fail "OpenRing is not running the updated image"
   device_info | grep -q 'Stick Test Open' && pass "the event is still there after the update" || fail "the event was lost in the update"
+  same_ca update stick
 
   screen=$(screen_check starting)
   printf '%s' "$screen" | section starting | expect "OpenRing is starting." "the screen says OpenRing is starting while its container starts"

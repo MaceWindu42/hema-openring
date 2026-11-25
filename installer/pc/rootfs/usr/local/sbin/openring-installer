@@ -117,12 +117,17 @@ install_to() {
     --exclude=/mnt/ --exclude=/media/ --exclude=/boot/efi/ --exclude=/lost+found/
     --exclude=/var/log/journal/ --exclude=/var/tmp/ --exclude=/etc/ssh/ssh_host_*
     --exclude=/var/lib/docker/engine-id)
+  # A fresh install also leaves Caddy's folder behind, with the stick's
+  # certificate authority: the drive makes its own at its first start, as
+  # a new server. "copy" takes it along, so devices that trust the stick's
+  # secure address trust the drive's too.
   if [ "$mode" = install ]; then
     excludes+=(--exclude=/opt/openring/data/ --exclude=/var/lib/docker/network/
-      --exclude=/var/lib/containerd/ --exclude=/var/lib/openring/)
+      --exclude=/var/lib/containerd/ --exclude=/var/lib/openring/ --exclude=/opt/openring/caddy/)
   fi
   rsync -aHAX --one-file-system "${excludes[@]}" / "$target/"
   mkdir -p "$target"/{dev,proc,sys,run,tmp,mnt,media,boot/efi,var/tmp,var/log/journal,opt/openring/data}
+  mkdir -p "$target"/opt/openring/caddy/{data,config,public}
   chmod 1777 "$target/tmp" "$target/var/tmp"
 
   step "3 of 5: Setting it up for this computer"

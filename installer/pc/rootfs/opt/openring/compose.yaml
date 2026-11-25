@@ -1,6 +1,10 @@
 # OpenRing on this server. The image name is in .env next to this file;
 # openring-update changes it. The event data lives in /opt/openring/data
 # and is never touched by an update.
+#
+# The secure address (https) is a separate Compose project, in
+# /opt/openring/https. The app only reads its root certificate, which is
+# public, to offer it at /certificate.
 services:
   openring:
     image: ${OPENRING_IMAGE}
@@ -9,4 +13,5 @@ services:
       - "3400:3400"
     volumes:
       - /opt/openring/data:/data
+      - /opt/openring/caddy/public:/certificate:ro
     restart: unless-stopped

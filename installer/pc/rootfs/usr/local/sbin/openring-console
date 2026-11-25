@@ -125,10 +125,35 @@ address_lines() {
   done
 }
 
+# The secure address (https), below the plain one: every address again,
+# where devices get the certificate to trust it, and the start of its
+# fingerprint, so a careful person can check that the certificate their
+# device offers to trust is this server's. Only once the secure address
+# answers; while OpenRing runs and it does not, a line saying so.
+secure_lines() {
+  [ -n "$addresses" ] || return 0
+  fingerprint=$(openring_ca_fingerprint) || fingerprint=""
+  if [ -n "$fingerprint" ] && openring_https_answers; then
+    label="Secure address:"
+    local_name="(also https://openring.local)"
+    for one in $addresses; do
+      echo "  $label https://$one   $local_name"
+      label="           and:"
+      local_name=""
+    done
+    first=$(printf '%s\n' "$addresses" | head -n 1)
+    echo "  To trust it on a device, open http://$first:$OPENRING_PORT/certificate"
+    echo "  Certificate fingerprint begins: $(printf '%s' "$fingerprint" | cut -d: -f1-8)"
+  elif [ "$state" = running ]; then
+    echo "  Secure address (https): not working just now. The server address above works."
+  fi
+}
+
 {
   echo "  HEMA OpenRing server, version $version (built on Debian)"
   echo
   address_lines
+  secure_lines
   echo
   case $state in
     disk)

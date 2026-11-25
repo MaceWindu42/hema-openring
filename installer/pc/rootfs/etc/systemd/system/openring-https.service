@@ -1,0 +1,20 @@
+# Starts the secure address (https), Caddy in /opt/openring/https, after
+# OpenRing. If it fails, OpenRing itself and its plain address are not
+# affected; the screen says the secure address is not working.
+[Unit]
+Description=HEMA OpenRing secure address (https)
+After=docker.service openring-setup.service openring.service
+Requires=docker.service
+ConditionKernelCommandLine=!openring.mode=install
+ConditionKernelCommandLine=!openring.mode=copy
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/bin/mkdir -p /opt/openring/caddy/data /opt/openring/caddy/config /opt/openring/caddy/public
+ExecStart=/usr/bin/docker compose --project-directory /opt/openring/https up -d --remove-orphans
+ExecStop=/usr/bin/docker compose --project-directory /opt/openring/https stop
+TimeoutStartSec=10min
+
+[Install]
+WantedBy=multi-user.target

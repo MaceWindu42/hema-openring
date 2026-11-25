@@ -17,6 +17,9 @@ set -euo pipefail
 version=${OPENRING_VERSION:?set OPENRING_VERSION}
 out=/work/installer/out
 app_image_file=$out/cache/openring-server-$version-amd64.tar.gz
+# Caddy, for the secure address (https), saved by installer/build.sh.
+caddy_image=${OPENRING_CADDY_IMAGE:?set OPENRING_CADDY_IMAGE}
+caddy_image_file=$out/cache/openring-caddy-amd64.tar.gz
 here=/work/installer/pc
 build=/cache/build
 rootfs=$build/rootfs
@@ -28,6 +31,7 @@ started=$(date +%s)
 log() { printf '\n== %s\n' "$*"; }
 
 [ -s "$app_image_file" ] || { echo "Missing $app_image_file (run installer/build.sh pc)" >&2; exit 1; }
+[ -s "$caddy_image_file" ] || { echo "Missing $caddy_image_file (run installer/build.sh pc)" >&2; exit 1; }
 
 cleanup() {
   set +e
@@ -100,6 +104,15 @@ printf 'OPENRING_IMAGE=openring-server:%s\n' "$version" > "$rootfs/opt/openring/
 # stick needs no copy of the file.
 mkdir -p "$rootfs/opt/openring/images" "$rootfs/opt/openring/data"
 rm -f "$rootfs"/opt/openring/images/*
+# The secure address (https): the same Caddyfile and caddy-run as the
+# repository's own docker-compose.yml. Caddy's folder starts empty: each
+# server makes its own certificate authority the first time it starts, so
+# no two servers share one, and none is ever in a published image.
+install -m 644 /work/docker/https/Caddyfile "$rootfs/opt/openring/https/Caddyfile"
+install -m 755 /work/docker/https/caddy-run "$rootfs/opt/openring/https/caddy-run"
+printf 'OPENRING_CADDY_IMAGE=%s\n' "$caddy_image" > "$rootfs/opt/openring/https/.env"
+rm -rf "$rootfs/opt/openring/caddy"
+mkdir -p "$rootfs/opt/openring/caddy/data" "$rootfs/opt/openring/caddy/config" "$rootfs/opt/openring/caddy/public"
 echo openring > "$rootfs/etc/hostname"
 cat > "$rootfs/etc/hosts" <<'EOF'
 127.0.0.1	localhost
@@ -120,7 +133,7 @@ id openring >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --groups 
 passwd -l openring >/dev/null
 passwd -l root >/dev/null
 systemctl enable systemd-networkd systemd-resolved avahi-daemon ssh docker containerd \
-  openring-setup openring openring-console.timer openring-installer >/dev/null
+  openring-setup openring openring-https openring-console.timer openring-installer >/dev/null
 # Changing the admin password: at least 8 characters (Debian's pam_unix
 # alone asks for 6, and its "obscure" checks only refuse the same password
 # again), with a plain explanation before the prompts and another when the
@@ -182,6 +195,11 @@ build_docker run --rm --network none --entrypoint /bin/sh "openring-server:$vers
 mkdir -p "$rootfs/var/lib/openring"
 build_docker image inspect --format '{{.Id}}' "openring-server:$version" > "$rootfs/var/lib/openring/image-checked"
 echo "The app image works: $(cat "$rootfs/var/lib/openring/image-checked")"
+# Caddy, for the secure address, the same way: loaded, and checked with a
+# throwaway container (it must run and say its version).
+build_docker load < "$caddy_image_file"
+build_docker run --rm --network none --entrypoint caddy "$caddy_image" version
+build_docker image inspect --format "Loaded $caddy_image, {{.Size}} bytes" "$caddy_image"
 kill "$dockerd_pid"
 wait "$dockerd_pid" || true
 dockerd_pid=

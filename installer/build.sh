@@ -24,6 +24,10 @@ fi
 
 version=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "$repo/package.json" | head -n 1)
 [ -n "$version" ] || { echo "Could not read the version from package.json" >&2; exit 1; }
+# Caddy, for the secure address (https): the version chosen for the
+# "https" profile in docker-compose.yml, so both use the same one.
+caddy_image=$(sed -n 's/^ *image: \(caddy:[^ ]*\)$/\1/p' "$repo/docker-compose.yml" | head -n 1)
+[ -n "$caddy_image" ] || { echo "Could not read Caddy's image from docker-compose.yml" >&2; exit 1; }
 mkdir -p "$repo/installer/out/cache"
 
 # Both builds run privileged (they need loop devices), with a filter that
@@ -35,6 +39,7 @@ run_builder() {
     --security-opt "seccomp=$repo_for_docker/installer/no-global-sync.json" \
     -v "$repo_for_docker:/work" \
     -e OPENRING_VERSION="$version" \
+    -e OPENRING_CADDY_IMAGE="$caddy_image" \
     -e OPENRING_REUSE_SYSTEM \
     -e OPENRING_RELEASE_URL \
     -e PI_GEN_REF \
@@ -46,6 +51,9 @@ build_pc() {
   docker build --platform linux/amd64 -t "openring-server:$version" "$repo_for_docker"
   echo "== Saving it for the stick"
   docker save "openring-server:$version" | gzip -1 > "$repo/installer/out/cache/openring-server-$version-amd64.tar.gz"
+  echo "== Getting Caddy ($caddy_image, linux/amd64) for the secure address"
+  docker pull --platform linux/amd64 "$caddy_image"
+  docker save --platform linux/amd64 "$caddy_image" | gzip -1 > "$repo/installer/out/cache/openring-caddy-amd64.tar.gz"
   echo "== Building the stick image (this takes a while)"
   docker build -t openring-pc-builder "$repo_for_docker/installer/pc"
   # The script is copied first, so editing it during a build is harmless.

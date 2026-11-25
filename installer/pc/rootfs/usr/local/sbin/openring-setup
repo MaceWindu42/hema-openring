@@ -17,6 +17,9 @@ set -eu
 
 mode=$(openring_mode)
 mkdir -p "$OPENRING_STATE" "$OPENRING_DIR/data" "$OPENRING_RUN"
+# Caddy's folder for the secure address (https): its certificate authority
+# is made there the first time Caddy starts (openring-https.service).
+mkdir -p "$OPENRING_DIR/caddy/data" "$OPENRING_DIR/caddy/config" "$OPENRING_DIR/caddy/public"
 
 # step TEXT: say what is happening now, in the journal and on the screen.
 # The file holds the seconds since the computer started (which, unlike the
@@ -128,6 +131,14 @@ if ! check_image; then
       problem "The OpenRing app on this computer's drive is missing or damaged."
     fi
   fi
+fi
+
+# Caddy, for the secure address, is also put into Docker when the stick is
+# built. Without it only the secure address is missing, so this is noted
+# in the journal and setup carries on.
+caddy=$(sed -n 's/^OPENRING_CADDY_IMAGE=//p' "$OPENRING_DIR/https/.env" 2>/dev/null | head -n 1)
+if [ -n "$caddy" ] && [ -z "$(openring_image_id "$caddy" || true)" ]; then
+  echo "Docker does not have $caddy, so the secure address (https) will not work. The server address works without it."
 fi
 
 touch "$OPENRING_STATE/setup-done"

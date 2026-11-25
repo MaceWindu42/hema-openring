@@ -10,6 +10,9 @@ OPENRING_STATE=/var/lib/openring
 # shellcheck disable=SC2034
 OPENRING_RUN=/run/openring
 OPENRING_PORT=3400
+# The secure address's root certificate (public), copied out of Caddy's
+# folder by caddy-run (see /opt/openring/https).
+OPENRING_CERTIFICATE=/opt/openring/caddy/public/openring-ca.pem
 
 # How this computer was started:
 #   stick    running from the USB stick
@@ -76,4 +79,18 @@ openring_check_image() {
     125) return 2 ;;
     *) return 1 ;;
   esac
+}
+
+# The SHA-256 fingerprint of the secure address's root certificate, as
+# devices show it ("3F:A2:17:..."), or nothing when there is none yet.
+openring_ca_fingerprint() {
+  [ -s "$OPENRING_CERTIFICATE" ] || return 1
+  openssl x509 -in "$OPENRING_CERTIFICATE" -noout -fingerprint -sha256 2>/dev/null | sed -n 's/^[^=]*=//p'
+}
+
+# Answers 0 when the secure address answers, with a certificate from this
+# server's own certificate authority.
+openring_https_answers() {
+  [ -s "$OPENRING_CERTIFICATE" ] || return 1
+  curl -fs -o /dev/null --max-time 5 --cacert "$OPENRING_CERTIFICATE" "https://127.0.0.1/api/device/me"
 }

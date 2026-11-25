@@ -1,0 +1,27 @@
+# The secure address (https) on this server: Caddy in front of OpenRing,
+# with a certificate authority it makes for itself the first time it
+# starts. Started by openring-https.service, after OpenRing. Kept apart
+# from OpenRing's own compose.yaml, so if Caddy ever fails, the plain
+# address on port 3400 carries on as before.
+#
+# Caddyfile and caddy-run (next to this file) say what Caddy does. Its
+# folder, /opt/openring/caddy, holds this server's certificate authority:
+# never delete it, or every device must trust a new one.
+name: openring-https
+services:
+  caddy:
+    image: ${OPENRING_CADDY_IMAGE}
+    container_name: openring-caddy
+    # The computer's own network, so Caddy sees which of the computer's
+    # numbers each browser used, and makes a certificate for that number.
+    network_mode: host
+    # The image is put into Docker when the stick is built. There is no
+    # internet to fetch it from.
+    pull_policy: never
+    command: ["sh", "/etc/caddy/caddy-run"]
+    volumes:
+      - /opt/openring/https:/etc/caddy:ro
+      - /opt/openring/caddy/data:/data
+      - /opt/openring/caddy/config:/config
+      - /opt/openring/caddy/public:/certificate
+    restart: unless-stopped

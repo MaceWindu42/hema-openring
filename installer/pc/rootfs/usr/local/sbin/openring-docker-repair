@@ -34,11 +34,11 @@ for mount in "$docker_dir"/image/overlay2/layerdb/mounts/*; do
   done
   rm -rf "$mount"
 done
-systemctl reset-failed docker.service docker.socket openring-setup.service openring.service
+systemctl reset-failed docker.service docker.socket openring-setup.service openring.service openring-https.service
 if systemctl start docker.service; then
   echo "Docker started again"
   # This also starts openring-setup first, which checks the app image.
-  systemctl start --no-block openring.service
+  systemctl start --no-block openring.service openring-https.service
 else
   echo "Docker still does not start" >&2
   exit 1
