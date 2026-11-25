@@ -490,11 +490,12 @@ describe("moving and reordering matches from the desk", () => {
     await ringDevice(db, 2);
     await ringDevice(db, 2);
     await start(1, "demo-match-1");
-    const desk = await loadDeskData(db, "desk");
+    // A second after the match started, so its clock is not out of time.
+    const desk = await loadDeskData(db, "desk", NOW + 1000);
     expect(desk.rings.map((ring) => ring.status)).toEqual([
-      { screens: 1, connectedScreens: 1, onNow: "Aldous Venn against Marit Solberg", next: null, waiting: 3 },
-      { screens: 2, connectedScreens: 2, onNow: null, next: "Noor Haddad against Beatrix Thorne", waiting: 4 },
-      { screens: 0, connectedScreens: 0, onNow: null, next: "Kaveh Darzi against Oscar Whitlow", waiting: 3 },
+      { screens: 1, connectedScreens: 1, onNow: "Aldous Venn against Marit Solberg", next: null, waiting: 3, state: null },
+      { screens: 2, connectedScreens: 2, onNow: null, next: "Noor Haddad against Beatrix Thorne", waiting: 4, state: null },
+      { screens: 0, connectedScreens: 0, onNow: null, next: "Kaveh Darzi against Oscar Whitlow", waiting: 3, state: null },
     ]);
     expect(desk.ringClashes).toEqual([2]);
     // A minute later nothing has been heard from any of them.
