@@ -184,7 +184,7 @@ export function Board({ ringNumber }: { ringNumber: number }) {
         <Banner board={board} />
         <div className="flex flex-1 flex-col justify-center gap-[2vh] p-[2vw]">
           {board.lastResult && <ResultLine board={board} />}
-          <p className="text-center text-[clamp(1.5rem,4vw,3.5rem)] font-bold text-accent">Up next</p>
+          <p className="text-center text-[clamp(1.5rem,4vw,3.5rem)] font-bold text-accent">{board.current.gearCheck ? "Up next: gear check" : "Up next"}</p>
           <div className="grid grid-cols-2 gap-[2vw]" style={lookStyle(board.current.look)}>
             <NextFighter side="red" corner={board.current.look.red.name} fighter={board.current.red} />
             <NextFighter side="blue" corner={board.current.look.blue.name} fighter={board.current.blue} />

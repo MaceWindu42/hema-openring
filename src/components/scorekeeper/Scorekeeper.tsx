@@ -11,6 +11,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { callUpLines } from "@/lib/on-deck";
+import { gearReady, gearWaitText } from "@/lib/gear-at-ring";
 import { noCallText, restingText, waitingForText, type Busy } from "@/lib/queue";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { cornerNames, lookOr, lookStyle } from "@/lib/look";
@@ -30,8 +31,9 @@ import {
   type ScoringEntry,
   type Side,
 } from "@/lib/scoring/score";
-import type { CurrentMatch, RingView } from "@/lib/ring-view";
+import { gearStates, type CurrentMatch, type RingView } from "@/lib/ring-view";
 import { ClockAdjust } from "./ClockAdjust";
+import { GearCheckPanel } from "./GearCheckPanel";
 import { useRing, type LinkState, type NewEntry } from "./use-ring";
 
 // A scoring entry that has been chosen but not yet confirmed.
@@ -157,7 +159,7 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
           </div>
         )}
 
-        <Skipped skipped={view.skipped} resting={view.resting} offsetMs={ring.offsetMs} offered={current !== null} />
+        <Skipped skipped={view.skipped} resting={view.resting} gearHeld={view.gearHeld ?? []} offsetMs={ring.offsetMs} offered={current !== null} />
 
         {current ? (
           <MatchPanel
@@ -170,11 +172,13 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
             beginCall={beginCall}
             callUp={callUpLines(view, current.match.division)}
           />
-        ) : view.skipped.length > 0 || view.resting.length > 0 ? (
+        ) : view.skipped.length > 0 || view.resting.length > 0 || (view.gearHeld ?? []).length > 0 ? (
           <div className="m-auto max-w-2xl py-10 text-center">
             <h1 className="text-3xl font-bold">Nothing on this ring can start yet</h1>
             <p className="mt-3 text-lg text-soft">
-              {view.resting.length > 0 && view.skipped.length === 0
+              {(view.gearHeld ?? []).length > 0 && view.skipped.length === 0 && view.resting.length === 0
+                ? "Every match that is waiting here needs a fighter who was sent to the gear table. A match comes back here by itself once that fighter's gear is passed again at the gear table or on the desk."
+                : view.resting.length > 0 && view.skipped.length === 0
                 ? "Every match that is waiting here has a fighter who is resting after their last fight. The next one appears here by itself when the rest is over."
                 : view.resting.length > 0
                   ? "Every match that is waiting here needs a fighter who is in a match on another ring or resting after a fight. The next one appears here by itself as soon as both of its fighters are free."
@@ -222,15 +226,17 @@ function Refused({ message }: { message: string | null }) {
 function Skipped({
   skipped,
   resting,
+  gearHeld,
   offsetMs,
   offered,
 }: {
   skipped: RingView["skipped"];
   resting: RingView["resting"];
+  gearHeld: NonNullable<RingView["gearHeld"]>;
   offsetMs: number;
   offered: boolean;
 }) {
-  if (skipped.length === 0 && resting.length === 0) return null;
+  if (skipped.length === 0 && resting.length === 0 && gearHeld.length === 0) return null;
   return (
     <div className="notice notice-warn" role="status">
       {skipped.map(({ match, busy }) => (
@@ -243,6 +249,12 @@ function Skipped({
         <p key={match.id} className="text-lg" data-resting={match.id}>
           <span className="font-bold">{restingText(rest, offsetMs)}.</span> {match.red.name} against {match.blue.name} keeps its place
           and comes back by itself when the rest is over.
+        </p>
+      ))}
+      {gearHeld.map(({ match, hold }) => (
+        <p key={match.id} className="text-lg" data-gear-held={match.id}>
+          <span className="font-bold">{gearWaitText(hold)}.</span> {match.red.name} against {match.blue.name} keeps its place and
+          comes back when the gear is passed again at the gear table or on the desk.
         </p>
       ))}
       {offered && <p className="mt-1 text-base text-soft">Meanwhile, the next match that can start now is below.</p>}
@@ -398,8 +410,18 @@ function MatchPanel({
   const afterblowKind = answerKind(rules.afterblow.mode);
   const doubleKind = answerKind(rules.doubles.mode === "priority" ? "priority" : "none");
 
+  // Gear checked at the ring: each fighter's gear is confirmed here before
+  // the match can start (see src/lib/gear-at-ring.ts).
+  const gear = !state.started && match.gear ? gearStates(match, entries) : null;
+  const gearBlocks = gear !== null && !gearReady(gear);
+
   const canStartClock =
-    !state.clock.running && !state.onHold && !call && !(limitMs !== null && reading >= limitMs) && !(fromTheStart && !state.suddenDeath);
+    !state.clock.running &&
+    !state.onHold &&
+    !call &&
+    !gearBlocks &&
+    !(limitMs !== null && reading >= limitMs) &&
+    !(fromTheStart && !state.suddenDeath);
 
   return (
     <div className="contents" style={lookStyle(look)}>
@@ -449,7 +471,7 @@ function MatchPanel({
               Start clock
             </button>
           )}
-          <button type="button" className="btn btn-small w-40 md:w-full" disabled={state.onHold} onClick={() => setFlow({ step: "clock" })}>
+          <button type="button" className="btn btn-small w-40 md:w-full" disabled={state.onHold || gearBlocks} onClick={() => setFlow({ step: "clock" })}>
             Adjust clock
           </button>
         </div>
@@ -533,7 +555,11 @@ function MatchPanel({
           </Step>
         )}
 
-        {!state.onHold && !call && flow.step === "idle" && (
+        {!call && flow.step === "idle" && gear && match.gear && (
+          <GearCheckPanel key={match.id} gear={match.gear} states={gear} names={names} corners={corners} record={record} />
+        )}
+
+        {!state.onHold && !call && flow.step === "idle" && !gearBlocks && (
           <>
             {suddenDeathOffered && (
               <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent" data-sudden-death-offer>
