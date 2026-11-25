@@ -1,7 +1,7 @@
 // The check-in page's filter: search, division and who to list, combined,
 // with counts for what is listed.
 import { describe, expect, it } from "vitest";
-import { checkInCounts, filterPeople, gearChecksText, type FilterPerson } from "./check-in-filter";
+import { checkInCounts, filterPeople, gearChecksText, sortForDoor, type FilterPerson } from "./check-in-filter";
 
 const OPEN = "open";
 const WOMENS = "womens";
@@ -57,5 +57,19 @@ describe("the check-in filter", () => {
     expect(gearChecksText(0)).toBe("No gear checks to do");
     expect(gearChecksText(1)).toBe("1 gear check to do");
     expect(gearChecksText(4)).toBe("4 gear checks to do");
+  });
+});
+
+describe("the order at the door (m13)", () => {
+  const person = (name: string, checkedIn: boolean, gear: "passed" | "notYet", gearHeld = false): FilterPerson => ({
+    name,
+    club: "",
+    checkedIn,
+    entries: [{ divisionId: "d1", status: "entered", gear, gearHeld }],
+  });
+
+  it("puts people who still need something first, keeping each group in order", () => {
+    const list = [person("Ada", true, "passed"), person("Bo", false, "notYet"), person("Cy", true, "notYet"), person("Di", true, "passed", true), person("Ed", true, "passed")];
+    expect(sortForDoor(list, "all").map((item) => item.name)).toEqual(["Bo", "Cy", "Di", "Ada", "Ed"]);
   });
 });

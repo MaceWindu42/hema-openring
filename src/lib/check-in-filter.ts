@@ -87,3 +87,12 @@ export function checkInCounts(people: readonly FilterPerson[], division: string)
   }
   return { people: people.length, checkedIn: people.filter((person) => person.checkedIn).length, gearPassed, gearToCheck: toCheck };
 }
+
+// The order at the door: the people who still need something first (not
+// checked in, or checked in with a gear check to do), then everyone who is
+// done. Each group keeps the order it came in, so the list does not jump
+// about as the names are typed.
+export function sortForDoor<T extends FilterPerson>(people: readonly T[], division: string): T[] {
+  const needs = (person: T) => !person.checkedIn || entriesFor(person, division).some(gearToCheck);
+  return [...people.filter(needs), ...people.filter((person) => !needs(person))];
+}

@@ -10,7 +10,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GEAR_LABELS, GEAR_NOTE_MAX, type GearStatus } from "@/lib/check-in";
-import { CHECK_IN_SHOWS, checkInCounts, filterPeople, isCheckInShow, type CheckInShow } from "@/lib/check-in-filter";
+import { CHECK_IN_SHOWS, checkInCounts, filterPeople, gearChecksText, isCheckInShow, sortForDoor, type CheckInShow } from "@/lib/check-in-filter";
 import { gearAtRingLabel } from "@/lib/gear-at-ring";
 import { ApiError, api } from "@/lib/client/api";
 import { clockTime } from "@/lib/queue";
@@ -100,7 +100,7 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
   );
 
   const divisions = useMemo(() => new Map(data.divisions.map((item) => [item.id, item])), [data.divisions]);
-  const people = useMemo(() => filterPeople(data.people, { search, show, division }), [data.people, search, show, division]);
+  const people = useMemo(() => sortForDoor(filterPeople(data.people, { search, show, division }), division), [data.people, search, show, division]);
   const counts = checkInCounts(people, division);
   const held = data.people.reduce((sum, person) => sum + person.entries.filter((entry) => entry.gearHeld && entry.status === "entered").length, 0);
   const chosen = division === "all" ? null : (divisions.get(division) ?? null);
@@ -163,7 +163,7 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
         <p className="digits text-base" aria-live="polite" data-filtered-counts>
           <span className="font-semibold">{counts.people === 1 ? "1 person" : `${counts.people} people`}</span>
           <span className="text-soft">
-            : {counts.checkedIn} checked in, gear passed {counts.gearPassed}, gear to check {counts.gearToCheck}
+            : {counts.checkedIn} checked in. {gearChecksText(counts.gearToCheck)}.
           </span>
         </p>
         {chosen && chosen.gearAtRing !== "none" && (
