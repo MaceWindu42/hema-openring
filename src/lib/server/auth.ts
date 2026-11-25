@@ -5,10 +5,11 @@
 // Both sign-ins are a signed cookie that page scripts cannot read.
 import type { Device, Tournament } from "@/generated/prisma/client";
 import { getDb, type DbOrTx } from "./db";
-import { HttpError } from "./http";
+import { HttpError, clientAddress } from "./http";
 import { deviceSeenAt, noteDeviceSeen, noteRingSeen } from "./presence";
 import { getSecret } from "./secret";
 import { signToken, verifyToken } from "./tokens";
+import { noteRingAddress } from "./updates";
 
 export const ORGANISER_COOKIE = "openring_organiser";
 export const DEVICE_COOKIE = "openring_device";
@@ -108,5 +109,8 @@ export async function requireRingDevice(request: Request, ringNumber: number): P
     throw new HttpError(403, `This screen is not set as the scorekeeper for ring ${ringNumber}.`);
   }
   noteRingSeen(device.id, ringNumber);
+  // So a ring station at this address does not update while its ring has
+  // a match running (see station-update.ts). In memory only.
+  noteRingAddress(clientAddress(request), ringNumber);
   return device;
 }

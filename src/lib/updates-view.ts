@@ -1,0 +1,64 @@
+// What the desk's Updates tab says, worked out from what the server's
+// updater reports (see src/lib/server/updates.ts). Kept apart from the page
+// so it can be tested.
+import type { StationReport, UpdateStatus, UpdatesView } from "./server/updates";
+
+export type StationState = "current" | "older" | "newer" | "unknown";
+
+// Compares two versions part by part, numbers as numbers: 0.10.0 is newer
+// than 0.9.2. A version with more parts is newer (0.2.0-test after 0.2.0),
+// as the server's and the stations' own scripts (sort -V) see it.
+export function compareVersions(a: string, b: string): number {
+  const parts = (value: string) => value.split(/[.+-]/).map((part) => (/^\d+$/.test(part) ? Number(part) : part));
+  const left = parts(a);
+  const right = parts(b);
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const x = left[index];
+    const y = right[index];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    if (x === y) continue;
+    if (typeof x === "number" && typeof y === "number") return x < y ? -1 : 1;
+    return String(x) < String(y) ? -1 : 1;
+  }
+  return 0;
+}
+
+// A station against the ring station update the server holds.
+export function stationState(station: StationReport, offered: string | null): StationState {
+  if (!offered) return "unknown";
+  const order = compareVersions(station.version, offered);
+  return order === 0 ? "current" : order < 0 ? "older" : "newer";
+}
+
+export function stationSummary(stations: StationReport[], offered: string | null): string {
+  if (stations.length === 0) return "No ring station has asked this server for its update yet. Stations ask when they start, and once an hour.";
+  if (!offered) return "This server holds no ring station update, so the stations keep the version they have.";
+  const older = stations.filter((station) => stationState(station, offered) === "older").length;
+  if (older === 0) return `Every ring station that has asked has ${offered}.`;
+  return `${older === 1 ? "1 ring station has" : `${older} ring stations have`} an older version. Each updates itself from this server when it next starts, or within the hour when no match is running on it.`;
+}
+
+// What the last action is doing or did, in a sentence for the desk.
+export function statusHeadline(status: UpdateStatus | null, waiting: boolean): { tone: "good" | "warn" | "neutral"; text: string } | null {
+  if (waiting) return { tone: "neutral", text: "Passing the request to the server." };
+  if (!status) return null;
+  if (status.state === "working") return { tone: "neutral", text: status.step || "Working." };
+  if (status.state === "failed") return { tone: "warn", text: status.step || "That did not work." };
+  if (status.state === "done") return { tone: "good", text: status.step || "Done." };
+  return null;
+}
+
+// True while the server is busy with a request the desk made or one made
+// on the server itself.
+export function busy(view: Pick<UpdatesView, "status" | "waiting">): boolean {
+  return view.waiting || view.status?.state === "working";
+}
+
+// "today at 14:05", or the date as well.
+export function whenText(iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  if (!iso || Number.isNaN(at.getTime())) return "never";
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return at.toDateString() === now.toDateString() ? `today at ${time}` : `${at.toLocaleDateString()} at ${time}`;
+}
