@@ -70,6 +70,11 @@ describe("Now: one card per ring", () => {
     expect(NO_MATCHES_WAITING).toBe("No matches waiting");
   });
 
+  it("says which bracket matches are still to come instead of no matches waiting (M9)", () => {
+    const withBracket = publicState([{ ...ring(1), toCome: ["Final", "Bronze match"] }]);
+    expect(ringsNow(withBracket)[0]).toEqual({ kind: "idle", ringNumber: 1, text: "Still to come: the final and the bronze match" });
+  });
+
   it("shows a match that is on", () => {
     expect(cards[1]).toMatchObject({ kind: "on", ringNumber: 2 });
   });

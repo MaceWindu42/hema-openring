@@ -10,7 +10,7 @@
 import type { ReactNode } from "react";
 import type { LinkStatus } from "@/lib/client/link-health";
 import { lookOr, lookStyle, type Look } from "@/lib/look";
-import { NO_MORE_MATCHES, pairText, scoreboardOnDeck } from "@/lib/on-deck";
+import { idleRingWords, pairText, scoreboardOnDeck } from "@/lib/on-deck";
 import { WINNER_VIEW_MS, type BoardMatch, type BoardState, type FighterInfo, type LastResult } from "@/lib/ring-types";
 import { formatClock } from "@/lib/scoring/describe";
 import { FullScreenButton } from "../FullScreenButton";
@@ -64,11 +64,12 @@ export function BoardScreen({
   }
 
   if (!board.current) {
+    const idle = idleRingWords(board.toCome);
     const [icon, title, detail]: [IconName | null, string, string | null] = board.gearRound
       ? ["gear", "Gear check", "The first match starts once its fighters have had their gear checked."]
       : board.waitingFor
         ? ["wait", board.waitingFor, "The next match here starts when they are free."]
-        : [null, NO_MORE_MATCHES, null];
+        : [null, idle.title, idle.detail];
     return (
       <Frame marks={marks}>
         <TopBand board={board} />

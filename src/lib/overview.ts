@@ -69,6 +69,9 @@ export interface RingTile {
   // Rowan Pike, fighting on ring 2". Null when none is (or when the main
   // content already says so).
   held: string | null;
+  // Bracket matches still to be made on this ring, by stage name, so a ring
+  // fighting a semi-final does not say it has nothing more to come.
+  toCome: string[];
 }
 
 // The pairs that could start next on a ring, in order. The server has
@@ -96,6 +99,7 @@ export function ringTile(ring: PublicRing, now: number): RingTile | null {
     main,
     lines: lines(upcoming, first),
     held: main.kind === "held" ? null : (firstHeld?.waitingFor ?? null),
+    toCome: ring.toCome ?? [],
   });
 
   if (current?.started) return tile({ kind: "live", match: current }, open, 0);

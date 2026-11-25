@@ -15,6 +15,7 @@ import type { PublicBracket, PublicBracketMatch, PublicCurrent, PublicDivision, 
 import { BRONZE_NAME, roundName } from "./tournament/bracket";
 import { partMatchName } from "./tournament/double-elimination";
 import { ordinal } from "./tournament/standings";
+import { stillToComeLine } from "./to-come";
 
 // Lower case, without accents, with single spaces: "Zoë  Brontë" and
 // "zoe bronte" compare equal.
@@ -498,7 +499,7 @@ export function ringsNow(state: Pick<PublicState, "rings">): RingNow[] {
       }
       const first = ring.waiting[0];
       if (first) return { kind: "held", ringNumber: ring.number, match: first, text: nextPairText(first), why: first.waitingFor ?? "Waiting to start" };
-      return { kind: "idle", ringNumber: ring.number, text: NO_MATCHES_WAITING };
+      return { kind: "idle", ringNumber: ring.number, text: stillToComeLine(ring.toCome) ?? NO_MATCHES_WAITING };
     });
 }
 

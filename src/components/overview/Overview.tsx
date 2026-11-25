@@ -48,6 +48,7 @@ import { OpenRingMark } from "../OpenRingMark";
 import { BracketTree, treeSize } from "../division/Bracket";
 import { placeText } from "../division/Placings";
 import { poolProgress } from "../division/PoolTable";
+import { stillToComeLine } from "@/lib/to-come";
 import { linkStatusOf, useNow, usePublicState } from "../use-public-state";
 import "./overview.css";
 
@@ -306,9 +307,10 @@ function Tile({ tile, state, serverNow, lost, layout }: { tile: RingTile; state:
     );
   }
   if (small.length === 0 && main.kind !== "held" && !call) {
+    const toCome = stillToComeLine(tile.toCome);
     small.push(
-      <p key="none" className="ov-u-line truncate text-faint">
-        No more matches waiting
+      <p key="none" className={`ov-u-line truncate ${toCome ? "text-soft" : "text-faint"}`} title={toCome ?? undefined}>
+        {toCome ?? "No more matches waiting"}
       </p>,
     );
   }

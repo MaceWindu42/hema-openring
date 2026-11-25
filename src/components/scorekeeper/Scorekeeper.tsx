@@ -10,7 +10,7 @@
 // without a connection.
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { callUpLines } from "@/lib/on-deck";
+import { callUpLines, idleRingWords } from "@/lib/on-deck";
 import { gearReady, gearWaitText } from "@/lib/gear-at-ring";
 import { noCallText, restingText, waitingForText, type Busy } from "@/lib/queue";
 import { divisionAndStage } from "@/lib/tournament/stage";
@@ -268,9 +268,9 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
             <span className="grid h-16 w-16 place-items-center rounded-full bg-raised text-soft">
               <Icon name="empty" className="h-8 w-8" />
             </span>
-            <h1 className="mt-4 text-ring-title font-bold">No more matches on this ring</h1>
+            <h1 className="mt-4 text-ring-title font-bold">{idleRingWords(ring.snapshot.toCome).title}</h1>
             <p className="mt-3 text-ring-body text-soft">
-              The next match will appear here by itself when the organiser adds one at the desk.
+              {idleRingWords(ring.snapshot.toCome).detail ?? "The next match will appear here by itself when the organiser adds one at the desk."}
             </p>
             {ring.snapshot.lastResult && view.finishedHere === 0 && (
               <p className="digits mt-6 text-ring-body">
