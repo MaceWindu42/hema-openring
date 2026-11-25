@@ -4,6 +4,10 @@
 // the bracket matches still to come marked "predicted", and the people
 // entered in several divisions with where and when each is due.
 //
+// On an event of several days it plans one day, picked at the top: each
+// division's planned start and expected finish that day, and a warning when
+// the day's matches will not fit before the hall closes.
+//
 // Matches are moved with buttons (up, down, another ring, put on now), the
 // same actions as the desk's list. On a computer a waiting match can also
 // be dragged onto another ring.
@@ -11,11 +15,12 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
 import { StillWorking } from "@/lib/client/still-working";
-import { MINUTE_MS, clashWarningText } from "@/lib/planner";
+import { MINUTE_MS, clashWarningText, dayFitWarning } from "@/lib/planner";
 import { clockTime } from "@/lib/queue";
 import type { PlannerData, PlannerMatch } from "@/lib/server/planner";
 import { PageHeader } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
+import { DayPicker } from "./days";
 
 type Message = { tone: "good" | "warn"; text: string };
 type Act = (body: Record<string, unknown>) => Promise<void>;
@@ -31,11 +36,15 @@ export function Planner({ initial }: { initial: PlannerData }) {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const router = useRouter();
+  const dayRef = useRef(initial.dayId);
+  const multi = data.days.length > 1;
+  const shownDay = data.days.find((day) => day.id === data.dayId);
+  const running = data.days.find((day) => day.id === data.currentDayId);
 
   const reload = useCallback(async () => {
     try {
-      const fresh = await api<PlannerData>("/api/desk/planner", { timeoutMs: 8000 });
-      setData(fresh);
+      const fresh = await api<PlannerData>(`/api/desk/planner?day=${encodeURIComponent(dayRef.current)}`, { timeoutMs: 8000 });
+      if (fresh.dayId === dayRef.current) setData(fresh);
     } catch (problem) {
       if (problem instanceof ApiError && problem.status === 401) router.replace("/sign-in");
     }
@@ -70,12 +79,29 @@ export function Planner({ initial }: { initial: PlannerData }) {
     [reload, router],
   );
 
+  const pickDay = (dayId: string) => {
+    dayRef.current = dayId;
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("day", dayId);
+      window.history.replaceState(window.history.state, "", url);
+    } catch {
+      // The address not changing only matters for a reload.
+    }
+    void reload();
+  };
+
   const warnings = data.clashes.reduce((sum, person) => sum + person.warnings.length, 0);
+  const fitWarning = dayFitWarning(multi ? (shownDay?.name ?? "This day") : "Today", data.day.fit, clockTime);
   const columns = data.rings.length >= 3 ? "lg:grid-cols-3" : data.rings.length === 2 ? "lg:grid-cols-2" : "";
 
   return (
-    <DeskShell page="planner" eventName={data.tournamentName}>
-      <PageHeader title="Day planner" description="Every ring's list as a timeline with rough start times, and who is due in two places." />
+    <DeskShell page="planner" eventName={data.tournamentName} dayTitle={multi ? running?.title : undefined}>
+      <PageHeader
+        title={multi ? `Day planner, ${shownDay?.name ?? ""}` : "Day planner"}
+        description="Every ring's list as a timeline with rough start times, and who is due in two places."
+      />
+      <DayPicker days={data.days} value={data.dayId} currentId={data.currentDayId} onChange={pickDay} />
 
       <StillWorking busy={busy} />
 
@@ -89,6 +115,48 @@ export function Planner({ initial }: { initial: PlannerData }) {
             OK
           </button>
         </div>
+      )}
+
+      {fitWarning && (
+        <p className="notice notice-warn" role="alert" data-day-fit>
+          {fitWarning}
+        </p>
+      )}
+
+      {multi && (
+        <section className="card" aria-labelledby="timelineHeading" data-day-timeline>
+          <h2 id="timelineHeading" className="text-2xl font-bold">
+            {shownDay?.title ?? "The day"}
+          </h2>
+          <p className="mt-1 text-base text-soft">
+            {data.day.rings.length === 1 ? `Ring ${data.day.rings[0]}` : `Rings ${data.day.rings.join(", ")}`} in use.{" "}
+            {data.day.fit.closesAt !== null ? `The hall closes at ${clockTime(data.day.fit.closesAt)}. ` : "No closing time set: add one under Settings, Event. "}
+            {data.timeline.length > 0 ? `The last match is expected to end at about ${clockTime(data.day.fit.endsAt)}.` : ""}
+          </p>
+          {data.timeline.length === 0 ? (
+            <p className="mt-2 text-base text-soft">No division is fought on this day yet. Put divisions on their days from Divisions.</p>
+          ) : (
+            <ul className="mt-3 flex flex-col divide-y divide-line">
+              {data.timeline.map((item) => (
+                <li key={item.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2" data-timeline-division={item.id}>
+                  <span className="digits w-28 shrink-0 font-semibold">{item.startTime ? `From ${item.startTime}` : "No start set"}</span>
+                  <span className="min-w-0 flex-1 basis-48">
+                    <a className="font-semibold underline" href={`/desk/division/${item.id}`}>
+                      {item.name}
+                    </a>
+                    <span className="block text-sm text-soft">
+                      {item.part}.{" "}
+                      {item.matches > 0 && item.firstStart !== null && item.lastEnd !== null
+                        ? `${item.matches === 1 ? "1 match" : `${item.matches} matches`} listed, about ${clockTime(item.firstStart)} to ${clockTime(item.lastEnd)}.`
+                        : ""}{" "}
+                      {item.toMake > 0 ? `About ${item.toMake === 1 ? "1 match" : `${item.toMake} matches`} still to be drawn.` : ""}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       <section className="card">

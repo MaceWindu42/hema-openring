@@ -6,6 +6,8 @@
 //
 //   "Try-it women's longsword" (demo-division-2): seven people. Elimination
 //   only, no bronze match.
+import { dateText, localDate } from "@/lib/event-days";
+import { addDay, loadDayContext, setDivisionDay } from "./days";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXED_AFTERBLOW_RULESET } from "@/lib/scoring/bundled";
 import { parseCsv } from "@/lib/csv";
@@ -1066,15 +1068,17 @@ describe("the results file", () => {
     expect(file.fileName).toBe("try-it-longsword-results.csv");
     const rows = parseCsv(file.text);
     const nameOf = async (id: string) => (await db.person.findUniqueOrThrow({ where: { id } })).name;
-    expect(rows.slice(0, 6)).toEqual([
+    expect(rows.slice(0, 7)).toEqual([
       ["Event", "Test event"],
       ["Division", "Try-it longsword"],
+      // The day it is fought on: one day, today, for this event.
+      ["Day", dateText(localDate(Date.now()))],
       ["Format", "Pools, then elimination"],
       ["Rule set", "Priority targets longsword (version 5)"],
       ["Pool ranking", "Ranked by wins minus losses, then clean exchanges minus dirty ones. If still level: drawing lots."],
       ["Placings", "Provisional: the organiser has not marked this division final"],
     ]);
-    expect(rows[6][0]).toBe("Note");
+    expect(rows[7][0]).toBe("Note");
 
     const start = (title: string) => rows.findIndex((row) => row.length === 1 && row[0] === title);
     const placings = rows.slice(start("Placings") + 2, start("Pool tables")).filter((row) => row.length > 1);
@@ -1111,21 +1115,31 @@ describe("the results file", () => {
     expect(stopped?.["how it ended"]).toMatch(/could not continue/);
     const final = matches[15];
     expect(final).toMatchObject({ stage: "Final", "red score": "4", "blue score": "0", result: "red", "ended by": "endedEarly", "rule set": "Priority targets longsword (version 5)", "red hema ratings id": "RATINGS-1001", "red ratings consent": "yes", "blue ratings consent": "" });
+    expect(final.day).toBe(dateText(localDate(Date.now())));
     expect(final.started).toMatch(/^2026-11-/);
     expect(final.finished).toMatch(/^2026-11-/);
     // The organiser's private note is not in the file.
     expect(file.text).not.toContain("PRIVATE-NOTE");
 
     await markDivisionFinal(db, OPEN, true);
-    expect(parseCsv((await divisionResultsCsv(db, OPEN)).text)[5]).toEqual(["Placings", "Final"]);
+    expect(parseCsv((await divisionResultsCsv(db, OPEN)).text)[6]).toEqual(["Placings", "Final"]);
   });
 
   it("can be downloaded before anything has happened", async () => {
     const rows = parseCsv((await divisionResultsCsv(db, WOMENS)).text);
     // The made-up women's division fights in black and white.
-    expect(rows[2]).toEqual(["Corners", "Black is the first corner (red in the data file), White the second (blue)"]);
-    expect(rows[3]).toEqual(["Format", "Elimination only"]);
-    expect(rows[6]).toEqual(["Placings", "Not decided yet"]);
+    expect(rows[3]).toEqual(["Corners", "Black is the first corner (red in the data file), White the second (blue)"]);
+    expect(rows[4]).toEqual(["Format", "Elimination only"]);
+    expect(rows[7]).toEqual(["Placings", "Not decided yet"]);
+  });
+
+  it("names the day, and the bracket's own day, on an event of several days", async () => {
+    await addDay(db, {});
+    const days = (await loadDayContext(db)).days;
+    await setDivisionDay(db, OPEN, { bracketDayId: days[1].id });
+    const rows = parseCsv((await divisionResultsCsv(db, OPEN)).text);
+    expect(rows[2]).toEqual(["Day", `Day 1, ${dateText(days[0].date)}`]);
+    expect(rows[3]).toEqual(["Bracket day", `Day 2, ${dateText(days[1].date)}`]);
   });
 });
 

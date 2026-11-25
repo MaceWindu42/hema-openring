@@ -9,24 +9,34 @@ import { clockTime } from "@/lib/queue";
 import type { DeskData } from "@/lib/server/desk";
 import { Badge, Button, ButtonLink, Card, EmptyState, PageHeader, ProgressBar, StatTile, type Tone } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
+import { DayPicker, RunningDay, useShownDay } from "./days";
+import { deskDayTitle } from "./days";
 import { NextStep } from "./NextStep";
 import { TryIt } from "./TryIt";
 import { DeskNotice, useDesk } from "./use-desk";
 
-export function TodayPage({ initial }: { initial: DeskData }) {
+export function TodayPage({ initial, day }: { initial: DeskData; day?: string }) {
   const { data, message, setMessage, busy, act, passGear } = useDesk(initial);
   const storage = useServerHealth();
   const alerts = deskAlerts(data);
-  // People, not entries: someone in two divisions checks in once.
-  const entered = data.fighters.filter((fighter) => fighter.divisions.length > 0).length;
-  const checkedIn = data.fighters.filter((fighter) => fighter.divisions.length > 0 && fighter.checkedIn).length;
-  const gearToCheck = data.divisions.reduce((sum, division) => sum + (division.checkIn.checkedIn - division.checkIn.gearPassed), 0);
+  const multi = data.days.list.length > 1;
+  const [dayId, setDay] = useShownDay(data.days.list, data.days.currentId, day);
+  const shownDay = data.days.list.find((item) => item.id === dayId);
+  // The divisions fought on the day shown: every one on a one-day event.
+  const divisions = multi ? data.divisions.filter((division) => division.dayId === dayId || division.bracketDayId === dayId) : data.divisions;
+  // People, not entries: someone in two divisions checks in once a day.
+  const fighting = data.fighters.filter((fighter) => fighter.divisions.length > 0 && (!multi || fighter.dayIds.includes(dayId)));
+  const entered = fighting.length;
+  const checkedIn = fighting.filter((fighter) => (multi ? fighter.checkedInDays.includes(dayId) : fighter.checkedIn)).length;
+  const onDay = (division: DeskData["divisions"][number]) => (multi ? (division.checkInDays[dayId] ?? division.checkIn) : division.checkIn);
+  const gearToCheck = divisions.reduce((sum, division) => sum + (onDay(division).checkedIn - onDay(division).gearPassed), 0);
+  const dayLink = multi ? `&day=${dayId}` : "";
   const running = data.rings.filter((ring) => ring.status.onNow !== null).length;
   const waiting = data.rings.reduce((sum, ring) => sum + ring.status.waiting, 0);
   const connected = data.rings.filter((ring) => ring.status.connectedScreens > 0).length;
 
   return (
-    <DeskShell page="today" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
+    <DeskShell dayTitle={deskDayTitle(data)} page="today" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
       <PageHeader
         title="Today"
         description={`${data.tournament.name}: every ring at a glance, and what needs you now.`}
@@ -48,19 +58,33 @@ export function TodayPage({ initial }: { initial: DeskData }) {
         </p>
       )}
 
-      <NextStep data={data} act={act} busy={busy} />
+      {multi && (
+        <div id="running-day" className="scroll-mt-24">
+          <RunningDay data={data} act={act} busy={busy} />
+        </div>
+      )}
+
+      <DayPicker days={data.days.list} value={dayId} currentId={data.days.currentId} onChange={setDay} label="Which day to show" />
+
+      <NextStep data={data} act={act} busy={busy} dayId={dayId} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="Rings running" value={`${running} of ${data.tournament.ringCount}`} hint={`${connected} with a screen connected`} icon="rings" href="/desk/rings" />
         <StatTile label="Matches waiting" value={waiting} hint={waiting === 0 ? "Nothing listed yet" : "Across every ring"} icon="matches" href="/desk/matches" />
-        <StatTile label="Checked in" value={`${checkedIn} of ${entered}`} hint={entered === 0 ? "Nobody entered yet" : entered - checkedIn > 0 ? `${entered - checkedIn} still to come` : "Everyone is here"} icon="checkIn" href="/desk/check-in" />
+        <StatTile
+          label={multi ? `Checked in, ${shownDay?.name ?? ""}` : "Checked in"}
+          value={`${checkedIn} of ${entered}`}
+          hint={entered === 0 ? "Nobody entered yet" : entered - checkedIn > 0 ? `${entered - checkedIn} still to come` : "Everyone is here"}
+          icon="checkIn"
+          href={multi ? `/desk/check-in?day=${dayId}` : "/desk/check-in"}
+        />
         <StatTile
           label="Gear to check"
           value={gearToCheck}
           hint={data.gearHolds.length > 0 ? `Including ${data.gearHolds.length} sent back from a ring` : "Of people checked in"}
           icon="alert"
           tone={data.gearHolds.length > 0 ? "warn" : undefined}
-          href="/desk/check-in?show=gearToCheck"
+          href={`/desk/check-in?show=gearToCheck${dayLink}`}
         />
       </div>
 
@@ -76,11 +100,19 @@ export function TodayPage({ initial }: { initial: DeskData }) {
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-5">
-          <Card title="Rings now" description="Tap a ring for its matches." actions={<ButtonLink small href="/desk/rings">Screens</ButtonLink>}>
+          <Card
+            title="Rings now"
+            description={multi && dayId !== data.days.currentId ? `What the rings are doing now, on the running day. Tap a ring for its matches.` : "Tap a ring for its matches."}
+            actions={<ButtonLink small href="/desk/rings">Screens</ButtonLink>}
+          >
             <RingGrid data={data} />
           </Card>
-          <Card title="Divisions" description="How far each division has got." actions={<ButtonLink small href="/desk/divisions">All divisions</ButtonLink>}>
-            <DivisionProgress data={data} />
+          <Card
+            title={multi ? `Divisions on ${shownDay?.name ?? "this day"}` : "Divisions"}
+            description="How far each division has got."
+            actions={<ButtonLink small href="/desk/divisions">All divisions</ButtonLink>}
+          >
+            <DivisionProgress data={data} divisions={divisions} dayId={multi ? dayId : null} />
           </Card>
         </div>
         <div className="flex min-w-0 flex-col gap-5">
@@ -173,7 +205,10 @@ export function RingGrid({ data, links = "matches" }: { data: DeskData; links?: 
                   <span className="text-soft">Nothing waiting</span>
                 )}
               </span>
-              <span className="text-sm text-soft">{status.waiting === 1 ? "1 waiting" : `${status.waiting} waiting`}</span>
+              <span className="text-sm text-soft">
+                {status.waiting === 1 ? "1 waiting" : `${status.waiting} waiting`}
+                {data.days.list.length > 1 && !ring.inUseToday ? ". Not in use today" : ""}
+              </span>
             </a>
           </li>
         );
@@ -183,11 +218,16 @@ export function RingGrid({ data, links = "matches" }: { data: DeskData; links?: 
 }
 
 // Each division with its status and a bar for its matches.
-function DivisionProgress({ data }: { data: DeskData }) {
+function DivisionProgress({ data, divisions, dayId }: { data: DeskData; divisions: DeskData["divisions"]; dayId: string | null }) {
   if (data.divisions.length === 0) return <EmptyState title="No divisions yet" action={<ButtonLink href="/desk/divisions">Add a division</ButtonLink>} />;
+  if (divisions.length === 0) return <EmptyState title="No divisions on this day">Put a division on this day from Divisions.</EmptyState>;
   return (
     <ul className="flex flex-col divide-y divide-line">
-      {data.divisions.map((division) => (
+      {divisions.map((division) => {
+        const counts = dayId ? (division.checkInDays[dayId] ?? division.checkIn) : division.checkIn;
+        const part = dayId && division.dayId !== division.bracketDayId ? (division.dayId === dayId ? "Pools on this day. " : "Bracket on this day. ") : "";
+        const start = dayId && division.startTime && division.dayId === dayId ? `From ${division.startTime}. ` : "";
+        return (
         <li key={division.id} className="py-3 first:pt-0 last:pb-0">
           <a href={`/desk/division/${division.id}`} className="block min-h-12 rounded-lg hover:bg-raised/40">
             <span className="flex flex-wrap items-center justify-between gap-2">
@@ -195,7 +235,9 @@ function DivisionProgress({ data }: { data: DeskData }) {
               <Badge tone={divisionTone(division.progress)}>{division.progress}</Badge>
             </span>
             <span className="mt-1 block text-sm text-soft">
-              {division.format}. Entered {division.checkIn.entered}, checked in {division.checkIn.checkedIn}, gear passed {division.checkIn.gearPassed}.
+              {start}
+              {part}
+              {division.format}. Entered {counts.entered}, checked in {counts.checkedIn}, gear passed {counts.gearPassed}.
             </span>
             {division.stageMatches > 0 && (
               <span className="mt-2 block">
@@ -204,7 +246,8 @@ function DivisionProgress({ data }: { data: DeskData }) {
             )}
           </a>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

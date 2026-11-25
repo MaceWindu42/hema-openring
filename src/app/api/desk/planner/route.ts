@@ -9,5 +9,6 @@ import { loadPlanner } from "@/lib/server/planner";
 
 export const GET = route(async (request) => {
   await requireOrganiser(request);
-  return ok(await loadPlanner(await getDb()));
+  // "?day=<id>" plans another day than the one running.
+  return ok(await loadPlanner(await getDb(), Date.now(), new URL(request.url).searchParams.get("day")));
 });

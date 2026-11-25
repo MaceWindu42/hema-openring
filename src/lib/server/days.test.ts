@@ -187,9 +187,14 @@ describe("changing the days", () => {
   it("puts a division's bracket on a later day, never an earlier one", async () => {
     const second = await secondDay();
     expect(await setDivisionDay(db, OPEN, { bracketDayId: second, startTime: "09:00" })).toBe("Try-it longsword: Day 1 from 09:00, bracket on Day 2.");
-    await expect(setDivisionDay(db, WOMENS, { bracketDayId: FIRST_DAY_ID })).rejects.toThrow(/before the pools/);
+    await expect(setDivisionDay(db, WOMENS, { bracketDayId: second })).rejects.toThrow(/no pools before its bracket/);
     await expect(setDivisionDay(db, OPEN, { startTime: "nine" })).rejects.toThrow(/09:30/);
     const desk = await loadDeskData(db, "desk");
     expect(desk.divisions.find((division) => division.id === OPEN)).toMatchObject({ dayId: FIRST_DAY_ID, bracketDayId: second, startTime: "09:00" });
+    // Pools moved to the second day take the bracket with them, and the
+    // bracket cannot then go back to the first day.
+    await setDivisionDay(db, OPEN, { dayId: second });
+    expect((await loadDeskData(db, "desk")).divisions.find((division) => division.id === OPEN)).toMatchObject({ dayId: second, bracketDayId: second });
+    await expect(setDivisionDay(db, OPEN, { bracketDayId: FIRST_DAY_ID })).rejects.toThrow(/before the pools/);
   });
 });

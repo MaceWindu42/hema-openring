@@ -2,6 +2,10 @@
 
 // Divisions: each division with how far it has got, opening its own page
 // where everything about it is set and run, and adding a division.
+//
+// On an event of several days the divisions are grouped by day, and each
+// says its day, its planned start and, for pools then a bracket, the day
+// of its bracket.
 import { useState } from "react";
 import { deskBadges } from "@/lib/desk-today";
 import { gearAtRingLabel } from "@/lib/gear-at-ring";
@@ -10,15 +14,21 @@ import { DEFAULT_FORMAT, FORMATS } from "@/lib/tournament/formats";
 import { MenuItem, MoreMenu } from "../ui/menus";
 import { Badge, Button, ButtonLink, Card, EmptyState, HowThisWorks, PageHeader, ProgressBar } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
+import { deskDayTitle } from "./days";
 import { divisionTone } from "./TodayPage";
 import { DeskNotice, useDesk, type DeskSection } from "./use-desk";
 
 export function DivisionsPage({ initial }: { initial: DeskData }) {
   const { data, message, setMessage, busy, act } = useDesk(initial);
   const [adding, setAdding] = useState(false);
+  const multi = data.days.list.length > 1;
+  // One group per day, in date order, on an event of several days.
+  const groups = multi
+    ? data.days.list.map((day) => ({ id: day.id, title: `${day.name}, ${day.dateText}`, divisions: data.divisions.filter((division) => division.dayId === day.id) }))
+    : [{ id: "all", title: "", divisions: data.divisions }];
 
   return (
-    <DeskShell page="divisions" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
+    <DeskShell dayTitle={deskDayTitle(data)} page="divisions" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
       <PageHeader
         title="Divisions"
         description="A division is one competition within the event, such as open longsword. Open one to set it up and run it."
@@ -34,8 +44,16 @@ export function DivisionsPage({ initial }: { initial: DeskData }) {
       {data.divisions.length === 0 ? (
         <EmptyState title="No divisions yet" action={<Button onClick={() => setAdding(true)}>Add a division</Button>} />
       ) : (
+        groups.map((group) => (
+        <section key={group.id} className="flex flex-col gap-3" aria-label={group.title || "Divisions"} data-day-group={group.id}>
+          {group.title && (
+            <h2 className="text-2xl font-bold">
+              {group.title} <span className="text-base font-normal text-soft">{group.divisions.length === 1 ? "1 division" : `${group.divisions.length} divisions`}</span>
+            </h2>
+          )}
+          {group.divisions.length === 0 && <p className="text-base text-soft">No division is fought on this day yet. Choose this day for one below its name.</p>}
         <ul className="grid gap-3 lg:grid-cols-2" data-divisions>
-          {data.divisions.map((division) => (
+          {group.divisions.map((division) => (
             <li key={division.id}>
               <Card className="h-full" data-division={division.id}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -64,6 +82,7 @@ export function DivisionsPage({ initial }: { initial: DeskData }) {
                 <p className="mt-3 text-sm text-soft" data-check-in-counts={division.id}>
                   {division.ruleSetName}. Gear at the ring: {gearAtRingLabel(division.gearAtRing).toLowerCase()}.
                 </p>
+                {multi && <DivisionDay key={`${division.dayId}-${division.bracketDayId}-${division.startTime}`} division={division} data={data} act={act} busy={busy} />}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <ButtonLink variant="primary" href={`/desk/division/${division.id}`} data-division-link={division.id}>
                     Open the division
@@ -91,6 +110,8 @@ export function DivisionsPage({ initial }: { initial: DeskData }) {
             </li>
           ))}
         </ul>
+        </section>
+        ))
       )}
 
       <HowThisWorks>
@@ -100,6 +121,12 @@ export function DivisionsPage({ initial }: { initial: DeskData }) {
           is run.
         </p>
         <p>A division with matches cannot be removed.</p>
+        {multi && (
+          <p>
+            Each division is fought on one day, from its planned start. A division with pools and then a bracket can have its bracket on a later
+            day. The rings only offer the running day&apos;s matches, so the day of a division&apos;s pools or bracket stays once they have been fought.
+          </p>
+        )}
       </HowThisWorks>
     </DeskShell>
   );
@@ -114,8 +141,70 @@ function Count({ label, value }: { label: string; value: number }) {
   );
 }
 
+// A division's day, planned start and, for pools then a bracket, the day
+// of its bracket.
+function DivisionDay({ division, data, act, busy }: DeskSection & { division: DeskData["divisions"][number] }) {
+  const [dayId, setDayId] = useState(division.dayId);
+  const [startTime, setStartTime] = useState(division.startTime);
+  const [bracketDayId, setBracketDayId] = useState(division.bracketDayId);
+  const days = data.days.list;
+  const splits = division.run.pooled && division.run.bracketed;
+  const later = days.slice(Math.max(0, days.findIndex((day) => day.id === dayId)));
+  const bracket = later.some((day) => day.id === bracketDayId) ? bracketDayId : dayId;
+  const changed = dayId !== division.dayId || startTime !== division.startTime || (splits && bracket !== division.bracketDayId);
+  return (
+    <form
+      className="mt-3 grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void act({ action: "setDivisionDay", eventId: division.id, dayId, startTime, ...(splits ? { bracketDayId: bracket === dayId ? null : bracket } : {}) });
+      }}
+      data-division-day={division.id}
+    >
+      <div>
+        <label className="label" htmlFor={`day-${division.id}`}>
+          {splits ? "Pools on" : "Day"}
+        </label>
+        <select id={`day-${division.id}`} className="field" value={dayId} onChange={(event) => setDayId(event.target.value)}>
+          {days.map((day) => (
+            <option key={day.id} value={day.id}>
+              {day.name}, {day.dateText}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="label" htmlFor={`start-${division.id}`}>
+          Planned start (optional)
+        </label>
+        <input id={`start-${division.id}`} className="field" type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} />
+      </div>
+      {splits && (
+        <div className="sm:col-span-2">
+          <label className="label" htmlFor={`bracketDay-${division.id}`}>
+            Bracket on
+          </label>
+          <select id={`bracketDay-${division.id}`} className="field" value={bracket} onChange={(event) => setBracketDayId(event.target.value)}>
+            {later.map((day) => (
+              <option key={day.id} value={day.id}>
+                {day.id === dayId ? "The same day" : `${day.name}, ${day.dateText}`}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <div className="sm:col-span-2">
+        <Button small type="submit" disabled={busy || !changed}>
+          Save the day
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function AddDivision({ data, act, busy, onDone }: DeskSection & { onDone: () => void }) {
   const [name, setName] = useState("");
+  const [dayId, setDayId] = useState(data.days.currentId);
   const [ruleSetId, setRuleSetId] = useState("");
   const [format, setFormat] = useState<string>(DEFAULT_FORMAT);
   const chosen = ruleSetId || data.ruleSets[0]?.id || "";
@@ -125,7 +214,7 @@ function AddDivision({ data, act, busy, onDone }: DeskSection & { onDone: () => 
         className="grid gap-4 sm:grid-cols-2 sm:items-start"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (await act({ action: "addDivision", name, ruleSetId: chosen, format })) {
+          if (await act({ action: "addDivision", name, ruleSetId: chosen, format, ...(data.days.list.length > 1 ? { dayId } : {}) })) {
             setName("");
             onDone();
           }
@@ -149,6 +238,20 @@ function AddDivision({ data, act, busy, onDone }: DeskSection & { onDone: () => 
             ))}
           </select>
         </div>
+        {data.days.list.length > 1 && (
+          <div className="sm:col-span-2">
+            <label className="label" htmlFor="divisionDay">
+              Day
+            </label>
+            <select id="divisionDay" className="field" value={dayId} onChange={(event) => setDayId(event.target.value)}>
+              {data.days.list.map((day) => (
+                <option key={day.id} value={day.id}>
+                  {day.name}, {day.dateText}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="sm:col-span-2">
           <label className="label" htmlFor="divisionFormat">
             Format

@@ -31,6 +31,7 @@ export function DeskShell({
   organiser,
   badges = {},
   crumb,
+  dayTitle,
   children,
 }: {
   page: DeskPage;
@@ -42,6 +43,9 @@ export function DeskShell({
   // The last part of "Desk / ..." when it is not the page's name, such as
   // a division's name.
   crumb?: string;
+  // On an event of several days, the running day as "Day 2 of 3,
+  // Saturday", shown at the top of every page.
+  dayTitle?: string;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -67,6 +71,14 @@ export function DeskShell({
     <AppShell
       breadcrumb={breadcrumb}
       groups={groups}
+      actions={
+        dayTitle ? (
+          <a href="/desk#running-day" className="inline-flex min-h-12 items-center rounded-full border border-accent px-3 text-sm font-semibold text-white hover:bg-raised" data-desk-day>
+            <span className="sm:hidden">{dayTitle.split(",")[0]}</span>
+            <span className="hidden sm:inline">{dayTitle}</span>
+          </a>
+        ) : undefined
+      }
       brand={
         <a href="/desk" className="flex min-h-12 items-center gap-3">
           <LogoOrMark src={logo} className="h-11 max-w-16 rounded-xl" />

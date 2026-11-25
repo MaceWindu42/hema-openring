@@ -7,6 +7,9 @@
 //
 // The tables and brackets are the same public picture the live page and
 // the overview show, read from the live address every few seconds.
+//
+// On an event of several days the divisions are picked by day: those
+// whose pools or bracket are fought on the day shown.
 import { useEffect, useState } from "react";
 import { deskBadges } from "@/lib/desk-today";
 import type { PublicDivision, PublicState } from "@/lib/public-types";
@@ -18,14 +21,21 @@ import { BracketParts } from "../division/Bracket";
 import { Placings } from "../division/Placings";
 import { PoolTable, poolProgress } from "../division/PoolTable";
 import { DeskShell } from "./DeskShell";
+import { DayPicker, deskDayTitle, useShownDay } from "./days";
 import { divisionTone } from "./TodayPage";
 import { DeskNotice, useDesk } from "./use-desk";
 
-export function BracketsPage({ initial, shown: firstShown, division: firstDivision }: { initial: DeskData; shown: PublicDivision[]; division?: string }) {
+export function BracketsPage({ initial, shown: firstShown, division: firstDivision, day }: { initial: DeskData; shown: PublicDivision[]; division?: string; day?: string }) {
   const { data, message, setMessage, busy } = useDesk(initial);
   const [shown, setShown] = useState(firstShown);
-  const pick = data.divisions.find((item) => item.id === firstDivision)?.id ?? firstShown[0]?.id ?? data.divisions[0]?.id ?? "";
-  const [chosen, setChosen] = useState(pick);
+  const multi = data.days.list.length > 1;
+  const asked = data.divisions.find((item) => item.id === firstDivision);
+  // Opened on a division: its own day (its bracket's day once the bracket is made).
+  const [dayId, setDay] = useShownDay(data.days.list, data.days.currentId, day ?? (asked ? (asked.run.advanced ? asked.bracketDayId : asked.dayId) : undefined));
+  const onDay = multi ? data.divisions.filter((item) => item.dayId === dayId || item.bracketDayId === dayId) : data.divisions;
+  const pick = asked?.id ?? onDay.find((item) => firstShown.some((one) => one.id === item.id))?.id ?? onDay[0]?.id ?? "";
+  const [picked, setChosen] = useState(pick);
+  const chosen = onDay.some((item) => item.id === picked) ? picked : (onDay.find((item) => shown.some((one) => one.id === item.id))?.id ?? onDay[0]?.id ?? "");
 
   // The same picture the live page reads, kept fresh while matches are fought.
   useEffect(() => {
@@ -46,7 +56,7 @@ export function BracketsPage({ initial, shown: firstShown, division: firstDivisi
   const choose = (id: string) => {
     setChosen(id);
     try {
-      window.history.replaceState(null, "", `/desk/brackets?division=${id}`);
+      window.history.replaceState(null, "", `/desk/brackets?division=${id}${multi ? `&day=${dayId}` : ""}`);
     } catch {
       // The address not changing only matters for the back button.
     }
@@ -55,7 +65,7 @@ export function BracketsPage({ initial, shown: firstShown, division: firstDivisi
   const picture = shown.find((item) => item.id === chosen) ?? null;
 
   return (
-    <DeskShell page="brackets" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
+    <DeskShell dayTitle={deskDayTitle(data)} page="brackets" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
       <PageHeader
         title="Pools and brackets"
         description="Each division's pool tables and bracket as they stand. They follow the results as they are confirmed."
@@ -73,12 +83,14 @@ export function BracketsPage({ initial, shown: firstShown, division: firstDivisi
         <EmptyState title="No divisions yet" action={<ButtonLink href="/desk/divisions">Add a division</ButtonLink>} />
       ) : (
         <>
-          <div className="print:hidden">
+          <div className="flex flex-col gap-3 print:hidden">
+            <DayPicker days={data.days.list} value={dayId} currentId={data.days.currentId} onChange={setDay} />
+            {onDay.length === 0 && <EmptyState title="No divisions on this day">Put a division on this day from Divisions.</EmptyState>}
             <Tabs
               label="Division"
               value={chosen}
               onChange={choose}
-              items={data.divisions.map((item) => ({ id: item.id, label: item.name, badge: shown.some((one) => one.id === item.id) ? undefined : "not drawn" }))}
+              items={onDay.map((item) => ({ id: item.id, label: item.name, badge: shown.some((one) => one.id === item.id) ? undefined : "not drawn" }))}
             />
           </div>
           {division && (

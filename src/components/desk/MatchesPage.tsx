@@ -10,12 +10,32 @@ import type { DeskData } from "@/lib/server/desk";
 import { MenuItem, MoreMenu, Tabs } from "../ui/menus";
 import { Badge, Button, Card, EmptyState, HowThisWorks, PageHeader, type Tone } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
+import { DayPicker, useShownDay } from "./days";
+import { deskDayTitle } from "./days";
 import { DeskNotice, useDesk, type DeskSection } from "./use-desk";
 
 type Match = DeskData["rings"][number]["matches"][number];
 
-export function MatchesPage({ initial, ring: wanted }: { initial: DeskData; ring?: string }) {
-  const { data, message, setMessage, busy, act } = useDesk(initial);
+export function MatchesPage({ initial, ring: wanted, day }: { initial: DeskData; ring?: string; day?: string }) {
+  const { data: all, message, setMessage, busy, act } = useDesk(initial);
+  const [dayId, setDay] = useShownDay(all.days.list, all.days.currentId, day);
+  const multi = all.days.list.length > 1;
+  const shownDay = all.days.list.find((item) => item.id === dayId);
+  const running = dayId === all.days.currentId;
+  // On an event of several days, the matches of the day shown, on the
+  // rings in use that day (and any other ring that has some of them).
+  const data: DeskData = multi
+    ? {
+        ...all,
+        rings: all.rings
+          .map((item) => {
+            const matches = item.matches.filter((match) => match.dayId === dayId || (running && match.status === "on now"));
+            const waiting = matches.filter((match) => match.status === "waiting" || match.status === "next").length;
+            return { ...item, matches, status: running ? item.status : { ...item.status, onNow: null, next: null, waiting } };
+          })
+          .filter((item) => (shownDay?.rings ?? []).includes(item.number) || item.matches.length > 0),
+      }
+    : all;
   const first = Number(wanted);
   const [view, setView] = useState<string>(Number.isInteger(first) && first >= 1 && first <= initial.tournament.ringCount ? String(first) : wanted === "all" || initial.tournament.ringCount > 1 ? "all" : "1");
   const [adding, setAdding] = useState(false);
@@ -27,11 +47,11 @@ export function MatchesPage({ initial, ring: wanted }: { initial: DeskData; ring
       // The address not changing only matters for the back button.
     }
   };
-  const ring = data.rings.find((item) => String(item.number) === view) ?? null;
+  const ring = data.rings.find((item) => String(item.number) === view) ?? (data.rings.length === 1 ? data.rings[0] : null);
   const totalWaiting = data.rings.reduce((sum, item) => sum + item.status.waiting, 0);
 
   return (
-    <DeskShell page="matches" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
+    <DeskShell dayTitle={deskDayTitle(data)} page="matches" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
       <PageHeader
         title="Matches"
         description="Each ring fights its matches in the order listed. Pool and bracket matches arrive here from each division's page."
@@ -42,6 +62,13 @@ export function MatchesPage({ initial, ring: wanted }: { initial: DeskData; ring
         }
       />
       <DeskNotice message={message} onClose={() => setMessage(null)} busy={busy} />
+      <DayPicker days={all.days.list} value={dayId} currentId={all.days.currentId} onChange={setDay} />
+      {multi && !running && (
+        <p className="notice border-line text-soft" role="status" data-other-day>
+          These are {shownDay?.name ?? "this day"}&apos;s matches. The rings do not offer them until {shownDay?.name ?? "it"} is the running day: change that at the top of Today.
+          A match already on carries on whatever the day.
+        </p>
+      )}
       {data.liveClashes.map((clash) => (
         <p key={clash} className="notice notice-warn" role="alert">
           {clash}
@@ -61,7 +88,7 @@ export function MatchesPage({ initial, ring: wanted }: { initial: DeskData; ring
       />
 
       {ring ? (
-        <RingMatches ring={ring} data={data} act={act} busy={busy} />
+        <RingMatches ring={ring} data={data} act={act} busy={busy} running={running} />
       ) : (
         <Card title="All rings" description="What each ring is doing. Tap a ring for its list." data-all-rings>
           <ul className="flex flex-col divide-y divide-line">
@@ -120,7 +147,7 @@ const STATUS: Record<Match["status"], { tone: Tone; text: string }> = {
   finished: { tone: "neutral", text: "Finished" },
 };
 
-function RingMatches({ ring, data, act, busy }: DeskSection & { ring: DeskData["rings"][number] }) {
+function RingMatches({ ring, data, act, busy, running = true }: DeskSection & { ring: DeskData["rings"][number]; running?: boolean }) {
   const [showFinished, setShowFinished] = useState(false);
   const open = ring.matches.filter((match) => match.status !== "finished");
   const finished = ring.matches.filter((match) => match.status === "finished");
@@ -135,7 +162,7 @@ function RingMatches({ ring, data, act, busy }: DeskSection & { ring: DeskData["
       ) : (
         <ol className="flex flex-col gap-2">
           {open.map((match, index) => (
-            <MatchRow key={match.id} match={match} place={index + 1} ringNumber={ring.number} data={data} act={act} busy={busy} />
+            <MatchRow key={match.id} match={match} place={index + 1} ringNumber={ring.number} data={data} act={act} busy={busy} running={running} />
           ))}
         </ol>
       )}
@@ -157,9 +184,10 @@ function RingMatches({ ring, data, act, busy }: DeskSection & { ring: DeskData["
   );
 }
 
-function MatchRow({ match, place, ringNumber, data, act, busy }: DeskSection & { match: Match; place: number | null; ringNumber: number }) {
+function MatchRow({ match, place, ringNumber, data, act, busy, running = true }: DeskSection & { match: Match; place: number | null; ringNumber: number; running?: boolean }) {
   const [moving, setMoving] = useState(false);
-  const status = STATUS[match.status];
+  // A match of a day that is not running waits for its day.
+  const status = !running && match.status !== "finished" && match.status !== "on now" ? { tone: "neutral" as const, text: "Its day" } : STATUS[match.status];
   const what = `${match.red} against ${match.blue}`;
   const hasMenu = match.canMove || match.canRemove || match.canReopen;
   return (
@@ -211,7 +239,7 @@ function MatchRow({ match, place, ringNumber, data, act, busy }: DeskSection & {
                   {match.canMove && (
                     <>
                       <MenuItem
-                        disabled={!match.canPutOnNow}
+                        disabled={!match.canPutOnNow || !running}
                         onSelect={() => {
                           close();
                           void act({ action: "putMatchOnNow", matchId: match.id });

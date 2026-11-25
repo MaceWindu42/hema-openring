@@ -4,13 +4,17 @@
 // with one button that opens the right page, and every step of the event
 // below it with where it stands. The steps are worked out in
 // src/lib/guide.ts.
-import { GUIDE_STAGES, guideSteps, nextGuideStep, type GuideStep } from "@/lib/guide";
+import { GUIDE_STAGES, guideDayLines, guideSteps, nextGuideStep, type GuideStep } from "@/lib/guide";
 import { Icon } from "../ui/icons";
 import { Badge, Button, ButtonLink, Card, ProgressBar } from "../ui/parts";
 import type { DeskSection } from "./use-desk";
 
-export function NextStep({ data, act, busy }: DeskSection) {
-  const steps = guideSteps(data);
+// "dayId" is the day whose door and division steps to show: the running
+// day unless the page shows another.
+export function NextStep({ data, act, busy, dayId = data.days.currentId }: DeskSection & { dayId?: string }) {
+  const steps = guideSteps(data, dayId);
+  const dayLines = guideDayLines(data, dayId);
+  const day = data.days.list.length > 1 ? data.days.list.find((item) => item.id === dayId) : undefined;
   const next = nextGuideStep(steps);
   const done = steps.filter((step) => step.state !== "todo").length;
   const change = (step: GuideStep, what: "tick" | "skip" | "undo") => act({ action: "guide", step: step.id, change: what });
@@ -19,7 +23,8 @@ export function NextStep({ data, act, busy }: DeskSection) {
       {next ? (
         <Card tone="accent" data-next-step-card={next.id}>
           <p className="text-sm font-semibold uppercase tracking-[0.08em] text-accent">
-            Next step{next.division ? `: ${next.division.name}` : ""}
+            Next step{day && (next.stage === "door" || next.stage === "divisions") ? `, ${day.name}` : ""}
+            {next.division ? `: ${next.division.name}` : ""}
           </p>
           <h2 className="mt-1 break-words text-2xl font-bold sm:text-3xl">{next.label}</h2>
           <p className="mt-2 text-lg">{next.todo}</p>
@@ -42,6 +47,13 @@ export function NextStep({ data, act, busy }: DeskSection) {
         </Card>
       ) : (
         <Card tone="good" title="Every step is done" description="The event has run from start to finish. Keep the backup copy somewhere safe." data-next-step-card="none" />
+      )}
+      {dayLines.length > 0 && (
+        <ul className="flex flex-col gap-1 rounded-2xl border border-line bg-panel px-4 py-3 text-base" aria-label="The other days" data-guide-days>
+          {dayLines.map((line) => (
+            <li key={line.dayId}>{line.text}</li>
+          ))}
+        </ul>
       )}
       <details className="group rounded-2xl border border-line bg-panel" data-guide-steps>
         <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-2 text-base font-semibold">
@@ -67,7 +79,10 @@ export function NextStep({ data, act, busy }: DeskSection) {
             const groups = stage.id === "divisions" ? [...new Map(own.map((step) => [step.division?.id ?? "", step.division?.name ?? ""])).entries()] : [["", ""] as const];
             return (
               <section key={stage.id} data-guide-stage={stage.id}>
-                <h3 className="text-lg font-bold">{stage.label}</h3>
+                <h3 className="text-lg font-bold">
+                  {stage.label}
+                  {day && (stage.id === "door" || stage.id === "divisions") ? `: ${day.name}` : ""}
+                </h3>
                 {groups.map(([id, name]) => (
                   <div key={id} className="mt-2">
                     {name && <p className="text-base font-semibold text-soft">{name}</p>}

@@ -4,6 +4,9 @@
 // laptop: find a person by name, filter by division and by who still needs
 // something, check them in with one tap, and open a person to check their
 // gear for each division they are entered in.
+//
+// On an event of several days it shows one day: the running day unless
+// another is picked. Each person checks in once on each day they fight.
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GEAR_LABELS, GEAR_NOTE_MAX, type GearStatus } from "@/lib/check-in";
@@ -15,6 +18,7 @@ import type { CheckInData } from "@/lib/server/check-in";
 import { Tabs } from "../ui/menus";
 import { Badge, Button, Card, EmptyState, HowThisWorks, PageHeader, type Tone } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
+import { DayPicker } from "./days";
 
 type Message = { tone: "good" | "warn"; text: string };
 type Person = CheckInData["people"][number];
@@ -30,14 +34,40 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
   const [openId, setOpenId] = useState<string | null>(null);
   const busyRef = useRef(false);
   const router = useRouter();
+  // The day shown, for the questions asked while another is being picked.
+  const dayRef = useRef(initial.dayId);
+  const multi = data.days.length > 1;
+  const shownDay = data.days.find((day) => day.id === data.dayId);
+  const running = data.days.find((day) => day.id === data.currentDayId);
+
+  const pickDay = useCallback(
+    async (dayId: string) => {
+      dayRef.current = dayId;
+      setDivision("all");
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("day", dayId);
+        window.history.replaceState(window.history.state, "", url);
+      } catch {
+        // The address not changing only matters for a reload.
+      }
+      try {
+        setData(await api<CheckInData>(`/api/desk/check-in?day=${encodeURIComponent(dayId)}`, { timeoutMs: 10_000 }));
+      } catch (problem) {
+        if (problem instanceof ApiError && problem.status === 401) router.replace("/sign-in");
+        else setMessage({ tone: "warn", text: problem instanceof ApiError ? problem.message : "That did not work. Try again." });
+      }
+    },
+    [router],
+  );
 
   // Another phone at the door may be checking people in too.
   useEffect(() => {
     const timer = setInterval(async () => {
       if (busyRef.current || document.hidden) return;
       try {
-        const fresh = await api<CheckInData>("/api/desk/check-in", { timeoutMs: 5000 });
-        if (!busyRef.current) setData(fresh);
+        const fresh = await api<CheckInData>(`/api/desk/check-in?day=${encodeURIComponent(dayRef.current)}`, { timeoutMs: 5000 });
+        if (!busyRef.current && fresh.dayId === dayRef.current) setData(fresh);
       } catch (problem) {
         if (problem instanceof ApiError && problem.status === 401) router.replace("/sign-in");
       }
@@ -50,7 +80,7 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
       busyRef.current = true;
       setBusy(true);
       try {
-        const result = await api<{ message: string; data: CheckInData }>("/api/desk/check-in", { body, timeoutMs: 20_000 });
+        const result = await api<{ message: string; data: CheckInData }>("/api/desk/check-in", { body: { ...body, dayId: dayRef.current }, timeoutMs: 20_000 });
         setData(result.data);
         setMessage({ tone: "good", text: result.message });
         return true;
@@ -76,8 +106,17 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
   const chosen = division === "all" ? null : (divisions.get(division) ?? null);
 
   return (
-    <DeskShell page="checkIn" eventName={data.tournamentName} badges={{ checkIn: held }}>
-      <PageHeader title="Check-in" description="Find a person, check them in with one tap, then tap them to check their gear." />
+    <DeskShell page="checkIn" eventName={data.tournamentName} badges={{ checkIn: held }} dayTitle={multi ? running?.title : undefined}>
+      <PageHeader
+        title={multi ? `Check-in, ${shownDay?.name ?? ""}` : "Check-in"}
+        description={
+          multi
+            ? `Everyone fighting on ${shownDay?.name ?? "this day"} checks in that day. Only that day's divisions are listed.`
+            : "Find a person, check them in with one tap, then tap them to check their gear."
+        }
+      />
+      <DayPicker days={data.days} value={data.dayId} currentId={data.currentDayId} onChange={(id) => void pickDay(id)} />
+      {multi && data.gearEachDay && <p className="text-base text-soft">Gear is checked again each day: a check from another day does not count here.</p>}
       {message && (
         <div
           className={`notice sticky top-20 z-10 flex items-start justify-between gap-3 bg-panel ${message.tone === "good" ? "notice-good" : "notice-warn"}`}
@@ -136,7 +175,13 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
       </Card>
 
       {people.length === 0 ? (
-        <EmptyState title="Nobody to show">{search || show !== "everyone" || division !== "all" ? "Try fewer letters, or another filter." : "Add people on the Fighters page first."}</EmptyState>
+        <EmptyState title="Nobody to show">
+          {search || show !== "everyone" || division !== "all"
+            ? "Try fewer letters, or another filter."
+            : multi && data.divisions.length === 0
+              ? "No division is fought on this day. Put divisions on their days from Divisions."
+              : "Add people on the Fighters page first."}
+        </EmptyState>
       ) : (
         <ul className="flex flex-col gap-2">
           {people.map((person) => (
@@ -155,7 +200,10 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
       )}
 
       <HowThisWorks>
-        <p>Check in is one tap. It can be undone until the person&apos;s first match starts.</p>
+        <p>
+          Check in is one tap. It can be undone until the person&apos;s first match starts.
+          {multi ? " On an event of several days, people check in on each day they fight, and the list shows the day picked above." : ""}
+        </p>
         <p>
           Gear is checked for each division, because each weapon has its own kit. Open a person, read the checklist out if you need it, then
           press Passed, Needs fixing or Not yet. A note about what to fix shows here and on the division&apos;s page, never on a public screen.
@@ -204,6 +252,7 @@ function PersonRow({
             <span className="break-words text-lg font-bold">{person.name}</span>
             {person.club && <span className="min-w-0 break-words text-base text-soft">{person.club}</span>}
           </span>
+          {person.otherDays.length > 0 && <span className="text-sm text-soft">Also fights on {person.otherDays.join(" and ")}</span>}
           <span className="flex w-full min-w-0 flex-wrap gap-1.5">
             <Badge tone={person.checkedIn ? "good" : "neutral"}>{person.checkedIn ? "Checked in" : "Not checked in"}</Badge>
             {entries.map((entry) => {

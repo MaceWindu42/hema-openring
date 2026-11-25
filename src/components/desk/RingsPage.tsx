@@ -9,6 +9,7 @@ import type { OverviewView } from "@/lib/overview-view";
 import type { DeskData } from "@/lib/server/desk";
 import { Badge, Button, ButtonLink, Card, EmptyState, HowThisWorks, PageHeader, type Tone } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
+import { deskDayTitle } from "./days";
 import { DeskNotice, useDesk, type DeskSection } from "./use-desk";
 
 // Kept in step with MAX_RINGS in src/lib/server/desk.ts, which checks it.
@@ -26,7 +27,7 @@ export function RingsPage({ initial }: { initial: DeskData }) {
   const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(origin);
 
   return (
-    <DeskShell page="rings" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
+    <DeskShell dayTitle={deskDayTitle(data)} page="rings" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
       <PageHeader title="Rings and screens" description="Each ring needs a scorekeeper screen at the table. Open the start-up address on it and enter the event code." />
       <DeskNotice message={message} onClose={() => setMessage(null)} busy={busy} />
 

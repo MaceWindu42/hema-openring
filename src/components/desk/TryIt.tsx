@@ -24,9 +24,15 @@ export function TryIt({ data, act, busy, place = "today" }: DeskSection & { plac
               fewer. Everything it adds is marked as made up, and clearing it removes only that.
             </p>
           </HowThisWorks>
-          <Button variant="primary" className="mt-3" disabled={busy} onClick={() => act({ action: "loadDemo" })}>
-            Load the made-up tournament
-          </Button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="primary" disabled={busy} onClick={() => act({ action: "loadDemo" })}>
+              Load the made-up tournament
+            </Button>
+            <Button disabled={busy} onClick={() => act({ action: "loadTwoDayDemo" })}>
+              Try a two-day event
+            </Button>
+          </div>
+          <p className="hint">A two-day event puts one made-up division on each of two days, adding a second day to the event if it has one.</p>
         </Card>
         {place === "settings" && data.divisions.length > 0 && <AddMadeUpFighters data={data} act={act} busy={busy} />}
       </div>
@@ -89,6 +95,11 @@ export function TryIt({ data, act, busy, place = "today" }: DeskSection & { plac
             >
               Clear the made-up tournament
             </Button>
+            {data.days.list.length < 2 && (
+              <Button small disabled={busy} onClick={() => act({ action: "loadTwoDayDemo" })}>
+                Try a two-day event
+              </Button>
+            )}
           </div>
           <HowThisWorks title="What to try">
             <p>Open a scorekeeper for each ring in its own window, and the overview in another. Start the clock on ring 1 and score a match: the scoreboard and the overview follow.</p>
@@ -100,6 +111,12 @@ export function TryIt({ data, act, busy, place = "today" }: DeskSection & { plac
               Ring 2 is the women&apos;s division, which checks the gear sticker at the ring: its scorekeeper opens with a gear check list. Tap
               Sticker seen for a pair and their match can start, or No sticker to send one to the gear table and see the desk&apos;s alert.
             </p>
+            {data.days.list.length > 1 && (
+              <p>
+                The event is over {data.days.list.length} days. The rings only offer the running day&apos;s matches, so ring 2 waits until the
+                women&apos;s division&apos;s day is running: change it at the top of Today. Check-in, the planner and the guide show one day at a time.
+              </p>
+            )}
             <p>
               To try a whole division, press Run beside it: draw the pools, put their matches on the rings, score them (or fill a pool with
               made-up results), confirm who advances, and play the bracket to the final. Add made-up fighters below to try big pools and brackets.

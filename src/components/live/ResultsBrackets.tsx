@@ -4,8 +4,12 @@
 // placings for divisions marked final, then every finished match, newest
 // first, with a division filter. Brackets: every division, those not
 // started included, with its pool tables and its bracket tree.
+//
+// On an event of several days both tabs have a day picker, "Today" first,
+// and a match on now is listed above whatever day is picked.
 import { useState } from "react";
 import { divisionEntries, finalPlacings, fightingNow, resultsFor, type DivisionEntry } from "@/lib/live-view";
+import { divisionOnDay, publicDays, resultOnDay, runningDayId } from "@/lib/public-days";
 import type { PublicState } from "@/lib/public-types";
 import { BracketParts } from "../division/Bracket";
 import { Placings } from "../division/Placings";
@@ -15,17 +19,72 @@ import { Panel, Quiet, ResultRow, useLookStyle } from "./parts";
 // How many results show before "Show more".
 const FIRST_ROWS = 20;
 
+// "Today" and each day of an event of several days. "today" is the
+// running day. Nothing on a one-day event.
+function LiveDayPicker({ state, value, onChange }: { state: PublicState; value: string; onChange: (value: string) => void }) {
+  const days = publicDays(state);
+  if (days.length === 0) return null;
+  const items = [{ id: "today", label: "Today" }, ...days.map((day) => ({ id: day.id, label: day.name }))];
+  return (
+    <div role="group" aria-label="Which day" className="flex flex-wrap gap-2" data-live-days>
+      {items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          aria-pressed={item.id === value}
+          className={`min-h-12 rounded-xl border-2 px-3 text-base font-semibold ${item.id === value ? "border-accent bg-raised" : "border-line bg-panel text-soft"}`}
+          onClick={() => onChange(item.id)}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The matches on now, whatever day is picked, on an event of several days.
+function OnNowLine({ state }: { state: PublicState }) {
+  if (publicDays(state).length === 0) return null;
+  const on = state.rings.filter((ring) => ring.current?.started);
+  if (on.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-1 rounded-xl border border-accent bg-panel px-3 py-2 text-base" aria-label="On now" data-live-on-now>
+      {on.map((ring) => (
+        <li key={ring.number}>
+          <span className="font-semibold text-accent">On now, ring {ring.number}: </span>
+          {ring.current?.red.name} against {ring.current?.blue.name}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// The day picked: the running day for "today", none on a one-day event.
+const pickedDay = (state: PublicState, value: string): string | null => (publicDays(state).length === 0 ? null : value === "today" ? runningDayId(state) : value);
+
 export function ResultsTab({ state }: { state: PublicState }) {
   const [divisionId, setDivisionId] = useState<string>("");
   const [shown, setShown] = useState(FIRST_ROWS);
-  const finals = finalPlacings(state).filter((division) => !divisionId || division.id === divisionId);
-  const results = resultsFor(state, divisionId || null);
+  const [day, setDay] = useState("today");
+  const dayId = pickedDay(state, day);
+  const finals = finalPlacings(state).filter((division) => (!divisionId || division.id === divisionId) && divisionOnDay(state, division.id, dayId));
+  const results = resultsFor(state, divisionId || null).filter((result) => resultOnDay(result, dayId));
   // Only divisions that have a result or placings are worth filtering by.
-  const withResults = new Set(state.finished.map((item) => item.divisionId));
-  const choices = divisionEntries(state).filter((entry) => withResults.has(entry.id) || entry.division?.placings);
+  const withResults = new Set(state.finished.filter((result) => resultOnDay(result, dayId)).map((item) => item.divisionId));
+  const choices = divisionEntries(state).filter((entry) => (withResults.has(entry.id) || entry.division?.placings) && divisionOnDay(state, entry.id, dayId));
 
   return (
     <div className="flex flex-col gap-4">
+      <LiveDayPicker
+        state={state}
+        value={day}
+        onChange={(value) => {
+          setDay(value);
+          setDivisionId("");
+          setShown(FIRST_ROWS);
+        }}
+      />
+      <OnNowLine state={state} />
       {choices.length > 1 && (
         <div>
           <label className="label" htmlFor="resultsDivision">
@@ -56,7 +115,7 @@ export function ResultsTab({ state }: { state: PublicState }) {
 
       <section className="flex flex-col gap-2" aria-label="Finished matches">
         <h2 className="text-xl font-bold">Finished matches</h2>
-        {results.length === 0 && <Quiet>No matches have finished yet.</Quiet>}
+        {results.length === 0 && <Quiet>{dayId ? "No matches have finished on this day yet." : "No matches have finished yet."}</Quiet>}
         {results.slice(0, shown).map((result) => (
           <ResultRow key={result.id} result={result} />
         ))}
@@ -90,12 +149,30 @@ function FinalPlacings({ division }: { division: ReturnType<typeof finalPlacings
 }
 
 export function BracketsTab({ state, picked, pick }: { state: PublicState; picked: string | null; pick: (id: string) => void }) {
-  const entries = divisionEntries(state);
-  if (entries.length === 0) return <Quiet>No divisions have been set up yet.</Quiet>;
+  const [day, setDay] = useState("today");
+  const dayId = pickedDay(state, day);
+  const all = divisionEntries(state);
+  if (all.length === 0) return <Quiet>No divisions have been set up yet.</Quiet>;
+  const entries = all.filter((entry) => divisionOnDay(state, entry.id, dayId));
+  const picker = (
+    <>
+      <LiveDayPicker state={state} value={day} onChange={setDay} />
+      <OnNowLine state={state} />
+    </>
+  );
+  if (entries.length === 0) {
+    return (
+      <div className="flex flex-col gap-4">
+        {picker}
+        <Quiet>No divisions are fought on this day.</Quiet>
+      </div>
+    );
+  }
   // The one picked, else the first that has something to show.
   const chosen = entries.find((entry) => entry.id === picked) ?? entries.find((entry) => entry.division) ?? entries[0];
   return (
     <div className="flex flex-col gap-4">
+      {picker}
       <div role="group" aria-label="Division" className="flex flex-wrap gap-2">
         {entries.map((entry) => {
           const on = entry.id === chosen.id;

@@ -23,6 +23,9 @@
 // Then a rule set's plain words page and two compared, 64 made-up
 // fighters drawn into eight pools, a division renamed, and the Next step
 // guide's ticks and skips.
+// Then two days: a division on each, the second day's match not offered on
+// the first day, check-in and the planner by day, and the second day made
+// the running day (at the very end).
 // Then the website link: set up, tested, entrants fetched and saved, a
 // match played and sent. That part needs the made-up website running
 // (node scripts/fake-website.mjs, on port 3401); without it, it is skipped
@@ -960,4 +963,79 @@ check(
   "the made-up tournament clears completely",
   r.json.data.fighters.length === 0 && r.json.data.rings.every((ring) => ring.matches.length === 0) && r.json.data.demoLoaded === false,
 );
+// ---------------------------------------------------------------------------
+// Two days: division A on the first day, B on the second. B's matches are
+// on ring 1 already, but the ring only offers them once the second day is
+// running.
+// ---------------------------------------------------------------------------
+
+r = await organiser("/api/desk", { action: "addDay" });
+check("a second day can be added", r.status === 200 && r.json.data.days.list.length === 2, r.json.message ?? r.json.error);
+const [dayOne, dayTwo] = r.json.data.days.list;
+check("the first day is the running day, as its date is today", r.json.data.days.currentId === dayOne.id && r.json.data.days.how === "date", `${r.json.data.days.how}`);
+r = await organiser("/api/desk", { action: "addDivision", name: "Smoke day one", ruleSetId: ruleSetIds[0], format: "poolsOnly", dayId: dayOne.id });
+const divisionA = r.json.data.divisions.find((division) => division.name === "Smoke day one");
+r = await organiser("/api/desk", { action: "addDivision", name: "Smoke day two", ruleSetId: ruleSetIds[0], format: "poolsOnly", dayId: dayTwo.id });
+const divisionB = r.json.data.divisions.find((division) => division.name === "Smoke day two");
+check("each division is on its own day", divisionA?.dayId === dayOne.id && divisionB?.dayId === dayTwo.id, `${divisionA?.dayId} ${divisionB?.dayId}`);
+r = await organiser("/api/desk", { action: "setDivisionDay", eventId: divisionB.id, startTime: "09:30" });
+check("a division's planned start is kept", r.status === 200 && r.json.data.divisions.find((division) => division.id === divisionB.id)?.startTime === "09:30", r.json.message ?? r.json.error);
+await organiser("/api/desk", { action: "addMadeUpFighters", count: 2, divisionIds: [divisionA.id], ready: true });
+r = await organiser("/api/desk", { action: "addMadeUpFighters", count: 2, divisionIds: [divisionB.id], ready: true });
+const peopleIn = (division) => r.json.data.fighters.filter((fighter) => fighter.divisions.includes(division.name)).map((fighter) => fighter.id);
+const [a1, a2] = peopleIn(divisionA);
+const [b1, b2] = peopleIn(divisionB);
+// B's match is listed first on ring 1, then A's.
+await organiser("/api/desk", { action: "addMatch", ringNumber: 1, eventId: divisionB.id, redFighterId: b1, blueFighterId: b2 });
+r = await organiser("/api/desk", { action: "addMatch", ringNumber: 1, eventId: divisionA.id, redFighterId: a1, blueFighterId: a2 });
+const ringOne = r.json.data.rings.find((ring) => ring.number === 1);
+const matchB = ringOne.matches.find((match) => match.division === "Smoke day two");
+const matchA = ringOne.matches.find((match) => match.division === "Smoke day one");
+check("the desk knows each match's day", matchB?.dayId === dayTwo.id && matchA?.dayId === dayOne.id);
+check(
+  "ring 1 offers the first day's match next, passing over the second day's listed before it",
+  matchA?.status === "next" && matchB?.status === "waiting" && ringOne.status.waiting === 1,
+  `${matchA?.status} ${matchB?.status} ${ringOne.status.waiting}`,
+);
+r = await stranger("/api/live");
+const liveOne = r.json.rings[0];
+check(
+  "the public picture of ring 1 never lists the second day's match on the first day",
+  liveOne.current?.id === matchA.id && !liveOne.waiting.some((match) => match.id === matchB.id),
+  `${liveOne.current?.id} ${liveOne.waiting.map((match) => match.id).join(",")}`,
+);
+check("the public picture names the days and the running one", r.json.days?.length === 2 && r.json.currentDayId === dayOne.id);
+r = await organiser("/api/desk", { action: "putMatchOnNow", matchId: matchB.id });
+check("the second day's match cannot be put on now on the first day", r.status === 409 && /Day 2/.test(r.json.error ?? ""), r.json.error);
+r = await organiser(`/api/desk/check-in?day=${dayTwo.id}`);
+check(
+  "check-in for the second day lists its own division only, and starts empty",
+  r.json.divisions.map((division) => division.name).join(",") === "Smoke day two" && r.json.people.every((person) => !person.checkedIn),
+  r.json.divisions.map((division) => division.name).join(","),
+);
+r = await organiser("/api/desk/check-in", { action: "checkIn", personId: b1, checkedIn: true, dayId: dayTwo.id });
+check("a person checks in on the second day", r.status === 200 && r.json.data.people.find((person) => person.id === b1)?.checkedIn === true, r.json.message ?? r.json.error);
+r = await organiser(`/api/desk/planner?day=${dayTwo.id}`);
+const plannedB = r.json.rings.flatMap((ring) => ring.matches).map((match) => match.divisionId);
+check("the planner plans the second day with its own matches only", r.json.dayId === dayTwo.id && plannedB.length === 1 && plannedB[0] === divisionB.id, plannedB.join(","));
+r = await organiser(`/desk?day=${dayTwo.id}`);
+check("Today opens on the second day", r.status === 200 && r.text.includes("Day 1 of 2"), `${r.status}`);
+
+r = await organiser("/api/desk", { action: "setCurrentDay", dayId: dayTwo.id });
+check("the organiser can make the second day the running day", r.status === 200 && r.json.data.days.currentId === dayTwo.id && r.json.data.days.how === "chosen", r.json.message ?? r.json.error);
+r = await stranger("/api/live");
+check(
+  "then ring 1 offers the second day's match, and no longer the first day's",
+  r.json.rings[0].current?.id === matchB.id && !r.json.rings[0].waiting.some((match) => match.id === matchA.id),
+  `${r.json.rings[0].current?.id}`,
+);
+await organiser("/api/desk", { action: "setCurrentDay", dayId: dayOne.id });
+await organiser("/api/desk", { action: "removeMatch", matchId: matchA.id });
+await organiser("/api/desk", { action: "removeMatch", matchId: matchB.id });
+await organiser("/api/desk", { action: "removeDivision", eventId: divisionA.id });
+await organiser("/api/desk", { action: "removeDivision", eventId: divisionB.id });
+r = await organiser("/api/desk", { action: "removeDay", dayId: dayTwo.id });
+check("a day nothing was fought on can be removed again", r.status === 200 && r.json.data.days.list.length === 1, r.json.message ?? r.json.error);
+r = await organiser("/api/desk", { action: "clearDemo" });
+
 console.log(process.exitCode ? "\nSome checks failed." : "\nAll checks passed.");

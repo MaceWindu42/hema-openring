@@ -9,6 +9,7 @@ import { foldText } from "@/lib/check-in-filter";
 import type { DeskData } from "@/lib/server/desk";
 import { Badge, Button, ButtonLink, Card, EmptyState, HowThisWorks, PageHeader } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
+import { deskDayTitle } from "./days";
 import { ImportPeople } from "./People";
 import { DeskNotice, useDesk, type DeskSection } from "./use-desk";
 
@@ -41,7 +42,7 @@ export function FightersPage({ initial }: { initial: DeskData }) {
   }, [data.fighters, search, divisionName]);
 
   return (
-    <DeskShell page="fighters" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
+    <DeskShell dayTitle={deskDayTitle(data)} page="fighters" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
       <PageHeader
         title="Fighters"
         description="Everyone taking part. A person is listed once, however many divisions they enter."

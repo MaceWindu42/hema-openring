@@ -11,10 +11,12 @@ export const metadata: Metadata = { title: "Day planner" };
 
 // Every ring's list as a timeline, and the clash table. Needs the organiser
 // sign-in, like the desk.
-export default async function PlannerPage() {
+// "?day=<id>" plans another day than the one running.
+export default async function PlannerPage({ searchParams }: { searchParams: Promise<{ day?: string }> }) {
   const db = await getDb();
   if (!(await getTournament(db))) redirect("/setup");
   const organiser = await organiserFromCookies();
   if (!organiser) redirect("/sign-in");
-  return <Planner initial={await loadPlanner(db)} />;
+  const { day } = await searchParams;
+  return <Planner initial={await loadPlanner(db, undefined, day)} />;
 }
