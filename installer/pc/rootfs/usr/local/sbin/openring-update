@@ -102,10 +102,10 @@ progress() { say "$*"; status working "$*"; }
 # The server's own version, the one before it, the images and the ring
 # station update it holds, for the desk.
 server_status() {
-  previous=$(cat "$VERSIONS/previous/VERSION" 2>/dev/null || true)
-  station=$(awk '$1 == "version" { print $2; exit }' "$STATIONS/manifest" 2>/dev/null || true)
-  caddy=$(sed -n 's/^OPENRING_CADDY_IMAGE=//p' "$OPENRING_DIR/https/.env" 2>/dev/null | head -n 1)
-  write_status server.json "{\"version\": \"$(json "$(openring_version)")\", \"previous\": \"$(json "$previous")\", \"appImage\": \"$(json "$(openring_image)")\", \"caddyImage\": \"$(json "$caddy")\", \"stationVersion\": \"$(json "$station")\"}"
+  s_previous=$(cat "$VERSIONS/previous/VERSION" 2>/dev/null || true)
+  s_station=$(awk '$1 == "version" { print $2; exit }' "$STATIONS/manifest" 2>/dev/null || true)
+  s_caddy=$(sed -n 's/^OPENRING_CADDY_IMAGE=//p' "$OPENRING_DIR/https/.env" 2>/dev/null | head -n 1)
+  write_status server.json "{\"version\": \"$(json "$(openring_version)")\", \"previous\": \"$(json "$s_previous")\", \"appImage\": \"$(json "$(openring_image)")\", \"caddyImage\": \"$(json "$s_caddy")\", \"stationVersion\": \"$(json "$s_station")\"}"
 }
 
 # done_ok TEXT, or stop TEXT: the end of an action, said plainly.
@@ -318,34 +318,34 @@ prune_images() {
 backup_data() {
   [ -f "$OPENRING_DIR/data/scoring.db" ] || { say "There is no event data yet, so there is nothing to copy."; return 0; }
   progress "Keeping a copy of the event data"
-  name=before-update-to-$1-$(date -u +%Y%m%d-%H%M%S).db
-  case $name in *[!A-Za-z0-9.+-]*) name=before-update-$(date -u +%Y%m%d-%H%M%S).db ;; esac
+  copy_name=before-update-to-$1-$(date -u +%Y%m%d-%H%M%S).db
+  case $copy_name in *[!A-Za-z0-9.+-]*) copy_name=before-update-$(date -u +%Y%m%d-%H%M%S).db ;; esac
   mkdir -p "$BACKUPS"
-  running=$(docker inspect --format '{{.State.Running}}' openring 2>/dev/null)
-  if [ "$running" = true ]; then
+  copy_running=$(docker inspect --format '{{.State.Running}}' openring 2>/dev/null)
+  if [ "$copy_running" = true ]; then
     # As the app's own user, so the data folder stays the app's.
     if ! docker exec --user node openring node -e "
         const fs = require('node:fs');
         fs.mkdirSync('/data/backups', { recursive: true });
         const Database = require('/app/node_modules/better-sqlite3');
         const db = new Database('/data/scoring.db', { fileMustExist: true });
-        db.exec(\"VACUUM INTO '/data/backups/$name'\");
+        db.exec(\"VACUUM INTO '/data/backups/$copy_name'\");
         db.close();" >>"$LOG_FILE" 2>&1 \
-      || ! mv "$OPENRING_DIR/data/backups/$name" "$BACKUPS/$name"; then
-      rm -f "$OPENRING_DIR/data/backups/$name"
+      || ! mv "$OPENRING_DIR/data/backups/$copy_name" "$BACKUPS/$copy_name"; then
+      rm -f "$OPENRING_DIR/data/backups/$copy_name"
       say "The data file could not be copied while OpenRing runs."
       return 1
     fi
   else
     # Not running: the files on disk are complete as they are.
-    name=$name.files
-    mkdir -p "$BACKUPS/$name"
-    for file in scoring.db scoring.db-wal scoring.db-shm; do
-      [ -f "$OPENRING_DIR/data/$file" ] || continue
-      cp -a "$OPENRING_DIR/data/$file" "$BACKUPS/$name/" || return 1
+    copy_name=$copy_name.files
+    mkdir -p "$BACKUPS/$copy_name"
+    for copy_file in scoring.db scoring.db-wal scoring.db-shm; do
+      [ -f "$OPENRING_DIR/data/$copy_file" ] || continue
+      cp -a "$OPENRING_DIR/data/$copy_file" "$BACKUPS/$copy_name/" || return 1
     done
   fi
-  say "A copy of the event data is in $BACKUPS/$name"
+  say "A copy of the event data is in $BACKUPS/$copy_name"
   # shellcheck disable=SC2010,SC2012 # the names are ours, with no odd characters
   ls -1t "$BACKUPS" | grep '^before-update-' | tail -n +6 | while read -r old; do rm -rf "${BACKUPS:?}/$old"; done
   return 0
