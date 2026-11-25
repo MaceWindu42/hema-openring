@@ -1,31 +1,33 @@
 "use client";
 
-// The check-in desk at the door, made for a phone or a laptop: find a
-// person by name, check them in with one tap, then check their gear for
-// each division they are entered in against that division's checklist.
+// The check-in desk at the door, made for one person with a phone or a
+// laptop: find a person by name, filter by division and by who still needs
+// something, check them in with one tap, and open a person to check their
+// gear for each division they are entered in.
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GEAR_LABELS, GEAR_NOTE_MAX, type GearStatus } from "@/lib/check-in";
+import { CHECK_IN_SHOWS, checkInCounts, filterPeople, isCheckInShow, type CheckInShow } from "@/lib/check-in-filter";
+import { gearAtRingLabel } from "@/lib/gear-at-ring";
 import { ApiError, api } from "@/lib/client/api";
 import { clockTime } from "@/lib/queue";
 import type { CheckInData } from "@/lib/server/check-in";
+import { Tabs } from "../ui/menus";
+import { Badge, Button, Card, EmptyState, HowThisWorks, PageHeader, type Tone } from "../ui/parts";
+import { DeskShell } from "./DeskShell";
 
 type Message = { tone: "good" | "warn"; text: string };
-type Show = "everyone" | "notCheckedIn" | "gearToCheck";
+type Person = CheckInData["people"][number];
+type Entry = Person["entries"][number];
 
-// Lower case with accents taken off, so "ines" finds "Inês".
-const fold = (text: string) =>
-  text
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
-
-export function CheckIn({ initial }: { initial: CheckInData }) {
+export function CheckIn({ initial, show: firstShow, division: firstDivision }: { initial: CheckInData; show?: string; division?: string }) {
   const [data, setData] = useState(initial);
   const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
-  const [show, setShow] = useState<Show>("everyone");
+  const [show, setShow] = useState<CheckInShow>(isCheckInShow(firstShow) ? firstShow : "everyone");
+  const [division, setDivision] = useState(firstDivision && initial.divisions.some((item) => item.id === firstDivision) ? firstDivision : "all");
+  const [openId, setOpenId] = useState<string | null>(null);
   const busyRef = useRef(false);
   const router = useRouter();
 
@@ -67,149 +69,185 @@ export function CheckIn({ initial }: { initial: CheckInData }) {
     [router],
   );
 
-  const checklists = useMemo(() => new Map(data.divisions.map((division) => [division.id, division.checklist])), [data.divisions]);
-
-  const people = useMemo(() => {
-    const words = fold(search).split(/\s+/).filter(Boolean);
-    return data.people.filter((person) => {
-      const text = fold(`${person.name} ${person.club}`);
-      if (!words.every((word) => text.includes(word))) return false;
-      if (show === "notCheckedIn") return !person.checkedIn;
-      if (show === "gearToCheck") return person.entries.some((entry) => entry.status === "entered" && entry.gear !== "passed");
-      return true;
-    });
-  }, [data.people, search, show]);
+  const divisions = useMemo(() => new Map(data.divisions.map((item) => [item.id, item])), [data.divisions]);
+  const people = useMemo(() => filterPeople(data.people, { search, show, division }), [data.people, search, show, division]);
+  const counts = checkInCounts(people, division);
+  const held = data.people.reduce((sum, person) => sum + person.entries.filter((entry) => entry.gearHeld && entry.status === "entered").length, 0);
+  const chosen = division === "all" ? null : (divisions.get(division) ?? null);
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4 pb-24 sm:p-8">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-lg font-semibold text-soft">{data.tournamentName}</p>
-          <h1 className="text-3xl font-bold sm:text-4xl">Check-in and gear</h1>
-        </div>
-        <a className="btn" href="/desk">
-          Back to the desk
-        </a>
-      </header>
-
+    <DeskShell page="checkIn" eventName={data.tournamentName} badges={{ checkIn: held }}>
+      <PageHeader title="Check-in" description="Find a person, check them in with one tap, then tap them to check their gear." />
       {message && (
         <div
-          className={`notice sticky top-2 z-10 flex items-start justify-between gap-3 bg-panel ${message.tone === "good" ? "notice-good" : "notice-warn"}`}
+          className={`notice sticky top-20 z-10 flex items-start justify-between gap-3 bg-panel ${message.tone === "good" ? "notice-good" : "notice-warn"}`}
           role={message.tone === "warn" ? "alert" : "status"}
         >
           <p className="min-w-0 break-words">{message.text}</p>
-          <button type="button" className="btn btn-small shrink-0" onClick={() => setMessage(null)}>
+          <Button small className="shrink-0" onClick={() => setMessage(null)}>
             OK
-          </button>
+          </Button>
         </div>
       )}
 
-      <section className="card" aria-label="How far check-in has got">
+      <Card className="flex flex-col gap-3">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
+          <div>
+            <label className="label" htmlFor="checkInSearch">
+              Find a person
+            </label>
+            <input
+              id="checkInSearch"
+              className="field"
+              type="search"
+              value={search}
+              placeholder="Part of a name or a club"
+              autoComplete="off"
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="checkInDivision">
+              Division
+            </label>
+            <select id="checkInDivision" className="field" value={division} onChange={(event) => setDivision(event.target.value)}>
+              <option value="all">Every division</option>
+              {data.divisions.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <Tabs label="Who to list" value={show} onChange={(id) => setShow(id as CheckInShow)} items={CHECK_IN_SHOWS.map((item) => ({ id: item.id, label: item.label }))} />
+        <p className="digits text-base" aria-live="polite" data-filtered-counts>
+          <span className="font-semibold">{counts.people === 1 ? "1 person" : `${counts.people} people`}</span>
+          <span className="text-soft">
+            : {counts.checkedIn} checked in, gear passed {counts.gearPassed}, gear to check {counts.gearToCheck}
+          </span>
+        </p>
+        {chosen && chosen.gearAtRing !== "none" && (
+          <p className="text-base text-soft">
+            {chosen.name} checks gear again at the ring ({gearAtRingLabel(chosen.gearAtRing).toLowerCase()}), so its draw does not wait for the gear
+            check here.
+          </p>
+        )}
+      </Card>
+
+      {people.length === 0 ? (
+        <EmptyState title="Nobody to show">{search || show !== "everyone" || division !== "all" ? "Try fewer letters, or another filter." : "Add people on the Fighters page first."}</EmptyState>
+      ) : (
         <ul className="flex flex-col gap-2">
-          {data.divisions
-            .filter((division) => division.entered > 0)
-            .map((division) => (
-              <li key={division.id} className="flex flex-wrap items-baseline justify-between gap-x-4">
-                <span className="font-semibold">{division.name}</span>
-                <span className="digits text-soft" data-counts={division.id}>
-                  {division.entered} entered, {division.checkedIn} checked in, {division.gearPassed} gear passed
-                </span>
-              </li>
-            ))}
-        </ul>
-        <p className="hint">
-          Only people who are checked in with their gear passed go into a division&apos;s draw, unless the organiser switches that off on
-          the division&apos;s page.
-        </p>
-      </section>
-
-      <div className="flex flex-col gap-3">
-        <div>
-          <label className="label" htmlFor="checkInSearch">
-            Find a person
-          </label>
-          <input
-            id="checkInSearch"
-            className="field"
-            type="search"
-            value={search}
-            placeholder="Type part of a name or a club"
-            autoComplete="off"
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </div>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Who to list">
-          {(
-            [
-              ["everyone", "Everyone"],
-              ["notCheckedIn", "Not checked in"],
-              ["gearToCheck", "Gear to check"],
-            ] as const
-          ).map(([value, label]) => (
-            <button key={value} type="button" className={`btn btn-small ${show === value ? "btn-primary" : ""}`} aria-pressed={show === value} onClick={() => setShow(value)}>
-              {label}
-            </button>
+          {people.map((person) => (
+            <PersonRow
+              key={person.id}
+              person={person}
+              division={division}
+              divisions={divisions}
+              open={openId === person.id}
+              onToggle={() => setOpenId(openId === person.id ? null : person.id)}
+              busy={busy}
+              act={act}
+            />
           ))}
-        </div>
-        <p className="text-base text-soft" aria-live="polite">
-          {people.length === 1 ? "1 person" : `${people.length} people`}
-        </p>
-      </div>
+        </ul>
+      )}
 
-      <ul className="flex flex-col gap-3">
-        {people.map((person) => (
-          <PersonCard key={person.id} person={person} checklists={checklists} busy={busy} act={act} />
-        ))}
-      </ul>
-    </main>
+      <HowThisWorks>
+        <p>Check in is one tap. It can be undone until the person&apos;s first match starts.</p>
+        <p>
+          Gear is checked for each division, because each weapon has its own kit. Open a person, read the checklist out if you need it, then
+          press Passed, Needs fixing or Not yet. A note about what to fix shows here and on the division&apos;s page, never on a public screen.
+        </p>
+        <p>
+          Only people who are checked in with their gear passed go into a division&apos;s draw, unless the organiser switches that off on the
+          division&apos;s page. A division that checks gear again at the ring draws everyone checked in.
+        </p>
+        <p>When a ring finds no sticker or fails someone&apos;s gear, they show here as Sent back from a ring. Passing their gear here lets their matches go ahead.</p>
+      </HowThisWorks>
+    </DeskShell>
   );
 }
 
-function PersonCard({
+function gearChip(entry: Entry): { tone: Tone; text: string } {
+  if (entry.status === "withdrawn") return { tone: "neutral", text: "Withdrawn" };
+  if (entry.gearHeld) return { tone: "warn", text: "Sent back from a ring" };
+  if (entry.gear === "passed") return { tone: "good", text: "Gear passed" };
+  if (entry.gear === "needsFixing") return { tone: "warn", text: "Gear needs fixing" };
+  return { tone: "neutral", text: "Gear not checked" };
+}
+
+function PersonRow({
   person,
-  checklists,
+  division,
+  divisions,
+  open,
+  onToggle,
   busy,
   act,
 }: {
-  person: CheckInData["people"][number];
-  checklists: Map<string, string[]>;
+  person: Person;
+  division: string;
+  divisions: Map<string, CheckInData["divisions"][number]>;
+  open: boolean;
+  onToggle: () => void;
   busy: boolean;
   act: (body: Record<string, unknown>) => Promise<boolean>;
 }) {
+  const entries = person.entries.filter((entry) => division === "all" || entry.divisionId === division);
   return (
-    <li className="card flex flex-col gap-3" data-person={person.id}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="break-words text-xl font-bold">{person.name}</p>
-          {person.club && <p className="break-words text-base text-soft">{person.club}</p>}
-        </div>
-        {person.checkedIn ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="font-semibold text-good">Checked in{person.checkedInAt ? ` at ${clockTime(person.checkedInAt)}` : ""}</p>
-            <button
-              type="button"
-              className="btn btn-small"
-              disabled={busy || person.undoBlocked !== null}
-              title={person.undoBlocked ?? undefined}
-              onClick={() => {
-                if (window.confirm(`Take back ${person.name}'s check-in?`)) void act({ action: "checkIn", personId: person.id, checkedIn: false });
-              }}
-            >
-              Undo check-in
-            </button>
-          </div>
-        ) : (
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => act({ action: "checkIn", personId: person.id, checkedIn: true })}>
+    <li className={`rounded-2xl border bg-panel ${open ? "border-soft" : "border-line"}`} data-person={person.id}>
+      <div className="flex items-stretch gap-2 p-2">
+        <button type="button" className="flex min-h-12 min-w-0 flex-1 flex-col items-start gap-1 rounded-xl px-2 py-1 text-left hover:bg-raised/50" aria-expanded={open} onClick={onToggle}>
+          <span className="flex w-full flex-wrap items-baseline gap-x-2">
+            <span className="break-words text-lg font-bold">{person.name}</span>
+            {person.club && <span className="min-w-0 break-words text-base text-soft">{person.club}</span>}
+          </span>
+          <span className="flex w-full min-w-0 flex-wrap gap-1.5">
+            <Badge tone={person.checkedIn ? "good" : "neutral"}>{person.checkedIn ? "Checked in" : "Not checked in"}</Badge>
+            {entries.map((entry) => {
+              const chip = gearChip(entry);
+              return (
+                <Badge key={entry.divisionId} tone={chip.tone}>
+                  {division === "all" ? `${entry.division}: ` : ""}
+                  {chip.text}
+                </Badge>
+              );
+            })}
+          </span>
+        </button>
+        {!person.checkedIn && (
+          <Button variant="primary" className="shrink-0 self-center" disabled={busy} onClick={() => act({ action: "checkIn", personId: person.id, checkedIn: true })}>
             Check in
-          </button>
+          </Button>
         )}
       </div>
-      {person.undoBlocked && person.checkedIn && <p className="hint">{person.undoBlocked}</p>}
-      <ul className="flex flex-col gap-3">
-        {person.entries.map((entry) => (
-          <GearCheck key={entry.divisionId} person={person} entry={entry} checklist={checklists.get(entry.divisionId) ?? []} busy={busy} act={act} />
-        ))}
-      </ul>
+      {open && (
+        <div className="flex flex-col gap-3 border-t border-line p-3">
+          {person.checkedIn && (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-semibold text-good">Checked in{person.checkedInAt ? ` at ${clockTime(person.checkedInAt)}` : ""}</p>
+              <Button
+                small
+                variant="quiet"
+                disabled={busy || person.undoBlocked !== null}
+                onClick={() => {
+                  if (window.confirm(`Take back ${person.name}'s check-in?`)) void act({ action: "checkIn", personId: person.id, checkedIn: false });
+                }}
+              >
+                Undo check-in
+              </Button>
+              {person.undoBlocked && <p className="hint w-full">{person.undoBlocked}</p>}
+            </div>
+          )}
+          <ul className="flex flex-col gap-3">
+            {entries.map((entry) => (
+              <GearCheck key={entry.divisionId} person={person} entry={entry} division={divisions.get(entry.divisionId)} busy={busy} act={act} />
+            ))}
+          </ul>
+        </div>
+      )}
     </li>
   );
 }
@@ -219,19 +257,20 @@ const GEAR_TONE: Record<GearStatus, string> = { notYet: "text-soft", passed: "te
 function GearCheck({
   person,
   entry,
-  checklist,
+  division,
   busy,
   act,
 }: {
-  person: CheckInData["people"][number];
-  entry: CheckInData["people"][number]["entries"][number];
-  checklist: string[];
+  person: Person;
+  entry: Entry;
+  division: CheckInData["divisions"][number] | undefined;
   busy: boolean;
   act: (body: Record<string, unknown>) => Promise<boolean>;
 }) {
   const [fixing, setFixing] = useState(false);
   const [note, setNote] = useState(entry.gearNote);
   const [showList, setShowList] = useState(false);
+  const checklist = division?.checklist ?? [];
 
   if (entry.status === "withdrawn") {
     return (
@@ -251,14 +290,40 @@ function GearCheck({
     <li className="rounded-xl border border-line p-3" data-gear={`${person.id}:${entry.divisionId}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <p className="font-semibold">Gear for {entry.division}</p>
-        <p className={`font-semibold ${GEAR_TONE[entry.gear]}`}>
-          {GEAR_LABELS[entry.gear]}
-          {entry.gear === "needsFixing" && entry.gearNote ? `: ${entry.gearNote}` : ""}
+        <p className={`font-semibold ${entry.gearHeld ? "text-warn" : GEAR_TONE[entry.gear]}`}>
+          {entry.gearHeld ? "Needs checking" : GEAR_LABELS[entry.gear]}
+          {(entry.gear === "needsFixing" || entry.gearHeld) && entry.gearNote ? `: ${entry.gearNote}` : ""}
         </p>
       </div>
-      <button type="button" className="btn btn-small mt-2" aria-expanded={showList} onClick={() => setShowList((open) => !open)}>
-        {showList ? "Hide the checklist" : "Show the checklist"}
-      </button>
+      {division && division.gearAtRing !== "none" && <p className="text-sm text-soft">Checked again at the ring: {gearAtRingLabel(division.gearAtRing).toLowerCase()}.</p>}
+      {entry.lastCheck && (
+        <p className="text-sm text-soft">
+          Last check: {entry.lastCheck.text}, {clockTime(entry.lastCheck.at)}.
+        </p>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button small variant={entry.gear === "passed" && !entry.gearHeld ? "primary" : "secondary"} disabled={busy} onClick={() => set("passed")}>
+          Passed
+        </Button>
+        <Button
+          small
+          variant={entry.gear === "needsFixing" ? "primary" : "secondary"}
+          disabled={busy}
+          aria-expanded={fixing}
+          onClick={() => {
+            setNote(entry.gear === "needsFixing" ? entry.gearNote : "");
+            setFixing(true);
+          }}
+        >
+          Needs fixing
+        </Button>
+        <Button small variant={entry.gear === "notYet" && !entry.gearHeld ? "primary" : "secondary"} disabled={busy} onClick={() => set("notYet")}>
+          Not yet
+        </Button>
+        <Button small variant="quiet" aria-expanded={showList} onClick={() => setShowList((now) => !now)}>
+          {showList ? "Hide the checklist" : "Show the checklist"}
+        </Button>
+      </div>
       {showList && (
         <ul className="mt-2 list-disc pl-6 text-base">
           {checklist.map((item) => (
@@ -266,26 +331,6 @@ function GearCheck({
           ))}
         </ul>
       )}
-      <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" className={`btn btn-small ${entry.gear === "passed" ? "btn-primary" : ""}`} disabled={busy} onClick={() => set("passed")}>
-          Passed
-        </button>
-        <button
-          type="button"
-          className={`btn btn-small ${entry.gear === "needsFixing" ? "btn-primary" : ""}`}
-          disabled={busy}
-          aria-expanded={fixing}
-          onClick={() => {
-            setNote(entry.gearNote);
-            setFixing(true);
-          }}
-        >
-          Needs fixing
-        </button>
-        <button type="button" className={`btn btn-small ${entry.gear === "notYet" ? "btn-primary" : ""}`} disabled={busy} onClick={() => set("notYet")}>
-          Not yet
-        </button>
-      </div>
       {fixing && (
         <form
           className="mt-3 flex flex-col gap-2"
@@ -297,30 +342,34 @@ function GearCheck({
           <p className="text-sm text-soft">Tap what needs fixing, or write it.</p>
           <div className="flex flex-wrap gap-2">
             {checklist.map((item) => (
-              <button key={item} type="button" className="btn btn-small" onClick={() => addItem(item)}>
+              <Button key={item} small onClick={() => addItem(item)}>
                 {item}
-              </button>
+              </Button>
             ))}
           </div>
           <label className="label" htmlFor={`note-${person.id}-${entry.divisionId}`}>
             What needs fixing
           </label>
-          <input
-            id={`note-${person.id}-${entry.divisionId}`}
-            className="field"
-            value={note}
-            maxLength={GEAR_NOTE_MAX}
-            onChange={(event) => setNote(event.target.value)}
-          />
+          <input id={`note-${person.id}-${entry.divisionId}`} className="field" value={note} maxLength={GEAR_NOTE_MAX} onChange={(event) => setNote(event.target.value)} />
           <div className="flex flex-wrap gap-2">
-            <button type="submit" className="btn btn-primary" disabled={busy}>
+            <Button type="submit" variant="primary" disabled={busy}>
               Save: needs fixing
-            </button>
-            <button type="button" className="btn" onClick={() => setFixing(false)}>
-              Cancel
-            </button>
+            </Button>
+            <Button onClick={() => setFixing(false)}>Cancel</Button>
           </div>
         </form>
+      )}
+      {entry.history.length > 1 && (
+        <details className="mt-2">
+          <summary className="flex min-h-12 cursor-pointer items-center text-base text-soft">Earlier checks ({entry.history.length})</summary>
+          <ul className="flex flex-col gap-1 text-sm text-soft">
+            {entry.history.map((check, index) => (
+              <li key={`${check.at}-${index}`}>
+                {clockTime(check.at)}: {check.text}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </li>
   );

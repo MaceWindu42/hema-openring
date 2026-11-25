@@ -30,6 +30,13 @@
   --color-accent: #ffd60a;
   --color-good: #3ddc84;
   --color-warn: #ffa630;
+  /* For the organiser's pages: a fainter text for small labels, a soft
+     wash of the accent for the active menu item, and a soft shadow. */
+  --color-faint: #9aa6b8;
+  --color-accent-soft: rgb(255 214 10 / 0.14);
+  --color-good-soft: rgb(61 220 132 / 0.14);
+  --color-warn-soft: rgb(255 166 48 / 0.16);
+  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 8px 24px -12px rgb(0 0 0 / 0.6);
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -116,6 +123,14 @@ body {
   }
   .btn-danger {
     @apply border-warn bg-transparent text-warn;
+  }
+  /* A button that stays in the background until pointed at: menus and
+     secondary actions in a row. */
+  .btn-quiet {
+    @apply border-transparent bg-transparent;
+  }
+  .btn-quiet:hover {
+    @apply border-line bg-raised;
   }
   .btn-small {
     @apply min-h-12 px-3 text-sm;

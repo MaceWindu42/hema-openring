@@ -11,26 +11,17 @@ import { StillWorking } from "@/lib/client/still-working";
 import type { ImportPlan } from "@/lib/contestants";
 import type { DeskData } from "@/lib/server/desk";
 
-type Act = (body: Record<string, unknown>, options?: { confirm?: string }) => Promise<boolean>;
-
 const people = (count: number) => (count === 1 ? "1 person" : `${count} people`);
 
-export function People({
-  data,
-  act,
+// Many people at once from a spreadsheet: check, then save.
+export function ImportPeople({
   busy,
   onSaved,
 }: {
-  data: DeskData;
-  act: Act;
   busy: boolean;
   // Called with fresh desk data after an import is saved.
   onSaved: (data: DeskData, message: string) => void;
 }) {
-  const [name, setName] = useState("");
-  const [club, setClub] = useState("");
-  const [eventId, setEventId] = useState("");
-
   // The import: the text being checked, the divisions ticked for creating,
   // and the plan the server worked out for them.
   const [pasted, setPasted] = useState("");
@@ -40,14 +31,6 @@ export function People({
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-
-  const add = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (await act({ action: "addFighter", name, club, eventId: eventId || null })) {
-      setName("");
-      setClub("");
-    }
-  };
 
   const check = async (source: string, createEvents: string[]) => {
     setChecking(true);
@@ -97,10 +80,8 @@ export function People({
   const working = busy || checking;
 
   return (
-    <section className="card">
-      <h2 className="text-2xl font-bold">Fighters</h2>
-
-      <h3 className="mt-4 text-xl font-bold">Add many at once from a spreadsheet</h3>
+    <section className="card" data-import>
+      <h2 className="text-xl font-bold">Import from a spreadsheet</h2>
       <p className="mt-1 text-base text-soft">
         One row per person: <span className="font-semibold text-white">name</span>, <span className="font-semibold text-white">club</span>,
         then one column for each division, marked with an x when the person is entered in it. The template already has this
@@ -252,80 +233,6 @@ export function People({
         </div>
       )}
 
-      <h3 className="mt-6 text-xl font-bold">Add one by hand</h3>
-      <form className="mt-3 grid gap-4 sm:grid-cols-3" onSubmit={add}>
-        <div>
-          <label className="label" htmlFor="fighterName">
-            Name
-          </label>
-          <input id="fighterName" className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
-        </div>
-        <div>
-          <label className="label" htmlFor="fighterClub">
-            Club
-          </label>
-          <input id="fighterClub" className="field" value={club} onChange={(event) => setClub(event.target.value)} maxLength={120} />
-        </div>
-        <div>
-          <label className="label" htmlFor="fighterDivision">
-            Division
-          </label>
-          <select id="fighterDivision" className="field" value={eventId} onChange={(event) => setEventId(event.target.value)}>
-            <option value="">None yet</option>
-            {data.divisions.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="sm:col-span-3">
-          <button type="submit" className="btn btn-primary" disabled={working || !name.trim()}>
-            Add the fighter
-          </button>
-        </div>
-      </form>
-
-      <h3 className="mt-6 text-xl font-bold">On the list: {people(data.fighters.length)}</h3>
-      {data.fighters.length > 0 && (
-        <ul className="mt-2 flex flex-col gap-2">
-          {data.fighters.map((fighter) => (
-            <li key={fighter.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line p-3">
-              <p className="min-w-44 flex-1 font-semibold">
-                {fighter.name}
-                {fighter.isDemo && <span className="ml-2 rounded-full border border-accent px-2 text-sm font-normal text-accent">made up</span>}
-                <span className="block text-sm font-normal text-soft">{fighter.club || "No club given"}</span>
-              </p>
-              <p className="min-w-44 flex-1 text-sm">
-                {fighter.divisions.length > 0 ? fighter.divisions.join(", ") : <span className="text-soft">Not entered in a division</span>}
-                {fighter.tier ? ` (tier ${fighter.tier})` : ""}
-                {fighter.withdrawn.length > 0 && <span className="block text-soft">Withdrawn from: {fighter.withdrawn.join(", ")}</span>}
-              </p>
-              <p className="min-w-32 flex-1 text-sm text-soft">
-                {[
-                  fighter.hemaRatingsId ? `HEMA Ratings id ${fighter.hemaRatingsId}` : "",
-                  fighter.ratingsConsent === true ? "Agreed to HEMA Ratings" : fighter.ratingsConsent === false ? "No to HEMA Ratings" : "",
-                  fighter.noPhotos ? "No photos" : "",
-                ]
-                  .filter(Boolean)
-                  .join(". ")}
-              </p>
-              {fighter.inMatches ? (
-                <span className="w-[5.5rem] text-sm text-soft">In a match</span>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  disabled={working}
-                  onClick={() => act({ action: "removeFighter", fighterId: fighter.id }, { confirm: `Remove ${fighter.name} from the list?` })}
-                >
-                  Remove
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
     </section>
   );
 }

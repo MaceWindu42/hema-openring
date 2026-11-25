@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireOrganiser } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
 import { fillPoolWithMadeUpResults } from "@/lib/server/demo";
-import { MAX_RINGS, reopenMatch } from "@/lib/server/desk";
+import { MAX_RINGS, reopenMatch, setDivisionRecording, setDivisionRuleSet } from "@/lib/server/desk";
 import {
   ADVANCE_COUNT,
   SEED_NUMBER,
@@ -91,11 +91,11 @@ const action = z.discriminatedUnion("action", [
     action: z.literal("confirmAdvance"),
     ringNumber: ringNumber.optional(),
     // The rings the page showed for the bracket, which may be its suggestion.
-    rings: z.array(ringNumber).max(12).optional(),
+    rings: z.array(ringNumber).max(MAX_RINGS).optional(),
     closingRing: ringNumber.optional(),
     expect: people,
   }),
-  z.object({ action: z.literal("setBracketRings"), rings: z.array(ringNumber).min(1, "Choose at least one ring for the bracket.").max(12), closingRing: ringNumber.optional() }),
+  z.object({ action: z.literal("setBracketRings"), rings: z.array(ringNumber).min(1, "Choose at least one ring for the bracket.").max(MAX_RINGS), closingRing: ringNumber.optional() }),
   z.object({ action: z.literal("undoAdvance") }),
   z.object({ action: z.literal("setBracketRing"), ringNumber }),
   z.object({ action: z.literal("markFinal"), final: z.boolean() }),
@@ -122,6 +122,8 @@ const action = z.discriminatedUnion("action", [
     bracket: z.enum(["remake", "forfeit"]).optional(),
   }),
   z.object({ action: z.literal("undoWithdraw"), personId: id }),
+  z.object({ action: z.literal("setRuleSet"), ruleSetId: id }),
+  z.object({ action: z.literal("setRecording"), level: z.enum(["points", "priority", "detail"]) }),
 ]);
 
 type Context = { params: Promise<{ id: string }> };
@@ -216,6 +218,13 @@ export const POST = route(async (request, context: Context) => {
       break;
     case "undoWithdraw":
       message = await undoWithdrawal(db, eventId, input.personId);
+      break;
+    case "setRuleSet":
+      await setDivisionRuleSet(db, eventId, input.ruleSetId);
+      message = "The rule set is changed. Matches that have not started follow it. Matches already started or finished keep the rules they were fought under.";
+      break;
+    case "setRecording":
+      await setDivisionRecording(db, eventId, input.level);
       break;
   }
   // The overview and the live page should see the change the next time

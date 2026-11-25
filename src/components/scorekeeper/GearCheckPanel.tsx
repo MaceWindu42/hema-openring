@@ -29,6 +29,7 @@ export function GearCheckPanel({
 }) {
   const [failing, setFailing] = useState<Side | null>(null);
   const [items, setItems] = useState<string[]>([]);
+  const [changing, setChanging] = useState(false);
   const sticker = gear.mode === "sticker";
   const sides = (["red", "blue"] as const).filter((side) => states[side] !== "none");
   if (sides.length === 0) return null;
@@ -43,6 +44,21 @@ export function GearCheckPanel({
     setFailing(null);
     setItems([]);
   };
+
+  // Once both are confirmed the panel folds to one line, so the scoring
+  // buttons sit where they always do. It can be opened to change a choice.
+  if (allDone && !changing) {
+    return (
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-good bg-panel px-3 py-2" data-gear-panel data-gear-done>
+        <p className="text-lg font-semibold">
+          <span className="text-good">{sticker ? "Stickers seen." : "Gear passed."}</span> Start when ready.
+        </p>
+        <button type="button" className="btn btn-small" onClick={() => setChanging(true)}>
+          Change
+        </button>
+      </section>
+    );
+  }
 
   return (
     <section className={`rounded-2xl border-2 bg-panel p-3 md:p-4 ${allDone ? "border-good" : "border-accent"}`} data-gear-panel>
@@ -123,10 +139,12 @@ export function GearCheckPanel({
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      className={`btn min-h-16 text-lg ${state === "done" ? "" : "btn-primary"}`}
+                      className={`btn min-h-16 text-lg ${state === "done" ? "border-good" : "btn-primary"}`}
                       aria-pressed={state === "done"}
-                      onClick={() => pass(side)}
-                      disabled={state === "done"}
+                      onClick={() => {
+                        if (state !== "done") pass(side);
+                        setChanging(false);
+                      }}
                     >
                       {sticker ? "Sticker seen" : "Gear passed"}
                     </button>

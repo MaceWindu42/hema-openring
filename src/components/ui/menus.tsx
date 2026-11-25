@@ -1,0 +1,109 @@
+"use client";
+
+// Tabs and the "More" menu, shared by the organiser's pages.
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Icon } from "./icons";
+
+export interface TabItem {
+  id: string;
+  label: string;
+  // A small count or word beside the label, such as how many are waiting.
+  badge?: string | number;
+  // A link instead of a button, so the choice is in the address and the
+  // back button works.
+  href?: string;
+}
+
+// A row of tabs that wraps onto more lines when there are many (20 rings
+// fit at 375px wide), so the page never scrolls sideways.
+export function Tabs({ items, value, onChange, label }: { items: TabItem[]; value: string; onChange?: (id: string) => void; label: string }) {
+  return (
+    <div className="flex flex-wrap gap-1.5 rounded-2xl border border-line bg-panel p-1.5" role="tablist" aria-label={label}>
+      {items.map((item) => {
+        const selected = item.id === value;
+        const look = `inline-flex min-h-12 items-center gap-2 rounded-xl px-4 text-base font-semibold ${
+          selected ? "bg-raised text-white shadow-[inset_0_-3px_0_var(--color-accent)]" : "text-soft hover:bg-raised/60 hover:text-white"
+        }`;
+        const inner = (
+          <>
+            {item.label}
+            {item.badge !== undefined && item.badge !== "" && (
+              <span className={`digits rounded-full px-2 text-sm ${selected ? "bg-accent text-black" : "bg-raised text-soft"}`}>{item.badge}</span>
+            )}
+          </>
+        );
+        return item.href ? (
+          <a key={item.id} href={item.href} role="tab" aria-selected={selected} className={look}>
+            {inner}
+          </a>
+        ) : (
+          <button key={item.id} type="button" role="tab" aria-selected={selected} className={look} onClick={() => onChange?.(item.id)}>
+            {inner}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// A "More" button that opens a short list of actions, so a row shows one
+// button instead of five. Closes on a choice, a tap outside or Escape.
+export function MoreMenu({ label, children, disabled }: { label: string; children: (close: () => void) => ReactNode; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: MouseEvent | TouchEvent) => {
+      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("touchstart", away);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("touchstart", away);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  return (
+    <div className="relative" ref={box}>
+      <button
+        type="button"
+        className="btn btn-small min-w-12"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={label}
+        disabled={disabled}
+        onClick={() => setOpen((now) => !now)}
+      >
+        <Icon name="more" />
+        <span className="hidden sm:inline">More</span>
+      </button>
+      {open && (
+        <div id={id} role="menu" className="absolute right-0 z-30 mt-1 flex w-64 max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-xl border border-line bg-panel p-1.5 shadow-[var(--shadow-card)]">
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// One action in a "More" menu.
+export function MenuItem({ onSelect, disabled, danger, children }: { onSelect: () => void; disabled?: boolean; danger?: boolean; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={disabled}
+      onClick={onSelect}
+      className={`flex min-h-12 w-full items-center rounded-lg px-3 text-left text-base font-semibold hover:bg-raised disabled:cursor-not-allowed disabled:opacity-40 ${danger ? "text-warn" : "text-white"}`}
+    >
+      {children}
+    </button>
+  );
+}

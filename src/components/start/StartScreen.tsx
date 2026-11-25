@@ -205,13 +205,14 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           {error}
         </p>
       )}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+      {/* Up to twenty rings: smaller buttons, more to a row, when there are many. */}
+      <div className={`grid grid-cols-2 gap-4 sm:grid-cols-3 ${rings.length > 9 ? "lg:grid-cols-5" : ""}`}>
         {rings.map((number) => (
           <button
             key={number}
             type="button"
             disabled={busy}
-            className={`btn min-h-32 text-4xl font-black sm:min-h-40 sm:text-5xl ${number === currentRing || heldRings.includes(number) ? "btn-primary" : ""}`}
+            className={`btn font-black ${rings.length > 9 ? "min-h-24 text-3xl sm:min-h-28 sm:text-4xl" : "min-h-32 text-4xl sm:min-h-40 sm:text-5xl"} ${number === currentRing || heldRings.includes(number) ? "btn-primary" : ""}`}
             onClick={() => void claim("ring", number)}
           >
             Ring {number}

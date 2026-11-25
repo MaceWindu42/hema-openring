@@ -7,17 +7,18 @@
 // This page only shows what the server sends and asks the server to make
 // each change. The draw, the tables, the seeding and the bracket are all
 // worked out on the server by the plain functions in src/lib/tournament.
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
+import { GEAR_AT_RING_CHOICES } from "@/lib/gear-at-ring";
 import { StillWorking } from "@/lib/client/still-working";
 import type { DivisionView, DrawPreview } from "@/lib/server/divisions";
 import { ADVANCE_MODES } from "@/lib/tournament/formats";
 import { lookStyle } from "@/lib/look";
 import { Logo } from "../Logo";
+import { Badge, ButtonLink, HowThisWorks } from "../ui/parts";
 import { BracketParts } from "../division/Bracket";
+import { DeskShell } from "./DeskShell";
 import { Placings } from "../division/Placings";
 import { PoolTable, poolProgress } from "../division/PoolTable";
 
@@ -97,22 +98,21 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
   const ringsInUse = [...new Set(view.matches.filter((match) => match.status !== "finished").map((match) => match.ringNumber))].sort((a, b) => a - b);
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 pb-24 sm:p-8" style={lookStyle(view.look)}>
-      <header className="flex flex-col gap-2">
-        <p className="flex items-center gap-3 text-lg font-semibold text-soft">
-          {view.look.logo && <Logo src={view.look.logo} className="h-10 max-w-20" />}
-          <span className="min-w-0">
-            {APP_NAME}: {view.tournamentName}
-          </span>
-        </p>
-        <h1 className="break-words text-4xl font-bold">
-          {view.name}
-          {view.isDemo && <span className="ml-3 rounded-full border border-accent px-2 align-middle text-sm font-normal text-accent">made up</span>}
-        </h1>
-        <div>
-          <Link href="/desk" className="btn btn-small">
-            Back to the organiser desk
-          </Link>
+    <DeskShell page="divisions" eventName={view.tournamentName} organiser={view.organiser} crumb={view.name}>
+    <div className="flex flex-col gap-6" style={lookStyle(view.look)}>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          {view.look.logo && <Logo src={view.look.logo} className="h-12 max-w-20" />}
+          <h1 className="break-words text-3xl font-bold sm:text-4xl">{view.name}</h1>
+          {view.isDemo && <Badge tone="accent">Made up</Badge>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <ButtonLink small href={`/desk/check-in?division=${view.id}`}>
+            Its check-in
+          </ButtonLink>
+          <ButtonLink small variant="quiet" href="/desk/divisions">
+            All divisions
+          </ButtonLink>
         </div>
       </header>
 
@@ -142,6 +142,7 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
       ))}
 
       <FormatCard view={view} act={act} busy={busy} />
+      <RulesCard view={view} act={act} busy={busy} />
       <CheckInCard view={view} act={act} busy={busy} />
       {(pooled ? !view.poolsDrawn : !view.advanced) && <PeopleCard view={view} act={act} busy={busy} />}
       {pooled && <PoolsCard view={view} act={act} busy={busy} preview={preview} clearPreview={() => setPreview(null)} rings={rings} />}
@@ -151,7 +152,58 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
       <ResultsCard view={view} act={act} busy={busy} />
       <WithdrawCard view={view} act={act} busy={busy} />
       {view.matches.length > 0 && <MatchesCard view={view} act={act} busy={busy} ringsInUse={ringsInUse} />}
-    </main>
+    </div>
+    </DeskShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Rule set and what the scorekeeper records
+// ---------------------------------------------------------------------------
+
+function RulesCard({ view, act, busy }: CardProps) {
+  return (
+    <section className="card" data-card="rules">
+      <h2 className="text-2xl font-bold">Rules and scoring</h2>
+      <div className="mt-3 grid gap-4 md:grid-cols-2">
+        <div>
+          <label className="label" htmlFor="divisionRuleSet">
+            Rule set
+          </label>
+          <select
+            id="divisionRuleSet"
+            className="field"
+            value={view.ruleSetId}
+            disabled={busy}
+            onChange={(event) => act({ action: "setRuleSet", ruleSetId: event.target.value })}
+          >
+            {view.ruleSets.map((rules) => (
+              <option key={rules.id} value={rules.id}>
+                {rules.label}
+              </option>
+            ))}
+          </select>
+          <p className="hint">Matches that have not started follow a change. Matches started or finished keep the rules they were fought under.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="divisionRecording">
+            What the scorekeeper enters for a hit
+          </label>
+          <select
+            id="divisionRecording"
+            className="field"
+            value={view.recordingLevel}
+            disabled={busy}
+            onChange={(event) => act({ action: "setRecording", level: event.target.value })}
+          >
+            <option value="points">Points only</option>
+            <option value="priority">The call (such as high or low)</option>
+            {view.hasTargets && <option value="detail">The target hit</option>}
+          </select>
+          <p className="hint">To suit how the referees call. The points are the same either way.</p>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -371,6 +423,72 @@ function CheckInCard({ view, act, busy }: CardProps) {
   return (
     <section className="card" data-card="check-in">
       <h2 className="text-2xl font-bold">Check-in and gear</h2>
+      <fieldset className="mt-3" data-gear-at-ring>
+        <legend className="label">Gear at the ring</legend>
+        <div className="grid gap-2 md:grid-cols-3">
+          {GEAR_AT_RING_CHOICES.map((choice) => (
+            <label
+              key={choice.id}
+              className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-3 ${view.checkIn.gearAtRing === choice.id ? "border-accent bg-raised" : "border-line"}`}
+            >
+              <input
+                type="radio"
+                name="gearAtRing"
+                className="mt-1 h-6 w-6 shrink-0"
+                checked={view.checkIn.gearAtRing === choice.id}
+                disabled={busy}
+                onChange={() => act({ action: "setCheckIn", gearAtRing: choice.id })}
+              />
+              <span>
+                <span className="block font-semibold">{choice.label}</span>
+                <span className="block text-sm text-soft">{choice.description}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {view.checkIn.gearAtRing === "full" && (
+        <fieldset className="mt-3">
+          <legend className="label">When the ring runs the full check</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {[
+              { every: false, label: "First match only", text: "Before each person's first match in this division. Again only if their gear fails." },
+              { every: true, label: "Every match", text: "Before every match, for both fighters." },
+            ].map((choice) => (
+              <label key={choice.label} className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-3 ${view.checkIn.gearEveryMatch === choice.every ? "border-accent bg-raised" : "border-line"}`}>
+                <input
+                  type="radio"
+                  name="gearEveryMatch"
+                  className="mt-1 h-6 w-6 shrink-0"
+                  checked={view.checkIn.gearEveryMatch === choice.every}
+                  disabled={busy}
+                  onChange={() => act({ action: "setCheckIn", gearEveryMatch: choice.every })}
+                />
+                <span>
+                  <span className="block font-semibold">{choice.label}</span>
+                  <span className="block text-sm text-soft">{choice.text}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <div className="mt-3">
+        <HowThisWorks title="How gear at the ring works">
+          <p>
+            With a gear check at the ring, the scorekeeper confirms each fighter in the next match&apos;s panel before the match can start. No
+            sticker, or a failed check, sends the fighter to the gear table: the match waits and the ring calls another, the desk shows an alert,
+            and the person&apos;s gear goes back to needing a check. Once their gear is passed again (on the check-in page or the desk), their
+            matches come back by themselves.
+          </p>
+          <p>
+            The draw: because every match checks gear before it starts, the draw does not wait for a gear check at the table. With the switch
+            below on, it takes everyone who is checked in. With gear at the ring set to None, it takes only people checked in with their gear
+            passed.
+          </p>
+          <p>A passed check at the ring counts as passed, as if checked at the table, and every check is kept with who made it and where.</p>
+        </HowThisWorks>
+      </div>
       <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3">
         <input
           type="checkbox"
@@ -379,11 +497,15 @@ function CheckInCard({ view, act, busy }: CardProps) {
           disabled={busy}
           onChange={(event) => act({ action: "setCheckIn", drawNeedsCheckIn: event.target.checked })}
         />
-        <span className="text-base">Only people who are checked in with their gear passed go into the {view.format === "eliminationOnly" ? "bracket" : "draw"}</span>
+        <span className="text-base">
+          {view.checkIn.gearAtRing === "none"
+            ? `Only people who are checked in with their gear passed go into the ${view.format === "eliminationOnly" ? "bracket" : "draw"}`
+            : `Only people who are checked in go into the ${view.format === "eliminationOnly" ? "bracket" : "draw"} (their gear is checked at the ring)`}
+        </span>
       </label>
       <p className="hint">
         Switched off, everyone entered goes in, checked in or not. It only changes the next {view.format === "eliminationOnly" ? "bracket" : "draw"}.{" "}
-        <a className="underline" href="/desk/check-in">
+        <a className="inline-flex min-h-12 items-center underline" href={`/desk/check-in?division=${view.id}`}>
           Open the check-in page
         </a>
       </p>

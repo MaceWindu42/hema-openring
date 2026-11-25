@@ -14,6 +14,8 @@ import { StillWorking } from "@/lib/client/still-working";
 import { MINUTE_MS, clashWarningText } from "@/lib/planner";
 import { clockTime } from "@/lib/queue";
 import type { PlannerData, PlannerMatch } from "@/lib/server/planner";
+import { PageHeader } from "../ui/parts";
+import { DeskShell } from "./DeskShell";
 
 type Message = { tone: "good" | "warn"; text: string };
 type Act = (body: Record<string, unknown>) => Promise<void>;
@@ -72,16 +74,8 @@ export function Planner({ initial }: { initial: PlannerData }) {
   const columns = data.rings.length >= 3 ? "lg:grid-cols-3" : data.rings.length === 2 ? "lg:grid-cols-2" : "";
 
   return (
-    <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 p-4 pb-24 sm:p-8">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-lg font-semibold text-soft">{data.tournamentName}</p>
-          <h1 className="text-3xl font-bold sm:text-4xl">Day planner</h1>
-        </div>
-        <a className="btn" href="/desk">
-          Back to the desk
-        </a>
-      </header>
+    <DeskShell page="planner" eventName={data.tournamentName}>
+      <PageHeader title="Day planner" description="Every ring's list as a timeline with rough start times, and who is due in two places." />
 
       <StillWorking busy={busy} />
 
@@ -111,7 +105,7 @@ export function Planner({ initial }: { initial: PlannerData }) {
                 ? `the starting guess of ${minutes(division.guessMinutes * MINUTE_MS)}`
                 : `learned from ${division.finished === 1 ? "1 finished match" : `${division.finished} finished matches`}`}
               .{" "}
-              <a className="underline" href={`/desk/division/${division.id}`}>
+              <a className="inline-flex min-h-12 items-center underline" href={`/desk/division/${division.id}`}>
                 Change it on the division&apos;s page
               </a>
             </li>
@@ -172,7 +166,7 @@ export function Planner({ initial }: { initial: PlannerData }) {
           <RingColumn key={ring.number} ring={ring} rings={data.rings.map((item) => item.number)} busy={busy} act={act} />
         ))}
       </div>
-    </main>
+    </DeskShell>
   );
 }
 

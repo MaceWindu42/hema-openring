@@ -11,7 +11,7 @@ import { GEAR_LINE_MAX, GEAR_LINES_MAX, gearStatusOf, leftOutReason, readGearChe
 import { describeFinish } from "@/lib/scoring/describe";
 import type { Look } from "@/lib/look";
 import { divisionLook, namesOf } from "./looks";
-import type { RuleSet } from "@/lib/scoring/ruleset-schema";
+import type { RecordingLevel, RuleSet } from "@/lib/scoring/ruleset-schema";
 import type { FinishReason, Side, Winner } from "@/lib/scoring/score";
 import type { PublicBracket, PublicBracketMatch, PublicBracketSide, PublicDivision, PublicFighter, PublicPlacing, PublicPool, PublicTableRow } from "@/lib/public-types";
 import { seedDirect, type OpenTie } from "@/lib/tournament/advancement";
@@ -55,6 +55,7 @@ import { keyOfRow, makeBracketMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
 import { computeRow, divisionInclude, labelOf, loadDivision, matchStatus, talliesFor, type DivisionMatchRow, type DivisionRow, type LoadedDivision } from "./division-data";
 import { HttpError } from "./http";
+import { recordingLevelFor } from "./ring-state";
 import { readChanges, settleWithdrawnMatches } from "./withdrawn-matches";
 
 export const ADVANCE_COUNT = { min: 1, max: 128 };
@@ -1145,6 +1146,13 @@ export interface DivisionView {
   name: string;
   isDemo: boolean;
   ruleSetName: string;
+  // The division's rule set and how much the scorekeeper records for a
+  // hit, with the choices for each. "detail" (the target) is only offered
+  // when the rule set lists targets.
+  ruleSetId: string;
+  ruleSets: { id: string; label: string }[];
+  recordingLevel: RecordingLevel;
+  hasTargets: boolean;
   // How pools are ranked, as a sentence.
   rankingText: string;
   lastResort: LastResort;
@@ -1325,6 +1333,13 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
     name: row.name,
     isDemo: row.isDemo,
     ruleSetName: `${row.ruleSet.name} (version ${row.ruleSet.version})`,
+    ruleSetId: row.ruleSetId,
+    ruleSets: (await db.ruleSet.findMany({ orderBy: [{ builtIn: "desc" }, { name: "asc" }, { version: "asc" }], select: { id: true, name: true, version: true } })).map((item) => ({
+      id: item.id,
+      label: `${item.name} (version ${item.version})`,
+    })),
+    recordingLevel: recordingLevelFor(row.recordingLevel, rules),
+    hasTargets: rules.targets.length > 0,
     rankingText: describeRanking(rules.ranking),
     lastResort: rules.ranking.lastResort,
     format,
