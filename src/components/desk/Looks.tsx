@@ -80,7 +80,7 @@ function Swatches({ look, small = false }: { look: Corners; small?: boolean }) {
           </p>
           {!small && (
             <>
-              <p className="truncate text-lg font-bold">{side === "red" ? "Aldous Venn" : "Marit Solberg"}</p>
+              <p className="break-words text-lg font-bold leading-tight">{side === "red" ? "Aldous Venn" : "Marit Solberg"}</p>
               <p className="digits text-4xl font-black leading-none">{side === "red" ? 3 : 1}</p>
             </>
           )}

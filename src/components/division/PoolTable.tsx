@@ -36,7 +36,7 @@ export function PoolTable({
     <table className="w-full border-collapse text-left">
       {caption && <caption className="sr-only">{caption}</caption>}
       <thead>
-        <tr className="text-[0.875em] text-soft">
+        <tr className="text-[max(0.875em,14px)] text-soft">
           <th scope="col" className="w-[2.4em] py-[0.15em] pr-[0.3em] font-semibold">
             <span className="sr-only">Place</span>
           </th>
@@ -69,9 +69,9 @@ export function PoolTable({
               </td>
               <td className="w-full py-[0.2em] [overflow-wrap:anywhere]">
                 <span className="block font-semibold">{row.fighter.name}</span>
-                {showClub && row.fighter.club && <span className="block text-[0.875em] text-soft">{row.fighter.club}</span>}
-                {row.placedBy && <span className="block text-[0.875em] text-soft">{row.placedBy}</span>}
-                {withdrawn?.has(row.fighter.id) && <span className="block text-[0.875em] text-warn">Withdrawn</span>}
+                {showClub && row.fighter.club && <span className="block text-[max(0.875em,14px)] text-soft">{row.fighter.club}</span>}
+                {row.placedBy && <span className="block text-[max(0.875em,14px)] text-soft">{row.placedBy}</span>}
+                {withdrawn?.has(row.fighter.id) && <span className="block text-[max(0.875em,14px)] text-warn">Withdrawn</span>}
               </td>
               <td className={num}>{row.wins}</td>
               <td className={num}>{row.losses}</td>

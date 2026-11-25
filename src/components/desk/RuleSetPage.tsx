@@ -128,7 +128,13 @@ export function RuleSetComparePage({
           title="Two rule sets side by side"
           description={differences === 0 ? "They say the same thing everywhere." : `${differences === 1 ? "1 line differs" : `${differences} lines differ`}, marked "Differs".`}
           actions={
-            <span className="print:hidden">
+            <span className="flex flex-wrap gap-2 print:hidden">
+              <ButtonLink small href={`/desk/rulesets/${left.id}`}>
+                Read {left.name}
+              </ButtonLink>
+              <ButtonLink small href={`/desk/rulesets/${right.id}`}>
+                Read {right.name}
+              </ButtonLink>
               <PrintButton />
             </span>
           }
@@ -137,14 +143,10 @@ export function RuleSetComparePage({
           <Card key={section.id} title={section.title} className="rule-section">
             <div className="hidden grid-cols-2 gap-3 pb-2 text-sm font-semibold text-faint md:grid print:grid">
               <p>
-                <a className="underline" href={`/desk/rulesets/${left.id}`}>
-                  {left.name}, version {left.version}
-                </a>
+                {left.name}, version {left.version}
               </p>
               <p>
-                <a className="underline" href={`/desk/rulesets/${right.id}`}>
-                  {right.name}, version {right.version}
-                </a>
+                {right.name}, version {right.version}
               </p>
             </div>
             <ul className="flex flex-col gap-2">

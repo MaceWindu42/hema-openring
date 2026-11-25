@@ -518,7 +518,7 @@ function Scorecard({ result, state }: { result: PublicResult; state: Looks }) {
     const decided = result.winner === "red" || result.winner === "blue";
     const won = result.winner === corner;
     return (
-      <div className={`flex min-w-0 items-center border border-line bg-raised ${decided && !won ? "opacity-60" : ""}`} style={{ gap: px(28), borderRadius: px(20), padding: px(28) }}>
+      <div className={`flex min-w-0 items-center bg-raised ${decided && won ? "border-good" : "border-line"}`} style={{ gap: px(28), borderRadius: px(20), padding: px(28), borderWidth: decided && won ? px(6) : 1 }}>
         <span className={`shrink-0 self-stretch ${corner === "red" ? "dot-red" : "dot-blue"}`} style={{ width: px(14), borderRadius: px(8) }} aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="font-bold uppercase tracking-label text-soft" style={{ fontSize: px(30) }}>

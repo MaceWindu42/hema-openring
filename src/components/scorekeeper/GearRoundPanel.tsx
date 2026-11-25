@@ -148,7 +148,7 @@ function PersonRow({ person, division, record }: { person: Person; division: Gea
           <span className="block break-words text-ring-body font-bold">{person.name}</span>
           {person.club && <span className="block break-words text-ring-label text-soft">{person.club}</span>}
         </p>
-        <p className={`flex items-center gap-1.5 font-semibold ${state === "done" ? "text-good" : state === "held" ? "text-warn" : "text-soft"}`}>
+        <p className={`flex items-center gap-1.5 text-ring-label font-semibold ${state === "done" ? "text-good" : state === "held" ? "text-warn" : "text-soft"}`}>
           <Icon name={state === "done" ? "done" : state === "held" ? "alert" : "wait"} className="h-5 w-5" />
           {state === "done" ? (sticker ? "Sticker seen" : "Gear passed") : state === "held" ? "Sent to the gear table" : "Not checked yet"}
         </p>
