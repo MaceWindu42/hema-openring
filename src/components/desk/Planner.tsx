@@ -8,9 +8,9 @@
 // division's planned start and expected finish that day, and a warning when
 // the day's matches will not fit before the hall closes.
 //
-// Matches are moved with buttons (up, down, another ring, put on now), the
-// same actions as the desk's list. On a computer a waiting match can also
-// be dragged onto another ring.
+// Matches are moved from each card's More menu (put on now, up, down,
+// another ring), the same menu as the desk's list of matches. On a computer
+// a waiting match can also be dragged onto another ring.
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
@@ -18,7 +18,8 @@ import { StillWorking } from "@/lib/client/still-working";
 import { MINUTE_MS, clashWarningText, dayFitWarning, timelineLine } from "@/lib/planner";
 import { clockTime } from "@/lib/queue";
 import type { PlannerData, PlannerMatch } from "@/lib/server/planner";
-import { PageHeader } from "../ui/parts";
+import { MenuItem, MoreMenu } from "../ui/menus";
+import { EmptyState, HowThisWorks, PageHeader } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 import { DayPicker } from "./days";
 
@@ -155,34 +156,40 @@ export function Planner({ initial }: { initial: PlannerData }) {
         </section>
       )}
 
-      <section className="card">
-        <p className="text-base">
-          The times are a guess. Each ring takes its matches in order, passing over one whose fighter is fighting elsewhere
+      <p className="text-base text-soft">The times are a guess, worked out from how long each division&apos;s matches take.</p>
+      <HowThisWorks title="How the times are worked out">
+        <p>
+          Each ring takes its matches in order, passing over one whose fighter is fighting elsewhere
           {data.restSeconds > 0 ? ` or resting (${minutes(data.restSeconds * 1000)} between fights)` : ""}. Bracket matches whose
           fighters are not known yet are shown as <strong>predicted</strong>.
         </p>
-        <ul className="mt-2 flex flex-col gap-1 text-base text-soft">
+        <ul className="flex flex-col gap-1">
           {data.divisions.map((division) => (
-            <li key={division.id}>
-              {division.name}: about {minutes(division.lengthMs)} a match,{" "}
-              {division.finished === 0
-                ? `the starting guess of ${minutes(division.guessMinutes * MINUTE_MS)}`
-                : `learned from ${division.finished === 1 ? "1 finished match" : `${division.finished} finished matches`}`}
-              .{" "}
-              <a className="inline-flex min-h-12 items-center underline" href={`/desk/division/${division.id}`}>
-                Change it on the division&apos;s page
+            <li key={division.id} className="flex flex-wrap items-center gap-x-3">
+              <span>
+                {division.name}:{" "}
+                {division.finished === 0
+                  ? `${minutes(division.guessMinutes * MINUTE_MS)} a match (the starting guess).`
+                  : `about ${minutes(division.lengthMs)} a match, learned from ${division.finished === 1 ? "1 finished match" : `${division.finished} finished matches`}.`}
+              </span>
+              <a className="inline-flex min-h-12 min-w-12 items-center font-semibold text-white underline underline-offset-4" href={`/desk/division/${division.id}`}>
+                Change it
               </a>
             </li>
           ))}
         </ul>
-      </section>
+      </HowThisWorks>
 
       <section className="card" aria-labelledby="clashHeading">
         <h2 id="clashHeading" className="text-2xl font-bold">
           People in more than one division
         </h2>
         {data.clashes.length === 0 ? (
-          <p className="mt-2 text-base text-soft">Nobody is entered in more than one division.</p>
+          <div className="mt-3">
+            <EmptyState title="Nobody to watch" icon="fighters">
+              Nobody is entered in more than one division, so nobody can be due on two rings at once.
+            </EmptyState>
+          </div>
         ) : (
           <>
             <p className="mt-2 text-base text-soft">
@@ -260,9 +267,13 @@ function RingColumn({ ring, rings, busy, act }: { ring: PlannerData["rings"][num
       <h2 id={`ring-${ring.number}`} className="text-2xl font-bold">
         Ring {ring.number}
       </h2>
-      <p className="text-base text-soft">
-        {ring.matches.length === 0 ? "Nothing listed." : `Free at about ${clockTime(ring.freeAt)}.`}
-      </p>
+      {ring.matches.length === 0 ? (
+        <div className="mt-3">
+          <EmptyState title="No matches on this ring">Matches appear here once a division puts them on this ring.</EmptyState>
+        </div>
+      ) : (
+        <p className="text-base text-soft">Free at about {clockTime(ring.freeAt)}.</p>
+      )}
       <ol className="mt-3 flex flex-col gap-2">
         {ring.matches.map((match) => (
           <MatchCard key={match.key} match={match} ringNumber={ring.number} rings={rings} busy={busy} act={act} />
@@ -278,7 +289,7 @@ function MatchCard({ match, ringNumber, rings, busy, act }: { match: PlannerMatc
     match.status === "on now" ? "On now" : match.status === "next" ? "Next" : match.status === "predicted" ? "Predicted" : null;
   return (
     <li
-      className={`rounded-xl border p-3 ${match.predicted ? "border-dashed border-line opacity-80" : "border-line"}`}
+      className={`rounded-xl border p-3 ${match.predicted ? "border-dashed border-line bg-ink/40" : "border-line"}`}
       draggable={match.canMove}
       onDragStart={(event) => {
         if (!match.matchId) return;
@@ -288,69 +299,97 @@ function MatchCard({ match, ringNumber, rings, busy, act }: { match: PlannerMatc
       data-plan-match={match.key}
       data-predicted={match.predicted ? "yes" : undefined}
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <p className="digits text-xl font-bold">{match.start === null ? "Time not known" : clockTime(match.start)}</p>
-        <p className="text-sm text-soft">about {minutes(match.lengthMs)}</p>
-      </div>
-      <p className="mt-1 break-words font-semibold">{pair}</p>
-      <p className="break-words text-sm text-soft">
-        {match.division}
-        {match.stage ? `, ${match.stage}` : ""}
-        {label ? (
-          <span className={`ml-2 font-semibold ${match.status === "on now" || match.status === "next" ? "text-white" : "text-soft"}`}>{label}</span>
-        ) : null}
-      </p>
-      {match.waitingFor && (
-        <p className="mt-1 text-sm text-warn">
-          {match.restingUntil !== null ? `${match.waitingFor}, until ${clockTime(match.restingUntil)}` : match.waitingFor}.
-        </p>
-      )}
-      {match.canMove && (
-        <div className="mt-2 flex flex-wrap gap-2">
-          <button type="button" className="btn btn-small" disabled={busy || !match.canMoveUp} aria-label={`Move ${pair} up`} onClick={() => act({ action: "shiftMatch", matchId: match.matchId, direction: "up" })}>
-            Up
-          </button>
-          <button
-            type="button"
-            className="btn btn-small"
-            disabled={busy || !match.canMoveDown}
-            aria-label={`Move ${pair} down`}
-            onClick={() => act({ action: "shiftMatch", matchId: match.matchId, direction: "down" })}
-          >
-            Down
-          </button>
-          {match.canPutOnNow && (
-            <button type="button" className="btn btn-small" disabled={busy} onClick={() => act({ action: "putMatchOnNow", matchId: match.matchId })}>
-              Put on now
-            </button>
-          )}
-          {rings.length > 1 && (
-            <>
-              <label className="sr-only" htmlFor={`plan-move-${match.key}`}>
-                Move {pair} to another ring
-              </label>
-              <select
-                id={`plan-move-${match.key}`}
-                className="field w-auto min-w-36"
-                value=""
-                disabled={busy}
-                onChange={(event) => {
-                  if (event.target.value) void act({ action: "moveMatch", matchId: match.matchId, ringNumber: Number(event.target.value) });
-                }}
-              >
-                <option value="">Move to ring</option>
-                {rings
-                  .filter((number) => number !== ringNumber)
-                  .map((number) => (
-                    <option key={number} value={number}>
-                      Ring {number}
-                    </option>
-                  ))}
-              </select>
-            </>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-baseline gap-x-3">
+            <span className="digits text-xl font-bold">{match.start === null ? "Time not known" : clockTime(match.start)}</span>
+            <span className="text-sm text-soft">about {minutes(match.lengthMs)}</span>
+          </p>
+          <p className="mt-1 break-words font-semibold">{pair}</p>
+          <p className="break-words text-sm text-soft">
+            {match.division}
+            {match.stage ? `, ${match.stage}` : ""}
+            {label ? (
+              <span className={`ml-2 font-semibold ${match.status === "on now" || match.status === "next" ? "text-white" : "text-soft"}`}>{label}</span>
+            ) : null}
+          </p>
+          {match.waitingFor && (
+            <p className="mt-1 text-sm text-warn">
+              {match.restingUntil !== null ? `${match.waitingFor}, until ${clockTime(match.restingUntil)}` : match.waitingFor}.
+            </p>
           )}
         </div>
-      )}
+        {match.canMove && <PlanMenu match={match} pair={pair} ringNumber={ringNumber} rings={rings} busy={busy} act={act} />}
+      </div>
     </li>
+  );
+}
+
+// The same actions as a row on the Matches page, behind one More button so
+// the timeline stays easy to scan.
+function PlanMenu({ match, pair, ringNumber, rings, busy, act }: { match: PlannerMatch; pair: string; ringNumber: number; rings: number[]; busy: boolean; act: Act }) {
+  const [moving, setMoving] = useState(false);
+  return (
+    <MoreMenu label={`More for ${pair}`} disabled={busy}>
+      {(close) =>
+        moving ? (
+          <>
+            <p className="px-3 pt-1 text-sm font-semibold text-soft">Move to the end of ring</p>
+            <div className="grid grid-cols-4 gap-1">
+              {rings
+                .filter((number) => number !== ringNumber)
+                .map((number) => (
+                  <button
+                    key={number}
+                    type="button"
+                    role="menuitem"
+                    className="btn btn-small px-2"
+                    onClick={() => {
+                      close();
+                      setMoving(false);
+                      void act({ action: "moveMatch", matchId: match.matchId, ringNumber: number });
+                    }}
+                  >
+                    {number}
+                  </button>
+                ))}
+            </div>
+            <MenuItem onSelect={() => setMoving(false)}>Back</MenuItem>
+          </>
+        ) : (
+          <>
+            {match.canPutOnNow && (
+              <MenuItem
+                onSelect={() => {
+                  close();
+                  void act({ action: "putMatchOnNow", matchId: match.matchId });
+                }}
+              >
+                Put on now
+              </MenuItem>
+            )}
+            <MenuItem
+              disabled={!match.canMoveUp}
+              onSelect={() => {
+                close();
+                void act({ action: "shiftMatch", matchId: match.matchId, direction: "up" });
+              }}
+            >
+              Move up
+            </MenuItem>
+            <MenuItem
+              disabled={!match.canMoveDown}
+              onSelect={() => {
+                close();
+                void act({ action: "shiftMatch", matchId: match.matchId, direction: "down" });
+              }}
+            >
+              Move down
+            </MenuItem>
+            {rings.length > 1 && <MenuItem onSelect={() => setMoving(true)}>Move to ring</MenuItem>}
+          </>
+        )
+      }
+    </MoreMenu>
   );
 }
