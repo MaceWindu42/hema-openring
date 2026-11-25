@@ -119,13 +119,61 @@ function EventSettings({ data, act, busy }: DeskSection) {
   const [pageSeconds, setPageSeconds] = useState(String(data.tournament.overviewPageSeconds));
   const [cardSeconds, setCardSeconds] = useState(String(data.tournament.scorecardSeconds));
   const [restMinutes, setRestMinutes] = useState(String(data.tournament.restSeconds / 60));
+  // Only what changed is sent, so one Save covers the whole card.
+  const changes: Record<string, unknown> = {};
+  if (name.trim() !== data.tournament.name) changes.name = name;
+  if (Math.round(Number(restMinutes) * 60) !== data.tournament.restSeconds) changes.restSeconds = Math.round(Number(restMinutes) * 60);
+  if (Number(pageSeconds) !== data.tournament.overviewPageSeconds) changes.overviewPageSeconds = Number(pageSeconds);
+  if (Number(cardSeconds) !== data.tournament.scorecardSeconds) changes.scorecardSeconds = Number(cardSeconds);
+  const changed = Object.keys(changes).length > 0;
 
   return (
     <Card title="The event" description={`The number of rings (now ${data.tournament.ringCount}) is set under Rings and screens.`}>
-      <div className="grid gap-3 md:grid-cols-2">
-        <SettingForm id="settingName" label="Event name" saveLabel="Save the name" disabled={busy || name.trim() === data.tournament.name} onSave={() => void act({ action: "updateSettings", name })}>
-          <input id="settingName" className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
-        </SettingForm>
+      <form
+        className="flex flex-col gap-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void act({ action: "updateSettings", ...changes });
+        }}
+        data-event-settings
+      >
+        <div className="grid gap-5 md:grid-cols-2">
+          <div>
+            <label className="label" htmlFor="settingName">
+              Event name
+            </label>
+            <input id="settingName" className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
+          </div>
+          <div>
+            <label className="label" htmlFor="settingRest">
+              Rest between a person&apos;s fights, in minutes
+            </label>
+            <input id="settingRest" className="field" type="number" inputMode="decimal" min={0} max={60} step={0.5} value={restMinutes} onChange={(event) => setRestMinutes(event.target.value)} required />
+            <p className="hint">
+              A ring passes over a match whose fighter finished another match less than this long ago. 0 turns rest off. Put on now, on the
+              Matches page, starts a match anyway.
+            </p>
+          </div>
+          <div>
+            <label className="label" htmlFor="settingPageSeconds">
+              Overview screen: seconds on each page
+            </label>
+            <input id="settingPageSeconds" className="field" type="number" inputMode="numeric" min={5} max={120} value={pageSeconds} onChange={(event) => setPageSeconds(event.target.value)} required />
+            <p className="hint">How long the overview shows each page before it turns to the next. 5 to 120.</p>
+          </div>
+          <div>
+            <label className="label" htmlFor="settingCardSeconds">
+              Overview screen: seconds a scorecard stays up
+            </label>
+            <input id="settingCardSeconds" className="field" type="number" inputMode="numeric" min={0} max={30} value={cardSeconds} onChange={(event) => setCardSeconds(event.target.value)} required />
+            <p className="hint">When a result is confirmed, overview screens pop up its scorecard for this long. 0 turns scorecards off.</p>
+          </div>
+        </div>
+        <Button type="submit" variant="primary" className="self-start" disabled={busy || !changed}>
+          Save the event settings
+        </Button>
+      </form>
+      <div className="mt-6">
         <SettingForm
           id="settingCode"
           label="Event code"
@@ -139,37 +187,7 @@ function EventSettings({ data, act, busy }: DeskSection) {
             )
           }
         >
-          <input id="settingCode" className="field font-bold uppercase tracking-widest" value={eventCode} onChange={(event) => setEventCode(event.target.value)} maxLength={12} autoComplete="off" required />
-        </SettingForm>
-        <SettingForm
-          id="settingRest"
-          label="Rest between a person's fights, in minutes"
-          hint="A ring passes over a match whose fighter finished another match less than this long ago. 0 turns rest off. Put on now, on the Matches page, starts a match anyway."
-          saveLabel="Save the rest time"
-          disabled={busy || Math.round(Number(restMinutes) * 60) === data.tournament.restSeconds}
-          onSave={() => void act({ action: "updateSettings", restSeconds: Math.round(Number(restMinutes) * 60) })}
-        >
-          <input id="settingRest" className="field" type="number" inputMode="decimal" min={0} max={60} step={0.5} value={restMinutes} onChange={(event) => setRestMinutes(event.target.value)} required />
-        </SettingForm>
-        <SettingForm
-          id="settingPageSeconds"
-          label="Overview screen: seconds on each page"
-          hint="How long the overview shows each page before it turns to the next. 5 to 120."
-          saveLabel="Save the page time"
-          disabled={busy || Number(pageSeconds) === data.tournament.overviewPageSeconds}
-          onSave={() => void act({ action: "updateSettings", overviewPageSeconds: Number(pageSeconds) })}
-        >
-          <input id="settingPageSeconds" className="field" type="number" inputMode="numeric" min={5} max={120} value={pageSeconds} onChange={(event) => setPageSeconds(event.target.value)} required />
-        </SettingForm>
-        <SettingForm
-          id="settingCardSeconds"
-          label="Overview screen: seconds a scorecard stays up"
-          hint="When a result is confirmed, overview screens pop up its scorecard for this long. 0 turns scorecards off."
-          saveLabel="Save the scorecard time"
-          disabled={busy || Number(cardSeconds) === data.tournament.scorecardSeconds}
-          onSave={() => void act({ action: "updateSettings", scorecardSeconds: Number(cardSeconds) })}
-        >
-          <input id="settingCardSeconds" className="field" type="number" inputMode="numeric" min={0} max={30} value={cardSeconds} onChange={(event) => setCardSeconds(event.target.value)} required />
+          <input id="settingCode" className="field max-w-xs font-bold uppercase tracking-widest" value={eventCode} onChange={(event) => setEventCode(event.target.value)} maxLength={12} autoComplete="off" required />
         </SettingForm>
       </div>
     </Card>

@@ -286,7 +286,7 @@ table {
     @apply mb-1 block text-base font-semibold text-white;
   }
   .hint {
-    @apply mt-1 text-sm text-soft;
+    @apply mt-1.5 text-sm text-soft;
   }
   .card {
     @apply rounded-2xl border border-line bg-panel p-4 shadow-card sm:p-6;

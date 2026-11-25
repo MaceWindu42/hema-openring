@@ -200,7 +200,7 @@ export function SetupForm({ suggestedCode, today }: { suggestedCode: string; tod
         <div>
           <button type="submit" className="btn btn-primary min-h-14 w-full px-8 text-lg sm:w-auto" disabled={busy}>
             <Icon name={busy ? "loading" : "check"} className="h-5 w-5" />
-            {busy ? (slow ? STILL_WORKING : "Setting up") : "Set up and open the desk"}
+            {busy ? (slow ? STILL_WORKING : "Setting up") : "Set up the event"}
           </button>
         </div>
       </form>

@@ -711,7 +711,7 @@ function CheckInCard({ view, act, busy }: CardProps) {
         </label>
         <textarea id="gearChecklist" className="field min-h-48" value={lines} onChange={(event) => setLines(event.target.value)} />
         <p className="hint">Shown at the check-in desk for each person entered here. Leave it empty to go back to the standard list.</p>
-        <button type="submit" className="btn" disabled={busy || lines.trim() === saved.trim()}>
+        <button type="submit" className="btn self-start" disabled={busy || lines.trim() === saved.trim()}>
           Save the checklist
         </button>
       </form>
@@ -737,7 +737,7 @@ function CheckInCard({ view, act, busy }: CardProps) {
           required
         />
         <p className="hint">A first guess, including getting the next pair on. The planner learns from this division&apos;s finished matches.</p>
-        <button type="submit" className="btn" disabled={busy || Number(minutes) === view.checkIn.matchMinutes}>
+        <button type="submit" className="btn self-start" disabled={busy || Number(minutes) === view.checkIn.matchMinutes}>
           Save the minutes per match
         </button>
       </form>
@@ -1283,7 +1283,7 @@ function PoolsCard({
                   <div className="mt-3 rounded-xl border border-dashed border-accent p-3">
                     <button
                       type="button"
-                      className="btn w-full"
+                      className="btn"
                       disabled={busy}
                       onClick={() => act({ action: "fillPool", poolNumber: pool.number })}
                       data-fill-pool={pool.number}
