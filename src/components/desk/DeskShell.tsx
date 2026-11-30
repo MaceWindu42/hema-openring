@@ -8,7 +8,7 @@ import { APP_NAME, APP_VERSION } from "@/lib/app";
 import { api } from "@/lib/client/api";
 import { LogoOrMark } from "../OpenRingMark";
 import { AppShell, type NavGroup } from "../ui/AppShell";
-import { Button } from "../ui/parts";
+import { Button, ButtonLink } from "../ui/parts";
 
 export type DeskPage = "today" | "rings" | "matches" | "checkIn" | "planner" | "brackets" | "divisions" | "fighters" | "settings" | "help";
 
@@ -65,7 +65,6 @@ export function DeskShell({
   const groups: NavGroup[] = [
     { label: "During the event", items: [item("today", "home"), item("rings", "rings"), item("matches", "matches"), item("checkIn", "checkIn"), item("planner", "planner"), item("brackets", "bracket")] },
     { label: "Set up", items: [item("divisions", "divisions"), item("fighters", "fighters"), item("settings", "settings")] },
-    { label: "Help", items: [item("help", "help")] },
   ];
   const breadcrumb = page === "today" && !crumb ? ["Desk", "Today"] : ["Desk", ...(crumb ? [DESK_PAGES[page].label, crumb] : [DESK_PAGES[page].label])];
 
@@ -94,15 +93,26 @@ export function DeskShell({
       }
       footer={
         <div className="flex flex-col gap-2">
-          {organiser && (
-            <p className="truncate text-base text-soft" title={`Signed in as ${organiser}`}>
-              Signed in as {organiser}
-            </p>
-          )}
-          <Button small icon="signOut" onClick={signOut}>
-            Sign out
-          </Button>
-          <p className="text-sm text-faint">Version {APP_VERSION}</p>
+          {/* Help sits here, not in the menu, so it is in view on a laptop
+              screen however long the menu is. */}
+          <div className="grid grid-cols-2 gap-2">
+            <ButtonLink
+              small
+              icon="help"
+              href={DESK_PAGES.help.href}
+              variant={page === "help" ? "primary" : "secondary"}
+              aria-current={page === "help" ? "page" : undefined}
+              title={DESK_PAGES.help.label}
+            >
+              Help
+            </ButtonLink>
+            <Button small icon="signOut" onClick={signOut}>
+              Sign out
+            </Button>
+          </div>
+          <p className="truncate text-sm text-faint" title={organiser ? `Signed in as ${organiser}` : undefined}>
+            {organiser ? `Signed in as ${organiser}, version ${APP_VERSION}` : `Version ${APP_VERSION}`}
+          </p>
         </div>
       }
     >
