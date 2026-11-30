@@ -44,6 +44,8 @@ The Pi screws to the back of the Waveshare screen, so the case is really a back 
 
 Design or choose it with the real screen in hand, not from a drawing.
 
+An original printable stand for the Waveshare 10.1 inch or the official 7 inch Touch Display 2, with a Pi 5 or Pi 4, is in [hardware/ring-station-stand](../../hardware/ring-station-stand/README.md); it has not been printed yet, so print its fit test first.
+
 ## Packing list
 
 **The rack case:** server, gateway, PoE adapter, travel router, battery backup, power strip, cabled and labelled. A **setup card** in the lid with:
