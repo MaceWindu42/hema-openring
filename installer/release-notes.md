@@ -1,4 +1,4 @@
-Ready-made images and update files for HEMA OpenRing. How to use them, step by step: [the easy install guide](https://github.com/MaceWindu42/hema-openring/blob/main/docs/setup/0-easy-install.md), and for updating, [updates and backups](https://github.com/MaceWindu42/hema-openring/blob/main/docs/setup/8-updates-and-backups.md).
+Ready-made images and update files for HEMA OpenRing. What is new: [the changelog](https://github.com/MaceWindu42/hema-openring/blob/main/CHANGELOG.md). How to use them, step by step: [the easy install guide](https://github.com/MaceWindu42/hema-openring/blob/main/docs/setup/0-easy-install.md), and for updating, [updates and backups](https://github.com/MaceWindu42/hema-openring/blob/main/docs/setup/8-updates-and-backups.md).
 
 | File | What it is |
 |---|---|
