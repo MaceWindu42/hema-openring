@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "rack": {
+    "systemId": "printableracks-r2",
+    "u": 4,
+    "depthMm": 230,
+    "color": "#bdb5a4",
+    "accentColor": "#2b2d30",
+    "sidePanels": false,
+    "topPanel": true,
+    "feet": "rubber",
+    "name": "OpenRing server rack"
+  },
+  "placements": [
+    {
+      "id": "pl_mx2ows5t_1",
+      "partId": "fit-ucg-ultra-1u-10in",
+      "u": 4,
+      "face": "front"
+    },
+    {
+      "id": "pl_mx2ox2dw_2",
+      "partId": "unifi-ucg-ultra",
+      "u": 4,
+      "face": "front",
+      "parentId": "pl_mx2ows5t_1",
+      "slot": 0
+    },
+    {
+      "id": "pl_mx2oxclw_3",
+      "partId": "px-dell-7020-1u",
+      "u": 3,
+      "face": "front"
+    },
+    {
+      "id": "pl_mx2oxv6j_4",
+      "partId": "shelf-1u-10in",
+      "u": 2,
+      "face": "front"
+    },
+    {
+      "id": "pl_mx2oy3jd_5",
+      "partId": "pdu-10in-4",
+      "u": 1,
+      "face": "front"
+    }
+  ]
+}
