@@ -1,25 +1,32 @@
 "use client";
 
-// The day planner: every ring's list as a timeline with rough start times,
-// the bracket matches still to come marked "predicted", and the people
-// entered in several divisions with where and when each is due.
+// The day planner: warnings first (a day that will not fit, people due on
+// two rings close together), then every ring's day as a short timeline of
+// blocks, one for each run of a division's pool or bracket, with how many
+// matches and the rough start and finish. A block opens to show its
+// matches a page at a time, with the bracket matches still to come marked
+// "predicted". The people entered in several divisions are folded at the
+// end.
 //
 // On an event of several days it plans one day, picked at the top: each
 // division's planned start and expected finish that day, and a warning when
 // the day's matches will not fit before the hall closes.
 //
-// Matches are moved from each card's More menu (put on now, up, down,
-// another ring), the same menu as the desk's list of matches. On a computer
-// a waiting match can also be dragged onto another ring.
+// Matches are moved from each card's More menu inside an opened block (put
+// on now, up, down, another ring), the same menu as the desk's list of
+// matches. On a computer a waiting match can also be dragged onto another
+// ring.
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
 import { StillWorking } from "@/lib/client/still-working";
+import { blockCount, planBlocks } from "@/lib/desk-lists";
 import { MINUTE_MS, clashWarningText, dayFitWarning, timelineLine } from "@/lib/planner";
 import { clockTime } from "@/lib/queue";
 import type { PlannerData, PlannerMatch } from "@/lib/server/planner";
 import { MenuItem, MoreMenu } from "../ui/menus";
-import { EmptyState, HowThisWorks, PageHeader } from "../ui/parts";
+import { ShowMore, usePaged } from "../ui/paging";
+import { Badge, Disclosure, EmptyState, HowThisWorks, PageHeader } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 import { DayPicker } from "./days";
 
@@ -100,7 +107,7 @@ export function Planner({ initial }: { initial: PlannerData }) {
     <DeskShell page="planner" eventName={data.tournamentName} dayTitle={multi ? running?.title : undefined}>
       <PageHeader
         title={multi ? `Day planner, ${shownDay?.name ?? ""}` : "Day planner"}
-        description="Every ring's list as a timeline with rough start times, and who is due in two places."
+        description="When each ring is expected to get through its matches, and who is due in two places at once."
       />
       <DayPicker days={data.days} value={data.dayId} currentId={data.currentDayId} onChange={pickDay} />
 
@@ -108,7 +115,7 @@ export function Planner({ initial }: { initial: PlannerData }) {
 
       {message && (
         <div
-          className={`notice sticky top-2 z-10 flex items-start justify-between gap-3 bg-panel ${message.tone === "good" ? "notice-good" : "notice-warn"}`}
+          className={`notice sticky top-20 z-10 flex items-start justify-between gap-3 bg-panel ${message.tone === "good" ? "notice-good" : "notice-warn"}`}
           role={message.tone === "warn" ? "alert" : "status"}
         >
           <p className="min-w-0 break-words">{message.text}</p>
@@ -123,6 +130,7 @@ export function Planner({ initial }: { initial: PlannerData }) {
           {fitWarning}
         </p>
       )}
+      <ClashWarnings data={data} warnings={warnings} />
 
       {multi && (
         <section className="card" aria-labelledby="timelineHeading" data-day-timeline>
@@ -156,7 +164,16 @@ export function Planner({ initial }: { initial: PlannerData }) {
         </section>
       )}
 
-      <p className="text-base text-soft">The times are a guess, worked out from how long each division&apos;s matches take.</p>
+      <p className="text-base text-soft">The times are a guess, from how long each division&apos;s matches take. Open a block to see and move its matches.</p>
+
+      <div className={`grid gap-4 ${columns}`}>
+        {data.rings.map((ring) => (
+          <RingColumn key={ring.number} ring={ring} rings={data.rings.map((item) => item.number)} busy={busy} act={act} />
+        ))}
+      </div>
+
+      <PeopleInSeveral data={data} />
+
       <HowThisWorks title="How the times are worked out">
         <p>
           Each ring takes its matches in order, passing over one whose fighter is fighting elsewhere
@@ -179,70 +196,94 @@ export function Planner({ initial }: { initial: PlannerData }) {
           ))}
         </ul>
       </HowThisWorks>
-
-      <section className="card" aria-labelledby="clashHeading">
-        <h2 id="clashHeading" className="text-2xl font-bold">
-          People in more than one division
-        </h2>
-        {data.clashes.length === 0 ? (
-          <div className="mt-3">
-            <EmptyState title="Nobody to watch" icon="fighters">
-              Nobody is entered in more than one division, so nobody can be due on two rings at once.
-            </EmptyState>
-          </div>
-        ) : (
-          <>
-            <p className="mt-2 text-base text-soft">
-              {warnings === 0
-                ? "Nobody is due on two rings close together."
-                : warnings === 1
-                  ? "1 warning: someone is due on two rings close together."
-                  : `${warnings} warnings: people due on two rings close together.`}{" "}
-              A ring never starts a match while one of its fighters is on another ring, so a warning means a wait, not a clash.
-            </p>
-            <ul className="mt-3 flex flex-col gap-3">
-              {data.clashes.map((person) => (
-                <li key={person.id} className="rounded-xl border border-line p-3" data-clash={person.id}>
-                  <p className="font-bold">
-                    {person.name} <span className="font-normal text-soft">({person.divisions.join(", ")})</span>
-                  </p>
-                  {person.warnings.map((warning, index) => (
-                    <p key={index} className="mt-1 font-semibold text-warn">
-                      {clashWarningText(person.name, warning, clockTime)}
-                    </p>
-                  ))}
-                  {person.due.length === 0 ? (
-                    <p className="mt-1 text-soft">No matches listed yet.</p>
-                  ) : (
-                    <ul className="mt-1 flex flex-col gap-1">
-                      {person.due.map((item) => (
-                        <li key={item.key} className="text-base">
-                          <span className="digits font-semibold">{item.underWay ? "On now" : item.start === null ? "Not known" : clockTime(item.start)}</span>{" "}
-                          ring {item.ringNumber}, {item.division}
-                          {item.stage ? `, ${item.stage}` : ""}
-                          {item.predicted ? <span className="text-soft"> (predicted)</span> : null}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
-
-      <div className={`grid gap-4 ${columns}`}>
-        {data.rings.map((ring) => (
-          <RingColumn key={ring.number} ring={ring} rings={data.rings.map((item) => item.number)} busy={busy} act={act} />
-        ))}
-      </div>
     </DeskShell>
+  );
+}
+
+// People due on two rings close together, first on the page, each with
+// what the warning is. A quiet line when there are none.
+function ClashWarnings({ data, warnings }: { data: PlannerData; warnings: number }) {
+  const warned = data.clashes.filter((person) => person.warnings.length > 0);
+  if (data.clashes.length === 0) return null;
+  if (warned.length === 0) {
+    return (
+      <p className="notice border-line text-soft" role="status" data-clash-warnings="none">
+        Nobody is due on two rings close together.
+      </p>
+    );
+  }
+  const SHOWN = 8;
+  return (
+    <section className="notice notice-warn flex flex-col gap-2" aria-labelledby="clashWarningsHeading" data-clash-warnings={warnings}>
+      <h2 id="clashWarningsHeading" className="text-lg font-bold">
+        {warnings === 1 ? "1 warning: someone is due on two rings close together" : `${warnings} warnings: people due on two rings close together`}
+      </h2>
+      <ul className="flex flex-col gap-1">
+        {warned.slice(0, SHOWN).flatMap((person) =>
+          person.warnings.map((warning, index) => (
+            <li key={`${person.id}-${index}`} className="break-words">
+              {clashWarningText(person.name, warning, clockTime)}
+            </li>
+          )),
+        )}
+      </ul>
+      {warned.length > SHOWN && <p className="text-sm">And {warned.length - SHOWN} more people, under People in more than one division at the end of the page.</p>}
+      <p className="text-sm">A ring never starts a match while one of its fighters is on another ring, so a warning means a wait, not a clash.</p>
+    </section>
+  );
+}
+
+// Everyone entered in more than one division, with where and when each is
+// due: folded at the end of the page, a page at a time.
+function PeopleInSeveral({ data }: { data: PlannerData }) {
+  const page = usePaged(data.clashes);
+  return (
+    <Disclosure title={`People in more than one division (${data.clashes.length})`} icon="fighters" bodyClassName="flex flex-col gap-3 px-4 pb-4 text-base" data-clashes>
+      {data.clashes.length === 0 ? (
+        <p className="text-soft">Nobody is entered in more than one division, so nobody can be due on two rings at once.</p>
+      ) : (
+        <>
+          <ul className="flex flex-col gap-3">
+            {page.shown.map((person) => (
+              <li key={person.id} className="rounded-xl border border-line p-3" data-clash={person.id}>
+                <p className="font-bold text-white">
+                  {person.name} <span className="font-normal text-soft">({person.divisions.join(", ")})</span>
+                </p>
+                {person.warnings.map((warning, index) => (
+                  <p key={index} className="mt-1 font-semibold text-warn">
+                    {clashWarningText(person.name, warning, clockTime)}
+                  </p>
+                ))}
+                {person.due.length === 0 ? (
+                  <p className="mt-1 text-soft">No matches listed yet.</p>
+                ) : (
+                  <ul className="mt-1 flex flex-col gap-1 text-white">
+                    {person.due.slice(0, 6).map((item) => (
+                      <li key={item.key}>
+                        <span className="digits font-semibold">{item.underWay ? "On now" : item.start === null ? "Not known" : clockTime(item.start)}</span> ring{" "}
+                        {item.ringNumber}, {item.division}
+                        {item.stage ? `, ${item.stage}` : ""}
+                        {item.predicted ? <span className="text-soft"> (predicted)</span> : null}
+                      </li>
+                    ))}
+                    {person.due.length > 6 && <li className="text-soft">And {person.due.length - 6} more matches.</li>}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+          <ShowMore {...page.more} />
+        </>
+      )}
+    </Disclosure>
   );
 }
 
 function RingColumn({ ring, rings, busy, act }: { ring: PlannerData["rings"][number]; rings: number[]; busy: boolean; act: Act }) {
   const [over, setOver] = useState(false);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const blocks = planBlocks(ring.matches);
+  const current = ring.matches.find((match) => match.status === "on now") ?? ring.matches.find((match) => match.status === "next");
   return (
     <section
       className={`card min-w-0 ${over ? "border-accent" : ""}`}
@@ -272,14 +313,64 @@ function RingColumn({ ring, rings, busy, act }: { ring: PlannerData["rings"][num
           <EmptyState title="No matches on this ring">Matches appear here once a division puts them on this ring.</EmptyState>
         </div>
       ) : (
-        <p className="text-base text-soft">Free at about {clockTime(ring.freeAt)}.</p>
+        <>
+          <p className="text-base text-soft">
+            {ring.matches.length === 1 ? "1 match" : `${ring.matches.length} matches`}. Free at about {clockTime(ring.freeAt)}.
+          </p>
+          {current && (
+            <p className="mt-1 break-words text-base">
+              <span className="font-semibold text-soft">{current.status === "on now" ? "On now: " : "Next: "}</span>
+              {current.red.name} against {current.blue.name}
+            </p>
+          )}
+        </>
       )}
-      <ol className="mt-3 flex flex-col gap-2">
-        {ring.matches.map((match) => (
-          <MatchCard key={match.key} match={match} ringNumber={ring.number} rings={rings} busy={busy} act={act} />
-        ))}
+      <ol className="mt-3 flex flex-col gap-2" data-plan-blocks={ring.number}>
+        {blocks.map((block) => {
+          const open = openKey === block.key;
+          return (
+            <li key={block.key} className={`rounded-xl border ${open ? "border-soft" : "border-line"}`} data-plan-block={block.key}>
+              <button
+                type="button"
+                className="flex min-h-12 w-full flex-col items-start gap-0.5 rounded-xl px-3 py-2 text-left hover:bg-raised/50"
+                aria-expanded={open}
+                onClick={() => setOpenKey(open ? null : block.key)}
+              >
+                <span className="flex w-full flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="digits font-bold">
+                    {block.start === null ? "Time not known" : `${clockTime(block.start)} to ${block.end === null ? "not known" : clockTime(block.end)}`}
+                  </span>
+                  <span className="text-sm text-soft">{blockCount(block)}</span>
+                </span>
+                <span className="flex w-full flex-wrap items-center gap-2">
+                  <span className="min-w-0 break-words font-semibold">
+                    {block.division}, {block.part}
+                  </span>
+                  {block.onNow && <Badge tone="info">On now</Badge>}
+                </span>
+                <span className="text-sm text-soft underline underline-offset-4">{open ? "Hide its matches" : "Show its matches"}</span>
+              </button>
+              {open && <BlockMatches matches={block.matches} ringNumber={ring.number} rings={rings} busy={busy} act={act} />}
+            </li>
+          );
+        })}
       </ol>
     </section>
+  );
+}
+
+// An opened block's matches, a page at a time, each with its More menu.
+function BlockMatches({ matches, ringNumber, rings, busy, act }: { matches: PlannerMatch[]; ringNumber: number; rings: number[]; busy: boolean; act: Act }) {
+  const page = usePaged(matches, 10);
+  return (
+    <div className="flex flex-col gap-2 border-t border-line p-2">
+      <ol className="flex flex-col gap-2">
+        {page.shown.map((match) => (
+          <MatchCard key={match.key} match={match} ringNumber={ringNumber} rings={rings} busy={busy} act={act} />
+        ))}
+      </ol>
+      <ShowMore {...page.more} />
+    </div>
   );
 }
 
@@ -302,13 +393,12 @@ function MatchCard({ match, ringNumber, rings, busy, act }: { match: PlannerMatc
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-baseline gap-x-3">
-            <span className="digits text-xl font-bold">{match.start === null ? "Time not known" : clockTime(match.start)}</span>
+            <span className="digits text-lg font-bold">{match.start === null ? "Time not known" : clockTime(match.start)}</span>
             <span className="text-sm text-soft">about {minutes(match.lengthMs)}</span>
           </p>
           <p className="mt-1 break-words font-semibold">{pair}</p>
           <p className="break-words text-sm text-soft">
-            {match.division}
-            {match.stage ? `, ${match.stage}` : ""}
+            {match.stage ?? match.division}
             {label ? (
               <span className={`ml-2 font-semibold ${match.status === "on now" || match.status === "next" ? "text-white" : "text-soft"}`}>{label}</span>
             ) : null}
