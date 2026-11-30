@@ -815,6 +815,40 @@ for (const size of ["phone", "desk"]) {
   await page.context().close();
 }
 
+// A big division: 64 people in 8 pools of 8 with the matches on the rings,
+// made through the wizard's API, to check the division page stays short.
+{
+  const made = await deskAct({
+    action: "createDivision",
+    name: "Big longsword",
+    dayId: null,
+    ruleSetId,
+    recordingLevel: null,
+    format: "poolsThenElimination",
+    bracketType: "single",
+    bronzeMatch: true,
+    bracketReset: true,
+    advanceMode: "overall",
+    advanceCount: 16,
+    poolSize: 8,
+    gear: "table",
+  });
+  const BIG = made.json.created;
+  await deskAct({ action: "addMadeUpFighters", count: 64, divisionIds: [BIG], ready: true });
+  await drawPools(BIG, 8, (pool) => ((pool - 1) % 3) + 1, 640064);
+  for (const size of ["desk", "phone"]) {
+    const page = await openPage(size, org);
+    await go(page, `/desk/division/${BIG}`, 2500);
+    const height = await page.evaluate(() => document.scrollingElement.scrollHeight);
+    console.log(`height  division with 64 people in 8 pools, ${size}: ${height}px`);
+    await shoot(page, "desk", "division-64", "busy", `A division of 64 people in 8 pools of 8 (${height}px tall).`);
+    await page.locator("[data-pool='3'] button[aria-expanded]").first().click().catch(() => warn("no pool card to open"));
+    await sleep(600);
+    await shoot(page, "desk", "division-64", "pool-open", "The same division with Pool C opened, Move on each row.");
+    await page.context().close();
+  }
+}
+
 // ---- Twelve rings -----------------------------------------------------------
 
 console.log("\nTwelve rings");
@@ -1091,40 +1125,6 @@ for (const size of ["phone", "desk"]) {
   await sleep(1800);
   await shoot(page, "start", "rings", "12rings", "Start-up: choose a ring, twelve rings.");
   await page.context().close();
-}
-
-// A big division: 64 people in 8 pools of 8 with the matches on the rings,
-// made through the wizard's API, to check the division page stays short.
-{
-  const made = await deskAct({
-    action: "createDivision",
-    name: "Big longsword",
-    dayId: null,
-    ruleSetId,
-    recordingLevel: null,
-    format: "poolsThenElimination",
-    bracketType: "single",
-    bronzeMatch: true,
-    bracketReset: true,
-    advanceMode: "overall",
-    advanceCount: 16,
-    poolSize: 8,
-    gear: "table",
-  });
-  const BIG = made.json.created;
-  await deskAct({ action: "addMadeUpFighters", count: 64, divisionIds: [BIG], ready: true });
-  await drawPools(BIG, 8, (pool) => ((pool - 1) % 3) + 1, 640064);
-  for (const size of ["desk", "phone"]) {
-    const page = await openPage(size, org);
-    await go(page, `/desk/division/${BIG}`, 2500);
-    const height = await page.evaluate(() => document.scrollingElement.scrollHeight);
-    console.log(`height  division with 64 people in 8 pools, ${size}: ${height}px`);
-    await shoot(page, "desk", "division-64", "busy", `A division of 64 people in 8 pools of 8 (${height}px tall).`);
-    await page.locator("[data-pool='3'] button[aria-expanded]").first().click().catch(() => warn("no pool card to open"));
-    await sleep(600);
-    await shoot(page, "desk", "division-64", "pool-open", "The same division with Pool C opened, Move on each row.");
-    await page.context().close();
-  }
 }
 
 await browser.close();
