@@ -221,9 +221,13 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
   );
 }
 
+// People at the door are taller rows than most lists, so a page is 15 of
+// them: the list and its filters fit about two screens.
+const DOOR_ROWS = 15;
+
 // A list of people, a page at a time.
 function PersonList({ people, resetKey, row }: { people: Person[]; resetKey: string; row: (person: Person) => React.ReactNode }) {
-  const page = usePaged(people, 25, resetKey);
+  const page = usePaged(people, DOOR_ROWS, resetKey);
   return (
     <div className="flex flex-col gap-3">
       <ul className="flex flex-col gap-2">{page.shown.map(row)}</ul>

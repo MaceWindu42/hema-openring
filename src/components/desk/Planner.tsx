@@ -380,7 +380,7 @@ function MatchCard({ match, ringNumber, rings, busy, act }: { match: PlannerMatc
     match.status === "on now" ? "On now" : match.status === "next" ? "Next" : match.status === "predicted" ? "Predicted" : null;
   return (
     <li
-      className={`rounded-xl border p-3 ${match.predicted ? "border-dashed border-line bg-ink/40" : "border-line"}`}
+      className={`rounded-xl border px-3 py-2 ${match.predicted ? "border-dashed border-line bg-ink/40" : "border-line"}`}
       draggable={match.canMove}
       onDragStart={(event) => {
         if (!match.matchId) return;
@@ -392,17 +392,12 @@ function MatchCard({ match, ringNumber, rings, busy, act }: { match: PlannerMatc
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-baseline gap-x-3">
-            <span className="digits text-lg font-bold">{match.start === null ? "Time not known" : clockTime(match.start)}</span>
-            <span className="text-sm text-soft">about {minutes(match.lengthMs)}</span>
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span className="digits font-bold">{match.start === null ? "Time not known" : clockTime(match.start)}</span>
+            {label && <span className={`text-sm font-semibold ${match.status === "on now" || match.status === "next" ? "text-white" : "text-soft"}`}>{label}</span>}
+            {match.stage && !match.stage.startsWith("Pool") && <span className="text-sm text-soft">{match.stage}</span>}
           </p>
-          <p className="mt-1 break-words font-semibold">{pair}</p>
-          <p className="break-words text-sm text-soft">
-            {match.stage ?? match.division}
-            {label ? (
-              <span className={`ml-2 font-semibold ${match.status === "on now" || match.status === "next" ? "text-white" : "text-soft"}`}>{label}</span>
-            ) : null}
-          </p>
+          <p className="break-words">{pair}</p>
           {match.waitingFor && (
             <p className="mt-1 text-sm text-warn">
               {match.restingUntil !== null ? `${match.waitingFor}, until ${clockTime(match.restingUntil)}` : match.waitingFor}.

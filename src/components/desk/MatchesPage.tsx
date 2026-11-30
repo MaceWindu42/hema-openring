@@ -163,7 +163,7 @@ function RingMatches({ ring, data, act, busy, running = true }: DeskSection & { 
   // a page at a time, so a ring with hundreds of pool matches stays short.
   const head = open.filter((match) => match.status === "on now" || match.status === "next");
   const rest = open.filter((match) => match.status !== "on now" && match.status !== "next");
-  const waitingPage = usePaged(rest, PAGE_ROWS, String(ring.number));
+  const waitingPage = usePaged(rest, 15, String(ring.number));
   const finishedPage = usePaged([...finished].reverse(), PAGE_ROWS, String(ring.number));
   const placeOf = new Map(open.map((match, index) => [match.id, index + 1]));
   return (

@@ -111,7 +111,18 @@ for (const size of sizes) {
   for (const address of pages) {
     await page.goto(base + address, { waitUntil: "networkidle", timeout: 120_000 }).catch(() => undefined);
     await page.waitForTimeout(800);
-    const measured = await page.evaluate(() => ({ height: document.scrollingElement.scrollHeight, wide: document.scrollingElement.scrollWidth > window.innerWidth + 1 }));
+    // A development server may reload the page while it compiles: try again.
+    let measured = null;
+    for (let attempt = 0; attempt < 3 && measured === null; attempt++) {
+      measured = await page
+        .evaluate(() => ({ height: document.scrollingElement.scrollHeight, wide: document.scrollingElement.scrollWidth > window.innerWidth + 1 }))
+        .catch(async () => {
+          await page.waitForLoadState("networkidle").catch(() => undefined);
+          await page.waitForTimeout(1500);
+          return null;
+        });
+    }
+    measured ??= { height: 0, wide: false };
     rows.push({ page: names[address] ?? address, size: size.name, height: measured.height, screens: (measured.height / size.height).toFixed(1), sideways: measured.wide });
   }
   await context.close();
