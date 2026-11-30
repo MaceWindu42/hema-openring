@@ -42,6 +42,12 @@
       "id": "pl_mx2oy3jd_5",
       "partId": "pdu-10in-4",
       "u": 1,
+      "face": "rear"
+    },
+    {
+      "id": "pl_mx2p96xy_1",
+      "partId": "display-1u-10in",
+      "u": 1,
       "face": "front"
     }
   ]
