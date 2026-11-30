@@ -1194,6 +1194,10 @@ export interface DivisionView {
   advanceText: string;
   // About how many people in each pool: where the draw starts from.
   poolSize: number;
+  // On an event of several days, the division's day ("Day 1, Saturday 21
+  // November 2026"), and its bracket's day when that is another. Null on a
+  // one-day event.
+  dayText: string | null;
   // Who would go into the draw now, of those entered (see drawBlocked in
   // src/lib/division-steps.ts).
   drawReady: number;
@@ -1289,6 +1293,8 @@ export interface DivisionView {
   matches: {
     id: string;
     stage: string;
+    // The pool a pool or tie-break match belongs to, for filtering.
+    poolNumber: number | null;
     ringNumber: number;
     red: string;
     blue: string;
@@ -1384,6 +1390,15 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
     advanceCount: row.advanceCount,
     advanceText: describeAdvance(advanceModeOf(row.advanceMode), row.advanceCount),
     poolSize: row.poolSize,
+    dayText: (() => {
+      const own = divisionDayOf(row);
+      if (own.days.length < 2) return null;
+      const text = (id: string) => {
+        const day = own.days.find((item) => item.id === id);
+        return day ? `${dayName(day, own.days)}, ${dateText(day.date)}` : "";
+      };
+      return own.bracketDayId !== own.dayId && hasBracket(format) && hasPools(format) ? `Pools on ${text(own.dayId)}. Bracket on ${text(own.bracketDayId)}.` : `${text(own.dayId)}.`;
+    })(),
     drawReady: drawable(row).length,
     others: (await db.person.findMany({ where: { tournamentId: tournament.id }, select: { id: true, name: true, club: true }, orderBy: { name: "asc" } }))
       .filter((person) => !entryOf.has(person.id))
@@ -1465,6 +1480,7 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
       return {
         id: match.id,
         stage: labelOf(match, row.bracketSize) ?? "",
+        poolNumber: match.pool?.number ?? null,
         ringNumber: match.ring.number,
         red: match.red.name,
         blue: match.blue.name,

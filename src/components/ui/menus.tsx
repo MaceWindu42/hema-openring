@@ -76,7 +76,8 @@ export function Tabs({
 
 // A "More" button that opens a short list of actions, so a row shows one
 // button instead of five. Closes on a choice, a tap outside or Escape.
-export function MoreMenu({ label, children, disabled }: { label: string; children: (close: () => void) => ReactNode; disabled?: boolean }) {
+// "button" replaces the words on the button ("More"), such as "Move".
+export function MoreMenu({ label, children, disabled, button }: { label: string; children: (close: () => void) => ReactNode; disabled?: boolean; button?: string }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -109,8 +110,14 @@ export function MoreMenu({ label, children, disabled }: { label: string; childre
         disabled={disabled}
         onClick={() => setOpen((now) => !now)}
       >
-        <Icon name="more" />
-        <span className="hidden sm:inline">More</span>
+        {button ? (
+          <span>{button}</span>
+        ) : (
+          <>
+            <Icon name="more" />
+            <span className="hidden sm:inline">More</span>
+          </>
+        )}
       </button>
       {open && (
         <div id={id} role="menu" className="absolute right-0 z-30 mt-1 flex w-64 max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-xl border border-line bg-panel p-1.5 shadow-overlay">

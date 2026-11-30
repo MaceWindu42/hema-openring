@@ -11,7 +11,6 @@ import { shortDateText } from "@/lib/event-days";
 import { deskBadges } from "@/lib/desk-today";
 import { gearAtRingLabel } from "@/lib/gear-at-ring";
 import type { DeskData } from "@/lib/server/desk";
-import { DEFAULT_FORMAT, FORMATS } from "@/lib/tournament/formats";
 import { MenuItem, MoreMenu } from "../ui/menus";
 import { Badge, Button, ButtonLink, Card, EmptyState, HowThisWorks, PageHeader, ProgressBar } from "../ui/parts";
 import { TimeField } from "../ui/TimeField";
@@ -22,7 +21,6 @@ import { DeskNotice, useDesk, type DeskSection } from "./use-desk";
 
 export function DivisionsPage({ initial }: { initial: DeskData }) {
   const { data, message, setMessage, busy, act } = useDesk(initial);
-  const [adding, setAdding] = useState(false);
   const multi = data.days.list.length > 1;
   // One group per day, in date order, on an event of several days.
   const groups = multi
@@ -35,16 +33,17 @@ export function DivisionsPage({ initial }: { initial: DeskData }) {
         title="Divisions"
         description="A division is one competition within the event, such as open longsword. Open one to set it up and run it."
         actions={
-          <Button variant={adding ? "secondary" : "primary"} aria-expanded={adding} onClick={() => setAdding((now) => !now)}>
-            {adding ? "Close" : "Add a division"}
-          </Button>
+          <ButtonLink variant="primary" icon="divisions" href="/desk/divisions/new" data-add-division>
+            Add a division
+          </ButtonLink>
         }
       />
       <DeskNotice message={message} onClose={() => setMessage(null)} busy={busy} />
-      {adding && <AddDivision data={data} act={act} busy={busy} onDone={() => setAdding(false)} />}
 
       {data.divisions.length === 0 ? (
-        <EmptyState title="No divisions yet" action={<Button onClick={() => setAdding(true)}>Add a division</Button>} />
+        <EmptyState title="No divisions yet" action={<ButtonLink href="/desk/divisions/new">Add a division</ButtonLink>}>
+          A short set of questions sets one up: its rules, its format and how gear is checked.
+        </EmptyState>
       ) : (
         groups.map((group) => (
         <section key={group.id} className="flex flex-col gap-3" aria-label={group.title || "Divisions"} data-day-group={group.id}>
@@ -223,78 +222,5 @@ function DivisionDay({ division, data, act, busy }: DeskSection & { division: De
         </Button>
       </div>
     </form>
-  );
-}
-
-function AddDivision({ data, act, busy, onDone }: DeskSection & { onDone: () => void }) {
-  const [name, setName] = useState("");
-  const [dayId, setDayId] = useState(data.days.currentId);
-  const [ruleSetId, setRuleSetId] = useState("");
-  const [format, setFormat] = useState<string>(DEFAULT_FORMAT);
-  const chosen = ruleSetId || data.ruleSets[0]?.id || "";
-  return (
-    <Card title="Add a division" description="The rest is set on its own page once it is made.">
-      <form
-        className="grid gap-4 sm:grid-cols-2 sm:items-start"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (await act({ action: "addDivision", name, ruleSetId: chosen, format, ...(data.days.list.length > 1 ? { dayId } : {}) })) {
-            setName("");
-            onDone();
-          }
-        }}
-      >
-        <div>
-          <label className="label" htmlFor="divisionName">
-            Name
-          </label>
-          <input id="divisionName" className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required />
-        </div>
-        <div>
-          <label className="label" htmlFor="divisionRules">
-            Rule set
-          </label>
-          <select id="divisionRules" className="field" value={chosen} onChange={(event) => setRuleSetId(event.target.value)}>
-            {data.ruleSets.map((rules) => (
-              <option key={rules.id} value={rules.id}>
-                {rules.name} (version {rules.version})
-              </option>
-            ))}
-          </select>
-        </div>
-        {data.days.list.length > 1 && (
-          <div className="sm:col-span-2">
-            <label className="label" htmlFor="divisionDay">
-              Day
-            </label>
-            <select id="divisionDay" className="field" value={dayId} onChange={(event) => setDayId(event.target.value)}>
-              {data.days.list.map((day) => (
-                <option key={day.id} value={day.id}>
-                  {day.name}, {shortDateText(day.date)}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        <div className="sm:col-span-2">
-          <label className="label" htmlFor="divisionFormat">
-            Format
-          </label>
-          <select id="divisionFormat" className="field" value={format} onChange={(event) => setFormat(event.target.value)}>
-            {FORMATS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-          <p className="hint">{FORMATS.find((item) => item.id === format)?.description}</p>
-        </div>
-        <div className="sm:col-span-2">
-          <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
-            Add the division
-          </Button>
-        </div>
-      </form>
-    </Card>
   );
 }

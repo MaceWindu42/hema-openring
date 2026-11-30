@@ -1,26 +1,47 @@
 "use client";
 
-// One division on the organiser's desk, from the draw to the final: its
-// format, the pools and who is in them, each pool's table, who advances, the
-// bracket and the placings.
+// One division on the organiser's desk, as a step tracker rather than a
+// page of settings:
+//
+//   the steps       a vertical list of the division's life, from set up to
+//                   marked final (src/lib/division-steps.ts). Done steps
+//                   are one line each, the current step is open with what
+//                   it means, why it matters, what to do now and one main
+//                   button, and later steps are one grey line each. A step
+//                   that cannot be done yet says why and links to the fix.
+//   working areas   below the steps, only what the division has got to:
+//                   its people before the draw, the pools, the bracket, the
+//                   placings and a short list of its matches.
+//   All settings    folded at the end: name and day, rules, format, gear,
+//                   people and seeds, withdrawals. Each setting can be
+//                   changed in place or says in a line why it is fixed now.
 //
 // This page only shows what the server sends and asks the server to make
 // each change. The draw, the tables, the seeding and the bracket are all
 // worked out on the server by the plain functions in src/lib/tournament.
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, api } from "@/lib/client/api";
-import { GEAR_AT_RING_CHOICES } from "@/lib/gear-at-ring";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ApiError, api, poll } from "@/lib/client/api";
 import { StillWorking } from "@/lib/client/still-working";
-import type { DivisionView, DrawPreview } from "@/lib/server/divisions";
-import { ADVANCE_MODES } from "@/lib/tournament/formats";
+import { WORDS, formatSentence, gearChoiceOf, gearSentence } from "@/lib/division-setup";
+import { checkInPage, currentStep, divisionSteps, type DivisionFacts, type DivisionStep } from "@/lib/division-steps";
+import { GEAR_AT_RING_CHOICES } from "@/lib/gear-at-ring";
 import { lookStyle } from "@/lib/look";
+import type { DivisionView, DrawPreview } from "@/lib/server/divisions";
+import { ADVANCE_MODES, hasBracket, hasPools } from "@/lib/tournament/formats";
+import { POOL_SIZE, describeSizes, poolCountForSize, poolSizeWords, poolSizes } from "@/lib/tournament/pools";
 import { Logo } from "../Logo";
-import { Badge, ButtonLink, Disclosure, EmptyState, HowThisWorks } from "../ui/parts";
 import { BracketParts } from "../division/Bracket";
-import { DeskShell } from "./DeskShell";
 import { Placings } from "../division/Placings";
-import { PoolTable, poolProgress } from "../division/PoolTable";
+import { PoolTable } from "../division/PoolTable";
+import { Icon } from "../ui/icons";
+import { Tabs } from "../ui/menus";
+import { ShowMore, usePaged } from "../ui/paging";
+import { Badge, Button, ButtonLink, Disclosure, EmptyState, HowThisWorks, SaveRow } from "../ui/parts";
+import { AddPeople, NO_PEOPLE, choiceCount, type PeopleChoice } from "./AddPeople";
+import { DeskShell } from "./DeskShell";
+import { MoveMenu } from "./MoveMenu";
+import { PoolGrid } from "./PoolGrid";
 
 type Message = { tone: "good" | "warn"; text: string };
 type Act = (body: Record<string, unknown>, options?: { confirm?: string }) => Promise<boolean>;
@@ -30,17 +51,35 @@ interface Answer {
   view: DivisionView;
 }
 
-// The one thing to do next, in a sentence.
-function nextStep(view: DivisionView): string {
-  if (view.final) return "This division is final. Download the results below.";
-  if (view.placings) return "Every match has a result. Check the placings, then mark the division final.";
-  if (view.advanced) return "The bracket is under way. Each winner moves on when the result is confirmed at the ring.";
-  if (view.format === "eliminationOnly") return "Check the seeding below, then confirm it to make the bracket.";
-  if (!view.poolsDrawn) return "Draw the pools.";
-  if (!view.poolMatchesMade) return "Check the pools and their rings, then put the pool matches on the rings.";
-  if (!view.poolsComplete) return view.tieBreaksOpen > 0 ? "Tie-break matches are waiting to be fought." : "The pool matches are being fought. The tables below follow as results are confirmed.";
-  if (view.format === "poolsOnly") return "Every pool match has a result. Check the placings, then mark the division final.";
-  return "Every pool match has a result. Check who advances, then confirm to make the bracket.";
+interface CardProps {
+  view: DivisionView;
+  act: Act;
+  busy: boolean;
+}
+
+// What the steps are worked out from, from this page's view.
+export function factsFromView(view: DivisionView, goOnWithoutAll = false): DivisionFacts {
+  const notCheckedIn = view.checkIn.leftOut.filter((item) => item.reason === "Not checked in").length;
+  return {
+    id: view.id,
+    format: view.format,
+    entered: view.entrants.length,
+    drawNeedsCheckIn: view.checkIn.drawNeedsCheckIn,
+    gearAtDoor: view.checkIn.gearAtRing === "none",
+    ready: view.drawReady,
+    notCheckedIn,
+    gearToPass: view.checkIn.leftOut.length - notCheckedIn,
+    poolsDrawn: view.poolsDrawn,
+    poolMatchesMade: view.poolMatchesMade,
+    poolsComplete: view.poolsComplete,
+    tieBreaksOpen: view.tieBreaksOpen,
+    advanced: view.advanced,
+    complete: view.placings !== null,
+    final: view.final,
+    poolDone: view.pools.reduce((sum, pool) => sum + pool.done, 0),
+    poolTotal: view.pools.reduce((sum, pool) => sum + pool.total, 0),
+    goOnWithoutAll,
+  };
 }
 
 export function DivisionPage({ initial }: { initial: DivisionView }) {
@@ -48,17 +87,22 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
   const [message, setMessage] = useState<Message | null>(null);
   const [preview, setPreview] = useState<DrawPreview | null>(null);
   const [busy, setBusy] = useState(false);
+  // The organiser chose to go on to the draw without everyone checked in.
+  const [goOn, setGoOn] = useState(false);
   const busyRef = useRef(false);
   const router = useRouter();
   const address = `/api/desk/divisions/${view.id}`;
 
-  // Keep the tables and the bracket fresh while matches are fought.
+  // Keep the tables and the bracket fresh while matches are fought. An
+  // unchanged division is a short "nothing new" answer.
   useEffect(() => {
+    let etag: string | null = null;
     const timer = setInterval(async () => {
       if (busyRef.current || document.hidden) return;
       try {
-        const fresh = await api<DivisionView>(address, { timeoutMs: 5000 });
-        if (!busyRef.current) setView(fresh);
+        const answer = await poll<DivisionView>(address, etag, { timeoutMs: 5000 });
+        etag = answer.etag;
+        if (!busyRef.current && answer.changed) setView(answer.data);
       } catch (problem) {
         if (problem instanceof ApiError && problem.status === 401) router.replace("/sign-in");
       }
@@ -93,109 +137,131 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
     [address, router],
   );
 
-  const pooled = view.format !== "eliminationOnly";
-  // Once pools are drawn or the bracket is made, the page leads with what
-  // is happening, and the settings fold away at the end.
-  const running = view.poolsDrawn || view.bracket !== null;
-  const settings = (
-    <>
-      <EditCard view={view} act={act} busy={busy} />
-      <FormatCard view={view} act={act} busy={busy} />
-      <RulesCard view={view} act={act} busy={busy} />
-      <CheckInCard view={view} act={act} busy={busy} />
-    </>
-  );
   useOpenFoldForHash();
+  const pooled = hasPools(view.format);
+  const drawMade = pooled ? view.poolsDrawn : view.advanced;
+  const steps = divisionSteps(factsFromView(view, goOn));
   const rings = Array.from({ length: view.ringCount }, (_, index) => index + 1);
-  const ringsInUse = [...new Set(view.matches.filter((match) => match.status !== "finished").map((match) => match.ringNumber))].sort((a, b) => a - b);
+  const props = { view, act, busy };
 
   return (
     <DeskShell page="divisions" eventName={view.tournamentName} organiser={view.organiser} crumb={view.name}>
-    <div className="flex flex-col gap-6" style={lookStyle(view.look)}>
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          {view.look.logo && <Logo src={view.look.logo} className="h-12 max-w-20" />}
-          <h1 className="min-w-0 break-words text-3xl font-bold sm:text-4xl">{view.name}</h1>
-          {view.isDemo && <Badge>Made up</Badge>}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <ButtonLink small href="#edit">
-            Rename or edit
-          </ButtonLink>
-          <ButtonLink small href={`/desk/check-in?division=${view.id}`}>
-            Its check-in
-          </ButtonLink>
-          <ButtonLink small href="/desk/divisions">
-            All divisions
-          </ButtonLink>
-        </div>
-      </header>
+      <div className="flex flex-col gap-5" style={lookStyle(view.look)}>
+        <header className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            {view.look.logo && <Logo src={view.look.logo} className="h-12 max-w-20" />}
+            <h1 className="min-w-0 break-words text-3xl font-bold tracking-tight sm:text-4xl">{view.name}</h1>
+            {view.isDemo && <Badge>Made up</Badge>}
+            {view.final && (
+              <Badge tone="good" icon="done">
+                Final
+              </Badge>
+            )}
+          </div>
+          <p className="text-base text-soft" data-page-what>
+            This page runs one division, step by step. {formatSentence(view)}
+          </p>
+          <nav aria-label="Other places for this division" className="flex flex-wrap gap-x-4 gap-y-1 text-base">
+            <QuietLink href={checkInPage(view.id)}>Its check-in</QuietLink>
+            <QuietLink href={`/desk/brackets?division=${view.id}`}>Pools and brackets page</QuietLink>
+            <QuietLink href="#withdrawals">Withdraw a person</QuietLink>
+            <QuietLink href="#settings">All settings</QuietLink>
+            <QuietLink href="/desk/divisions">All divisions</QuietLink>
+          </nav>
+        </header>
 
-      <p className="notice border-accent text-lg" role="status" data-next-step>
-        <span className="font-bold text-soft">Next: </span>
-        {nextStep(view)}
-      </p>
+        <StillWorking busy={busy} />
 
-      <StillWorking busy={busy} />
+        {message && (
+          <div
+            className={`notice sticky top-20 z-10 flex items-start justify-between gap-3 bg-panel shadow-overlay ${message.tone === "good" ? "notice-good" : "notice-warn"}`}
+            role={message.tone === "warn" ? "alert" : "status"}
+          >
+            <p>{message.text}</p>
+            <button type="button" className="btn btn-small shrink-0" onClick={() => setMessage(null)}>
+              OK
+            </button>
+          </div>
+        )}
 
-      {message && (
-        <div
-          className={`notice sticky top-2 z-10 flex items-start justify-between gap-3 bg-panel ${message.tone === "good" ? "notice-good" : "notice-warn"}`}
-          role={message.tone === "warn" ? "alert" : "status"}
-        >
-          <p>{message.text}</p>
-          <button type="button" className="btn btn-small shrink-0" onClick={() => setMessage(null)}>
-            OK
-          </button>
-        </div>
-      )}
+        {view.notes.map((note) => (
+          <p key={note} className="notice notice-warn" role="alert">
+            {note}
+          </p>
+        ))}
 
-      {view.notes.map((note) => (
-        <p key={note} className="notice notice-warn" role="alert">
-          {note}
-        </p>
-      ))}
+        <Stepper steps={steps} view={view}>
+          {(step) => <StepWork step={step} {...props} preview={preview} clearPreview={() => setPreview(null)} rings={rings} onGoOn={() => setGoOn(true)} />}
+        </Stepper>
 
-      <JumpLinks view={view} />
-      {/* Once made, the bracket is what most people want to see: it comes first. */}
-      {view.bracket && <BracketCard view={view} act={act} busy={busy} rings={rings} />}
-      {view.placings && <ResultsCard view={view} act={act} busy={busy} />}
-      {!running && settings}
-      {(pooled ? !view.poolsDrawn : !view.advanced) && <PeopleCard view={view} act={act} busy={busy} />}
-      {pooled && <PoolsCard view={view} act={act} busy={busy} preview={preview} clearPreview={() => setPreview(null)} rings={rings} />}
-      {view.advance && <AdvanceCard view={view} act={act} busy={busy} rings={rings} />}
-      {!view.advance && view.ties.length > 0 && <TiesCard view={view} act={act} busy={busy} />}
-      {!view.bracket && view.format !== "poolsOnly" && <BracketToCome view={view} />}
-      {!view.placings && <ResultsCard view={view} act={act} busy={busy} />}
-      {view.matches.length > 0 && <MatchesCard view={view} act={act} busy={busy} ringsInUse={ringsInUse} />}
-      <WithdrawCard view={view} act={act} busy={busy} />
-      {running && (
-        <Disclosure id="settings" title="Division settings: name, format, rules, check-in and gear" big bodyClassName="flex flex-col gap-6 px-2 pb-4 sm:px-4" data-division-settings>
-          {settings}
+        {!drawMade && <PeopleArea {...props} />}
+        {pooled && view.poolsDrawn && <PoolsArea {...props} rings={rings} />}
+        {view.bracket && <BracketArea {...props} rings={rings} />}
+        {view.placings && <ResultsArea {...props} />}
+        {view.matches.length > 0 && <MatchesArea {...props} />}
+
+        <Disclosure id="settings" title="All settings" big bodyClassName="flex flex-col gap-4 px-2 pb-4 sm:px-4" data-division-settings>
+          <p className="px-2 text-base text-soft">
+            Everything about this division. Each setting can be changed here, or says why it is fixed now.
+          </p>
+          <SettingsGroup id="name" title="Name and day">
+            <RenameForm {...props} />
+            <p className="text-base">
+              {view.dayText ?? "A one-day event: every division is on the same day."}{" "}
+              {view.dayText && <QuietLink href="/desk/divisions">Change the day on Divisions</QuietLink>}
+            </p>
+          </SettingsGroup>
+          <SettingsGroup id="rules" title="Rules">
+            <RulesSettings {...props} />
+          </SettingsGroup>
+          <SettingsGroup id="format" title="Format">
+            <FormatSettings {...props} />
+          </SettingsGroup>
+          <SettingsGroup id="check-in" title="Gear and check-in">
+            <GearSettings {...props} />
+          </SettingsGroup>
+          <SettingsGroup id="seeds" title="People and seeds">
+            <PeopleSettings {...props} />
+          </SettingsGroup>
+          <SettingsGroup id="withdrawals" title="Withdrawals">
+            <Withdrawals {...props} />
+          </SettingsGroup>
         </Disclosure>
-      )}
-    </div>
+      </div>
     </DeskShell>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Getting around the page, renaming, and what can still change
-// ---------------------------------------------------------------------------
+function QuietLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} className="inline-flex min-h-12 items-center text-soft underline underline-offset-4 hover:text-white">
+      {children}
+    </a>
+  );
+}
 
-// A link to a part of the page inside a folded section opens the fold, so
-// "Rename or edit" and the jump links still land on what they name.
+// A link to a part of the page inside a folded section opens every fold
+// around it, so "All settings" and "Withdraw a person" land on what they
+// name.
 function useOpenFoldForHash() {
   useEffect(() => {
     const open = () => {
       const id = window.location.hash.slice(1);
       if (!id) return;
       const target = document.getElementById(id);
-      const fold = target?.closest("details");
-      if (target && fold && !fold.open) {
-        fold.open = true;
-        target.scrollIntoView();
+      if (!target) return;
+      let changed = false;
+      for (let fold = target.closest("details"); fold; fold = fold.parentElement?.closest("details") ?? null) {
+        if (!fold.open) {
+          fold.open = true;
+          changed = true;
+        }
       }
+      if (target instanceof HTMLDetailsElement && !target.open) {
+        target.open = true;
+        changed = true;
+      }
+      if (changed) target.scrollIntoView();
     };
     open();
     window.addEventListener("hashchange", open);
@@ -203,141 +269,1112 @@ function useOpenFoldForHash() {
   }, []);
 }
 
-// Links to each part of this long page, in the order the page shows them,
-// with the part that matters now marked. One row that scrolls sideways on a
-// phone, so it never takes the first screen.
-function JumpLinks({ view }: { view: DivisionView }) {
-  const pooled = view.format !== "eliminationOnly";
-  const running = view.poolsDrawn || view.bracket !== null;
-  const now = view.placings ? "#results" : view.bracket ? "#bracket" : view.poolsDrawn ? "#pools" : "#edit";
-  const settings = [
-    { href: "#edit", label: "Edit" },
-    { href: "#rules", label: "Rules" },
-    { href: "#check-in", label: "Check-in and gear" },
-  ];
-  const links = [
-    ...(view.bracket ? [{ href: "#bracket", label: "Bracket" }] : []),
-    ...(view.placings ? [{ href: "#results", label: "Placings" }] : []),
-    ...(running ? [] : settings),
-    ...(pooled ? [{ href: "#pools", label: "Pools" }] : []),
-    ...(!view.bracket && view.format !== "poolsOnly" ? [{ href: "#bracket", label: "Bracket" }] : []),
-    ...(!view.placings ? [{ href: "#results", label: "Placings" }] : []),
-    ...(view.matches.length > 0 ? [{ href: "#matches", label: "Matches" }] : []),
-    { href: "#withdrawals", label: "Withdrawals" },
-    ...(running ? settings : []),
-  ];
-  return (
-    <nav aria-label="On this page" className="-mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0" data-jump-links>
-      <span className="shrink-0 text-sm font-semibold uppercase tracking-label text-faint">On this page</span>
-      {links.map((link) => (
-        <ButtonLink key={link.href} small className={`shrink-0 ${link.href === now ? "btn-on" : ""}`} aria-current={link.href === now ? "location" : undefined} href={link.href}>
-          {link.label}
-        </ButtonLink>
-      ))}
-      <ButtonLink small className="shrink-0" href={`/desk/brackets?division=${view.id}`}>
-        Pools and brackets page
-      </ButtonLink>
-    </nav>
-  );
-}
+// ---------------------------------------------------------------------------
+// The steps
+// ---------------------------------------------------------------------------
 
-// Where the bracket will be, before it is made.
-function BracketToCome({ view }: { view: DivisionView }) {
+function Stepper({ steps, view, children }: { steps: DivisionStep[]; view: DivisionView; children: (step: DivisionStep) => ReactNode }) {
+  const current = currentStep(steps);
+  const done = steps.filter((step) => step.state === "done");
+  const later = steps.filter((step) => step.state === "later");
+  // Done steps, except the last one, fold into one line, so the current
+  // step and its button stay near the top.
+  const folded = current ? done.slice(0, -1) : [];
+  const shown = current ? done.slice(-1) : done;
+  const doneRow = (step: DivisionStep) => <DoneRow key={step.id} step={step} view={view} />;
   return (
-    <section className="card" data-card="bracket" id="bracket">
-      <h2 className="text-2xl font-bold">Bracket</h2>
-      <div className="mt-3">
-        <EmptyState title="No bracket yet" icon="bracket">
-          {view.format === "eliminationOnly"
-            ? "It appears here once the seeding is confirmed."
-            : "It appears here once the pools are finished and who advances is confirmed."}{" "}
-          {view.bracketType === "double" ? "It is double elimination: a winners bracket, a losers bracket and a grand final." : ""}
-        </EmptyState>
-      </div>
+    <section className="card flex flex-col gap-2" aria-labelledby="stepsHeading" id="steps" data-stepper>
+      <h2 id="stepsHeading" className="text-xl font-bold">
+        {current ? `Step ${current.number} of ${steps.length}: ${current.label}` : "Every step is done"}
+      </h2>
+      {folded.length > 0 && (
+        <Disclosure title={`Steps 1 to ${folded.length} done`} icon="done" bodyClassName="px-2 pb-2">
+          <ol className="flex flex-col gap-1">{folded.map(doneRow)}</ol>
+        </Disclosure>
+      )}
+      <ol className="flex flex-col gap-1">
+        {shown.map(doneRow)}
+        {current && (
+          <li id="now" className="rounded-2xl border-2 border-accent bg-ink/40 p-3 sm:p-4" data-step={current.id} data-state="current">
+            <div className="flex items-start gap-3">
+              <StepDot step={current} />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold uppercase tracking-label text-accent">Now</p>
+                <h3 className="text-2xl font-bold">{current.label}</h3>
+                <p className="mt-1 text-base">{current.means}</p>
+                {current.why && <p className="mt-1 text-base text-soft">Why it matters: {current.why}</p>}
+              </div>
+            </div>
+            <div className="mt-3 flex flex-col gap-3">
+              {current.blocked ? (
+                <div className="flex flex-col gap-3" data-step-blocked>
+                  <p className="notice notice-warn">
+                    <span className="font-semibold">Not yet: </span>
+                    {current.blocked.reason}
+                  </p>
+                  <div>
+                    <ButtonLink variant="primary" href={current.blocked.fix.href}>
+                      {current.blocked.fix.label}
+                    </ButtonLink>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <p className="text-lg font-semibold">{current.todo}</p>
+                  {children(current)}
+                </>
+              )}
+            </div>
+          </li>
+        )}
+        {later.map((step) => (
+          <li key={step.id} className="flex items-start gap-3 rounded-xl px-1 py-2" data-step={step.id} data-state="later">
+            <StepDot step={step} />
+            <p className="min-w-0 flex-1 text-base text-soft">
+              <span className="font-semibold">{step.label}. </span>
+              {step.line}
+            </p>
+          </li>
+        ))}
+      </ol>
+      {!current && <FinishedWork view={view} />}
     </section>
   );
 }
 
-// Rename the division at any time, and see what else can still change and
-// why the rest cannot.
-function EditCard({ view, act, busy }: CardProps) {
-  const [name, setName] = useState(view.name);
-  const tidy = name.replace(/\s+/g, " ").trim();
-  const fixed = (why: string | null) => (why ? `Fixed: ${why}` : "Can change now.");
-  const rows: { label: string; text: string; href: string; open: boolean }[] = [
-    { label: "Name", text: "Can change at any time. Every screen shows the new name within a few seconds.", href: "#edit", open: true },
-    { label: "Rule set", text: "Can change at any time. Matches already started keep the rules they were fought under.", href: "#rules", open: true },
-    { label: "What the scorekeeper taps", text: "Can change at any time. It does not change what a hit scores.", href: "#rules", open: true },
-    { label: "Format", text: view.locks.format ? `Fixed: ${view.locks.format}` : "Can change until the pools are drawn (or, with no pools, the bracket is made).", href: "#format", open: view.locks.format === null },
-    ...(view.format !== "poolsOnly"
-      ? [
-          { label: "Kind of bracket", text: view.locks.bracketType ? `Fixed: ${view.locks.bracketType}` : "Can change until the bracket is made.", href: "#format", open: view.locks.bracketType === null },
-          ...(view.format !== "eliminationOnly" ? [{ label: "Who advances", text: fixed(view.locks.advance), href: "#format", open: view.locks.advance === null }] : []),
-        ]
-      : []),
-    { label: "Seed numbers", text: fixed(view.locks.seeds), href: "#people", open: view.locks.seeds === null },
-    { label: "Gear check and checklist", text: "Can change at any time.", href: "#check-in", open: true },
-  ];
+function StepDot({ step }: { step: DivisionStep }) {
+  const look =
+    step.state === "done" ? "bg-good text-black" : step.state === "current" ? "bg-accent text-on-accent" : "border-2 border-dashed border-line text-soft";
   return (
-    <section className="card" data-card="edit" id="edit">
-      <h2 className="text-2xl font-bold">Edit this division</h2>
-      <form
-        className="mt-3 flex flex-wrap items-end gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void act({ action: "rename", name: tidy });
-        }}
-      >
-        <div className="min-w-0 flex-1 basis-64">
-          <label className="label" htmlFor="divisionName">
-            Name
-          </label>
-          <input id="divisionName" className="field" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} required data-rename />
+    <span className={`digits grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm font-bold ${look}`} aria-hidden="true">
+      {step.state === "done" ? <Icon name="check" className="h-4 w-4" /> : step.number}
+    </span>
+  );
+}
+
+function DoneRow({ step, view }: { step: DivisionStep; view: DivisionView }) {
+  const line =
+    step.id === "setup"
+      ? `${formatSentence(view)} ${gearSentence(gearChoiceOf(view.checkIn.gearAtRing, view.checkIn.drawNeedsCheckIn))}`
+      : step.line;
+  const link =
+    step.id === "setup"
+      ? { href: "#settings", label: "Change settings" }
+      : step.id === "people"
+        ? { href: "#add-people", label: "Add people" }
+        : step.id === "checkIn"
+          ? { href: checkInPage(view.id), label: "Check-in" }
+          : null;
+  return (
+    <li className="flex items-start gap-3 rounded-xl px-1 py-1.5" data-step={step.id} data-state="done">
+      <StepDot step={step} />
+      <p className="min-w-0 flex-1 text-base">
+        <span className="font-semibold">{step.label}. </span>
+        <span className="text-soft">{line}</span>
+      </p>
+      {link && (
+        <a href={link.href} className="inline-flex min-h-12 shrink-0 items-center text-sm text-soft underline underline-offset-4 hover:text-white">
+          {link.label}
+        </a>
+      )}
+    </li>
+  );
+}
+
+// Every step is done: the division is final.
+function FinishedWork({ view }: { view: DivisionView }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border-2 border-good p-4" id="now" data-step-finished>
+      <p className="text-lg font-semibold">This division is final. Download its results to keep and to share.</p>
+      <div className="flex flex-wrap gap-2">
+        <ButtonLink variant="primary" icon="done" href={`/api/desk/divisions/${view.id}/results`} data-results-file>
+          Download the results (.csv)
+        </ButtonLink>
+      </div>
+    </div>
+  );
+}
+
+// The controls of the current step.
+function StepWork({
+  step,
+  view,
+  act,
+  busy,
+  preview,
+  clearPreview,
+  rings,
+  onGoOn,
+}: CardProps & { step: DivisionStep; preview: DrawPreview | null; clearPreview: () => void; rings: number[]; onGoOn: () => void }) {
+  switch (step.id) {
+    case "people":
+      return <EnterPeopleForm view={view} act={act} busy={busy} idPrefix="stepPeople" primary />;
+    case "checkIn":
+      return (
+        <>
+          {view.checkIn.leftOut.length > 0 && <NotReady view={view} />}
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink variant="primary" icon="checkIn" href={checkInPage(view.id)}>
+              Open check-in for this division
+            </ButtonLink>
+            {view.drawReady >= 2 && (
+              <Button onClick={onGoOn} data-go-on>
+                Go on without them
+              </Button>
+            )}
+          </div>
+        </>
+      );
+    case "draw":
+      return <DrawPanel view={view} act={act} busy={busy} preview={preview} clearPreview={clearPreview} onDone={() => undefined} />;
+    case "poolMatches":
+      return <PoolMatchesWork view={view} act={act} busy={busy} preview={preview} clearPreview={clearPreview} rings={rings} />;
+    case "poolsDone":
+      return (
+        <div className="flex flex-wrap gap-2">
+          <ButtonLink variant="primary" href="#pools">
+            Follow the pool tables
+          </ButtonLink>
         </div>
-        <button type="submit" className="btn btn-primary" disabled={busy || tidy === "" || tidy === view.name}>
-          Save the name
-        </button>
-      </form>
-      <p className="hint">Renaming changes only what is shown. Scores, people, screens and the website link all stay as they are.</p>
-      <h3 className="mt-4 text-lg font-bold">What can still change</h3>
-      <ul className="mt-2 flex flex-col gap-2" data-edit-locks>
-        {rows.map((row) => (
-          <li key={row.label} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line px-3 py-2">
-            <Badge tone={row.open ? "good" : "neutral"}>{row.open ? "Can change" : "Fixed"}</Badge>
-            <span className="font-semibold">{row.label}</span>
-            <span className="min-w-0 flex-1 basis-56 text-sm text-soft">{row.text}</span>
-            {row.href !== "#edit" && (
-              <a className="inline-flex min-h-12 items-center text-sm underline" href={row.href}>
-                Go there
-              </a>
+      );
+    case "advance":
+      return <AdvancePanel view={view} act={act} busy={busy} rings={rings} />;
+    case "bracket":
+      return (
+        <div className="flex flex-wrap gap-2">
+          <ButtonLink variant="primary" icon="bracket" href="#bracket">
+            Follow the bracket
+          </ButtonLink>
+        </div>
+      );
+    case "final":
+      return (
+        <>
+          {view.ties.length > 0 && (
+            <Disclosure title={`People who are level (${view.ties.length})`} bodyClassName="flex flex-col gap-2 px-4 pb-4 text-base">
+              <p className="text-soft">Nothing in the ranking separates these people. They share a place unless you settle it.</p>
+              <ul className="flex flex-col gap-1">
+                {view.ties.map((tie) => (
+                  <li key={tie}>{tie}</li>
+                ))}
+              </ul>
+              <TieButtons view={view} act={act} busy={busy} />
+            </Disclosure>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => act({ action: "markFinal", final: true }, { confirm: "Mark this division final? Its placings are then shown as final on the live page. You can take this back." })}
+              data-mark-final
+            >
+              Mark this division final
+            </Button>
+            <ButtonLink href="#results">See the placings</ButtonLink>
+          </div>
+        </>
+      );
+    default:
+      return null;
+  }
+}
+
+// Who would be left out of the draw now, and why.
+function NotReady({ view }: { view: DivisionView }) {
+  const { shown, more } = usePaged(view.checkIn.leftOut, 10);
+  return (
+    <div className="flex flex-col gap-2" data-left-out>
+      <p className="font-semibold">Not ready yet ({view.checkIn.leftOut.length}):</p>
+      <ul className="grid gap-1 sm:grid-cols-2">
+        {shown.map((item) => (
+          <li key={item.id} className="text-base">
+            {item.name}: <span className="text-soft">{item.reason}</span>
+          </li>
+        ))}
+      </ul>
+      <ShowMore {...more} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// People
+// ---------------------------------------------------------------------------
+
+function EnterPeopleForm({ view, act, busy, idPrefix, primary = false }: CardProps & { idPrefix: string; primary?: boolean }) {
+  const [choice, setChoice] = useState<PeopleChoice>(NO_PEOPLE);
+  const count = choiceCount(choice);
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (count === 0) return;
+        const done = await act({ action: "enterPeople", personIds: choice.personIds, added: choice.added.filter((person) => person.name.trim() !== "") });
+        if (done) setChoice(NO_PEOPLE);
+      }}
+    >
+      <AddPeople others={view.others} value={choice} onChange={setChoice} idPrefix={idPrefix} />
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" variant={primary ? "primary" : "secondary"} disabled={busy || count === 0} data-enter-people>
+          {count === 0 ? "Enter the people" : `Enter ${count === 1 ? "1 person" : `${count} people`}`}
+        </Button>
+        {count === 0 && <p className="text-sm text-soft">Tick or type at least one person first.</p>}
+      </div>
+    </form>
+  );
+}
+
+// The people entered, before the draw, with their seed numbers.
+function PeopleArea({ view, act, busy }: CardProps) {
+  return (
+    <section className="card" data-card="people" id="people">
+      <h2 className="text-2xl font-bold">People in this division ({view.entrants.length})</h2>
+      <p className="mt-1 text-base text-soft">
+        {WORDS.seed} Seeded people are kept apart, and everyone else is drawn at random.
+      </p>
+      {view.entrants.length === 0 ? (
+        <div className="mt-3">
+          <EmptyState title="Nobody entered yet" icon="fighters">
+            Add people with the step above, or import a spreadsheet on Fighters.
+          </EmptyState>
+        </div>
+      ) : (
+        <SeedList view={view} act={act} busy={busy} />
+      )}
+    </section>
+  );
+}
+
+function SeedList({ view, act, busy }: CardProps) {
+  const { shown, more } = usePaged(view.entrants, 24);
+  return (
+    <>
+      {view.locks.seeds && <p className="mt-2 text-sm text-soft">Seed numbers are fixed now: {lower(view.locks.seeds)}</p>}
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {shown.map((person) => (
+          <li key={person.id} className="flex items-center gap-3 rounded-xl border border-line p-2 pl-3">
+            <p className="min-w-0 flex-1">
+              <span className="block truncate font-semibold">{person.name}</span>
+              <span className="block truncate text-sm text-soft">{person.club}</span>
+            </p>
+            {view.locks.seeds ? (
+              <span className="digits w-20 text-right text-sm text-soft">{person.seed === null ? "" : `Seed ${person.seed}`}</span>
+            ) : (
+              <SeedInput key={`${person.id}-${person.seed ?? ""}`} person={person} act={act} busy={busy} />
             )}
           </li>
         ))}
       </ul>
+      <div className="mt-3">
+        <ShowMore {...more} />
+      </div>
+    </>
+  );
+}
+
+function SeedInput({ person, act, busy }: { person: DivisionView["entrants"][number]; act: Act; busy: boolean }) {
+  const [value, setValue] = useState(person.seed === null ? "" : String(person.seed));
+  const save = () => {
+    const seed = value.trim() === "" ? null : Number(value);
+    if (seed !== person.seed) void act({ action: "setSeed", personId: person.id, seed });
+  };
+  return (
+    <>
+      <label className="sr-only" htmlFor={`seed-${person.id}`}>
+        Seed number for {person.name}
+      </label>
+      <input
+        id={`seed-${person.id}`}
+        className="field w-24"
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={999}
+        placeholder="Seed"
+        value={value}
+        disabled={busy}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={save}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") save();
+        }}
+      />
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The draw
+// ---------------------------------------------------------------------------
+
+function DrawPanel({ view, act, busy, preview, clearPreview, onDone }: CardProps & { preview: DrawPreview | null; clearPreview: () => void; onDone: () => void }) {
+  const [by, setBy] = useState<"size" | "count">("size");
+  const [size, setSize] = useState(String(view.poolSize));
+  const ready = view.drawReady;
+  const [count, setCount] = useState(String(Math.max(1, poolCountForSize(ready, view.poolSize))));
+  const [drawNumber, setDrawNumber] = useState("");
+  const poolCount = by === "size" ? poolCountForSize(ready, Number(size)) : Number(count);
+  const sizes = poolCount > 0 && Number.isInteger(poolCount) ? poolSizes(ready, poolCount) : [];
+  const words = sizes.length > 0 ? poolSizeWords(sizes[0]) : null;
+  const ask = (extra: Record<string, unknown> = {}) => act({ action: "previewDraw", ...(by === "count" ? { poolCount: Number(count) } : { poolSize: Number(size) }), ...extra });
+
+  return (
+    <div className="flex flex-col gap-4" id="draw" data-draw>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void ask();
+        }}
+      >
+        <fieldset className="flex flex-wrap gap-2" aria-label="Choose the pools by">
+          {(
+            [
+              ["size", "About how many in each pool"],
+              ["count", "The number of pools"],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} type="button" className={`btn btn-small ${by === id ? "btn-on" : ""}`} aria-pressed={by === id} onClick={() => setBy(id)}>
+              {label}
+            </button>
+          ))}
+        </fieldset>
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="label" htmlFor="drawNumberOf">
+              {by === "size" ? "People in each pool, about" : "Pools"}
+            </label>
+            <input
+              id="drawNumberOf"
+              className="field digits w-24"
+              type="number"
+              inputMode="numeric"
+              min={by === "size" ? 2 : 1}
+              max={200}
+              value={by === "size" ? size : count}
+              onChange={(event) => (by === "size" ? setSize(event.target.value) : setCount(event.target.value))}
+              required
+            />
+          </div>
+          <Button type="submit" variant={preview ? "secondary" : "primary"} disabled={busy || ready < 2} data-show-draw>
+            {preview ? "Draw again" : "Show the draw"}
+          </Button>
+        </div>
+        <p className={`text-base ${words?.warn ? "notice notice-warn" : ""}`} role="status" data-pool-size-words>
+          {ready} {ready === 1 ? "person goes" : "people go"} into the draw. {sizes.length > 0 ? `${describeSizes(sizes)}. ${words?.text ?? ""}` : ""}
+          {by === "size" && Number(size) === POOL_SIZE.usual && !words?.warn ? " Most events use 5 to 7." : ""}
+        </p>
+        <label className="flex min-h-12 cursor-pointer items-center gap-3 text-base">
+          <input
+            type="checkbox"
+            className="h-6 w-6 shrink-0 accent-[var(--color-accent)]"
+            checked={view.spreadClubs}
+            disabled={busy}
+            onChange={(event) => {
+              clearPreview();
+              void act({ action: "setFormat", spreadClubs: event.target.checked });
+            }}
+            data-spread-clubs
+          />
+          Spread clubmates across pools where possible
+        </label>
+      </form>
+
+      {preview && (
+        <div className="rounded-xl border-2 border-accent p-3 sm:p-4" data-draw-preview>
+          <h4 className="text-xl font-bold">The draw, not saved yet</h4>
+          <p className="mt-1 text-base">
+            {preview.sizes}. Draw number <span className="digits font-bold">{preview.drawNumber}</span>.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {preview.pools.map((pool) => (
+              <div key={pool.number} className="min-w-0 rounded-xl border border-line p-3">
+                <h5 className="text-lg font-bold">{pool.name}</h5>
+                <ol className="mt-1 flex flex-col gap-0.5">
+                  {pool.members.map((member) => (
+                    <li key={member.id} className="min-w-0 truncate text-base">
+                      {member.name}
+                      {member.club && <span className="text-sm text-soft">, {member.club}</span>}
+                      {member.seed !== null && <span className="ml-1 text-sm text-soft">(seed {member.seed})</span>}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+          {preview.leftOut.length > 0 && (
+            <div className="mt-3 text-base" data-draw-left-out>
+              <p className="font-semibold text-warn">Not in this draw ({preview.leftOut.length}):</p>
+              <p>{preview.leftOut.map((item) => `${item.name} (${item.reason.toLowerCase()})`).join(", ")}.</p>
+              <p className="hint">Check them in on the check-in page and show the draw again to put them in.</p>
+            </div>
+          )}
+          {preview.notes.length > 0 ? (
+            <ul className="mt-3 text-base text-warn">
+              {preview.notes.map((note) => (
+                <li key={note}>{note} There were too many clubmates to keep them all apart.</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-base text-soft">{view.spreadClubs ? "No pool has two people from the same club." : "Clubmates were not spread, as chosen above."}</p>
+          )}
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={async () => {
+                const done = await act(
+                  { action: "acceptDraw", poolCount: preview.poolCount, drawNumber: preview.drawNumber, expect: preview.pools.map((pool) => pool.members.map((member) => member.id)) },
+                  view.poolsDrawn ? { confirm: "Replace the pools that are saved now with this draw?" } : undefined,
+                );
+                if (done) onDone();
+              }}
+              data-accept-draw
+            >
+              Accept this draw
+            </Button>
+            <Button disabled={busy} onClick={() => clearPreview()}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <Disclosure title="Show an earlier draw again by its number">
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void ask({ drawNumber: Number(drawNumber) });
+          }}
+        >
+          <div>
+            <label className="label" htmlFor="drawAgainNumber">
+              Draw number
+            </label>
+            <input
+              id="drawAgainNumber"
+              className="field w-40"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={drawNumber}
+              onChange={(event) => setDrawNumber(event.target.value)}
+              placeholder={view.drawNumber === null ? "" : String(view.drawNumber)}
+              required
+            />
+          </div>
+          <Button type="submit" disabled={busy || ready < 2 || drawNumber.trim() === ""}>
+            Show that draw
+          </Button>
+        </form>
+        <p className="hint">The same people, the same number of pools and the same draw number always give the same draw.</p>
+      </Disclosure>
+    </div>
+  );
+}
+
+// The pools are drawn: each pool's ring, then the matches onto the rings.
+// Until a pool match starts, the pools can be drawn again or discarded.
+function PoolMatchesWork({ view, act, busy, preview, clearPreview, rings }: CardProps & { preview: DrawPreview | null; clearPreview: () => void; rings: number[] }) {
+  const [drawing, setDrawing] = useState(false);
+  return (
+    <>
+      <div data-pool-rings>
+        <p className="label">Which ring each pool is fought on</p>
+        <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {view.pools.map((pool) => (
+            <li key={pool.number} className="flex items-center gap-2">
+              <label className="min-w-16 text-base font-semibold" htmlFor={`step-ring-${pool.number}`}>
+                {pool.name}
+              </label>
+              <PoolRingSelect id={`step-ring-${pool.number}`} pool={pool} view={view} act={act} busy={busy} rings={rings} />
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" icon="rings" disabled={busy} onClick={() => act({ action: "makePoolMatches" })} data-make-pool-matches>
+          Put the pool matches on the rings
+        </Button>
+      </div>
+      {!view.locks.pools && (
+        <Disclosure title="Change the pools" open={drawing}>
+          <p>Until the first pool match starts you can move a person (with Move in a pool&apos;s table below), draw again, or discard the pools.</p>
+          <div className="flex flex-wrap gap-2">
+            {!drawing && <Button onClick={() => setDrawing(true)}>Draw the pools again</Button>}
+            <Button
+              variant="danger"
+              disabled={busy}
+              onClick={() =>
+                act({ action: "discardPools" }, { confirm: "Discard the pools? The pools and any pool matches that are on the rings are removed. No pool match has started, so no result is lost." })
+              }
+            >
+              Discard the pools
+            </Button>
+          </div>
+          {drawing && <DrawPanel view={view} act={act} busy={busy} preview={preview} clearPreview={clearPreview} onDone={() => setDrawing(false)} />}
+        </Disclosure>
+      )}
+    </>
+  );
+}
+
+function PoolRingSelect({ id, pool, view, act, busy, rings }: CardProps & { id: string; pool: DivisionView["pools"][number]; rings: number[] }) {
+  return (
+    <select
+      id={id}
+      className="field w-32"
+      value={pool.ringNumber}
+      disabled={busy || view.advanced}
+      onChange={(event) => act({ action: "setPoolRing", poolNumber: pool.number, ringNumber: Number(event.target.value) })}
+    >
+      {rings.map((ring) => (
+        <option key={ring} value={ring}>
+          Ring {ring}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The pools, as a compact grid
+// ---------------------------------------------------------------------------
+
+const withdrawnIds = (view: DivisionView) => new Set(view.people.filter((person) => person.status === "withdrawn").map((person) => person.id));
+
+function PoolsArea({ view, act, busy, rings }: CardProps & { rings: number[] }) {
+  const done = view.pools.reduce((sum, pool) => sum + pool.done, 0);
+  const total = view.pools.reduce((sum, pool) => sum + pool.total, 0);
+  const canMove = !view.locks.pools && view.pools.length > 1;
+  const withdrawn = withdrawnIds(view);
+  return (
+    <section className="card flex flex-col gap-3" data-card="pools" id="pools">
+      <h2 className="text-2xl font-bold">Pools</h2>
+      <p className="text-base text-soft">
+        {view.pools.length === 1 ? "1 pool" : `${view.pools.length} pools`}
+        {view.drawNumber !== null && <>, draw number <span className="digits font-semibold text-white">{view.drawNumber}</span></>}.{" "}
+        {view.poolMatchesMade ? `${done} of ${total} pool matches finished.` : "The matches are not on the rings yet."}{" "}
+        {canMove ? "Open a pool to move a person to another pool." : view.locks.pools ? `The pools are fixed now: ${lower(view.locks.pools.split(".")[0])}.` : ""}
+      </p>
+      <PoolGrid
+        pools={view.pools}
+        columns={view.columns}
+        withdrawn={withdrawn}
+        caption={view.name}
+        rowActionLabel="Move to another pool"
+        rowAction={
+          canMove
+            ? (pool, row) => <MoveMenu row={row} pools={view.pools} poolNumber={pool.number} disabled={busy} onMove={(to) => void act({ action: "movePerson", personId: row.fighter.id, poolNumber: to })} />
+            : undefined
+        }
+        extra={(pool) => {
+          const own = view.pools.find((item) => item.number === pool.number);
+          return (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-base text-soft" htmlFor={`pool-ring-${pool.number}`}>
+                  Fought on
+                </label>
+                {own && <PoolRingSelect id={`pool-ring-${pool.number}`} pool={own} view={view} act={act} busy={busy} rings={rings} />}
+              </div>
+              {own && own.setAside.length > 0 && <p className="text-sm text-soft">Withdrawn, results set aside: {own.setAside.join(", ")}</p>}
+              {view.isDemo && view.poolMatchesMade && pool.done < pool.total && !view.advanced && (
+                <div className="rounded-xl border border-dashed border-accent p-3">
+                  <Button disabled={busy} onClick={() => act({ action: "fillPool", poolNumber: pool.number })} data-fill-pool={pool.number}>
+                    Fill in the rest of this pool with made-up results
+                  </Button>
+                  <p className="hint">Only in the made-up tournament, so you can reach the bracket without scoring every match. The results are invented.</p>
+                </div>
+              )}
+            </div>
+          );
+        }}
+      />
+      {view.overall && view.pools.length > 1 && view.poolMatchesMade && (
+        <Disclosure title="Everyone ranked together" bodyClassName="px-2 pb-3 sm:px-4">
+          <PoolTable rows={view.overall} columns={view.columns} withdrawn={withdrawn} caption="Overall standings" />
+        </Disclosure>
+      )}
+      {view.isDemo && view.poolMatchesMade && !view.advanced && view.pools.some((pool) => pool.done < pool.total) && (
+        <p className="hint">Made-up tournament: open a pool to fill in its results, so you can reach the bracket quickly.</p>
+      )}
     </section>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Rule set and what the scorekeeper records
+// Ties and who advances
 // ---------------------------------------------------------------------------
 
-function RulesCard({ view, act, busy }: CardProps) {
+function TieButtons({ view, act, busy }: CardProps) {
+  // Tie-break matches are sudden death unless the organiser says otherwise.
+  const [suddenDeath, setSuddenDeath] = useState(true);
   return (
-    <section className="card" data-card="rules" id="rules">
-      <h2 className="text-2xl font-bold">Rules and scoring</h2>
-      <div className="mt-3 flex flex-wrap items-end gap-3">
+    <>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <Button
+          disabled={busy}
+          onClick={() => act({ action: "drawLots" }, { confirm: "Draw lots for every tie listed? The order they give is kept, and the tables will say the place came from drawing lots." })}
+        >
+          Draw lots{view.lastResort === "lots" ? " (this rule set's choice)" : ""}
+        </Button>
+        <Button disabled={busy} onClick={() => act({ action: "addTieBreaks", suddenDeath })}>
+          Add tie-break matches{view.lastResort === "tieBreakMatch" ? " (this rule set's choice)" : ""}
+        </Button>
+      </div>
+      <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3 text-base">
+        <input type="checkbox" className="h-6 w-6 shrink-0 accent-[var(--color-accent)]" checked={suddenDeath} onChange={(event) => setSuddenDeath(event.target.checked)} />
+        <span>Tie-break matches are sudden death: the first clean exchange wins. Untick for full matches.</span>
+      </label>
+      <p className="hint">Whichever is used is written on the pool table.</p>
+    </>
+  );
+}
+
+function AdvancePanel({ view, act, busy, rings }: CardProps & { rings: number[] }) {
+  const advance = view.advance;
+  const [drawNumber, setDrawNumber] = useState("");
+  const { shown, more } = usePaged(advance?.advancers ?? [], 16);
+  if (!advance) return null;
+  const direct = advance.kind === "direct";
+  const resultsIn = direct || (view.poolMatchesMade && view.pools.every((pool) => pool.done >= pool.total));
+
+  return (
+    <div className="flex flex-col gap-4" id="advance" data-card="advance">
+      <p className="text-base text-soft">
+        {direct
+          ? `${WORDS.seed} People with a seed number come first, strongest first. Everyone else is in an order drawn at random. Nothing is made until you confirm.`
+          : `${view.advanceText}. Nobody goes through until you confirm.`}
+      </p>
+
+      {!advance.ready && (
+        <ul className="notice notice-warn flex flex-col gap-1" role="status" data-advance-waiting>
+          {advance.waitingFor.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+      )}
+
+      {advance.openTies.length > 0 && (
+        <div className="rounded-xl border-2 border-warn p-4" data-open-ties>
+          <h4 className="text-xl font-bold">Ties to settle</h4>
+          <ul className="mt-2 flex flex-col gap-1">
+            {advance.openTies.map((tie) => (
+              <li key={tie}>{tie}</li>
+            ))}
+          </ul>
+          <TieButtons view={view} act={act} busy={busy} />
+        </div>
+      )}
+
+      {resultsIn && advance.advancers.length > 0 && (
+        <>
+          <div>
+            <h4 className="text-xl font-bold">{direct ? "Seeds" : "Through to the bracket, in seeding order"}</h4>
+            <ol className="mt-2 grid gap-2 sm:grid-cols-2" data-advancers>
+              {shown.map((person) => (
+                <li key={person.id} className="flex items-center gap-3 rounded-xl border border-line p-2 pl-3">
+                  <span className="digits w-8 shrink-0 text-xl font-black text-soft">{person.seed}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{person.name}</span>
+                    <span className="block truncate text-sm text-soft">{[person.from, person.club].filter(Boolean).join(". ")}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <div className="mt-2">
+              <ShowMore {...more} />
+            </div>
+            {advance.staying.length > 0 && (
+              <p className="mt-3 text-base">
+                <span className="text-soft">Not through: </span>
+                {advance.staying.map((person) => person.name).join(", ")}.
+              </p>
+            )}
+          </div>
+
+          {advance.cutNotes.length > 0 && (
+            <div data-cut-notes>
+              <h4 className="text-lg font-bold">How the cut was made</h4>
+              <ul className="mt-1 flex flex-col gap-1">
+                {advance.cutNotes.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div>
+            <h4 className="text-lg font-bold">The bracket this makes</h4>
+            <p className="mt-1">{advance.bracketSummary}</p>
+            <Disclosure className="mt-2" title={`First round (${advance.firstRound.length})`}>
+              <ul className="flex flex-col gap-1">
+                {advance.firstRound.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </Disclosure>
+            {advance.layoutNotes.map((note) => (
+              <p key={note} className="mt-2 text-base text-warn">
+                {note}
+              </p>
+            ))}
+          </div>
+
+          {direct && (
+            <form
+              className="flex flex-wrap items-end gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void act({ action: "redrawSeeding", drawNumber: Number(drawNumber) });
+              }}
+            >
+              <Button disabled={busy} onClick={() => act({ action: "redrawSeeding" })}>
+                Draw the unseeded places again
+              </Button>
+              <div>
+                <label className="label" htmlFor="seedingDrawNumber">
+                  Or show a draw by its number (now {advance.drawNumber})
+                </label>
+                <input id="seedingDrawNumber" className="field w-40" type="number" inputMode="numeric" min={0} value={drawNumber} onChange={(event) => setDrawNumber(event.target.value)} required />
+              </div>
+              <Button type="submit" disabled={busy || drawNumber.trim() === ""}>
+                Show that draw
+              </Button>
+            </form>
+          )}
+
+          <div className="flex flex-col gap-4 rounded-xl border border-line p-4">
+            <BracketRingsPicker view={view} act={act} busy={busy} rings={rings} />
+            <div className="flex flex-col gap-1">
+              <Button
+                variant="primary"
+                className="self-start"
+                disabled={busy || !advance.ready}
+                onClick={() =>
+                  act(
+                    { action: "confirmAdvance", expect: advance.expect, rings: view.bracketRings.rings, closingRing: view.bracketRings.closingRing },
+                    { confirm: `Make the bracket with these ${advance.advancers.length} people, in this seeding order? ${view.bracketRingsText} You can take the bracket back until one of its matches starts.` },
+                  )
+                }
+                data-confirm-advance
+              >
+                {direct ? "Confirm the seeding and make the bracket" : "Confirm who goes through and make the bracket"}
+              </Button>
+              {!advance.ready && <p className="text-sm text-soft">Settle what is listed above first.</p>}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// The rings for the bracket: one or more for its early rounds, which share
+// them top to bottom, and one for the closing matches. Each change is saved
+// at once. Once the bracket is made, only matches made later follow it.
+function BracketRingsPicker({ view, act, busy, rings, later = false }: CardProps & { rings: number[]; later?: boolean }) {
+  const plan = view.bracketRings;
+  const toggle = (number: number) => {
+    const chosen = plan.rings.includes(number) ? plan.rings.filter((item) => item !== number) : [...plan.rings, number].sort((a, b) => a - b);
+    if (chosen.length === 0) return;
+    // The closing ring follows the first chosen ring unless the organiser
+    // picked another one.
+    const closingRing = plan.closingRing === plan.rings[0] ? chosen[0] : plan.closingRing;
+    void act({ action: "setBracketRings", rings: chosen, closingRing });
+  };
+  return (
+    <div data-bracket-rings>
+      <p className="label">{later ? "Rings for the bracket matches still to be made" : "Rings for the bracket"}</p>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Rings for the bracket">
+        {rings.map((number) => {
+          const on = plan.rings.includes(number);
+          return (
+            <button key={number} type="button" aria-pressed={on} className={`btn min-w-24 ${on ? "btn-on" : ""}`} disabled={busy || (on && plan.rings.length === 1)} onClick={() => toggle(number)}>
+              Ring {number}
+            </button>
+          );
+        })}
+      </div>
+      <p className="hint">
+        Pick one ring, or several to share the early rounds: each ring runs its own part of the bracket, top to bottom.
+        {view.bracketRingsSuggested ? " Until you choose, the ring or rings with the shortest queue just now are picked." : ""}
+      </p>
+      <div className="mt-3">
+        <label className="label" htmlFor={later ? "laterClosingRing" : "closingRing"}>
+          {view.bracketType === "double"
+            ? "Ring for the closing matches (where parts meet, the late losers rounds and the grand final)"
+            : "Ring for the closing matches (where parts meet, the final and the bronze match)"}
+        </label>
+        <select
+          id={later ? "laterClosingRing" : "closingRing"}
+          className="field w-40"
+          value={plan.closingRing}
+          disabled={busy}
+          onChange={(event) => act({ action: "setBracketRings", rings: plan.rings, closingRing: Number(event.target.value) })}
+        >
+          {rings.map((number) => (
+            <option key={number} value={number}>
+              Ring {number}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="mt-2 text-base" data-bracket-rings-text>
+        {view.bracketRingsText}
+      </p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The bracket, the placings and the matches
+// ---------------------------------------------------------------------------
+
+function BracketArea({ view, act, busy, rings }: CardProps & { rings: number[] }) {
+  const bracket = view.bracket;
+  if (!bracket) return null;
+  return (
+    <section className="card" data-card="bracket" id="bracket">
+      <h2 className="text-2xl font-bold">Bracket</h2>
+      {view.bracketNotes.length > 0 && (
+        <ul className="mt-2 flex flex-col gap-1 text-base text-soft" data-bracket-notes>
+          {view.bracketNotes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
+      {/* The diagram needs room side by side. On a narrow screen the rounds are listed instead. */}
+      <div className="mt-4 hidden text-sm md:block" data-bracket-diagram>
+        <BracketParts bracket={bracket} diagram />
+      </div>
+      <div className="mt-4 text-base md:hidden" data-bracket-list>
+        <BracketParts bracket={bracket} diagram={false} />
+      </div>
+      <p className="hint">
+        When a bracket result is confirmed at the ring, the winner moves on
+        {bracket.kind === "double" ? ", the loser drops to the losers bracket (or is out after a second loss)," : ""} and the next match is added to its ring by itself.
+      </p>
+      {(!view.final || view.canUndoBracket) && (
+        <Disclosure className="mt-3" title="Bracket rings, or take the bracket back">
+          {!view.final && <BracketRingsPicker view={view} act={act} busy={busy} rings={rings} later />}
+          {view.canUndoBracket ? (
+            <div>
+              <Button
+                variant="danger"
+                disabled={busy}
+                onClick={() =>
+                  act({ action: "undoAdvance" }, { confirm: "Take the bracket back? Its matches are removed and nobody has advanced. No bracket match has started, so no result is lost. The pool results stay." })
+                }
+              >
+                Take the bracket back
+              </Button>
+            </div>
+          ) : (
+            <p>The bracket can no longer be taken back: one of its matches has started.</p>
+          )}
+        </Disclosure>
+      )}
+    </section>
+  );
+}
+
+function ResultsArea({ view, act, busy }: CardProps) {
+  if (!view.placings) return null;
+  return (
+    <section className="card" data-card="results" id="results">
+      <h2 className="text-2xl font-bold">Placings</h2>
+      <div className="mt-3 text-base" data-placings>
+        <Placings placings={view.placings} final={view.final} />
+      </div>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <a className="btn" href={`/api/desk/divisions/${view.id}/results`} data-results-file>
+          Download the results (.csv)
+        </a>
+        {view.final && (
+          <Button disabled={busy} onClick={() => act({ action: "markFinal", final: false })}>
+            Not final after all
+          </Button>
+        )}
+      </div>
+      <p className="hint">The file has the placings, the pool tables, and every pool and bracket match with its score and how it ended. It opens in any spreadsheet program.</p>
+    </section>
+  );
+}
+
+type MatchFilter = "now" | "waiting" | "finished" | "all";
+
+// The division's matches, short: by default only what matters now (on now,
+// next up on each ring, the latest results), with filters and a page at a
+// time for the rest.
+function MatchesArea({ view, act, busy }: CardProps) {
+  const [filter, setFilter] = useState<MatchFilter>("now");
+  const [pool, setPool] = useState<number | "">("");
+  const inPool = view.matches.filter((match) => pool === "" || match.poolNumber === pool);
+  const open = inPool.filter((match) => match.status !== "finished");
+  const done = inPool.filter((match) => match.status === "finished");
+  // The first waiting match on each ring, in the order they were made.
+  const firstWaiting = new Map<number, (typeof view.matches)[number]>();
+  for (const match of open) if (match.status === "waiting" && !firstWaiting.has(match.ringNumber)) firstWaiting.set(match.ringNumber, match);
+  const list =
+    filter === "now"
+      ? [...open.filter((match) => match.status === "on now"), ...firstWaiting.values(), ...done.slice(-5).reverse()]
+      : filter === "waiting"
+        ? open
+        : filter === "finished"
+          ? [...done].reverse()
+          : inPool;
+  const { shown, more } = usePaged(list, 25, `${filter}-${pool}`);
+  const ringsInUse = [...new Set(view.matches.filter((match) => match.status !== "finished").map((match) => match.ringNumber))].sort((a, b) => a - b);
+
+  return (
+    <section className="card flex flex-col gap-3" data-card="matches" id="matches">
+      <h2 className="text-2xl font-bold">Matches</h2>
+      <p className="text-base text-soft">
+        {open.length === 1 ? "1 match is" : `${open.length} matches are`} still to be decided, and {done.length === 1 ? "1 has" : `${done.length} have`} a confirmed result. Matches are scored at the
+        rings; their order on each ring is set under Matches in the menu.
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <Tabs
+          label="Which matches"
+          variant="pills"
+          value={filter}
+          onChange={(id) => setFilter(id as MatchFilter)}
+          items={[
+            { id: "now", label: "Now and next" },
+            { id: "waiting", label: "Waiting", badge: open.length },
+            { id: "finished", label: "Finished", badge: done.length },
+            { id: "all", label: "All", badge: inPool.length },
+          ]}
+        />
+        {view.pools.length > 1 && (
+          <div className="min-w-40">
+            <label className="sr-only" htmlFor="matchesPool">
+              Which pool
+            </label>
+            <select id="matchesPool" className="field" value={pool} onChange={(event) => setPool(event.target.value === "" ? "" : Number(event.target.value))}>
+              <option value="">Every pool and the bracket</option>
+              {view.pools.map((item) => (
+                <option key={item.number} value={item.number}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+      {shown.length === 0 ? (
+        <p className="text-base text-soft">No matches here.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {shown.map((match) => (
+            <li key={match.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line px-3 py-2" data-division-match={match.id}>
+              <p className="w-28 text-sm font-semibold text-soft">{match.stage}</p>
+              <p className="min-w-0 flex-1 basis-52">
+                <span className="font-semibold">{match.red}</span> <span className="text-soft">against</span> <span className="font-semibold">{match.blue}</span>
+              </p>
+              <p className="digits w-20 font-semibold">{match.score ? `${match.score.red} to ${match.score.blue}` : ""}</p>
+              <p className={`w-36 text-sm ${match.status === "on now" ? "font-bold text-white" : "text-soft"}`}>
+                {match.status === "finished" ? "Finished" : match.status === "on now" ? `On now, ring ${match.ringNumber}` : `Waiting, ring ${match.ringNumber}`}
+              </p>
+              {match.canReopen && (
+                <Button
+                  small
+                  disabled={busy}
+                  onClick={() =>
+                    act(
+                      { action: "reopenMatch", matchId: match.id },
+                      {
+                        confirm:
+                          "Reopen this match? Its result is set aside and it goes back on its ring's scorekeeper screen, so it can be carried on and confirmed again. If its winner had moved on in the bracket, they are taken back out of the next match.",
+                      },
+                    )
+                  }
+                >
+                  Reopen
+                </Button>
+              )}
+              {match.ending && <p className="w-full text-sm text-soft">{match.ending}.</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ShowMore {...more} />
+      {filter === "now" && list.length < inPool.length && (
+        <p className="text-sm text-soft">
+          Showing what is on now, what is next on each ring and the latest results. <button type="button" className="underline" onClick={() => setFilter("all")}>Show all ({inPool.length})</button>
+        </p>
+      )}
+      {ringsInUse.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {ringsInUse.map((number) => (
+            <a key={number} className="btn btn-small" href={`/start?ring=${number}`} target="_blank" rel="noreferrer">
+              Scorekeeper for ring {number}
+            </a>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// All settings
+// ---------------------------------------------------------------------------
+
+function SettingsGroup({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section id={id} className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-3 sm:p-4" aria-labelledby={`${id}-title`}>
+      <h3 id={`${id}-title`} className="text-xl font-bold">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+// A setting that can be fixed now: the reason in one line, starting
+// "Fixed now".
+function Fixed({ why }: { why: string | null }) {
+  if (!why) return null;
+  return <p className="text-sm text-soft">Fixed now: {lower(why)}</p>;
+}
+
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+function RenameForm({ view, act, busy }: CardProps) {
+  const [name, setName] = useState(view.name);
+  const tidy = name.replace(/\s+/g, " ").trim();
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (tidy !== "" && tidy !== view.name) void act({ action: "rename", name: tidy });
+      }}
+    >
+      <label className="label" htmlFor="divisionName">
+        Name
+      </label>
+      <input id="divisionName" className="field" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} required data-rename />
+      <p className="hint">Can change at any time. Only what is shown changes: scores, people, screens and the website link stay as they are.</p>
+      <SaveRow changed={tidy !== "" && tidy !== view.name} busy={busy} label="Save the name" onUndo={() => setName(view.name)} />
+    </form>
+  );
+}
+
+function RulesSettings({ view, act, busy }: CardProps) {
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1 basis-72">
           <label className="label" htmlFor="divisionRuleSet">
             Rule set
           </label>
-          <select
-            id="divisionRuleSet"
-            className="field"
-            value={view.ruleSetId}
-            disabled={busy}
-            onChange={(event) => act({ action: "setRuleSet", ruleSetId: event.target.value })}
-          >
+          <select id="divisionRuleSet" className="field" value={view.ruleSetId} disabled={busy} onChange={(event) => act({ action: "setRuleSet", ruleSetId: event.target.value })}>
             {view.ruleSets.map((rules) => (
               <option key={rules.id} value={rules.id}>
                 {rules.label}
@@ -349,21 +1386,23 @@ function RulesCard({ view, act, busy }: CardProps) {
           Read this rule set
         </ButtonLink>
       </div>
-      <p className="hint">
-        What each hit scores and how a match ends. Matches that have not started follow a change. Matches started or finished keep the rules they
-        were fought under.
-      </p>
-
-      <fieldset className="mt-5" data-recording>
+      <p className="hint">What each hit scores and how a match ends. Can change at any time: matches already started keep the rules they were fought under.</p>
+      {hasPools(view.format) && (
+        <p className="text-base" data-ranking>
+          <span className="font-semibold">How pools are ranked: </span>
+          {view.rankingText}
+        </p>
+      )}
+      <fieldset data-recording>
         <legend className="label">What the scorekeeper taps for a hit</legend>
-        <p className="hint mb-2">To suit how the referees call. The points are the same whichever you choose: only how much is written down changes.</p>
+        <p className="hint mb-2">The points are the same whichever you choose: only how much is written down changes.</p>
         <div className="grid gap-3 lg:grid-cols-3">
           {view.recordingChoices.map((choice) => {
             const on = view.recordingLevel === choice.level;
             return (
               <label
                 key={choice.level}
-                className={`flex min-h-12 flex-col gap-2 rounded-xl border p-3 ${choice.available ? "cursor-pointer" : "opacity-60"} ${on ? "border-accent bg-raised" : "border-line"}`}
+                className={`flex min-h-12 flex-col gap-2 rounded-xl border p-3 ${choice.available ? "cursor-pointer" : "border-dashed"} ${on ? "border-accent bg-raised" : "border-line"}`}
                 data-recording-choice={choice.level}
               >
                 <span className="flex items-start gap-3">
@@ -382,7 +1421,6 @@ function RulesCard({ view, act, busy }: CardProps) {
                 </span>
                 {choice.available ? (
                   <span className="block" aria-label={`The scorekeeper's buttons: ${choice.buttons.join(", ")}`}>
-                    <span className="block text-sm font-semibold text-faint">The scorekeeper sees</span>
                     <span className="mt-1 flex flex-wrap gap-1.5" aria-hidden="true">
                       {choice.buttons.map((button) => (
                         <span key={button} className="rounded-lg border border-line bg-ink px-2 py-1 text-sm font-semibold">
@@ -391,7 +1429,6 @@ function RulesCard({ view, act, busy }: CardProps) {
                       ))}
                       {choice.more > 0 && <span className="px-1 py-1 text-sm text-soft">and {choice.more} more</span>}
                     </span>
-                    {choice.example && <span className="mt-1 block text-sm text-soft">Scoreboard: &quot;{choice.example}&quot;</span>}
                   </span>
                 ) : (
                   <span className="block text-sm text-soft">This rule set lists no targets, so this cannot be chosen.</span>
@@ -401,181 +1438,183 @@ function RulesCard({ view, act, busy }: CardProps) {
           })}
         </div>
       </fieldset>
-    </section>
+    </>
   );
 }
 
-interface CardProps {
-  view: DivisionView;
-  act: Act;
-  busy: boolean;
-}
-
-const withdrawnIds = (view: DivisionView) => new Set(view.people.filter((person) => person.status === "withdrawn").map((person) => person.id));
-
-// ---------------------------------------------------------------------------
-// Format
-// ---------------------------------------------------------------------------
-
-function FormatCard({ view, act, busy }: CardProps) {
+function FormatSettings({ view, act, busy }: CardProps) {
   const [count, setCount] = useState(String(view.advanceCount));
+  const [size, setSize] = useState(String(view.poolSize));
+  const knockout = hasBracket(view.format);
+  const pooled = hasPools(view.format);
   const format = view.formats.find((item) => item.id === view.format);
-  const knockout = view.format !== "poolsOnly";
-  const pooled = view.format !== "eliminationOnly";
+  const sizeWords = poolSizeWords(Number(size) || view.poolSize);
   return (
-    <section className="card" data-card="format" id="format">
-      <h2 className="text-2xl font-bold">Format</h2>
-      <div className="mt-3 grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="label" htmlFor="divisionFormat">
-            How this division runs
-          </label>
-          <select
-            id="divisionFormat"
-            className="field"
-            value={view.format}
-            disabled={busy || view.locks.format !== null}
-            onChange={(event) => act({ action: "setFormat", format: event.target.value })}
-          >
+    <div className="flex flex-col gap-5">
+      <div>
+        <label className="label" htmlFor="divisionFormat">
+          How this division runs
+        </label>
+        {view.locks.format ? (
+          <p className="text-base font-semibold">{format?.label}</p>
+        ) : (
+          <select id="divisionFormat" className="field" value={view.format} disabled={busy} onChange={(event) => act({ action: "setFormat", format: event.target.value })}>
             {view.formats.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.label}
               </option>
             ))}
           </select>
-          <p className="hint">{format?.description}</p>
-          {view.locks.format && <p className="hint">This cannot change now. {view.locks.format}</p>}
-        </div>
+        )}
+        <p className="hint">{format?.description}</p>
+        <Fixed why={view.locks.format} />
+      </div>
 
-        {knockout && (
-          <div>
-            <label className="label" htmlFor="bracketType">
-              Kind of bracket
-            </label>
-            <select
-              id="bracketType"
-              className="field"
-              value={view.bracketType}
-              disabled={busy || view.locks.bracketType !== null}
-              onChange={(event) => act({ action: "setFormat", bracketType: event.target.value })}
-              data-bracket-type
-            >
+      {pooled && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void act({ action: "setFormat", poolSize: Number(size) });
+          }}
+        >
+          <label className="label" htmlFor="divisionPoolSize">
+            About how many people in each pool
+          </label>
+          <input
+            id="divisionPoolSize"
+            className="field digits w-24"
+            type="number"
+            inputMode="numeric"
+            min={POOL_SIZE.min}
+            max={POOL_SIZE.max}
+            value={size}
+            onChange={(event) => setSize(event.target.value)}
+            required
+          />
+          <p className={`mt-2 text-base ${sizeWords.warn ? "notice notice-warn" : "text-soft"}`}>{sizeWords.text}</p>
+          <p className="hint">Where the draw starts. You can still choose another number when you draw.</p>
+          <SaveRow className="mt-2" changed={Number(size) !== view.poolSize} busy={busy} label="Save the pool size" onUndo={() => setSize(String(view.poolSize))} />
+        </form>
+      )}
+
+      {knockout && (
+        <div>
+          <label className="label" htmlFor="bracketType">
+            Kind of bracket
+          </label>
+          {view.locks.bracketType ? (
+            <p className="text-base font-semibold">{view.bracketTypes.find((item) => item.id === view.bracketType)?.label}</p>
+          ) : (
+            <select id="bracketType" className="field" value={view.bracketType} disabled={busy} onChange={(event) => act({ action: "setFormat", bracketType: event.target.value })} data-bracket-type>
               {view.bracketTypes.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.label}
                 </option>
               ))}
             </select>
-            <p className="hint">{view.bracketTypes.find((item) => item.id === view.bracketType)?.description}</p>
-            {view.locks.bracketType && <p className="hint">This cannot change now. {view.locks.bracketType}</p>}
-          </div>
-        )}
+          )}
+          <p className="hint">{view.bracketTypes.find((item) => item.id === view.bracketType)?.description}</p>
+          <Fixed why={view.locks.bracketType} />
+        </div>
+      )}
 
-        {knockout && view.isDemo && view.bracketType === "single" && view.locks.bracketType === null && (
-          <div className="notice sm:col-span-2" data-try-double>
-            <p>This is a made-up division. Switch it to double elimination to try a losers bracket and a grand final. You can switch back until the bracket is made.</p>
-            <button type="button" className="btn mt-2" disabled={busy} onClick={() => act({ action: "setFormat", bracketType: "double" })}>
-              Try double elimination
-            </button>
-          </div>
-        )}
+      {knockout && view.isDemo && view.bracketType === "single" && view.locks.bracketType === null && (
+        <div className="notice" data-try-double>
+          <p>This is a made-up division. Switch it to double elimination to try a losers bracket and a grand final. You can switch back until the bracket is made.</p>
+          <Button className="mt-2" disabled={busy} onClick={() => act({ action: "setFormat", bracketType: "double" })}>
+            Try double elimination
+          </Button>
+        </div>
+      )}
 
-        {knockout && (
-          <div>
-            {view.bracketType === "double" ? (
-              <>
-                <label className="flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
-                  <input
-                    type="checkbox"
-                    className="h-6 w-6 accent-[var(--color-accent)]"
-                    checked={view.bracketReset}
-                    disabled={busy || view.locks.reset !== null}
-                    onChange={(event) => act({ action: "setFormat", bracketReset: event.target.checked })}
-                    data-bracket-reset
-                  />
-                  Bracket reset
-                </label>
-                <p className="hint">
-                  {view.bracketReset
-                    ? "If the winner of the losers bracket wins the grand final, both have lost once, so a second match decides it."
-                    : "The grand final decides it, whoever wins it."}{" "}
-                  There is no bronze match: third is the loser of the losers final.
-                </p>
-                {view.locks.reset && <p className="hint">This cannot change now. {view.locks.reset}</p>}
-              </>
-            ) : (
-              <>
-                <label className="flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
-                  <input
-                    type="checkbox"
-                    className="h-6 w-6 accent-[var(--color-accent)]"
-                    checked={view.bronzeMatch}
-                    disabled={busy || view.locks.bronze !== null}
-                    onChange={(event) => act({ action: "setFormat", bronzeMatch: event.target.checked })}
-                  />
-                  Bronze match
-                </label>
-                <p className="hint">
-                  {view.bronzeMatch
-                    ? "The two people who lose the semi-finals fight for third place."
-                    : "No match for third place: both people who lose the semi-finals are third."}
-                </p>
-                {view.locks.bronze && <p className="hint">This cannot change now. {view.locks.bronze}</p>}
-              </>
-            )}
-            <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
-              <input
-                type="checkbox"
-                className="h-6 w-6 accent-[var(--color-accent)]"
-                checked={view.separatePools}
-                disabled={busy || view.final}
-                onChange={(event) => act({ action: "setFormat", separatePools: event.target.checked })}
-                data-separate-pools
-              />
-              Keep people from the same pool apart in the bracket&apos;s first round
-            </label>
-            <p className="hint">Where the seeding allows. It never stops the bracket being made. A change affects the next bracket, not one already made.</p>
-          </div>
-        )}
+      {knockout && view.bracketType === "double" && (
+        <div>
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
+            <input
+              type="checkbox"
+              className="h-6 w-6 accent-[var(--color-accent)]"
+              checked={view.bracketReset}
+              disabled={busy || view.locks.reset !== null}
+              onChange={(event) => act({ action: "setFormat", bracketReset: event.target.checked })}
+              data-bracket-reset
+            />
+            Bracket reset
+          </label>
+          <p className="hint">
+            {view.bracketReset ? "If the winner of the losers bracket wins the grand final, both have lost once, so a second match decides it." : "The grand final decides it, whoever wins it."} There
+            is no bronze match: third is the loser of the losers final.
+          </p>
+          <Fixed why={view.locks.reset} />
+        </div>
+      )}
+      {knockout && view.bracketType === "single" && (
+        <div>
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
+            <input
+              type="checkbox"
+              className="h-6 w-6 accent-[var(--color-accent)]"
+              checked={view.bronzeMatch}
+              disabled={busy || view.locks.bronze !== null}
+              onChange={(event) => act({ action: "setFormat", bronzeMatch: event.target.checked })}
+            />
+            Bronze match
+          </label>
+          <p className="hint">{view.bronzeMatch ? WORDS.bronze : "No match for third place: both people who lose the semi-finals are third."}</p>
+          <Fixed why={view.locks.bronze} />
+        </div>
+      )}
+      {knockout && (
+        <div>
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
+            <input
+              type="checkbox"
+              className="h-6 w-6 accent-[var(--color-accent)]"
+              checked={view.separatePools}
+              disabled={busy || view.final}
+              onChange={(event) => act({ action: "setFormat", separatePools: event.target.checked })}
+              data-separate-pools
+            />
+            Keep people from the same pool apart in the bracket&apos;s first round
+          </label>
+          <p className="hint">Where the seeding allows. It never stops the bracket being made. A change affects the next bracket, not one already made.</p>
+        </div>
+      )}
+      {pooled && (
+        <label className="flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
+          <input
+            type="checkbox"
+            className="h-6 w-6 accent-[var(--color-accent)]"
+            checked={view.spreadClubs}
+            disabled={busy}
+            onChange={(event) => act({ action: "setFormat", spreadClubs: event.target.checked })}
+          />
+          Spread clubmates across pools where possible
+        </label>
+      )}
 
-        {knockout && pooled && (
-          <form
-            className="sm:col-span-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void act({ action: "setFormat", advanceCount: Number(count) });
-            }}
-          >
-            <p className="label">How many go from the pools to the bracket</p>
+      {knockout && pooled && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void act({ action: "setFormat", advanceCount: Number(count) });
+          }}
+        >
+          <p className="label">How many go from the pools to the bracket</p>
+          {view.locks.advance ? (
+            <p className="text-base font-semibold">{view.advanceText}.</p>
+          ) : (
             <div className="flex flex-wrap items-end gap-3">
               <div>
                 <label className="sr-only" htmlFor="advanceCount">
-                  Number that advance
+                  Number that go through
                 </label>
-                <input
-                  id="advanceCount"
-                  className="field w-24"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={128}
-                  value={count}
-                  disabled={busy || view.locks.advance !== null}
-                  onChange={(event) => setCount(event.target.value)}
-                  required
-                />
+                <input id="advanceCount" className="field digits w-24" type="number" inputMode="numeric" min={1} max={128} value={count} disabled={busy} onChange={(event) => setCount(event.target.value)} required />
               </div>
-              <div className="min-w-56 flex-1">
+              <div className="min-w-0 flex-1 basis-56">
                 <label className="sr-only" htmlFor="advanceMode">
                   Overall, or from each pool
                 </label>
-                <select
-                  id="advanceMode"
-                  className="field"
-                  value={view.advanceMode}
-                  disabled={busy || view.locks.advance !== null}
-                  onChange={(event) => act({ action: "setFormat", advanceMode: event.target.value })}
-                >
+                <select id="advanceMode" className="field" value={view.advanceMode} disabled={busy} onChange={(event) => act({ action: "setFormat", advanceMode: event.target.value })}>
                   {ADVANCE_MODES.map((mode) => (
                     <option key={mode.id} value={mode.id}>
                       {mode.id === "overall" ? "overall, the best across every pool" : "from each pool"}
@@ -583,57 +1622,30 @@ function FormatCard({ view, act, busy }: CardProps) {
                   ))}
                 </select>
               </div>
-              <button type="submit" className="btn" disabled={busy || view.locks.advance !== null || Number(count) === view.advanceCount}>
-                Save the number
-              </button>
             </div>
-            <p className="hint">
-              {view.advanceText}. {view.locks.advance ? `This cannot change now. ${view.locks.advance}` : "This can change until the bracket is made."}
-            </p>
-          </form>
-        )}
-      </div>
-
-      <dl className="mt-4 rounded-xl border border-line p-4">
-        <dt className="text-sm font-semibold text-soft">Rule set</dt>
-        <dd className="font-semibold">{view.ruleSetName}</dd>
-        {pooled && (
-          <>
-            <dt className="mt-2 text-sm font-semibold text-soft">How pools are ranked</dt>
-            <dd data-ranking>{view.rankingText}</dd>
-          </>
-        )}
-        <dd className="hint">
-          The ranking comes from the rule set, chosen under Rules and scoring.{" "}
-          <a className="inline-flex min-h-12 items-center underline" href={`/desk/rulesets/${view.ruleSetId}`}>
-            Read this rule set
-          </a>
-        </dd>
-      </dl>
-    </section>
+          )}
+          <Fixed why={view.locks.advance} />
+          <SaveRow className="mt-2" changed={!view.locks.advance && Number(count) !== view.advanceCount} busy={busy} label="Save the number" onUndo={() => setCount(String(view.advanceCount))} />
+        </form>
+      )}
+    </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Check-in and gear, and the planner's minutes per match
-// ---------------------------------------------------------------------------
-
-function CheckInCard({ view, act, busy }: CardProps) {
+function GearSettings({ view, act, busy }: CardProps) {
   const [lines, setLines] = useState(view.checkIn.checklist.join("\n"));
   const [minutes, setMinutes] = useState(String(view.checkIn.matchMinutes));
   const saved = view.checkIn.checklist.join("\n");
-  const drawMade = view.format === "eliminationOnly" ? view.advanced : view.poolsDrawn;
+  const drawMade = hasPools(view.format) ? view.poolsDrawn : view.advanced;
+  const what = hasPools(view.format) ? "draw" : "bracket";
   return (
-    <section className="card" data-card="check-in" id="check-in">
-      <h2 className="text-2xl font-bold">Check-in and gear</h2>
-      <fieldset className="mt-3" data-gear-at-ring>
+    <div className="flex flex-col gap-5">
+      <p className="text-base">{gearSentence(gearChoiceOf(view.checkIn.gearAtRing, view.checkIn.drawNeedsCheckIn))}</p>
+      <fieldset data-gear-at-ring>
         <legend className="label">Gear at the ring</legend>
         <div className="grid gap-2 md:grid-cols-3">
           {GEAR_AT_RING_CHOICES.map((choice) => (
-            <label
-              key={choice.id}
-              className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-3 ${view.checkIn.gearAtRing === choice.id ? "border-accent bg-raised" : "border-line"}`}
-            >
+            <label key={choice.id} className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-3 ${view.checkIn.gearAtRing === choice.id ? "border-accent bg-raised" : "border-line"}`}>
               <input
                 type="radio"
                 name="gearAtRing"
@@ -649,58 +1661,38 @@ function CheckInCard({ view, act, busy }: CardProps) {
             </label>
           ))}
         </div>
+        <p className="hint">Can change at any time.</p>
       </fieldset>
-      <div className="mt-3">
-        <HowThisWorks title="How gear at the ring works">
-          <p>
-            With a gear check at the ring, the scorekeeper&apos;s screen opens a gear check list before the ring&apos;s first match in this
-            division: everyone due to fight there, checked once each, in any order. A match can start as soon as both of its fighters are
-            checked, so the ring does not have to finish the list first. No sticker, or a failed check, sends the fighter to the gear table:
-            their matches wait, the desk shows an alert, and the person&apos;s gear goes back to needing a check. Once their gear is passed
-            again (on the check-in page or the desk), the ring checks them again and their matches go ahead.
-          </p>
-          <p>
-            The draw: because the ring checks everyone&apos;s gear before they fight, the draw does not wait for a gear check at the table. With the switch
-            below on, it takes everyone who is checked in. With gear at the ring set to None, it takes only people checked in with their gear
-            passed.
-          </p>
-          <p>A passed check at the ring counts as passed, as if checked at the table, and every check is kept with who made it and where.</p>
-        </HowThisWorks>
+      <HowThisWorks title="How gear at the ring works">
+        <p>
+          With a gear check at the ring, the scorekeeper&apos;s screen opens a gear check list before the ring&apos;s first match in this division: everyone due to fight there,
+          checked once each, in any order. A match can start as soon as both of its fighters are checked. No sticker, or a failed check, sends the fighter to the gear
+          table: their matches wait, the desk shows an alert, and once their gear is passed again the ring checks them again.
+        </p>
+        <p>Because the ring checks everyone&apos;s gear before they fight, the draw then only waits for check-in, not for a gear check at the table.</p>
+      </HowThisWorks>
+      <div>
+        <label className="flex min-h-12 cursor-pointer items-center gap-3">
+          <input
+            type="checkbox"
+            className="h-6 w-6 shrink-0"
+            checked={view.checkIn.drawNeedsCheckIn}
+            disabled={busy}
+            onChange={(event) => act({ action: "setCheckIn", drawNeedsCheckIn: event.target.checked })}
+          />
+          <span className="text-base">
+            {view.checkIn.gearAtRing === "none"
+              ? `Only people who are checked in with their gear passed go into the ${what}`
+              : `Only people who are checked in go into the ${what} (their gear is checked at the ring)`}
+          </span>
+        </label>
+        <p className="hint">
+          Switched off, everyone entered goes in, checked in or not. It only changes the next {what}.
+        </p>
+        {!drawMade && view.checkIn.leftOut.length > 0 && <NotReady view={view} />}
       </div>
-      <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3">
-        <input
-          type="checkbox"
-          className="h-6 w-6 shrink-0"
-          checked={view.checkIn.drawNeedsCheckIn}
-          disabled={busy}
-          onChange={(event) => act({ action: "setCheckIn", drawNeedsCheckIn: event.target.checked })}
-        />
-        <span className="text-base">
-          {view.checkIn.gearAtRing === "none"
-            ? `Only people who are checked in with their gear passed go into the ${view.format === "eliminationOnly" ? "bracket" : "draw"}`
-            : `Only people who are checked in go into the ${view.format === "eliminationOnly" ? "bracket" : "draw"} (their gear is checked at the ring)`}
-        </span>
-      </label>
-      <p className="hint">
-        Switched off, everyone entered goes in, checked in or not. It only changes the next {view.format === "eliminationOnly" ? "bracket" : "draw"}.{" "}
-        <a className="inline-flex min-h-12 items-center underline" href={`/desk/check-in?division=${view.id}`}>
-          Open the check-in page
-        </a>
-      </p>
-      {!drawMade && view.checkIn.leftOut.length > 0 && (
-        <div className="notice notice-warn mt-3" data-left-out>
-          <p className="font-semibold">Left out for now:</p>
-          <ul className="mt-1 flex flex-col gap-1">
-            {view.checkIn.leftOut.map((item) => (
-              <li key={item.id}>
-                {item.name}: {item.reason}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
       <form
-        className="mt-4 flex flex-col gap-2"
+        className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           void act({ action: "setCheckIn", gearChecklist: lines.split(/\r?\n/) });
@@ -709,14 +1701,12 @@ function CheckInCard({ view, act, busy }: CardProps) {
         <label className="label" htmlFor="gearChecklist">
           Gear checklist for this division, one line each
         </label>
-        <textarea id="gearChecklist" className="field min-h-48" value={lines} onChange={(event) => setLines(event.target.value)} />
-        <p className="hint">Shown at the check-in desk for each person entered here. Leave it empty to go back to the standard list.</p>
-        <button type="submit" className="btn self-start" disabled={busy || lines.trim() === saved.trim()}>
-          Save the checklist
-        </button>
+        <textarea id="gearChecklist" className="field min-h-40" value={lines} onChange={(event) => setLines(event.target.value)} />
+        <p className="hint">Shown at the check-in table for each person entered here. Leave it empty to go back to the standard list.</p>
+        <SaveRow changed={lines.trim() !== saved.trim()} busy={busy} label="Save the checklist" onUndo={() => setLines(saved)} />
       </form>
       <form
-        className="mt-4 flex flex-col gap-2"
+        className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           void act({ action: "setCheckIn", matchMinutes: Number(minutes) });
@@ -725,23 +1715,30 @@ function CheckInCard({ view, act, busy }: CardProps) {
         <label className="label" htmlFor="matchMinutes">
           Minutes per match, for the day planner
         </label>
-        <input
-          id="matchMinutes"
-          className="field w-32"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={30}
-          value={minutes}
-          onChange={(event) => setMinutes(event.target.value)}
-          required
-        />
+        <input id="matchMinutes" className="field w-32" type="number" inputMode="numeric" min={1} max={30} value={minutes} onChange={(event) => setMinutes(event.target.value)} required />
         <p className="hint">A first guess, including getting the next pair on. The planner learns from this division&apos;s finished matches.</p>
-        <button type="submit" className="btn self-start" disabled={busy || Number(minutes) === view.checkIn.matchMinutes}>
-          Save the minutes per match
-        </button>
+        <SaveRow changed={Number(minutes) !== view.checkIn.matchMinutes} busy={busy} label="Save the minutes per match" onUndo={() => setMinutes(String(view.checkIn.matchMinutes))} />
       </form>
-    </section>
+    </div>
+  );
+}
+
+function PeopleSettings({ view, act, busy }: CardProps) {
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-base">
+        {view.entrants.length === 1 ? "1 person is" : `${view.entrants.length} people are`} entered. {WORDS.seed}
+      </p>
+      {view.entrants.length > 0 && <SeedList view={view} act={act} busy={busy} />}
+      <div id="add-people">
+        <Disclosure title="Add people to this division">
+          <EnterPeopleForm view={view} act={act} busy={busy} idPrefix="settingsPeople" />
+          {(hasPools(view.format) ? view.poolsDrawn : view.advanced) && (
+            <p className="notice notice-warn">The {hasPools(view.format) ? "pools are" : "bracket is"} already made: someone entered now is not in {hasPools(view.format) ? "a pool" : "it"} unless you draw again.</p>
+          )}
+        </Disclosure>
+      </div>
+    </div>
   );
 }
 
@@ -756,20 +1753,19 @@ const REASONS = [
   { id: "other", label: "Other" },
 ] as const;
 
-function WithdrawCard({ view, act, busy }: CardProps) {
+function Withdrawals({ view, act, busy }: CardProps) {
   const [personId, setPersonId] = useState("");
   const entered = view.people.filter((person) => person.status === "entered");
   const withdrawn = view.people.filter((person) => person.status === "withdrawn");
   const chosen = entered.find((person) => person.id === personId) ?? null;
   return (
-    <section className="card" data-card="withdrawals" id="withdrawals">
-      <h2 className="text-2xl font-bold">Withdrawals</h2>
-      <p className="mt-2 text-base text-soft">
-        For injury, someone leaving, or a disqualification. Nothing is given as a forfeit until you confirm here. The reason and the note
-        are only for the organiser: screens for everyone just say &quot;Withdrawn&quot;.
+    <div className="flex flex-col gap-3" data-card="withdrawals">
+      <p className="text-base text-soft">
+        For injury, someone leaving, or a disqualification. Nothing is given as a forfeit until you confirm. The reason and the note are only for the organiser: screens
+        for everyone just say &quot;Withdrawn&quot;.
       </p>
       {entered.length > 0 && (
-        <div className="mt-3">
+        <div>
           <label className="label" htmlFor="withdrawWho">
             Withdraw a person
           </label>
@@ -784,13 +1780,11 @@ function WithdrawCard({ view, act, busy }: CardProps) {
           </select>
         </div>
       )}
-      {chosen && chosen.withdraw && (
-        <WithdrawForm key={chosen.id} person={chosen} options={chosen.withdraw} act={act} busy={busy} onDone={() => setPersonId("")} />
-      )}
+      {chosen && chosen.withdraw && <WithdrawForm key={chosen.id} person={chosen} options={chosen.withdraw} act={act} busy={busy} onDone={() => setPersonId("")} />}
       {withdrawn.length > 0 && (
         <>
-          <h3 className="mt-5 text-xl font-bold">Withdrawn</h3>
-          <ul className="mt-2 flex flex-col gap-2">
+          <h4 className="mt-2 text-lg font-bold">Withdrawn ({withdrawn.length})</h4>
+          <ul className="flex flex-col gap-2">
             {withdrawn.map((person) => (
               <li key={person.id} className="rounded-xl border border-line p-3" data-withdrawn={person.id}>
                 <p className="font-semibold">{person.name}</p>
@@ -798,31 +1792,31 @@ function WithdrawCard({ view, act, busy }: CardProps) {
                   {person.withdrawal?.reason}
                   {person.withdrawal?.note ? `: ${person.withdrawal.note}` : ""}
                   {person.withdrawal?.pools === "setAside" ? ". Pool results set aside" : ""}
-                  {person.withdrawal && person.withdrawal.changed > 0
-                    ? `. ${person.withdrawal.changed === 1 ? "1 match" : `${person.withdrawal.changed} matches`} changed`
-                    : ""}
-                  .
+                  {person.withdrawal && person.withdrawal.changed > 0 ? `. ${person.withdrawal.changed === 1 ? "1 match" : `${person.withdrawal.changed} matches`} changed` : ""}.
                 </p>
-                <button
-                  type="button"
-                  className="btn btn-small mt-2"
-                  disabled={busy || person.withdrawal?.undoBlocked !== null}
-                  onClick={() =>
-                    act(
-                      { action: "undoWithdraw", personId: person.id },
-                      { confirm: `Take back ${person.name}'s withdrawal? Any match given as a forfeit is reopened, and any match taken off is put back.` },
-                    )
-                  }
-                >
-                  Take back the withdrawal
-                </button>
-                {person.withdrawal?.undoBlocked && <p className="hint">{person.withdrawal.undoBlocked}</p>}
+                {person.withdrawal?.undoBlocked ? (
+                  <p className="mt-1 text-sm text-soft">Cannot be taken back now: {lower(person.withdrawal.undoBlocked)}</p>
+                ) : (
+                  <Button
+                    small
+                    className="mt-2"
+                    disabled={busy}
+                    onClick={() =>
+                      act(
+                        { action: "undoWithdraw", personId: person.id },
+                        { confirm: `Take back ${person.name}'s withdrawal? Any match given as a forfeit is reopened, and any match taken off is put back.` },
+                      )
+                    }
+                  >
+                    Take back the withdrawal
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
         </>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -845,7 +1839,7 @@ function WithdrawForm({
   const [bracket, setBracket] = useState<"remake" | "forfeit">(options.canRemakeBracket ? "remake" : "forfeit");
   return (
     <form
-      className="mt-3 flex flex-col gap-3 rounded-xl border-2 border-warn p-3"
+      className="flex flex-col gap-3 rounded-xl border-2 border-warn p-3"
       onSubmit={async (event) => {
         event.preventDefault();
         const done = await act(
@@ -917,867 +1911,13 @@ function WithdrawForm({
           ))}
         </fieldset>
       )}
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" className="btn btn-danger" disabled={busy || reason === "" || options.blocked !== null}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" variant="danger" disabled={busy || reason === "" || options.blocked !== null}>
           Withdraw {person.name}
-        </button>
-        <button type="button" className="btn" onClick={onDone}>
-          Cancel
-        </button>
+        </Button>
+        <Button onClick={onDone}>Cancel</Button>
+        {reason === "" && <p className="text-sm text-soft">Choose why first.</p>}
       </div>
     </form>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// People and seed numbers
-// ---------------------------------------------------------------------------
-
-function PeopleCard({ view, act, busy }: CardProps) {
-  return (
-    <section className="card" data-card="people" id="people">
-      <h2 className="text-2xl font-bold">People in this division</h2>
-      <p className="mt-2 text-base text-soft">
-        {view.entrants.length === 1 ? "1 person is" : `${view.entrants.length} people are`} entered. Add people on the organiser desk, under Fighters, and withdraw them under Withdrawals below.
-        A seed number is optional: 1 is the strongest. Seeded people are kept apart, and everyone else is drawn at random.
-      </p>
-      {view.entrants.length > 0 && (
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-          {view.entrants.map((person) => (
-            <li key={person.id} className="flex items-center gap-3 rounded-xl border border-line p-2 pl-3">
-              <p className="min-w-0 flex-1">
-                <span className="block truncate font-semibold">{person.name}</span>
-                <span className="block truncate text-sm text-soft">{person.club}</span>
-              </p>
-              <SeedInput key={`${person.id}-${person.seed ?? ""}`} person={person} act={act} busy={busy || view.locks.seeds !== null} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function SeedInput({ person, act, busy }: { person: DivisionView["entrants"][number]; act: Act; busy: boolean }) {
-  const [value, setValue] = useState(person.seed === null ? "" : String(person.seed));
-  const save = () => {
-    const seed = value.trim() === "" ? null : Number(value);
-    if (seed !== person.seed) void act({ action: "setSeed", personId: person.id, seed });
-  };
-  return (
-    <>
-      <label className="sr-only" htmlFor={`seed-${person.id}`}>
-        Seed number for {person.name}
-      </label>
-      <input
-        id={`seed-${person.id}`}
-        className="field w-24"
-        type="number"
-        inputMode="numeric"
-        min={1}
-        max={999}
-        placeholder="Seed"
-        value={value}
-        disabled={busy}
-        onChange={(event) => setValue(event.target.value)}
-        onBlur={save}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") save();
-        }}
-      />
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Pools
-// ---------------------------------------------------------------------------
-
-function PoolsCard({
-  view,
-  act,
-  busy,
-  preview,
-  clearPreview,
-  rings,
-}: CardProps & { preview: DrawPreview | null; clearPreview: () => void; rings: number[] }) {
-  const [by, setBy] = useState<"count" | "size">("count");
-  const [number, setNumber] = useState("2");
-  const [drawNumber, setDrawNumber] = useState("");
-  const [drawing, setDrawing] = useState(false);
-  const locked = view.locks.pools;
-  const showDrawForm = !view.poolsDrawn || drawing;
-  const ask = (extra: Record<string, unknown> = {}) =>
-    act({ action: "previewDraw", ...(by === "count" ? { poolCount: Number(number) } : { poolSize: Number(number) }), ...extra });
-
-  return (
-    <section className="card" data-card="pools" id="pools">
-      <h2 className="text-2xl font-bold">Pools</h2>
-
-      {locked && view.poolsDrawn && (
-        <p className="notice mt-3 border-line text-base" role="status" data-pools-locked>
-          {locked}
-        </p>
-      )}
-
-      {showDrawForm && !locked && (
-        <>
-          <p className="mt-2 text-base text-soft">
-            {view.spreadClubs
-              ? "The draw spreads people from the same club across the pools as evenly as it can, keeps seeded people apart, and is otherwise random."
-              : "The draw keeps seeded people apart and is otherwise random. Clubs are not looked at."}{" "}
-            You see the draw before anything is saved.
-          </p>
-          <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3 text-base font-semibold">
-            <input
-              type="checkbox"
-              className="h-6 w-6 accent-[var(--color-accent)]"
-              checked={view.spreadClubs}
-              disabled={busy}
-              onChange={(event) => {
-                clearPreview();
-                void act({ action: "setFormat", spreadClubs: event.target.checked });
-              }}
-              data-spread-clubs
-            />
-            Spread clubmates across pools where possible
-          </label>
-          <p className="hint">It never stops a draw. A change affects the next draw, not pools already accepted.</p>
-          <form
-            className="mt-3 flex flex-wrap items-end gap-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void ask();
-            }}
-          >
-            <div className="min-w-52 flex-1">
-              <label className="label" htmlFor="drawBy">
-                Choose
-              </label>
-              <select id="drawBy" className="field" value={by} onChange={(event) => setBy(event.target.value === "size" ? "size" : "count")}>
-                <option value="count">the number of pools</option>
-                <option value="size">about how many people in each pool</option>
-              </select>
-            </div>
-            <div>
-              <label className="label" htmlFor="drawNumberOf">
-                {by === "count" ? "Pools" : "People in a pool"}
-              </label>
-              <input
-                id="drawNumberOf"
-                className="field w-24"
-                type="number"
-                inputMode="numeric"
-                min={by === "count" ? 1 : 2}
-                max={200}
-                value={number}
-                onChange={(event) => setNumber(event.target.value)}
-                required
-              />
-            </div>
-            <button type="submit" className="btn btn-primary" disabled={busy || view.entrants.length < 2}>
-              {preview ? "Draw again" : "Show the draw"}
-            </button>
-          </form>
-          {view.entrants.length < 2 && <p className="hint">A pool needs at least two people. Enter more people in this division first.</p>}
-
-          {preview && (
-            <div className="mt-4 rounded-xl border-2 border-accent p-4" data-draw-preview>
-              <h3 className="text-xl font-bold">The draw, not saved yet</h3>
-              <p className="mt-1 text-base">
-                {preview.sizes}. Draw number <span className="digits font-bold">{preview.drawNumber}</span>.
-              </p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                {preview.pools.map((pool) => (
-                  <div key={pool.number} className="rounded-xl border border-line p-3">
-                    <h4 className="text-lg font-bold">{pool.name}</h4>
-                    <ol className="mt-1 flex flex-col gap-1">
-                      {pool.members.map((member) => (
-                        <li key={member.id} className="min-w-0">
-                          <span className="block truncate font-semibold">
-                            {member.name}
-                            {member.seed !== null && <span className="ml-2 text-sm font-normal text-soft">seed {member.seed}</span>}
-                          </span>
-                          <span className="block truncate text-sm text-soft">{member.club}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
-                ))}
-              </div>
-              {preview.leftOut.length > 0 && (
-                <div className="mt-3 text-base" data-draw-left-out>
-                  <p className="font-semibold text-warn">Not in this draw:</p>
-                  <ul className="mt-1 flex flex-col gap-1">
-                    {preview.leftOut.map((item) => (
-                      <li key={item.id}>
-                        {item.name}: {item.reason}
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="hint">Check them in on the check-in page and show the draw again to put them in.</p>
-                </div>
-              )}
-              {preview.notes.length > 0 ? (
-                <ul className="mt-3 text-base text-warn">
-                  {preview.notes.map((note) => (
-                    <li key={note}>{note} There were too many clubmates to keep them all apart.</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-3 text-base text-soft">
-                  {view.spreadClubs ? "No pool has two people from the same club." : "Clubmates were not spread, as chosen above."}
-                </p>
-              )}
-              <div className="mt-4 flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={busy}
-                  onClick={async () => {
-                    const done = await act(
-                      {
-                        action: "acceptDraw",
-                        poolCount: preview.poolCount,
-                        drawNumber: preview.drawNumber,
-                        expect: preview.pools.map((pool) => pool.members.map((member) => member.id)),
-                      },
-                      view.poolsDrawn ? { confirm: "Replace the pools that are saved now with this draw?" } : undefined,
-                    );
-                    if (done) setDrawing(false);
-                  }}
-                >
-                  Accept this draw
-                </button>
-                <button type="button" className="btn" disabled={busy} onClick={() => ask()}>
-                  Draw again
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy}
-                  onClick={() => {
-                    clearPreview();
-                    setDrawing(false);
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-
-          <form
-            className="mt-4 flex flex-wrap items-end gap-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void ask({ drawNumber: Number(drawNumber) });
-            }}
-          >
-            <div>
-              <label className="label" htmlFor="drawAgainNumber">
-                Show a draw again by its draw number
-              </label>
-              <input
-                id="drawAgainNumber"
-                className="field w-40"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={drawNumber}
-                onChange={(event) => setDrawNumber(event.target.value)}
-                placeholder={view.drawNumber === null ? "" : String(view.drawNumber)}
-                required
-              />
-            </div>
-            <button type="submit" className="btn" disabled={busy || drawNumber.trim() === "" || view.entrants.length < 2}>
-              Show that draw
-            </button>
-          </form>
-          <p className="hint">The same people, the same number of pools and the same draw number always give the same draw.</p>
-        </>
-      )}
-
-      {view.poolsDrawn && (
-        <>
-          {!drawing && (
-            <p className="mt-2 text-base text-soft">
-              {view.pools.length === 1 ? "1 pool" : `${view.pools.length} pools`}
-              {view.drawNumber !== null && (
-                <>
-                  , draw number <span className="digits font-semibold text-white">{view.drawNumber}</span>
-                </>
-              )}
-              .{" "}
-              {view.poolMatchesMade
-                ? "The pool matches are on the rings."
-                : "The pool matches are not on the rings yet: check the pools and each pool's ring first."}
-            </p>
-          )}
-
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">
-            {view.pools.map((pool) => (
-              <div key={pool.number} className="min-w-0 rounded-xl border border-line px-2 py-3 sm:p-3" data-pool={pool.number}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xl font-bold">{pool.name}</h3>
-                  <div className="flex items-center gap-2">
-                    <label className="text-sm text-soft" htmlFor={`pool-ring-${pool.number}`}>
-                      Fought on
-                    </label>
-                    <select
-                      id={`pool-ring-${pool.number}`}
-                      className="field w-32"
-                      value={pool.ringNumber}
-                      disabled={busy || view.advanced}
-                      onChange={(event) => act({ action: "setPoolRing", poolNumber: pool.number, ringNumber: Number(event.target.value) })}
-                    >
-                      {rings.map((ring) => (
-                        <option key={ring} value={ring}>
-                          Ring {ring}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                {view.poolMatchesMade && <p className="mt-1 text-sm text-soft">{poolProgress(pool)}</p>}
-
-                <div className="mt-2">
-                  <PoolTable rows={pool.rows} columns={view.columns} withdrawn={withdrawnIds(view)} caption={`${pool.name} table`} />
-                </div>
-                {pool.setAside.length > 0 && (
-                  <p className="mt-1 text-sm text-soft">Withdrawn, results set aside: {pool.setAside.join(", ")}</p>
-                )}
-
-                {!locked && view.pools.length > 1 && (
-                  <ul className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
-                    {pool.members.map((member) => (
-                      <li key={member.id} className="flex items-center gap-2">
-                        <p className="min-w-0 flex-1 truncate text-sm">{member.name}</p>
-                        <label className="sr-only" htmlFor={`move-${member.id}`}>
-                          Move {member.name} to another pool
-                        </label>
-                        <select
-                          id={`move-${member.id}`}
-                          className="field w-40"
-                          value=""
-                          disabled={busy}
-                          onChange={(event) => {
-                            if (event.target.value) void act({ action: "movePerson", personId: member.id, poolNumber: Number(event.target.value) });
-                          }}
-                        >
-                          <option value="">Move to</option>
-                          {view.pools
-                            .filter((other) => other.number !== pool.number)
-                            .map((other) => (
-                              <option key={other.number} value={other.number}>
-                                {other.name}
-                              </option>
-                            ))}
-                        </select>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {view.isDemo && view.poolMatchesMade && pool.done < pool.total && !view.advanced && (
-                  <div className="mt-3 rounded-xl border border-dashed border-accent p-3">
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={busy}
-                      onClick={() => act({ action: "fillPool", poolNumber: pool.number })}
-                      data-fill-pool={pool.number}
-                    >
-                      Fill in the rest of this pool with made-up results
-                    </button>
-                    <p className="hint">
-                      Only in the made-up tournament, so you can reach the bracket without scoring every match. The results are invented.
-                    </p>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-
-          {view.overall && view.pools.length > 1 && view.poolMatchesMade && (
-            <Disclosure className="mt-4" title="Everyone ranked together" open={view.poolsComplete && !view.advanced} bodyClassName="px-2 pb-3 sm:px-4">
-              <PoolTable rows={view.overall} columns={view.columns} withdrawn={withdrawnIds(view)} caption="Overall standings" />
-            </Disclosure>
-          )}
-
-          <div className="mt-4 flex flex-wrap gap-3">
-            {!view.poolMatchesMade && (
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => act({ action: "makePoolMatches" })}>
-                Put the pool matches on the rings
-              </button>
-            )}
-            {!locked && !drawing && (
-              <>
-                <button type="button" className="btn" disabled={busy} onClick={() => setDrawing(true)}>
-                  Draw the pools again
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  disabled={busy}
-                  onClick={() =>
-                    act(
-                      { action: "discardPools" },
-                      { confirm: "Discard the pools? The pools and any pool matches that are on the rings are removed. No pool match has started, so no result is lost." },
-                    )
-                  }
-                >
-                  Discard the pools
-                </button>
-              </>
-            )}
-          </div>
-          {!locked && (
-            <p className="hint">
-              Until the first pool match starts you can move a person, draw again or discard the pools. If the matches are already on the rings they are
-              made again, at the end of each ring&apos;s list.
-            </p>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Ties, in a division with pools only
-// ---------------------------------------------------------------------------
-
-function TieButtons({ view, act, busy }: CardProps) {
-  // Tie-break matches are sudden death unless the organiser says otherwise.
-  const [suddenDeath, setSuddenDeath] = useState(true);
-  const lots = (
-    <button
-      key="lots"
-      type="button"
-      className={`btn ${view.lastResort === "lots" ? "btn-primary" : ""}`}
-      disabled={busy}
-      onClick={() => act({ action: "drawLots" }, { confirm: "Draw lots for every tie listed? The order they give is kept, and the tables will say the place came from drawing lots." })}
-    >
-      Draw lots
-    </button>
-  );
-  const matches = (
-    <button
-      key="matches"
-      type="button"
-      className={`btn ${view.lastResort === "tieBreakMatch" ? "btn-primary" : ""}`}
-      disabled={busy}
-      onClick={() => act({ action: "addTieBreaks", suddenDeath })}
-    >
-      Add tie-break matches
-    </button>
-  );
-  return (
-    <>
-      <div className="mt-3 flex flex-wrap gap-3">{view.lastResort === "lots" ? [lots, matches] : [matches, lots]}</div>
-      <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3 text-base">
-        <input type="checkbox" className="h-6 w-6 accent-[var(--color-accent)]" checked={suddenDeath} onChange={(event) => setSuddenDeath(event.target.checked)} />
-        <span>Tie-break matches are sudden death: the first clean exchange wins. Untick for full matches.</span>
-      </label>
-      <p className="hint">
-        This rule set&apos;s last resort is {view.lastResort === "lots" ? "drawing lots" : "a tie-break match"}. The other is offered in case it is needed.
-        Whichever is used is written on the pool table.
-      </p>
-    </>
-  );
-}
-
-function TiesCard({ view, act, busy }: CardProps) {
-  return (
-    <section className="card" data-card="ties">
-      <h2 className="text-2xl font-bold">People who are level</h2>
-      <p className="mt-2 text-base text-soft">Nothing in the ranking separates these people. They share a place unless you settle it.</p>
-      <ul className="mt-3 flex flex-col gap-1">
-        {view.ties.map((tie) => (
-          <li key={tie}>{tie}</li>
-        ))}
-      </ul>
-      <TieButtons view={view} act={act} busy={busy} />
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Who advances
-// ---------------------------------------------------------------------------
-
-function AdvanceCard({ view, act, busy, rings }: CardProps & { rings: number[] }) {
-  const advance = view.advance;
-  const [drawNumber, setDrawNumber] = useState("");
-  if (!advance) return null;
-  const direct = advance.kind === "direct";
-  const resultsIn = direct || (view.poolMatchesMade && view.pools.every((pool) => pool.done >= pool.total));
-
-  return (
-    <section className="card" data-card="advance">
-      <h2 className="text-2xl font-bold">{direct ? "Seeding" : "Who advances"}</h2>
-      <p className="mt-2 text-base text-soft">
-        {direct
-          ? "People with a seed number come first, strongest first. Everyone else is in an order drawn at random. Nothing is made until you confirm."
-          : `${view.advanceText}. Nobody advances until you confirm.`}
-      </p>
-
-      {!advance.ready && (
-        <ul className="notice notice-warn mt-3 flex flex-col gap-1" role="status" data-advance-waiting>
-          {advance.waitingFor.map((reason) => (
-            <li key={reason}>{reason}</li>
-          ))}
-        </ul>
-      )}
-
-      {advance.openTies.length > 0 && (
-        <div className="mt-4 rounded-xl border-2 border-warn p-4" data-open-ties>
-          <h3 className="text-xl font-bold">Ties to settle</h3>
-          <ul className="mt-2 flex flex-col gap-1">
-            {advance.openTies.map((tie) => (
-              <li key={tie}>{tie}</li>
-            ))}
-          </ul>
-          <TieButtons view={view} act={act} busy={busy} />
-        </div>
-      )}
-
-      {resultsIn && advance.advancers.length > 0 && (
-        <>
-          <h3 className="mt-5 text-xl font-bold">{direct ? "Seeds" : "Through to the bracket, in seeding order"}</h3>
-          <ol className="mt-2 grid gap-2 sm:grid-cols-2" data-advancers>
-            {advance.advancers.map((person) => (
-              <li key={person.id} className="flex items-center gap-3 rounded-xl border border-line p-2 pl-3">
-                <span className="digits w-8 shrink-0 text-xl font-black text-soft">{person.seed}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{person.name}</span>
-                  <span className="block truncate text-sm text-soft">{[person.from, person.club].filter(Boolean).join(". ")}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
-
-          {advance.staying.length > 0 && (
-            <p className="mt-3 text-base">
-              <span className="text-soft">Not through: </span>
-              {advance.staying.map((person) => person.name).join(", ")}.
-            </p>
-          )}
-
-          {advance.cutNotes.length > 0 && (
-            <div className="mt-4" data-cut-notes>
-              <h3 className="text-lg font-bold">How the cut was made</h3>
-              <ul className="mt-1 flex flex-col gap-1">
-                {advance.cutNotes.map((note) => (
-                  <li key={note}>{note}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div className="mt-4">
-            <h3 className="text-lg font-bold">The bracket this makes</h3>
-            <p className="mt-1">{advance.bracketSummary}</p>
-            <ul className="mt-2 flex flex-col gap-1 text-base">
-              {advance.firstRound.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-            {advance.layoutNotes.map((note) => (
-              <p key={note} className="mt-2 text-base text-warn">
-                {note}
-              </p>
-            ))}
-          </div>
-
-          {direct && (
-            <form
-              className="mt-4 flex flex-wrap items-end gap-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void act({ action: "redrawSeeding", drawNumber: Number(drawNumber) });
-              }}
-            >
-              <button type="button" className="btn" disabled={busy} onClick={() => act({ action: "redrawSeeding" })}>
-                Draw the unseeded places again
-              </button>
-              <div>
-                <label className="label" htmlFor="seedingDrawNumber">
-                  Or show a draw by its number (now {advance.drawNumber})
-                </label>
-                <input
-                  id="seedingDrawNumber"
-                  className="field w-40"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  value={drawNumber}
-                  onChange={(event) => setDrawNumber(event.target.value)}
-                  required
-                />
-              </div>
-              <button type="submit" className="btn" disabled={busy || drawNumber.trim() === ""}>
-                Show that draw
-              </button>
-            </form>
-          )}
-
-          <div className="mt-5 flex flex-col gap-4 rounded-xl border border-line p-4">
-            <BracketRingsPicker view={view} act={act} busy={busy} rings={rings} />
-            <button
-              type="button"
-              className="btn btn-primary self-start"
-              disabled={busy || !advance.ready}
-              onClick={() =>
-                act(
-                  { action: "confirmAdvance", expect: advance.expect, rings: view.bracketRings.rings, closingRing: view.bracketRings.closingRing },
-                  {
-                    confirm: `Make the bracket with these ${advance.advancers.length} people, in this seeding order? ${view.bracketRingsText} You can take the bracket back until one of its matches starts.`,
-                  },
-                )
-              }
-              data-confirm-advance
-            >
-              {direct ? "Confirm the seeding and make the bracket" : "Confirm who advances and make the bracket"}
-            </button>
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
-// The rings for the bracket: one or more for its early rounds, which share
-// them top to bottom, and one for the closing matches. Each change is saved
-// at once. Once the bracket is made, only matches made later follow it.
-function BracketRingsPicker({ view, act, busy, rings, later = false }: CardProps & { rings: number[]; later?: boolean }) {
-  const plan = view.bracketRings;
-  const toggle = (number: number) => {
-    const chosen = plan.rings.includes(number) ? plan.rings.filter((item) => item !== number) : [...plan.rings, number].sort((a, b) => a - b);
-    if (chosen.length === 0) return;
-    // The closing ring follows the first chosen ring unless the organiser
-    // picked another one.
-    const closingRing = plan.closingRing === plan.rings[0] ? chosen[0] : plan.closingRing;
-    void act({ action: "setBracketRings", rings: chosen, closingRing });
-  };
-  return (
-    <div data-bracket-rings>
-      <p className="label">{later ? "Rings for the bracket matches still to be made" : "Rings for the bracket"}</p>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Rings for the bracket">
-        {rings.map((number) => {
-          const on = plan.rings.includes(number);
-          return (
-            <button
-              key={number}
-              type="button"
-              aria-pressed={on}
-              className={`btn min-w-24 ${on ? "btn-on" : ""}`}
-              disabled={busy || (on && plan.rings.length === 1)}
-              onClick={() => toggle(number)}
-            >
-              Ring {number}
-            </button>
-          );
-        })}
-      </div>
-      <p className="hint">
-        Pick one ring, or several to share the early rounds: each ring runs its own part of the bracket, top to bottom.
-        {view.bracketRingsSuggested ? " Until you choose, the ring or rings with the shortest queue just now are picked." : ""}
-      </p>
-      <div className="mt-3">
-        <label className="label" htmlFor={later ? "laterClosingRing" : "closingRing"}>
-          {view.bracketType === "double"
-            ? "Ring for the closing matches (where parts meet, the late losers rounds and the grand final)"
-            : "Ring for the closing matches (where parts meet, the final and the bronze match)"}
-        </label>
-        <select
-          id={later ? "laterClosingRing" : "closingRing"}
-          className="field w-40"
-          value={plan.closingRing}
-          disabled={busy}
-          onChange={(event) => act({ action: "setBracketRings", rings: plan.rings, closingRing: Number(event.target.value) })}
-        >
-          {rings.map((number) => (
-            <option key={number} value={number}>
-              Ring {number}
-            </option>
-          ))}
-        </select>
-      </div>
-      <p className="mt-2 text-base" data-bracket-rings-text>
-        {view.bracketRingsText}
-      </p>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// The bracket
-// ---------------------------------------------------------------------------
-
-function BracketCard({ view, act, busy, rings }: CardProps & { rings: number[] }) {
-  const bracket = view.bracket;
-  if (!bracket) return null;
-  return (
-    <section className="card" data-card="bracket" id="bracket">
-      <h2 className="text-2xl font-bold">Bracket</h2>
-      {view.bracketNotes.length > 0 && (
-        <ul className="mt-2 flex flex-col gap-1 text-base text-soft" data-bracket-notes>
-          {view.bracketNotes.map((note) => (
-            <li key={note}>{note}</li>
-          ))}
-        </ul>
-      )}
-      {/* The diagram needs room side by side. On a narrow screen the rounds are listed instead. */}
-      <div className="mt-4 hidden text-sm md:block" data-bracket-diagram>
-        <BracketParts bracket={bracket} diagram />
-      </div>
-      <div className="mt-4 text-base md:hidden" data-bracket-list>
-        <BracketParts bracket={bracket} diagram={false} />
-      </div>
-
-      <div className="mt-5 flex flex-wrap items-end gap-3">
-        {!view.final && (
-          <div className="w-full">
-            <BracketRingsPicker view={view} act={act} busy={busy} rings={rings} later />
-          </div>
-        )}
-        {view.canUndoBracket && (
-          <button
-            type="button"
-            className="btn btn-danger"
-            disabled={busy}
-            onClick={() =>
-              act(
-                { action: "undoAdvance" },
-                { confirm: "Take the bracket back? Its matches are removed and nobody has advanced. No bracket match has started, so no result is lost. The pool results stay." },
-              )
-            }
-          >
-            Take the bracket back
-          </button>
-        )}
-      </div>
-      <p className="hint">
-        When a bracket result is confirmed at the ring, the winner moves on
-        {bracket.kind === "double" ? ", the loser drops to the losers bracket (or is out after a second loss)," : ""} and the next match is added to its ring by
-        itself. A match already listed can be moved to another ring on the organiser desk, under Matches.
-      </p>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Placings and the results file
-// ---------------------------------------------------------------------------
-
-function ResultsCard({ view, act, busy }: CardProps) {
-  return (
-    <section className="card" data-card="results" id="results">
-      <h2 className="text-2xl font-bold">Placings and results</h2>
-      {view.placings ? (
-        <div className="mt-3 text-base" data-placings>
-          <Placings placings={view.placings} final={view.final} />
-        </div>
-      ) : (
-        <div className="mt-3">
-          <EmptyState title="No placings yet" icon="winner">
-            They appear here once the division&apos;s last match has a confirmed result.
-          </EmptyState>
-        </div>
-      )}
-      <div className="mt-4 flex flex-wrap gap-3">
-        {view.placings && !view.final && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={() => act({ action: "markFinal", final: true }, { confirm: "Mark this division final? Its placings are then shown as final on the live page. You can take this back." })}
-            data-mark-final
-          >
-            Mark this division final
-          </button>
-        )}
-        {view.final && (
-          <button type="button" className="btn" disabled={busy} onClick={() => act({ action: "markFinal", final: false })}>
-            Not final after all
-          </button>
-        )}
-        <a className="btn" href={`/api/desk/divisions/${view.id}/results`} data-results-file>
-          Download the results (.csv)
-        </a>
-      </div>
-      <p className="hint">The file has the placings, the pool tables, and every pool and bracket match with its score and how it ended. It opens in any spreadsheet program.</p>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// The division's matches
-// ---------------------------------------------------------------------------
-
-function MatchesCard({ view, act, busy, ringsInUse }: CardProps & { ringsInUse: number[] }) {
-  const [all, setAll] = useState(false);
-  const open = view.matches.filter((match) => match.status !== "finished");
-  const done = view.matches.filter((match) => match.status === "finished");
-  const shown = all ? view.matches : [...open, ...done.slice(-6)];
-  return (
-    <section className="card" data-card="matches" id="matches">
-      <h2 className="text-2xl font-bold">Matches in this division</h2>
-      <p className="mt-2 text-base text-soft">
-        {open.length === 1 ? "1 match is" : `${open.length} matches are`} still to be decided, and {done.length === 1 ? "1 has" : `${done.length} have`} a
-        confirmed result. Matches are scored at the rings. Their order on each ring is set on the organiser desk, under Matches.
-      </p>
-      {ringsInUse.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {ringsInUse.map((number) => (
-            <a key={number} className="btn btn-small" href={`/start?ring=${number}`} target="_blank" rel="noreferrer">
-              Scorekeeper for ring {number}
-            </a>
-          ))}
-        </div>
-      )}
-      <ul className="mt-3 flex flex-col gap-2">
-        {shown.map((match) => (
-          <li key={match.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line p-3" data-division-match={match.id}>
-            <p className="w-32 text-sm font-semibold text-soft">{match.stage}</p>
-            <p className="min-w-52 flex-1">
-              <span className="font-semibold">{match.red}</span> <span className="text-soft">against</span> <span className="font-semibold">{match.blue}</span>
-            </p>
-            <p className="digits w-20 font-semibold">{match.score ? `${match.score.red} to ${match.score.blue}` : ""}</p>
-            <p className={`w-36 text-sm ${match.status === "on now" ? "font-bold text-white" : "text-soft"}`}>
-              {match.status === "finished" ? "Finished" : match.status === "on now" ? `On now, ring ${match.ringNumber}` : `Waiting, ring ${match.ringNumber}`}
-            </p>
-            {match.canReopen ? (
-              <button
-                type="button"
-                className="btn btn-small"
-                disabled={busy}
-                onClick={() =>
-                  act(
-                    { action: "reopenMatch", matchId: match.id },
-                    {
-                      confirm:
-                        "Reopen this match? Its result is set aside and it goes back on its ring's scorekeeper screen, so it can be carried on and confirmed again. If its winner had moved on in the bracket, they are taken back out of the next match.",
-                    },
-                  )
-                }
-              >
-                Reopen
-              </button>
-            ) : (
-              <span className="w-[5.5rem]" />
-            )}
-            {match.ending && <p className="w-full text-sm text-soft">{match.ending}.</p>}
-          </li>
-        ))}
-      </ul>
-      {view.matches.length > shown.length || all ? (
-        <button type="button" className="btn mt-3" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${view.matches.length} matches`}
-        </button>
-      ) : null}
-    </section>
   );
 }

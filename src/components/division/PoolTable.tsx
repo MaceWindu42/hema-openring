@@ -4,6 +4,7 @@
 //
 // It only draws. What is in a table, and in what order, is worked out by
 // src/lib/tournament/standings.ts from the rule set's ranking settings.
+import type { ReactNode } from "react";
 import type { PublicPool, PublicTableRow } from "@/lib/public-types";
 
 export function PoolTable({
@@ -13,6 +14,8 @@ export function PoolTable({
   withdrawn,
   showClub = true,
   caption,
+  rowAction,
+  rowActionLabel = "Actions",
 }: {
   rows: PublicTableRow[];
   columns: { label: string; hint: string }[];
@@ -22,6 +25,11 @@ export function PoolTable({
   withdrawn?: ReadonlySet<string>;
   showClub?: boolean;
   caption?: string;
+  // A small control at the end of each person's row, such as the desk's
+  // "Move" menu while the pools can still change. Left out, no column.
+  rowAction?: (row: PublicTableRow) => ReactNode;
+  // The column's name, for screen readers.
+  rowActionLabel?: string;
 }) {
   // Before any match is fought everyone is level, so no place is shown
   // and the people are listed in their drawn order.
@@ -57,6 +65,11 @@ export function PoolTable({
               {column.label}
             </th>
           ))}
+          {rowAction && (
+            <th scope="col" className="w-[1%] py-[0.15em] pl-[0.5em]">
+              <span className="sr-only">{rowActionLabel}</span>
+            </th>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -81,6 +94,7 @@ export function PoolTable({
                   {numberText(value)}
                 </td>
               ))}
+              {rowAction && <td className="py-[0.2em] pl-[0.5em] text-right" data-row-action>{rowAction(row)}</td>}
             </tr>
           );
         })}

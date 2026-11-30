@@ -34,6 +34,7 @@ import { MATCH_MINUTES, setDivisionCheckIn } from "@/lib/server/divisions";
 import { WITHDRAW_NOTE_MAX, undoWithdrawal, withdrawFromDivision } from "@/lib/server/withdrawals";
 import { describeRingPlan } from "@/lib/tournament/bracket-rings";
 import { forgetPublicBody } from "@/lib/server/public-state";
+import { jsonOrNotModified } from "@/lib/server/etag";
 import { ENTER_AT_ONCE, enterPeople } from "@/lib/server/people";
 import { POOL_SIZE } from "@/lib/tournament/pools";
 
@@ -139,7 +140,9 @@ type Context = { params: Promise<{ id: string }> };
 export const GET = route(async (request, context: Context) => {
   const organiser = await requireOrganiser(request);
   const { id: eventId } = await context.params;
-  return ok(await loadDivisionView(await getDb(), eventId, organiser.name));
+  const view = await loadDivisionView(await getDb(), eventId, organiser.name);
+  // A page that has the same picture gets a short "nothing new" answer.
+  return jsonOrNotModified(request, view as unknown as Record<string, unknown>, view.serverNow);
 });
 
 export const POST = route(async (request, context: Context) => {

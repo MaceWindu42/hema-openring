@@ -432,3 +432,9 @@ table {
     max-width: none !important;
   }
 }
+
+/* A part of a page reached by a link (such as #pools) stops below the
+   desk's sticky top bar, never under it. */
+main [id] {
+  scroll-margin-top: 6rem;
+}

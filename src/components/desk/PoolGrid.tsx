@@ -9,7 +9,7 @@
 // "extra" adds a pool's own controls (its ring, moving people) under its
 // opened table, for the division's page.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { PublicPool } from "@/lib/public-types";
+import type { PublicPool, PublicTableRow } from "@/lib/public-types";
 import { Button } from "../ui/parts";
 import { PoolTable, poolProgress } from "../division/PoolTable";
 
@@ -22,6 +22,8 @@ export function PoolGrid({
   withdrawn,
   caption,
   extra,
+  rowAction,
+  rowActionLabel,
   firstOpen = null,
 }: {
   pools: PublicPool[];
@@ -30,6 +32,10 @@ export function PoolGrid({
   // The division's name, for each table's caption.
   caption: string;
   extra?: (pool: PublicPool) => ReactNode;
+  // A control at the end of each person's row in an opened pool's table,
+  // such as the division page's "Move" menu (see PoolTable).
+  rowAction?: (pool: PublicPool, row: PublicTableRow) => ReactNode;
+  rowActionLabel?: string;
   // The pool open to begin with, by number. None when left out.
   firstOpen?: number | null;
 }) {
@@ -118,7 +124,14 @@ export function PoolGrid({
                 {pool.name}, ring {pool.ringNumber}. {poolProgress(pool)}
               </h3>
               <div className={`px-2 pb-3 sm:px-3 ${isOpen ? "" : "hidden print:block"}`}>
-                <PoolTable rows={pool.rows} columns={columns} withdrawn={withdrawn} caption={`${caption}, ${pool.name}`} />
+                <PoolTable
+                  rows={pool.rows}
+                  columns={columns}
+                  withdrawn={withdrawn}
+                  caption={`${caption}, ${pool.name}`}
+                  rowAction={isOpen && rowAction ? (row) => rowAction(pool, row) : undefined}
+                  rowActionLabel={rowActionLabel}
+                />
                 {isOpen && extra && <div className="mt-3 print:hidden">{extra(pool)}</div>}
                 {isOpen && pools.length > 1 && (
                   <div className="mt-3 flex flex-wrap gap-2 print:hidden">
