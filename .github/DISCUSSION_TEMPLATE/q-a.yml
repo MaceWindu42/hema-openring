@@ -1,0 +1,42 @@
+title: "[Help] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask anything about setting up or running OpenRing. There are no silly questions here.
+
+        It may already be answered in the [setup guide](https://github.com/MaceWindu42/hema-openring/blob/main/docs/setup/README.md), the [user guide](https://github.com/MaceWindu42/hema-openring/blob/main/docs/USER-GUIDE.md) or [Running your first tournament](https://github.com/MaceWindu42/hema-openring/blob/main/docs/FIRST-TOURNAMENT.md).
+
+        **Leave out** passwords, event codes and people's names.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What you are trying to do, and where you got stuck.
+      placeholder: "My ring station says 'Looking for the OpenRing server' and never finds it."
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you have tried
+      description: Anything you already tried, and what happened.
+  - type: input
+    id: version
+    attributes:
+      label: OpenRing version
+      description: Shown at the bottom of the desk's side menu. Leave empty if you have not installed it yet.
+      placeholder: "0.3.0"
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is it about?
+      options:
+        - Setting up the server
+        - Ring stations and touchscreens
+        - The network and Wi-Fi
+        - Running an event on the desk
+        - Rules and scoring
+        - Updates and backups
+        - Something else

@@ -1,0 +1,26 @@
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Talk an idea over before it becomes a feature request. Half-formed is fine: say what happens at your events and what you wish were easier.
+
+        The [roadmap](https://github.com/MaceWindu42/hema-openring/blob/main/docs/ROADMAP.md) lists what is already planned.
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What you would like, and why it matters at your events.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you handle it today?
+      description: Paper, another program, a volunteer with a clipboard...
+  - type: input
+    id: size
+    attributes:
+      label: Your events
+      description: Roughly how many fighters, rings and days.
+      placeholder: "About 60 fighters, 3 rings, one day"

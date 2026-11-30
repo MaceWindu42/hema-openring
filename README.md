@@ -57,6 +57,7 @@ Then try [three rings and the overview](docs/USER-GUIDE.md#try-three-rings-and-t
 | Make a screen look like the rest: colours, type, icons, words | [Design rules](docs/DESIGN.md) |
 | Build the ready-made images yourself | [Building the images](installer/README.md) |
 | Connect a club website | [The website link specification](docs/website-link/SCORING-LINK-v1.md) |
+| Ask a question, share an idea, or report a problem | [Discussions](https://github.com/MaceWindu42/hema-openring/discussions) and [Issues](https://github.com/MaceWindu42/hema-openring/issues/new/choose) |
 
 ## Licence
 

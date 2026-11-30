@@ -1,0 +1,52 @@
+name: It worked (or not) on my hardware
+description: Report how OpenRing ran on a real PC, Raspberry Pi, touchscreen, network or printed part.
+labels: ["hardware"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Much of the hardware has only been tried in virtual machines. A report from a real device, good or bad, helps everyone. See [what has and has not been tried](https://github.com/MaceWindu42/hema-openring/blob/main/docs/setup/README.md#what-has-and-has-not-been-tried).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What did you try?
+      options:
+        - Server PC (stick or installed)
+        - Raspberry Pi ring station
+        - Touchscreen
+        - Overview screen
+        - Network (router, access point, Wi-Fi)
+        - Printed stand, rack or mount
+        - Status screen on the rack
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Make and model
+      placeholder: "Raspberry Pi 4 Model B 4 GB, Raspberry Pi Touch Display 2 (7 inch)"
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How did it go?
+      options:
+        - Worked with no changes
+        - Worked after a change (say what below)
+        - Did not work
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What you did, what you saw, and any settings you changed (for example lines in openring.txt). Pictures help.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OpenRing version
+      placeholder: "0.3.0"

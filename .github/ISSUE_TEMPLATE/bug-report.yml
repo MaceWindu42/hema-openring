@@ -1,0 +1,81 @@
+name: Something is not working
+description: The app, a screen, the server stick or a ring station did something wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. Plain words are fine: you do not need to know how OpenRing works inside.
+
+        **Before you send it:** leave out passwords, event codes, people's names and anything else private. If a screenshot shows fighters' names, cover them up.
+
+        Need help setting up rather than reporting a fault? Ask in [Discussions, Questions and help](https://github.com/MaceWindu42/hema-openring/discussions/categories/q-a) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected to see instead.
+      placeholder: "When I confirmed a pool match on ring 2, the overview still showed it as running."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      description: The steps, one per line, as far as you know them. "I don't know" is fine too.
+      placeholder: |
+        1. Open the desk, Divisions, then a division
+        2. Press "Put the pools on the rings"
+        3. ...
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - Organiser desk
+        - Scorekeeper (at the ring table)
+        - Scoreboard (the TV at the ring)
+        - Overview screens
+        - Live page on phones
+        - Server stick (starting, installing, its screen)
+        - Ring station (Raspberry Pi)
+        - Updates
+        - Website link
+        - Status screen on the rack
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OpenRing version
+      description: Shown at the bottom of the desk's side menu, for example "version 0.3.0".
+      placeholder: "0.3.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: running-on
+    attributes:
+      label: How is the server running?
+      options:
+        - Server stick, running from the stick
+        - Server stick, installed on a drive
+        - Docker on my own computer
+        - From the source code (npm)
+        - Not sure
+  - type: input
+    id: devices
+    attributes:
+      label: The device and browser with the problem
+      description: For a screen problem. For example "Raspberry Pi 5 with the 7 inch Touch Display 2", "Windows laptop, Chrome", "iPhone, Safari".
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots or messages
+      description: Drag pictures in here, or paste any error text. Cover up private details first.
+  - type: checkboxes
+    id: during-event
+    attributes:
+      label: Did it happen during a real event?
+      options:
+        - label: "Yes, during a real event"

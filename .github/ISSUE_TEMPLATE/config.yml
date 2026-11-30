@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and help with setting up
+    url: https://github.com/MaceWindu42/hema-openring/discussions/categories/q-a
+    about: Stuck setting up the server, a ring station or the network, or not sure how something works? Ask here.
+  - name: Talk about an idea first
+    url: https://github.com/MaceWindu42/hema-openring/discussions/categories/ideas
+    about: Not sure it is a feature request yet? Start a conversation.
+  - name: A security problem
+    url: https://github.com/MaceWindu42/hema-openring/security/advisories/new
+    about: Please report security problems privately here, not in a public issue.

@@ -1,0 +1,35 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ran an event with OpenRing, printed a stand, or built a kit? Show it off. What went well and what did not both help the next club.
+
+        **Before you post pictures:** make sure the people in them are happy to be shown, and cover up anything private on the screens.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What are you sharing?
+      options:
+        - An event we ran with OpenRing
+        - A hardware kit or printed parts
+        - A rule set
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: story
+    attributes:
+      label: Tell us about it
+      description: Size of the event or kit, what you used, and pictures if you like.
+    validations:
+      required: true
+  - type: textarea
+    id: lessons
+    attributes:
+      label: What would you do differently?
+      description: Anything that went wrong, surprised you, or that OpenRing could do better.
+  - type: input
+    id: version
+    attributes:
+      label: OpenRing version
+      placeholder: "0.3.0"
