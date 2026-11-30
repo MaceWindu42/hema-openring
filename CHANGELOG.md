@@ -2,6 +2,16 @@
 
 What changed in each release of HEMA OpenRing, in plain words. The newest is first.
 
+## Not released yet
+
+### Running an event
+- **Add a division with a wizard**: six short screens (name and day, rules, format, gear checks, people, summary), each with plain help and the usual choice already picked, so Next on every screen gives a normal division.
+- **A division's page is a step tracker**: its steps from set up to marked final, the current one open with one main button, or exactly why it cannot be done yet and a link to what fixes it. Settings are folded under All settings, each saying why it is fixed when it is.
+- **Pools of about 6 by default**, kept per division, with what a size means while choosing ("Pools of 6 mean 15 matches each") and a warning above 8.
+- **The Next step guide checks what each step needs**: an empty or one-person division is never offered a draw, and an optional setup step never outranks a division under way.
+- **Shorter desk pages on a big event**: pools as a compact grid, people moved from their own row in the pool table, long lists a page at a time, check-in and fighters showing who still needs something first, and the planner as blocks.
+- **Help in the desk**: how a tournament runs on one page, and role cards to print for the door, the rings and the desk.
+
 ## 0.2.0
 
 **Servers and ring stations from 0.1.x need writing once more** (the server stick and each SD card). From 0.2.0 on, updates install from the organiser desk, and the ring stations update themselves from the server.
