@@ -123,6 +123,9 @@ void showIfChanged() {
 }
 
 void setup() {
+  // Room for a few whole messages while a full refresh (about 2 seconds)
+  // keeps the program from reading.
+  Serial.setRxBufferSize(2048);
   Serial.begin(115200);
   // Never hold the program up when nobody reads what it writes.
   Serial.setTxTimeoutMs(0);
