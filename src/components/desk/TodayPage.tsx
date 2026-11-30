@@ -13,6 +13,7 @@ import { DeskShell } from "./DeskShell";
 import { DayPicker, RunningDay, useShownDay } from "./days";
 import { deskDayTitle } from "./days";
 import { NextStep } from "./NextStep";
+import { ShowMore, usePaged } from "../ui/paging";
 import { RingGrid } from "./RingTile";
 import { TryIt } from "./TryIt";
 import { DeskNotice, useDesk } from "./use-desk";
@@ -36,6 +37,9 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
   const running = data.rings.filter((ring) => ring.status.onNow !== null).length;
   const waiting = data.rings.reduce((sum, ring) => sum + ring.status.waiting, 0);
   const connected = data.rings.filter((ring) => ring.status.connectedScreens > 0).length;
+  // Once real people are entered, the made-up tournament shrinks to a line.
+  const realEvent = data.fighters.some((fighter) => !fighter.isDemo) || data.divisions.some((division) => !division.isDemo && division.checkIn.entered > 0);
+  const activity = usePaged(data.activity, 5);
 
   return (
     <DeskShell dayTitle={deskDayTitle(data)} page="today" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
@@ -86,6 +90,16 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
         />
       </div>
 
+      <p className="flex flex-wrap items-center gap-x-2 text-base text-soft" data-help-links>
+        <span>Showing someone new how it works?</span>
+        <ButtonLink small variant="quiet" href="/desk/help">
+          How a tournament runs
+        </ButtonLink>
+        <ButtonLink small variant="quiet" href="/desk/help/cards">
+          Print the role cards
+        </ButtonLink>
+      </p>
+
       {alerts.length > 0 && (
         <Card title="Needs attention" description="Each one links to the page that deals with it." tone={alerts.some((alert) => alert.tone === "warn") ? "warn" : undefined} data-alerts>
           <ul className="flex flex-col gap-2">
@@ -120,13 +134,14 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
           </Card>
         </div>
         <div className="flex min-w-0 flex-col gap-5">
-          {data.demoLoaded && <TryIt data={data} act={act} busy={busy} />}
+          {data.demoLoaded && <TryIt data={data} act={act} busy={busy} place={realEvent ? "line" : "today"} />}
           <Card title="Recent activity" description="What happened lately, newest first.">
             {data.activity.length === 0 ? (
               <EmptyState title="Nothing yet">Results, check-ins and gear checks appear here as they happen.</EmptyState>
             ) : (
+              <>
               <ol className="flex flex-col" data-activity>
-                {data.activity.map((item, index) => (
+                {activity.shown.map((item, index) => (
                   <li key={`${item.at}-${index}`} className="relative flex gap-3 pb-3 last:pb-0">
                     <span className="flex flex-col items-center" aria-hidden="true">
                       <span
@@ -134,7 +149,7 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
                           item.kind === "gearProblem" ? "bg-warn" : item.kind === "result" ? "bg-info" : item.kind === "call" ? "bg-warn" : "bg-good"
                         }`}
                       />
-                      {index < data.activity.length - 1 && <span className="mt-1 w-px flex-1 bg-line" />}
+                      {index < activity.shown.length - 1 && <span className="mt-1 w-px flex-1 bg-line" />}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block break-words text-base">{item.text}</span>
@@ -143,6 +158,10 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
                   </li>
                 ))}
               </ol>
+              <div className="mt-3">
+                <ShowMore {...activity.more} />
+              </div>
+              </>
             )}
           </Card>
           {!data.demoLoaded && data.fighters.length === 0 && <TryIt data={data} act={act} busy={busy} />}

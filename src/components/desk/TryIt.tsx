@@ -9,7 +9,38 @@ import { useState } from "react";
 import { Button, ButtonLink, Card, HowThisWorks } from "../ui/parts";
 import type { DeskSection } from "./use-desk";
 
-export function TryIt({ data, act, busy, place = "today" }: DeskSection & { place?: "today" | "settings" }) {
+// "line" is one small line for Today once the event has real people: the
+// made-up tournament is still there, but out of the way.
+export function TryIt({ data, act, busy, place = "today" }: DeskSection & { place?: "today" | "settings" | "line" }) {
+  if (place === "line") {
+    const madeUp = data.fighters.filter((fighter) => fighter.isDemo).length;
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-panel px-4 py-2" data-try-it="line">
+        <p className="min-w-0 flex-1 basis-48 text-base text-soft">
+          Try it: the made-up tournament is loaded{madeUp > 0 ? ` (${madeUp === 1 ? "1 invented fighter" : `${madeUp} invented fighters`})` : ""}.
+        </p>
+        <ButtonLink small href="/desk/settings?tab=try">
+          Open Try it
+        </ButtonLink>
+        <Button
+          small
+          variant="danger"
+          disabled={busy}
+          onClick={() =>
+            act(
+              { action: "clearDemo" },
+              {
+                confirm:
+                  "Clear the made-up tournament? Every made-up fighter and division, their matches and any scores entered for them are removed. Real fighters and matches are not touched.",
+              },
+            )
+          }
+        >
+          Clear it
+        </Button>
+      </div>
+    );
+  }
   if (!data.demoLoaded) {
     return (
       <div className="flex flex-col gap-5">
@@ -186,6 +217,7 @@ function AddMadeUpFighters({ data, act, busy }: DeskSection) {
         <Button type="submit" className="self-start" disabled={busy || !valid}>
           Add {valid ? (number === 1 ? "1 made-up fighter" : `${number} made-up fighters`) : "made-up fighters"}
         </Button>
+        {!valid && <p className="hint -mt-2">{picked.length === 0 ? "Tick at least one division first." : "Enter a number from 1 to 200 first."}</p>}
       </form>
     </Card>
   );
