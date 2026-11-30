@@ -19,8 +19,8 @@ import { Badge, ButtonLink, Card, EmptyState, PageHeader } from "../ui/parts";
 import { PrintButton } from "../ui/PrintButton";
 import { BracketParts } from "../division/Bracket";
 import { Placings } from "../division/Placings";
-import { PoolTable, poolProgress } from "../division/PoolTable";
 import { DeskShell } from "./DeskShell";
+import { PoolGrid } from "./PoolGrid";
 import { DayPicker, deskDayTitle, useShownDay } from "./days";
 import { divisionTone } from "./TodayPage";
 import { DeskNotice, useDesk } from "./use-desk";
@@ -147,22 +147,8 @@ export function DivisionPicture({ division }: { division: PublicDivision }) {
         </Card>
       )}
       {division.pools.length > 0 && (
-        <Card title={division.pools.length === 1 ? "Pool" : "Pools"} data-brackets-pools>
-          <div className="grid gap-4 lg:grid-cols-2">
-            {division.pools.map((pool) => (
-              <div key={pool.number} className="rule-section min-w-0 rounded-xl border border-line px-2 py-3 sm:p-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="text-xl font-bold">{pool.name}</h3>
-                  <p className="text-sm text-soft">
-                    Ring {pool.ringNumber}. {poolProgress(pool)}
-                  </p>
-                </div>
-                <div className="mt-2">
-                  <PoolTable rows={pool.rows} columns={division.columns} withdrawn={withdrawn} caption={`${division.name}, ${pool.name}`} />
-                </div>
-              </div>
-            ))}
-          </div>
+        <Card title={division.pools.length === 1 ? "Pool" : `Pools (${division.pools.length})`} description={division.pools.length > 1 ? "Tap a pool for its whole table." : undefined} data-brackets-pools>
+          <PoolGrid pools={division.pools} columns={division.columns} withdrawn={withdrawn} caption={division.name} />
         </Card>
       )}
     </>
