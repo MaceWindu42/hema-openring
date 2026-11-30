@@ -986,11 +986,18 @@ check("the wizard refuses a name already used", r.status === 409, r.json.error);
 r = await organiser(`/api/desk/divisions/${wizard.id}`, { action: "enterPeople", personIds: [], added: [{ name: "Wizard Bea", club: "" }] });
 check("people can be added from a division's page", r.status === 200 && r.json.view.entrants.length === 2, r.json.message ?? r.json.error);
 r = await organiser("/desk/divisions/new");
-check("the wizard's page opens", r.status === 200 && r.text.includes("Step 1 of 6"), `${r.status}`);
+check("the wizard's page opens", r.status === 200 && r.text.includes("data-wizard-progress") && r.text.includes("What is the division called?"), `${r.status}`);
 r = await organiser("/desk/help");
 check("the Help page explains how a tournament runs", r.status === 200 && r.text.includes("How a tournament runs") && r.text.includes("Scorekeeper at the ring"), `${r.status}`);
 r = await organiser("/desk/help/cards");
 check("the role cards are there to print", r.status === 200 && r.text.includes("Door and check-in volunteer") && r.text.includes("Ring scorekeeper") && r.text.includes("Desk organiser"), `${r.status}`);
+// Tidy up, so the made-up tournament can still clear the event completely.
+r = await organiser("/api/desk");
+for (const fighter of r.json.data?.fighters ?? r.json.fighters ?? []) {
+  if (fighter.name.startsWith("Wizard ")) await organiser("/api/desk", { action: "removeFighter", fighterId: fighter.id });
+}
+r = await organiser("/api/desk", { action: "removeDivision", eventId: wizard.id });
+check("the wizard's division can be removed again before it has matches", r.status === 200 && !r.json.data.divisions.some((division) => division.id === wizard.id), r.json.error);
 
 r = await organiser("/api/desk", { action: "guide", step: "rings", change: "tick" });
 check("a guide step can be ticked, and it is remembered", r.status === 200 && r.json.data.guide.ticked.includes("rings"), JSON.stringify(r.json.data.guide));
