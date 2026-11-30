@@ -6,9 +6,21 @@ Every screen is a web page from the one small server. These pictures are from th
 
 ![The organiser desk's Today page](screenshots/tour-desk-today.png)
 
-**A division's page.** While its pools are fought it leads with the pools, then the bracket, placings and matches; its settings are folded away at the end.
+**Adding a division.** A short wizard, one question a screen, with the usual answer already picked and plain help on each choice.
+
+![The Add a division wizard on its format step](screenshots/tour-desk-wizard.png)
+
+**A division's page.** Its steps come first: done ones in a line, the current one open with one main button, later ones in grey. Below are only the parts it has reached, here its pools as a compact grid and a short list of matches. Every setting is folded under All settings at the end.
 
 ![A division's page with its pools under way](screenshots/tour-desk-division.png)
+
+**A new division with nobody in it.** The current step asks for people, never for a draw, and has the form to add them built in.
+
+![A new division's page asking for its people](screenshots/tour-desk-division-new.png)
+
+**How a tournament runs.** Under Help in the desk's menu: the whole event on one page, who does each part and where, and role cards to print for the door, the rings and the desk.
+
+![The How a tournament runs page](screenshots/tour-desk-help.png)
 
 **The scorekeeper at the ring table.** A 1280 by 800 touchscreen: the clock, both scores and big buttons for each kind of hit.
 
