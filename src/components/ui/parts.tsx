@@ -58,6 +58,26 @@ export function ButtonLink({
   );
 }
 
+// The save button of a form, the same on every desk form: hidden until
+// something has changed, then a real button (never a dashed, disabled
+// looking one) with "Undo changes" beside it. "label" names what is saved:
+// "Save the name". The form's own onSubmit does the saving.
+export function SaveRow({ changed, busy, label, onUndo, className = "" }: { changed: boolean; busy?: boolean; label: string; onUndo?: () => void; className?: string }) {
+  if (!changed) return null;
+  return (
+    <div className={`flex flex-wrap items-center gap-2 ${className}`} data-save-row>
+      <Button type="submit" disabled={busy} icon="check">
+        {label}
+      </Button>
+      {onUndo && (
+        <Button variant="quiet" disabled={busy} onClick={onUndo}>
+          Undo changes
+        </Button>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Page header and cards
 // ---------------------------------------------------------------------------
