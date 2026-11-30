@@ -1,5 +1,6 @@
 // Small helpers shared by every address under /api.
 import { z } from "zod";
+import { noteServerError } from "./usage-counts";
 
 // An error whose message is safe and useful to show to the person using
 // the screen.
@@ -37,6 +38,7 @@ export function route<Args extends unknown[]>(
         return fail(400, first ? first.message : "Some of what was sent could not be read.");
       }
       console.error("[api]", request.method, new URL(request.url).pathname, error);
+      noteServerError(request.method, new URL(request.url).pathname, error);
       return fail(500, "Something went wrong on the server. Try again.");
     }
   };

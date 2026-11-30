@@ -5,6 +5,7 @@ import { defaultRuleSetRow } from "@/lib/server/desk";
 import { rulesFromConfig } from "@/lib/server/ring-state";
 import { explainRuleSet } from "@/lib/scoring/explain";
 import { recordingChoices } from "@/lib/scoring/recording-words";
+import { noteUsage } from "@/lib/server/usage-counts";
 import { deskPageData } from "../../load-desk";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,8 @@ export const metadata: Metadata = { title: "Add a division" };
 // summary, with the usual choice already made on each.
 export default async function Page() {
   const data = await deskPageData();
+  // Counted for the event report the organiser may send (Settings, Send a report).
+  noteUsage("wizardOpens");
   const db = await getDb();
   const rows = await db.ruleSet.findMany({ orderBy: [{ builtIn: "desc" }, { name: "asc" }, { version: "asc" }] });
   // The bundled rule set a new event starts with is the usual choice.

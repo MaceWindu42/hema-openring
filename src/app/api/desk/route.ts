@@ -36,6 +36,7 @@ import { LOGO_MAX_BYTES } from "@/lib/server/logo-file";
 import { applyLook, deleteLook, importLook, removeLogo, renameLook, saveLook, setCorners, setLogo, type LookTarget } from "@/lib/server/looks";
 import { ENTER_AT_ONCE, addPerson, applyImport, describeImport, previewImport, removePerson, updatePerson } from "@/lib/server/people";
 import { forgetPublicBody } from "@/lib/server/public-state";
+import { noteUsage } from "@/lib/server/usage-counts";
 import type { ImportPlan } from "@/lib/contestants";
 import { overviewViewSchema } from "@/lib/overview-view";
 import { POOL_SIZE } from "@/lib/tournament/pools";
@@ -271,6 +272,7 @@ export const POST = route(async (request) => {
       break;
     case "createDivision": {
       const made = await createDivision(db, input);
+      noteUsage("wizardFinished");
       created = made.id;
       message = made.message;
       break;

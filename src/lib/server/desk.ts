@@ -1302,14 +1302,16 @@ export async function changeGuideStep(db: Db, stepId: string, change: GuideChang
   return change === "tick" ? "Marked as done." : change === "skip" ? "Skipped. It stays in the list if you want it later." : "Back in the list.";
 }
 
-// Remembers that a division's results, or a backup, were downloaded, for
-// the guide's last steps. Never stops the download.
-export async function noteDownload(db: Db, what: { results: string } | { backup: true }, at = Date.now()): Promise<void> {
+// Remembers that a division's results, or a backup, were downloaded, or
+// the event report for the developers was downloaded or opened, for the
+// guide's last steps. Never stops the download.
+export async function noteDownload(db: Db, what: { results: string } | { backup: true } | { report: true }, at = Date.now()): Promise<void> {
   try {
     const tournament = await getTournament(db);
     if (!tournament) return;
     const state = readGuideState(tournament.guideState);
-    const next: GuideState = "backup" in what ? { ...state, backupAt: at } : { ...state, results: { ...state.results, [what.results]: at } };
+    const next: GuideState =
+      "backup" in what ? { ...state, backupAt: at } : "report" in what ? { ...state, reportAt: at } : { ...state, results: { ...state.results, [what.results]: at } };
     await db.tournament.update({ where: { id: TOURNAMENT_ID }, data: { guideState: JSON.stringify(next) } });
   } catch {
     // The guide only asks again.

@@ -102,7 +102,7 @@ describe("upgrading it", () => {
   it("keeps the gear round, the renamed division and the made-up fighters, and the guide reads it", async () => {
     db = await getDb();
     const desk = await loadDeskData(db, "desk");
-    expect(desk.guide).toEqual({ ticked: [], skipped: [], results: {}, backupAt: null });
+    expect(desk.guide).toEqual({ ticked: [], skipped: [], results: {}, backupAt: null, reportAt: null });
     expect(desk.divisions.find((division) => division.id === "demo-division")?.name).toBe("Open longsword");
     expect(desk.fighters.filter((fighter) => fighter.isDemo)).toHaveLength(18);
     expect(desk.gearHolds.map((hold) => hold.name)).toEqual(["Freya Lindqvist"]);

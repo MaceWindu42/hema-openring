@@ -41,6 +41,13 @@ export interface StorageHealth {
 interface Holder {
   samples: number[];
   stalls: number[];
+  // Since the server started, for the event report (see
+  // storageSinceStart): how many write timings, how many of them found the
+  // storage slow, and the worst write and hold-up.
+  checks: number;
+  slowChecks: number;
+  worstWriteMs: number | null;
+  worstStallMs: number | null;
   timer: ReturnType<typeof setInterval> | null;
   probing: boolean;
   delays: IntervalHistogram | null;
@@ -49,22 +56,28 @@ interface Holder {
 const holder = globalThis as unknown as { __openringStorage?: Holder };
 
 function state(): Holder {
-  holder.__openringStorage ??= { samples: [], stalls: [], timer: null, probing: false, delays: null };
+  holder.__openringStorage ??= { samples: [], stalls: [], checks: 0, slowChecks: 0, worstWriteMs: null, worstStallMs: null, timer: null, probing: false, delays: null };
   return holder.__openringStorage;
 }
 
 // Notes how long one write took.
 export function noteWriteMs(ms: number): void {
-  const samples = state().samples;
+  const held = state();
+  const samples = held.samples;
   samples.push(Math.max(0, ms));
   if (samples.length > WINDOW) samples.splice(0, samples.length - WINDOW);
+  held.checks += 1;
+  held.worstWriteMs = Math.max(held.worstWriteMs ?? 0, Math.max(0, ms));
+  if (storageHealth().storage === "slow") held.slowChecks += 1;
 }
 
 // Notes the longest the server's thread was held up in one interval.
 export function noteStallMs(ms: number): void {
-  const stalls = state().stalls;
+  const held = state();
+  const stalls = held.stalls;
   stalls.push(Math.max(0, ms));
   if (stalls.length > WINDOW) stalls.splice(0, stalls.length - WINDOW);
+  held.worstStallMs = Math.max(held.worstStallMs ?? 0, Math.max(0, ms));
 }
 
 export function storageHealth(): StorageHealth {
@@ -77,6 +90,24 @@ export function storageHealth(): StorageHealth {
     storage: slow ? "slow" : "fast",
     writeMs: p90 === null ? null : Math.round(p90),
     stallMs: stall === null ? null : Math.round(stall),
+  };
+}
+
+export interface StorageSinceStart {
+  checks: number;
+  slowChecks: number;
+  worstWriteMs: number | null;
+  worstStallMs: number | null;
+}
+
+// How the storage has done since the server started, for the event report.
+export function storageSinceStart(): StorageSinceStart {
+  const held = state();
+  return {
+    checks: held.checks,
+    slowChecks: held.slowChecks,
+    worstWriteMs: held.worstWriteMs === null ? null : Math.round(held.worstWriteMs),
+    worstStallMs: held.worstStallMs === null ? null : Math.round(held.worstStallMs),
   };
 }
 

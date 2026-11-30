@@ -39,12 +39,14 @@ describe("the guide's state", () => {
   it("reads what was stored, and anything else as an empty guide", () => {
     expect(readGuideState("")).toEqual(EMPTY_GUIDE);
     expect(readGuideState("not json")).toEqual(EMPTY_GUIDE);
-    expect(readGuideState('{"ticked":["rings",5],"skipped":["website"],"results":{"d1":10,"d2":"x"},"backupAt":20}')).toEqual({
+    expect(readGuideState('{"ticked":["rings",5],"skipped":["website"],"results":{"d1":10,"d2":"x"},"backupAt":20,"reportAt":"x"}')).toEqual({
       ticked: ["rings"],
       skipped: ["website"],
       results: { d1: 10 },
       backupAt: 20,
+      reportAt: null,
     });
+    expect(readGuideState('{"reportAt":30}').reportAt).toBe(30);
   });
 
   it("ticks, skips and takes back a step, never both at once", () => {
@@ -169,6 +171,21 @@ describe("the steps of an event", () => {
     // Women's division steps that cannot be worked out remain, but the end
     // is done.
     expect(await stateOf("backup")).toBe("done");
+
+    // With every division final, the report to the developers is offered
+    // last, as an optional step, and never in the "optional setup" line.
+    const end = (await steps()).filter((step) => step.stage === "end");
+    expect(end.map((step) => step.id)).toEqual(["results", "backup", "report"]);
+    expect(end[2]).toMatchObject({ optional: true, state: "todo", href: "/desk/settings?tab=report" });
+    expect(optionalLeft(await steps()).map((step) => step.id)).not.toContain("report");
+    await noteDownload(db, { report: true }, final + 3);
+    expect(await stateOf("report")).toBe("done");
+  });
+
+  it("does not offer the report while a division is still to be finished", async () => {
+    await runToTheEnd(db, OPEN);
+    await markDivisionFinal(db, OPEN, true);
+    expect((await steps()).map((step) => step.id)).not.toContain("report");
   });
 
   it("follows a division that checks gear at the ring through its gear round", async () => {

@@ -8,7 +8,9 @@
 //   Running the        per division: pools drawn, pool matches on the rings,
 //   divisions          the gear check round at the ring, pools finished, who
 //                      advances, the bracket finished, marked final
-//   The end            results downloaded, a backup downloaded
+//   The end            results downloaded, a backup downloaded, and once
+//                      every division is final, a report to the
+//                      developers (optional)
 //
 // On an event of several days, "Before the day" and "The end" cover the
 // whole event, while "At the door" and "Running the divisions" are for one
@@ -40,9 +42,12 @@ export interface GuideState {
   // the server's clock.
   results: Record<string, number>;
   backupAt: number | null;
+  // When the organiser last downloaded the event report for the
+  // developers, or opened it on GitHub (Settings, Send a report).
+  reportAt: number | null;
 }
 
-export const EMPTY_GUIDE: GuideState = { ticked: [], skipped: [], results: {}, backupAt: null };
+export const EMPTY_GUIDE: GuideState = { ticked: [], skipped: [], results: {}, backupAt: null, reportAt: null };
 
 // Reads the stored text. Anything it cannot read is an empty guide.
 export function readGuideState(text: string | null | undefined): GuideState {
@@ -54,7 +59,13 @@ export function readGuideState(text: string | null | undefined): GuideState {
     if (value.results && typeof value.results === "object") {
       for (const [key, at] of Object.entries(value.results)) if (typeof at === "number") results[key] = at;
     }
-    return { ticked: strings(value.ticked), skipped: strings(value.skipped), results, backupAt: typeof value.backupAt === "number" ? value.backupAt : null };
+    return {
+      ticked: strings(value.ticked),
+      skipped: strings(value.skipped),
+      results,
+      backupAt: typeof value.backupAt === "number" ? value.backupAt : null,
+      reportAt: typeof value.reportAt === "number" ? value.reportAt : null,
+    };
   } catch {
     return { ...EMPTY_GUIDE, ticked: [], skipped: [], results: {} };
   }
@@ -386,6 +397,20 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     href: "/desk/settings?tab=backup",
     action: "Open Backup",
   });
+  // Offered only once the event is over, so it never stands in the way.
+  if (allFinal) {
+    add({
+      id: "report",
+      stage: "end",
+      label: "Report to the developers",
+      todo: "If you like, send the people who make OpenRing a short report on how it ran: counts and timings, never names. You see all of it first. Skip this if not.",
+      detail: state.reportAt === null ? "Not sent" : "Downloaded or opened",
+      done: state.reportAt !== null,
+      optional: true,
+      href: "/desk/settings?tab=report",
+      action: "Open the report",
+    });
+  }
   return steps;
 }
 
@@ -405,11 +430,12 @@ export function nextGuideStep(steps: readonly GuideStep[]): GuideStep | null {
 }
 
 // Optional setup steps left undone once the event is under way, for a
-// quiet line under the card instead of the card itself.
+// quiet line under the card instead of the card itself. The optional step
+// at the end (the report) is not setup, so it is left out.
 export function optionalLeft(steps: readonly GuideStep[]): GuideStep[] {
   if (!underWay(steps)) return [];
   const next = nextGuideStep(steps);
-  return steps.filter((step) => step.optional && step.state === "todo" && step.id !== next?.id);
+  return steps.filter((step) => step.optional && step.stage !== "end" && step.state === "todo" && step.id !== next?.id);
 }
 
 // How far each day other than "dayId" has got, in a line each, for an
