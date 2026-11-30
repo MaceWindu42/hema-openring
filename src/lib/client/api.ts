@@ -74,6 +74,49 @@ export async function api<T>(
   return data as T;
 }
 
+// Asks again for a picture the page already has, sending its fingerprint
+// (the ETag of the last answer). When nothing has changed the server says
+// so with a short 304 and no body: "changed" is false, and the page keeps
+// what it has, with the server's time from X-Server-Time. Errors are the
+// same as api()'s.
+export async function poll<T>(
+  path: string,
+  etag: string | null,
+  options: { timeoutMs?: number } = {},
+): Promise<{ changed: true; data: T; etag: string | null; serverNow: number | null } | { changed: false; etag: string | null; serverNow: number | null }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: "GET",
+      headers: etag ? { "If-None-Match": etag } : undefined,
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+  } catch {
+    throw new ApiError(NO_ANSWER, 0, true);
+  } finally {
+    clearTimeout(timer);
+  }
+  const time = Number(response.headers.get("x-server-time"));
+  const serverNow = Number.isFinite(time) && time > 0 ? time : null;
+  if (response.status === 304) return { changed: false, etag, serverNow };
+  let data: unknown = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    const message =
+      data && typeof data === "object" && typeof (data as { error?: unknown }).error === "string" ? (data as { error: string }).error : "Something went wrong. Try again.";
+    throw new ApiError(message, response.status, false);
+  }
+  return { changed: true, data: data as T, etag: response.headers.get("etag"), serverNow };
+}
+
 // Keys for what a ring screen keeps on the device itself.
 export const storageKeys = {
   queue: (ringNumber: number) => `openring.ring.${ringNumber}.queue`,

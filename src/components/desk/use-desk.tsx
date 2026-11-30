@@ -5,7 +5,7 @@
 // action to the desk's address and shows what happened.
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, api } from "@/lib/client/api";
+import { ApiError, api, poll } from "@/lib/client/api";
 import { StillWorking } from "@/lib/client/still-working";
 import type { DeskData } from "@/lib/server/desk";
 import { Button } from "../ui/parts";
@@ -26,13 +26,22 @@ export function useDesk(initial: DeskData) {
   const busyRef = useRef(false);
   const router = useRouter();
 
-  // Keep the device list and live scores fresh.
+  // Keep the device list and live scores fresh. The desk sends back the
+  // fingerprint of what it has, so an idle desk gets a short "nothing new"
+  // answer instead of the whole picture every few seconds.
   useEffect(() => {
+    let etag: string | null = null;
     const timer = setInterval(async () => {
       if (busyRef.current || document.hidden) return;
       try {
-        const fresh = await api<DeskData>("/api/desk", { timeoutMs: 5000 });
-        if (!busyRef.current) setData(fresh);
+        const answer = await poll<DeskData>("/api/desk", etag, { timeoutMs: 5000 });
+        etag = answer.etag;
+        if (busyRef.current) return;
+        if (answer.changed) setData(answer.data);
+        else if (answer.serverNow !== null) {
+          const serverNow = answer.serverNow;
+          setData((now) => ({ ...now, serverNow }));
+        }
       } catch (problem) {
         if (problem instanceof ApiError && problem.status === 401) router.replace("/sign-in");
       }

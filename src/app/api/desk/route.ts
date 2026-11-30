@@ -30,6 +30,7 @@ import {
   updateSettings,
 } from "@/lib/server/desk";
 import { HttpError, assertSameOrigin, ok, route } from "@/lib/server/http";
+import { jsonOrNotModified } from "@/lib/server/etag";
 import { LOGO_MAX_BYTES } from "@/lib/server/logo-file";
 import { applyLook, deleteLook, importLook, removeLogo, renameLook, saveLook, setCorners, setLogo, type LookTarget } from "@/lib/server/looks";
 import { addPerson, applyImport, describeImport, previewImport, removePerson, updatePerson } from "@/lib/server/people";
@@ -187,9 +188,12 @@ const action = z.discriminatedUnion("action", [
   }),
 ]);
 
+// Asked every few seconds by each open desk page: an unchanged picture is a
+// short "nothing new" answer (see src/lib/server/etag.ts).
 export const GET = route(async (request) => {
   const organiser = await requireOrganiser(request);
-  return ok(await loadDeskData(await getDb(), organiser.name));
+  const data = await loadDeskData(await getDb(), organiser.name);
+  return jsonOrNotModified(request, data as unknown as Record<string, unknown>, data.serverNow);
 });
 
 export const POST = route(async (request) => {
