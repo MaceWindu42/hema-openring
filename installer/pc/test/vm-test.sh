@@ -672,8 +672,16 @@ test_bundle() {
   grep -qx "version $version" /vm/station/manifest && grep -qx "kind ring-station" /vm/station/manifest \
     && pass "bundle: /station-update/manifest serves the ring station manifest" || fail "bundle: the manifest: $(cat /vm/station/manifest)"
   grep -qi '^x-openring-busy: no' /vm/station/headers && pass "bundle: and says no match is running on the asking station" || fail "bundle: no busy answer: $(cat /vm/station/headers)"
-  openssl pkeyutl -verify -pubin -inkey /work/installer/out/signing/trusted/release-key.pub -rawin -in /vm/station/manifest -sigfile /vm/station/manifest.sig >/dev/null 2>&1 \
-    && pass "bundle: its signature checks with the release key" || fail "bundle: the manifest's signature does not check"
+  # A local build signs with this computer's test key and trusts it beside
+  # the release key, so the signature must check with one of the trusted keys.
+  signed_by=
+  for pub in /work/installer/out/signing/trusted/*.pub; do
+    if openssl pkeyutl -verify -pubin -inkey "$pub" -rawin -in /vm/station/manifest -sigfile /vm/station/manifest.sig >/dev/null 2>&1; then
+      signed_by=$(basename "$pub")
+      break
+    fi
+  done
+  [ -n "$signed_by" ] && pass "bundle: its signature checks with a trusted key ($signed_by)" || fail "bundle: the manifest's signature does not check with any trusted key"
   [ "$(sha256sum /vm/station/kiosk.tar.gz | cut -d' ' -f1)" = "$(awk '$1 == "part" && $3 == "kiosk.tar.gz" { print $2 }' /vm/station/manifest)" ] \
     && pass "bundle: kiosk.tar.gz matches the manifest" || fail "bundle: kiosk.tar.gz does not match"
   [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --cacert /vm/ca-stick.pem --resolve "openring.local:$https_port:127.0.0.1" "https://openring.local:$https_port/station-update/manifest")" = 200 ] \

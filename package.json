@@ -1,6 +1,6 @@
 {
   "name": "hema-openring",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "On-site tournament scoring for historical fencing: one small server, a scorekeeper touchscreen and a scoreboard per ring.",
   "license": "MIT",
   "private": true,

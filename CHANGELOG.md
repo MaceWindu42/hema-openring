@@ -2,7 +2,9 @@
 
 What changed in each release of HEMA OpenRing, in plain words. The newest is first.
 
-## Not released yet
+## 0.3.0
+
+**A 0.2.0 server updates to this from the organiser desk** (Settings, Updates, from the internet or a USB stick), and its ring stations then update themselves from the server. Nothing needs writing again.
 
 ### Running an event
 - **Add a division with a wizard**: six short screens (name and day, rules, format, gear checks, people, summary), each with plain help and the usual choice already picked, so Next on every screen gives a normal division.
@@ -10,7 +12,20 @@ What changed in each release of HEMA OpenRing, in plain words. The newest is fir
 - **Pools of about 6 by default**, kept per division, with what a size means while choosing ("Pools of 6 mean 15 matches each") and a warning above 8.
 - **The Next step guide checks what each step needs**: an empty or one-person division is never offered a draw, and an optional setup step never outranks a division under way.
 - **Shorter desk pages on a big event**: pools as a compact grid, people moved from their own row in the pool table, long lists a page at a time, check-in and fighters showing who still needs something first, and the planner as blocks.
-- **Help in the desk**: how a tournament runs on one page, and role cards to print for the door, the rings and the desk.
+- **Help in the desk**: how a tournament runs on one page, and role cards to print for the door, the rings and the desk. Its button sits beside Sign out, always in view.
+- **Ring tiles say who a ring is waiting for and why**, for example a fighter still resting or their gear still to pass.
+- **Save buttons appear once something has changed**, with "Undo changes" beside them.
+
+### Ring stations
+- **The Raspberry Pi Touch Display 2 (7 inch)** works as well as the Waveshare 10.1 inch, on a Pi 5 or a Pi 4: set `screen=rpi-touch-2-7` in `openring.txt` and the station turns the screen on at its first start. The scorekeeper page lays itself out for the smaller size.
+- **A printable ring station stand** for either screen with a Pi 5 or Pi 4, in `hardware/ring-station-stand/`, with a fit test to print first. Not printed yet.
+
+### Server and network
+- **An optional status screen** on the front of the rack: a small e-paper screen on a USB board that always shows the server's address. Not run on a real board yet.
+- **A printed 10 inch server rack plan** and an access point mount, in `hardware/`.
+- **The Updates tab tells apart** no internet, a release page it cannot read, and no release yet, and shows times on the 24-hour clock.
+- **Lighter on the server**: the desk's regular check answers "nothing changed" in a few bytes instead of sending the whole picture again.
+- **The overview's Full screen button** hides after 4 seconds without the mouse moving.
 
 ## 0.2.0
 

@@ -55,7 +55,7 @@ D0, D2, D6, D7, D9 and 5V stay free. Fix the screen to the panel's four M2 stand
 
 ## Putting the program on the board
 
-Do this once, at home, on any laptop with internet. You need the program file, `openring-status-screen-VERSION.bin` (VERSION is the OpenRing version, for example `0.2.1`), from the [release page](https://github.com/MaceWindu42/hema-openring/releases). The server also keeps a copy at `/usr/local/lib/openring/openring-status-screen.bin`.
+Do this once, at home, on any laptop with internet. You need the program file, `openring-status-screen-VERSION.bin` (VERSION is the OpenRing version, for example `0.3.0`), from the [release page](https://github.com/MaceWindu42/hema-openring/releases). The server also keeps a copy at `/usr/local/lib/openring/openring-status-screen.bin`.
 
 **The easy way, in the browser** (Chrome or Edge, not Safari or Firefox):
 
@@ -80,7 +80,7 @@ A flasher page on the OpenRing server itself is on the [list of things not built
 
 Plug the board into any USB port on the server. That is all: the server finds it by itself, and the screen changes within a few seconds, whether it was plugged in before or after the server started, and finds it again if it is unplugged and plugged back in. A server with no screen plugged in is not affected.
 
-The server needs an OpenRing version newer than 0.2.0. An older 0.2.x server gets it by updating (Settings, Updates on the organiser desk), not by writing the stick again.
+The server needs OpenRing 0.3.0 or newer. A 0.2.0 server gets it by updating (Settings, Updates on the organiser desk), not by writing the stick again.
 
 ## What the screen says
 
@@ -94,7 +94,7 @@ The server needs an OpenRing version newer than 0.2.0. An older 0.2.x server get
 | ![Off](../screenshots/status-screen-off.png) | The server was switched off properly at that time. The screen keeps this picture until the server is back | Nothing |
 | ![No address](../screenshots/status-screen-no-address.png) | The server has no network address | Plug in the server's network cable |
 | ![Waiting](../screenshots/status-screen-waiting.png) | The board has just started and has not heard from the server yet | Wait a minute |
-| ![No word yet](../screenshots/status-screen-no-word-yet.png) | The board has been on for 2 minutes and heard nothing | Is the board plugged into the server? Is OpenRing on the server newer than 0.2.0? |
+| ![No word yet](../screenshots/status-screen-no-word-yet.png) | The board has been on for 2 minutes and heard nothing | Is the board plugged into the server? Is OpenRing on the server 0.3.0 or newer? |
 | ![Too new](../screenshots/status-screen-too-new.png) | The server speaks a newer kind of message than this program reads | Put the program from the server's own release on the board again |
 
 Times are on the 24-hour clock, in the event's time zone (the server itself runs on UTC; OpenRing tells it the event's). The screen does a full refresh, a black and white flash of about two seconds, when the picture changes a lot and after every 10 small changes, which clears faint ghosts. Small changes, such as the time, update without the flash.
@@ -108,7 +108,7 @@ Times are on the 24-hour clock, in the event's time zone (the server itself runs
 The server sends one line of JSON at a time over the USB serial port (115200 baud, ending with a newline, at most 600 bytes):
 
 ```
-{"v":1,"state":"ready","reason":"OpenRing is running","addr":["192.168.10.112","10.42.0.1"],"name":"openring.local","port":3400,"qr":"http://192.168.10.112:3400/","version":"0.2.1","time":"14:05"}
+{"v":1,"state":"ready","reason":"OpenRing is running","addr":["192.168.10.112","10.42.0.1"],"name":"openring.local","port":3400,"qr":"http://192.168.10.112:3400/","version":"0.3.0","time":"14:05"}
 ```
 
 | Field | Meaning |
@@ -125,7 +125,7 @@ The server sends one line of JSON at a time over the USB serial port (115200 bau
 The board answers each line with one of its own, for anyone watching with a serial monitor; the server does not read it:
 
 ```
-{"v":1,"screen":"openring-status","fw":"0.2.1","result":"ok"}
+{"v":1,"screen":"openring-status","fw":"0.3.0","result":"ok"}
 ```
 
 ### The parts
