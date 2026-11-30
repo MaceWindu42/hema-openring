@@ -37,10 +37,10 @@ export function HelpPage({ initial }: { initial: DeskData }) {
       />
 
       {/* The flow at a glance, then each stage in a card. */}
-      <ol className="flex flex-wrap items-center gap-2" aria-label="The flow, in order" data-flow-strip>
+      <ol className="flex flex-wrap items-center gap-1" aria-label="The flow, in order" data-flow-strip>
         {STAGES.map((stage, index) => (
-          <li key={stage.id} className="flex items-center gap-2">
-            <a href={`#stage-${stage.id}`} className="inline-flex min-h-12 items-center gap-2 rounded-full border border-line bg-panel px-4 text-base font-semibold hover:border-soft">
+          <li key={stage.id} className="flex items-center gap-1">
+            <a href={`#stage-${stage.id}`} className="inline-flex min-h-12 items-center gap-1.5 rounded-full border border-line bg-panel px-3 text-base font-semibold hover:border-soft">
               <span className="digits text-soft">{index + 1}</span>
               <Icon name={STAGE_ICON[stage.id] ?? "info"} className="h-4 w-4 text-soft" />
               {stage.title}
