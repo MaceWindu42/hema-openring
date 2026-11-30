@@ -14,6 +14,7 @@ import type { EntrantsPreview } from "@/lib/server/website-link/entrants";
 import type { LinkStatus } from "@/lib/server/website-link/settings";
 import { SEND_SECONDS } from "@/lib/website-link/contract";
 import type { PlannedLinkPerson } from "@/lib/website-link/entrants";
+import { whenText } from "@/lib/updates-view";
 
 type Message = { tone: "good" | "warn"; text: string };
 interface Answer {
@@ -25,12 +26,11 @@ interface Answer {
 
 const ADDRESS = "/api/desk/website-link";
 
+// "today at 14:05", on the 24-hour clock in the event's zone, like every
+// other time on the desk.
 function when(at: number | null): string {
   if (at === null) return "never";
-  const date = new Date(at);
-  const today = new Date().toDateString() === date.toDateString();
-  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  return today ? `at ${time}` : `${date.toLocaleDateString()} ${time}`;
+  return whenText(new Date(at).toISOString());
 }
 
 const people = (count: number) => (count === 1 ? "1 person" : `${count} people`);

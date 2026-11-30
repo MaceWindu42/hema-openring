@@ -1,6 +1,7 @@
 // What the desk's Updates tab says, worked out from what the server's
 // updater reports (see src/lib/server/updates.ts). Kept apart from the page
 // so it can be tested.
+import { clockAt, localDate, shortDateText, shownTimeZone } from "./event-days";
 import type { StationReport, UpdateStatus, UpdatesView } from "./server/updates";
 
 export type StationState = "current" | "older" | "newer" | "unknown";
@@ -55,10 +56,12 @@ export function busy(view: Pick<UpdatesView, "status" | "waiting">): boolean {
   return view.waiting || view.status?.state === "working";
 }
 
-// "today at 14:05", or the date as well.
-export function whenText(iso: string, now = new Date()): string {
+// "today at 14:05", or "Sat 21 Nov at 14:05": on the 24-hour clock, in
+// the event's time zone like every other time on the desk (see clockAt).
+export function whenText(iso: string, now = new Date(), zone: string | undefined = shownTimeZone()): string {
   const at = new Date(iso);
   if (!iso || Number.isNaN(at.getTime())) return "never";
-  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return at.toDateString() === now.toDateString() ? `today at ${time}` : `${at.toLocaleDateString()} at ${time}`;
+  const time = clockAt(at.getTime(), zone);
+  const day = localDate(at.getTime(), zone);
+  return day === localDate(now.getTime(), zone) ? `today at ${time}` : `${shortDateText(day)} at ${time}`;
 }
