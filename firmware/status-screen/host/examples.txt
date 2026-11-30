@@ -1,0 +1,16 @@
+# The screens the PC preview draws (render.cpp), one per line:
+#   NAME  SCREEN  MESSAGE
+# SCREEN is live, no-word, off, waiting, no-word-yet or too-new. MESSAGE is
+# a line exactly as the server sends it (see openring-status-screen). The
+# server's own test (installer/pc/test/status-screen-test.sh) checks that
+# it makes the same lines as the first two.
+ready	live	{"v":1,"state":"ready","reason":"OpenRing is running","addr":["192.168.10.112"],"name":"openring.local","port":3400,"qr":"http://192.168.10.112:3400/","version":"0.2.1","time":"14:05"}
+two-addresses	live	{"v":1,"state":"ready","reason":"OpenRing is running","addr":["192.168.10.112","10.42.0.1"],"name":"openring.local","port":3400,"qr":"http://192.168.10.112:3400/","version":"0.2.1","time":"14:05"}
+starting	live	{"v":1,"state":"starting","reason":"Setting up. Leave it on.","addr":["10.0.0.5"],"name":"openring.local","port":3400,"qr":"http://10.0.0.5:3400/","version":"0.2.1","time":"09:12"}
+problem	live	{"v":1,"state":"problem","reason":"Keeps stopping. Restart once.","addr":["192.168.1.23"],"name":"openring.local","port":3400,"qr":"http://192.168.1.23:3400/","version":"0.2.1","time":"11:47"}
+no-word	no-word	{"v":1,"state":"ready","reason":"OpenRing is running","addr":["192.168.10.112"],"name":"openring.local","port":3400,"qr":"http://192.168.10.112:3400/","version":"0.2.1","time":"14:05"}
+no-address	live	{"v":1,"state":"ready","reason":"OpenRing is running","addr":[],"name":"openring.local","port":3400,"version":"0.2.1","time":"08:30"}
+off	off	{"v":1,"state":"off","reason":"","addr":["192.168.10.112"],"name":"openring.local","port":3400,"qr":"http://192.168.10.112:3400/","version":"0.2.1","time":"18:32"}
+waiting	waiting	-
+no-word-yet	no-word-yet	-
+too-new	too-new	-
