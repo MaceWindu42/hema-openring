@@ -455,6 +455,33 @@ for (const size of ["desk", "phone"]) {
     await shoot(page, "desk", name, "empty", description);
   }
 }
+// The starting Open division with nobody in it: its first step asks for
+// people, never for a draw. Then the "Add a division" wizard, screen by
+// screen, and Help.
+{
+  const OPEN = (await desk()).divisions.find((item) => item.name === "Open")?.id;
+  for (const size of ["desk", "phone"]) {
+    const page = await openPage(size, org);
+    if (OPEN) {
+      await go(page, `/desk/division/${OPEN}`, 1800);
+      await shoot(page, "desk", "division-new", "empty", "A new division with nobody entered: the step tracker asks for people.");
+    }
+    await go(page, "/desk/divisions/new", 1800);
+    await page.fill("[data-wizard-name]", "Women's longsword").catch(() => warn("no name box in the wizard"));
+    for (let step = 1; step <= 6; step++) {
+      await shoot(page, "desk", `wizard-step${step}`, "empty", `Add a division, step ${step} of 6.`);
+      if (step < 6) {
+        await page.locator("[data-wizard-next]").click().catch(() => warn(`no Next on wizard step ${step}`));
+        await sleep(500);
+      }
+    }
+    await go(page, "/desk/help");
+    await shoot(page, "desk", "help", "empty", "How a tournament runs.");
+    await go(page, "/desk/help/cards");
+    await shoot(page, "desk", "role-cards", "empty", "The role cards, to print.");
+    await page.context().close();
+  }
+}
 {
   const page = await openPage("phone");
   await go(page, "/live", 2500);
@@ -1064,6 +1091,40 @@ for (const size of ["phone", "desk"]) {
   await sleep(1800);
   await shoot(page, "start", "rings", "12rings", "Start-up: choose a ring, twelve rings.");
   await page.context().close();
+}
+
+// A big division: 64 people in 8 pools of 8 with the matches on the rings,
+// made through the wizard's API, to check the division page stays short.
+{
+  const made = await deskAct({
+    action: "createDivision",
+    name: "Big longsword",
+    dayId: null,
+    ruleSetId,
+    recordingLevel: null,
+    format: "poolsThenElimination",
+    bracketType: "single",
+    bronzeMatch: true,
+    bracketReset: true,
+    advanceMode: "overall",
+    advanceCount: 16,
+    poolSize: 8,
+    gear: "table",
+  });
+  const BIG = made.json.created;
+  await deskAct({ action: "addMadeUpFighters", count: 64, divisionIds: [BIG], ready: true });
+  await drawPools(BIG, 8, (pool) => ((pool - 1) % 3) + 1, 640064);
+  for (const size of ["desk", "phone"]) {
+    const page = await openPage(size, org);
+    await go(page, `/desk/division/${BIG}`, 2500);
+    const height = await page.evaluate(() => document.scrollingElement.scrollHeight);
+    console.log(`height  division with 64 people in 8 pools, ${size}: ${height}px`);
+    await shoot(page, "desk", "division-64", "busy", `A division of 64 people in 8 pools of 8 (${height}px tall).`);
+    await page.locator("[data-pool='3'] button[aria-expanded]").first().click().catch(() => warn("no pool card to open"));
+    await sleep(600);
+    await shoot(page, "desk", "division-64", "pool-open", "The same division with Pool C opened, Move on each row.");
+    await page.context().close();
+  }
 }
 
 await browser.close();
