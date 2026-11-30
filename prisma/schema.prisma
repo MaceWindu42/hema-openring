@@ -220,6 +220,11 @@ model Event {
   // minutes, including getting the next pair on. The day planner then
   // learns from the division's finished matches.
   matchMinutes   Int       @default(4)
+  // About how many people the organiser wants in each pool, chosen when
+  // the division is set up. The draw offers the number of pools that comes
+  // nearest (poolCountForSize in src/lib/tournament/pools.ts). 6 for every
+  // division saved by an earlier version.
+  poolSize       Int       @default(6)
   // When the organiser confirmed who advances and the bracket was made.
   advancedAt     DateTime?
   // What the organiser was shown when confirming: how ties at the cut

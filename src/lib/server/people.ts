@@ -68,6 +68,50 @@ export async function addPerson(db: Db, input: { name: string; club: string; eve
   }
 }
 
+// Enters people in one division: people already in the event, by id, and
+// new people by name and club (someone already on the list with the same
+// name and club is entered rather than added twice). Someone withdrawn from
+// the division stays withdrawn: taking a withdrawal back is done on the
+// division's page. Returns how many were newly entered.
+export const ENTER_AT_ONCE = 500;
+export async function enterPeople(db: Db, eventId: string, input: { personIds: string[]; added: { name: string; club: string }[] }): Promise<number> {
+  if (input.personIds.length + input.added.length > ENTER_AT_ONCE) throw new HttpError(400, `Enter up to ${ENTER_AT_ONCE} people at once.`);
+  return db.$transaction(async (tx) => {
+    const event = await tx.event.findUnique({ where: { id: eventId }, include: { entries: { select: { personId: true } } } });
+    if (!event) throw new HttpError(404, "That division no longer exists.");
+    const already = new Set(event.entries.map((entry) => entry.personId));
+    const everyone = await tx.person.findMany({ where: { tournamentId: TOURNAMENT_ID } });
+    const byKey = new Map(everyone.map((person) => [personKey(person.name, person.club), person.id]));
+    const known = new Set(everyone.map((person) => person.id));
+    const ids: string[] = [];
+    for (const id of input.personIds) {
+      if (!known.has(id)) throw new HttpError(400, "One of those people is no longer on the list. Look again.");
+      ids.push(id);
+    }
+    for (const person of input.added) {
+      const name = person.name.replace(/\s+/g, " ").trim();
+      const club = person.club.replace(/\s+/g, " ").trim();
+      if (!name) continue;
+      const key = personKey(name, club);
+      let id = byKey.get(key);
+      if (!id) {
+        // Someone added from this version on starts not checked in.
+        id = (await tx.person.create({ data: { tournamentId: TOURNAMENT_ID, name, club, checkedIn: false } })).id;
+        byKey.set(key, id);
+      }
+      ids.push(id);
+    }
+    let count = 0;
+    for (const personId of new Set(ids)) {
+      if (already.has(personId)) continue;
+      await tx.entry.create({ data: { eventId, personId, gearStatus: "notYet" } });
+      already.add(personId);
+      count++;
+    }
+    return count;
+  });
+}
+
 // Corrects a person from the desk: their name, club and HEMA Ratings id,
 // and the divisions they are entered in. "divisionIds" is every division
 // they should be entered in afterwards. An entry already drawn into pools

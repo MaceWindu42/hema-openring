@@ -8,6 +8,7 @@ import { DAY_LABEL_MAX, addDay, removeDay, setCurrentDay, setDivisionDay, setGea
 import {
   MAX_RINGS,
   addDivision,
+  createDivision,
   addMatch,
   changeGuideStep,
   PAGE_SECONDS,
@@ -33,10 +34,11 @@ import { HttpError, assertSameOrigin, ok, route } from "@/lib/server/http";
 import { jsonOrNotModified } from "@/lib/server/etag";
 import { LOGO_MAX_BYTES } from "@/lib/server/logo-file";
 import { applyLook, deleteLook, importLook, removeLogo, renameLook, saveLook, setCorners, setLogo, type LookTarget } from "@/lib/server/looks";
-import { addPerson, applyImport, describeImport, previewImport, removePerson, updatePerson } from "@/lib/server/people";
+import { ENTER_AT_ONCE, addPerson, applyImport, describeImport, previewImport, removePerson, updatePerson } from "@/lib/server/people";
 import { forgetPublicBody } from "@/lib/server/public-state";
 import type { ImportPlan } from "@/lib/contestants";
 import { overviewViewSchema } from "@/lib/overview-view";
+import { POOL_SIZE } from "@/lib/tournament/pools";
 
 const id = z.string().min(1).max(64);
 const name = (what: string, max: number) =>
@@ -104,6 +106,27 @@ const action = z.discriminatedUnion("action", [
     advanceMode: z.enum(["overall", "perPool"]).optional(),
     advanceCount: z.number("Enter how many advance.").int("Enter a whole number.").min(1, "At least 1 must advance.").max(128, "At most 128 can advance.").optional(),
     dayId: id.nullish(),
+  }),
+  z.object({
+    action: z.literal("createDivision"),
+    name: name("a division name", 80),
+    dayId: id.nullable().default(null),
+    ruleSetId: id,
+    recordingLevel: z.enum(["points", "priority", "detail"]).nullable().default(null),
+    format: z.enum(["poolsOnly", "poolsThenElimination", "eliminationOnly"], "Choose one of the formats listed."),
+    bracketType: z.enum(["single", "double"], "Choose single or double elimination."),
+    bronzeMatch: z.boolean(),
+    bracketReset: z.boolean(),
+    advanceMode: z.enum(["overall", "perPool"]),
+    advanceCount: z.number("Enter how many go through.").int("Enter a whole number.").min(1, "At least 1 must go through.").max(128, "At most 128 can go through."),
+    poolSize: z.number("Enter about how many people in each pool.").int("Enter a whole number.").min(POOL_SIZE.min, `At least ${POOL_SIZE.min} in a pool.`).max(POOL_SIZE.max, `At most ${POOL_SIZE.max} in a pool.`),
+    gear: z.enum(["table", "sticker", "full", "none"], "Choose how gear is checked."),
+    people: z
+      .object({
+        personIds: z.array(id).max(ENTER_AT_ONCE).default([]),
+        added: z.array(z.object({ name: z.string().trim().max(120, "A name is too long."), club: z.string().trim().max(120, "A club name is too long.").default("") })).max(ENTER_AT_ONCE).default([]),
+      })
+      .optional(),
   }),
   z.object({ action: z.literal("addDay"), date: z.string().max(20).optional(), label: z.string().max(DAY_LABEL_MAX * 2).optional() }),
   z.object({
@@ -213,6 +236,8 @@ export const POST = route(async (request) => {
   // A short message for the desk to show, when there is something to say.
   let message: string | null = null;
   let plan: ImportPlan | null = null;
+  // The id of a division the wizard just made, so the page can open it.
+  let created: string | null = null;
   switch (input.action) {
     case "setCorners":
       message = await setCorners(db, targetOf(input.divisionId), input.corners);
@@ -244,6 +269,12 @@ export const POST = route(async (request) => {
     case "addDivision":
       await addDivision(db, input);
       break;
+    case "createDivision": {
+      const made = await createDivision(db, input);
+      created = made.id;
+      message = made.message;
+      break;
+    }
     case "addDay":
       message = await addDay(db, input);
       break;
@@ -345,5 +376,5 @@ export const POST = route(async (request) => {
   // The overview and the live page should see the change the next time
   // they ask.
   forgetPublicBody();
-  return ok({ message, plan, data: await loadDeskData(db, organiser.name) });
+  return ok({ message, plan, created, data: await loadDeskData(db, organiser.name) });
 });

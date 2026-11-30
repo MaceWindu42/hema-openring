@@ -58,6 +58,33 @@ export function poolCountForSize(entrants: number, targetSize: number): number {
   return Math.min(maxPools(entrants), Math.max(1, Math.round(entrants / size)));
 }
 
+// About how many people a division can ask for in each pool, and the
+// usual choice. Pools of 5 to 7 are what most events use: with 6, 40
+// people make 7 pools (5 of 6 and 2 of 5).
+export const POOL_SIZE = { min: 3, max: 12, usual: 6 };
+// Above this, a pool has so many matches that the draw warns about it.
+export const BIG_POOL = 8;
+
+// The sizes a number of pools comes to, biggest first: pool sizes never
+// differ by more than one.
+export function poolSizes(entrants: number, poolCount: number): number[] {
+  if (poolCount < 1 || entrants < 1) return [];
+  const small = Math.floor(entrants / poolCount);
+  const big = entrants % poolCount;
+  return Array.from({ length: poolCount }, (_, index) => (index < big ? small + 1 : small));
+}
+
+// Every pairing in a pool of this size: 7 people make 21 matches.
+export const matchesInPool = (size: number) => (size * (size - 1)) / 2;
+
+// What a pool size means, while the organiser chooses: "Pools of 7 mean
+// 21 matches each." With a warning above BIG_POOL: "Pools of 20 mean 190
+// matches each. Most events use 5 to 7."
+export function poolSizeWords(size: number): { text: string; warn: boolean } {
+  const text = `Pools of ${size} mean ${matchesInPool(size)} ${matchesInPool(size) === 1 ? "match" : "matches"} each.`;
+  return size > BIG_POOL ? { text: `${text} Most events use 5 to 7.`, warn: true } : { text, warn: false };
+}
+
 // A plain reason the draw cannot be made, or null when it can.
 export function drawProblem(entrants: number, poolCount: number): string | null {
   if (entrants < MIN_POOL_SIZE) return "A pool needs at least two people. Enter more people in this division first.";

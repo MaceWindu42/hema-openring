@@ -70,7 +70,7 @@ describe("the first-version data file", () => {
 describe("upgrading it", () => {
   it("applies the new layout once, and keeps a copy of the file from before", () => {
     const report = runMigrations(dbFile(), migrationsDir());
-    expect(report.applied).toEqual(["20261120070908_several_rings", "20261120164458_formats_pools_and_brackets", "20261123100000_looks_and_logos", "20261124100000_sudden_death_rings_and_screens", "20261125100000_double_elimination", "20261126100000_check_in_withdrawals_and_rest", "20261127100000_website_link", "20261128100000_gear_at_ring", "20261129100000_next_step_guide", "20261130100000_event_days", "20261201100000_event_time_zone"]);
+    expect(report.applied).toEqual(["20261120070908_several_rings", "20261120164458_formats_pools_and_brackets", "20261123100000_looks_and_logos", "20261124100000_sudden_death_rings_and_screens", "20261125100000_double_elimination", "20261126100000_check_in_withdrawals_and_rest", "20261127100000_website_link", "20261128100000_gear_at_ring", "20261129100000_next_step_guide", "20261130100000_event_days", "20261201100000_event_time_zone", "20261202100000_division_pool_size"]);
     expect(report.backupFile).toBe(path.join(path.dirname(dbFile()), "backups", `before-upgrade-from-${FIRST_SLICE_LAYOUT}.db`));
     expect(fs.existsSync(report.backupFile as string)).toBe(true);
     // The copy is the file as it was: still in the old layout.

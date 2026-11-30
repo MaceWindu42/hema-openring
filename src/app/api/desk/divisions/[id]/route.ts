@@ -34,6 +34,8 @@ import { MATCH_MINUTES, setDivisionCheckIn } from "@/lib/server/divisions";
 import { WITHDRAW_NOTE_MAX, undoWithdrawal, withdrawFromDivision } from "@/lib/server/withdrawals";
 import { describeRingPlan } from "@/lib/tournament/bracket-rings";
 import { forgetPublicBody } from "@/lib/server/public-state";
+import { ENTER_AT_ONCE, enterPeople } from "@/lib/server/people";
+import { POOL_SIZE } from "@/lib/tournament/pools";
 
 const id = z.string().min(1).max(64);
 const ringNumber = z.number("Choose a ring.").int().min(1).max(MAX_RINGS);
@@ -54,6 +56,7 @@ const action = z.discriminatedUnion("action", [
     bronzeMatch: z.boolean().optional(),
     spreadClubs: z.boolean().optional(),
     separatePools: z.boolean().optional(),
+    poolSize: z.number("Enter about how many people in each pool.").int("Enter a whole number.").min(POOL_SIZE.min, `At least ${POOL_SIZE.min} in a pool.`).max(POOL_SIZE.max, `At most ${POOL_SIZE.max} in a pool.`).optional(),
     advanceMode: z.enum(["overall", "perPool"]).optional(),
     advanceCount: z
       .number("Enter how many advance.")
@@ -121,6 +124,11 @@ const action = z.discriminatedUnion("action", [
     bracket: z.enum(["remake", "forfeit"]).optional(),
   }),
   z.object({ action: z.literal("undoWithdraw"), personId: id }),
+  z.object({
+    action: z.literal("enterPeople"),
+    personIds: z.array(id).max(ENTER_AT_ONCE).default([]),
+    added: z.array(z.object({ name: z.string().trim().max(120, "A name is too long."), club: z.string().trim().max(120, "A club name is too long.").default("") })).max(ENTER_AT_ONCE).default([]),
+  }),
   z.object({ action: z.literal("setRuleSet"), ruleSetId: id }),
   z.object({ action: z.literal("setRecording"), level: z.enum(["points", "priority", "detail"]) }),
   z.object({ action: z.literal("rename"), name: z.string("Enter a name for the division.").max(200, "That name is too long.") }),
@@ -147,6 +155,11 @@ export const POST = route(async (request, context: Context) => {
     case "setFormat":
       await setDivisionFormat(db, eventId, input);
       break;
+    case "enterPeople": {
+      const count = await enterPeople(db, eventId, input);
+      message = count === 0 ? "Nobody new was entered: they are all in this division already." : `${count === 1 ? "1 person is" : `${count} people are`} now entered in this division.`;
+      break;
+    }
     case "rename":
       message = await renameDivision(db, eventId, input.name);
       break;

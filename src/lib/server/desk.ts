@@ -1,7 +1,10 @@
 // What the organiser can do from the desk page: set the event up, manage
 // divisions, matches and rule sets, and see the ring devices. People and
 // the spreadsheet import are in people.ts.
-import { gearAtRingOf, gearWaitText, sideNeedsCheck, type GearAtRing } from "@/lib/gear-at-ring";
+import { GEAR_AT_RING, gearAtRingOf, gearWaitText, sideNeedsCheck, type GearAtRing } from "@/lib/gear-at-ring";
+import { gearSettings, type DivisionSetup } from "@/lib/division-setup";
+import { POOL_SIZE } from "@/lib/tournament/pools";
+import { enterPeople } from "./people";
 import { changeGuide, readGuideState, type GuideChange, type GuideState } from "@/lib/guide";
 import { linkReady, loadLink } from "./website-link/settings";
 import { waitingForText } from "@/lib/queue";
@@ -240,33 +243,96 @@ export async function updateSettings(
 // Divisions (the Event model)
 // ---------------------------------------------------------------------------
 
+// Adds a division. Anything left out takes the usual value, so a name and a
+// rule set make a normal division: pools then a single elimination bracket
+// with a bronze match, the best 8 overall going through, pools of about
+// 6, and gear checked at the check-in table. Returns its id.
 export async function addDivision(
   db: Db,
-  input: { name: string; ruleSetId: string; format?: string; bronzeMatch?: boolean; advanceMode?: string; advanceCount?: number; dayId?: string | null },
-): Promise<void> {
+  input: {
+    name: string;
+    ruleSetId: string;
+    format?: string;
+    bracketType?: string;
+    bracketReset?: boolean;
+    bronzeMatch?: boolean;
+    advanceMode?: string;
+    advanceCount?: number;
+    poolSize?: number;
+    recordingLevel?: RecordingLevel | null;
+    gearAtRing?: string;
+    drawNeedsCheckIn?: boolean;
+    dayId?: string | null;
+  },
+): Promise<string> {
   const format = input.format ?? DEFAULT_FORMAT;
   if (!isFormat(format)) throw new HttpError(400, "Choose one of the formats listed.");
+  const name = input.name.replace(/\s+/g, " ").trim();
+  if (!name) throw new HttpError(400, "Enter a name for the division.");
+  if (input.bracketType !== undefined && input.bracketType !== "single" && input.bracketType !== "double") throw new HttpError(400, "Choose single or double elimination.");
+  if (input.gearAtRing !== undefined && !(GEAR_AT_RING as readonly string[]).includes(input.gearAtRing)) throw new HttpError(400, "Choose one of the ways to check gear.");
+  if (input.poolSize !== undefined && (!Number.isInteger(input.poolSize) || input.poolSize < POOL_SIZE.min || input.poolSize > POOL_SIZE.max)) {
+    throw new HttpError(400, `The number of people in a pool must be from ${POOL_SIZE.min} to ${POOL_SIZE.max}.`);
+  }
   await requireTournament(db);
   const rules = await db.ruleSet.findUnique({ where: { id: input.ruleSetId } });
   if (!rules) throw new HttpError(400, "Choose a rule set for the division.");
+  if (input.recordingLevel === "detail" && rulesFromConfig(rules.config).targets.length === 0) {
+    throw new HttpError(400, "This rule set lists no targets, so the scorekeeper cannot record where each hit landed.");
+  }
   const all = await db.event.findMany({ where: { tournamentId: TOURNAMENT_ID } });
-  if (all.some((event) => event.name.toLowerCase() === input.name.toLowerCase())) {
+  if (all.some((event) => event.name.toLowerCase() === name.toLowerCase())) {
     throw new HttpError(409, "There is already a division with that name.");
   }
-  await db.event.create({
+  const created = await db.event.create({
     data: {
       tournamentId: TOURNAMENT_ID,
-      name: input.name,
+      name,
       ruleSetId: rules.id,
-      recordingLevel: defaultLevel(rules.config),
+      recordingLevel: input.recordingLevel ?? defaultLevel(rules.config),
       format,
+      bracketType: input.bracketType ?? "single",
+      bracketReset: input.bracketReset ?? true,
       bronzeMatch: input.bronzeMatch ?? true,
       advanceMode: input.advanceMode === "perPool" ? "perPool" : "overall",
       advanceCount: input.advanceCount ?? 8,
+      poolSize: input.poolSize ?? POOL_SIZE.usual,
+      gearAtRing: input.gearAtRing ?? "none",
+      drawNeedsCheckIn: input.drawNeedsCheckIn ?? true,
       // On the day asked for, or the first day.
       dayId: input.dayId && (await loadDayContext(db)).days.some((day) => day.id === input.dayId) ? input.dayId : null,
     },
   });
+  return created.id;
+}
+
+// What the "Add a division" wizard sends: the division's set-up (see
+// src/lib/division-setup.ts) and, optionally, the people to enter in it,
+// picked from those already in the event or added new.
+export async function createDivision(
+  db: Db,
+  input: DivisionSetup & { people?: { personIds: string[]; added: { name: string; club: string }[] } },
+): Promise<{ id: string; message: string }> {
+  const id = await addDivision(db, {
+    name: input.name,
+    ruleSetId: input.ruleSetId,
+    format: input.format,
+    bracketType: input.bracketType,
+    bracketReset: input.bracketReset,
+    bronzeMatch: input.bronzeMatch,
+    advanceMode: input.advanceMode,
+    advanceCount: input.advanceCount,
+    poolSize: input.poolSize,
+    recordingLevel: input.recordingLevel,
+    dayId: input.dayId,
+    ...gearSettings(input.gear),
+  });
+  const entered = input.people ? await enterPeople(db, id, input.people) : 0;
+  const name = input.name.replace(/\s+/g, " ").trim();
+  return {
+    id,
+    message: entered === 0 ? `${name} is set up. Add its people next.` : `${name} is set up with ${entered === 1 ? "1 person" : `${entered} people`} entered.`,
+  };
 }
 
 // Renames a division. A name is only what is shown: everything about a

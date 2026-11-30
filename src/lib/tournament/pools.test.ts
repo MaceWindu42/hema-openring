@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clubmateNotes, describeSizes, drawPools, drawProblem, maxPools, poolCountForSize, poolName, type DrawEntrant } from "./pools";
+import { clubmateNotes, describeSizes, drawPools, drawProblem, maxPools, poolCountForSize, poolName, poolSizes, poolSizeWords, POOL_SIZE, type DrawEntrant } from "./pools";
 import { makeRandom, shuffled } from "./random";
 
 const CLUBS = ["Ironwood", "Harbour Lane", "Three Rivers", "Greywater", "Saltmarsh", "Fenbridge"];
@@ -200,5 +200,24 @@ describe("clubmates in one pool", () => {
         [{ club: "" }, { club: "" }, { club: "Greywater" }],
       ]),
     ).toEqual(["Pool A has 2 people from Ironwood."]);
+  });
+});
+
+describe("the pool count the draw offers first", () => {
+  it("comes from about 6 in each pool unless the division asks for another size", () => {
+    expect(POOL_SIZE.usual).toBe(6);
+    expect(poolCountForSize(40, POOL_SIZE.usual)).toBe(7);
+    expect(describeSizes(poolSizes(40, 7))).toBe("7 pools: 5 of 6 and 2 of 5");
+    expect(poolSizes(40, 6)).toEqual([7, 7, 7, 7, 6, 6]);
+    expect(poolCountForSize(64, 8)).toBe(8);
+    expect(poolCountForSize(7, POOL_SIZE.usual)).toBe(1);
+    expect(poolCountForSize(1, POOL_SIZE.usual)).toBe(0);
+  });
+
+  it("says how many matches a pool size means, and warns above 8", () => {
+    expect(poolSizeWords(7)).toEqual({ text: "Pools of 7 mean 21 matches each.", warn: false });
+    expect(poolSizeWords(8).warn).toBe(false);
+    expect(poolSizeWords(20)).toEqual({ text: "Pools of 20 mean 190 matches each. Most events use 5 to 7.", warn: true });
+    expect(poolSizeWords(2).text).toBe("Pools of 2 mean 1 match each.");
   });
 });

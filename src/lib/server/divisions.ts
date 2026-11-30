@@ -44,7 +44,7 @@ import {
   type AdvanceMode,
   type FormatId,
 } from "@/lib/tournament/formats";
-import { clubmateNotes, describeSizes, drawPools, drawProblem, poolCountForSize, poolName, type DrawEntrant } from "@/lib/tournament/pools";
+import { POOL_SIZE, clubmateNotes, describeSizes, drawPools, drawProblem, poolCountForSize, poolName, type DrawEntrant } from "@/lib/tournament/pools";
 import { criterionInfo, describeRanking, type LastResort } from "@/lib/tournament/ranking";
 import { buildResultsCsv, resultsFileName, type ResultsFile } from "@/lib/tournament/results-csv";
 import { dateText, dayName, matchDayId } from "@/lib/event-days";
@@ -145,6 +145,7 @@ export async function setDivisionFormat(
     advanceCount?: number;
     spreadClubs?: boolean;
     separatePools?: boolean;
+    poolSize?: number;
   },
 ): Promise<void> {
   await db.$transaction(async (tx) => {
@@ -159,11 +160,19 @@ export async function setDivisionFormat(
       advanceCount?: number;
       spreadClubs?: boolean;
       separatePools?: boolean;
+      poolSize?: number;
     } = {};
     // The organiser's switches for keeping people apart. They only affect
     // the next draw or the next bracket, so they can change at any time.
     if (input.spreadClubs !== undefined && input.spreadClubs !== row.spreadClubs) data.spreadClubs = input.spreadClubs;
     if (input.separatePools !== undefined && input.separatePools !== row.separatePools) data.separatePools = input.separatePools;
+    // About how many in each pool: only where the next draw starts from.
+    if (input.poolSize !== undefined && input.poolSize !== row.poolSize) {
+      if (!Number.isInteger(input.poolSize) || input.poolSize < POOL_SIZE.min || input.poolSize > POOL_SIZE.max) {
+        throw new HttpError(400, `The number of people in a pool must be from ${POOL_SIZE.min} to ${POOL_SIZE.max}.`);
+      }
+      data.poolSize = input.poolSize;
+    }
 
     if (input.format !== undefined && input.format !== row.format) {
       if (!isFormat(input.format)) throw new HttpError(400, "Choose one of the formats listed.");
@@ -1183,6 +1192,14 @@ export interface DivisionView {
   advanceCount: number;
   // "The best 4 overall go on to the bracket".
   advanceText: string;
+  // About how many people in each pool: where the draw starts from.
+  poolSize: number;
+  // Who would go into the draw now, of those entered (see drawBlocked in
+  // src/lib/division-steps.ts).
+  drawReady: number;
+  // People in the event who are not entered in this division (nor
+  // withdrawn from it), for adding them.
+  others: { id: string; name: string; club: string }[];
   // What can still be changed. A null "why" means it can.
   locks: {
     format: string | null;
@@ -1366,6 +1383,11 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
     advanceMode: advanceModeOf(row.advanceMode),
     advanceCount: row.advanceCount,
     advanceText: describeAdvance(advanceModeOf(row.advanceMode), row.advanceCount),
+    poolSize: row.poolSize,
+    drawReady: drawable(row).length,
+    others: (await db.person.findMany({ where: { tournamentId: tournament.id }, select: { id: true, name: true, club: true }, orderBy: { name: "asc" } }))
+      .filter((person) => !entryOf.has(person.id))
+      .map((person) => ({ id: person.id, name: person.name, club: person.club })),
     locks: {
       format: row.finalAt
         ? "This division has been marked final."
