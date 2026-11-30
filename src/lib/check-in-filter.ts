@@ -96,3 +96,11 @@ export function sortForDoor<T extends FilterPerson>(people: readonly T[], divisi
   const needs = (person: T) => !person.checkedIn || entriesFor(person, division).some(gearToCheck);
   return [...people.filter(needs), ...people.filter((person) => !needs(person))];
 }
+
+// The door's default view in two groups: the people who still need
+// something (not checked in, or a gear check to do), listed first, and
+// everyone who is done, folded away under its count.
+export function splitForDoor<T extends FilterPerson>(people: readonly T[], division: string): { needs: T[]; done: T[] } {
+  const needs = (person: T) => !person.checkedIn || entriesFor(person, division).some(gearToCheck);
+  return { needs: people.filter(needs), done: people.filter((person) => !needs(person)) };
+}

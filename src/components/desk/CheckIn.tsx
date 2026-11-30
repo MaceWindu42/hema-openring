@@ -10,12 +10,13 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GEAR_LABELS, GEAR_NOTE_MAX, type GearStatus } from "@/lib/check-in";
-import { CHECK_IN_SHOWS, checkInCounts, filterPeople, gearChecksText, isCheckInShow, sortForDoor, type CheckInShow } from "@/lib/check-in-filter";
+import { CHECK_IN_SHOWS, checkInCounts, filterPeople, gearChecksText, isCheckInShow, sortForDoor, splitForDoor, type CheckInShow } from "@/lib/check-in-filter";
 import { gearAtRingLabel } from "@/lib/gear-at-ring";
 import { ApiError, api } from "@/lib/client/api";
 import { clockTime } from "@/lib/queue";
 import type { CheckInData } from "@/lib/server/check-in";
 import { Tabs } from "../ui/menus";
+import { ShowMore, usePaged } from "../ui/paging";
 import { Badge, Button, Card, Disclosure, EmptyState, HowThisWorks, PageHeader, type Tone } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 import { DayPicker } from "./days";
@@ -104,6 +105,18 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
   const counts = checkInCounts(people, division);
   const held = data.people.reduce((sum, person) => sum + person.entries.filter((entry) => entry.gearHeld && entry.status === "entered").length, 0);
   const chosen = division === "all" ? null : (divisions.get(division) ?? null);
+  const row = (person: Person) => (
+    <PersonRow
+      key={person.id}
+      person={person}
+      division={division}
+      divisions={divisions}
+      open={openId === person.id}
+      onToggle={() => setOpenId(openId === person.id ? null : person.id)}
+      busy={busy}
+      act={act}
+    />
+  );
 
   return (
     <DeskShell page="checkIn" eventName={data.tournamentName} badges={{ checkIn: held }} dayTitle={multi ? running?.title : undefined}>
@@ -119,7 +132,7 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
       {multi && data.gearEachDay && <p className="text-base text-soft">Gear is checked again each day: a check from another day does not count here.</p>}
       {message && (
         <div
-          className={`notice sticky top-20 z-10 flex items-start justify-between gap-3 bg-panel ${message.tone === "good" ? "notice-good" : "notice-warn"}`}
+          className={`notice sticky top-40 z-10 flex sm:top-20 items-start justify-between gap-3 bg-panel ${message.tone === "good" ? "notice-good" : "notice-warn"}`}
           role={message.tone === "warn" ? "alert" : "status"}
         >
           <p className="min-w-0 break-words">{message.text}</p>
@@ -129,22 +142,23 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
         </div>
       )}
 
+      {/* The search stays at the top of a phone's screen, under the desk's own bar, as the list scrolls. */}
+      <div className="sticky top-16 z-10 -mx-4 border-b border-line bg-ink/95 px-4 py-2 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none" data-check-in-search>
+        <label className="label" htmlFor="checkInSearch">
+          Find a person
+        </label>
+        <input
+          id="checkInSearch"
+          className="field"
+          type="search"
+          value={search}
+          placeholder="Part of a name or a club"
+          autoComplete="off"
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </div>
       <Card className="flex flex-col gap-3">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
-          <div>
-            <label className="label" htmlFor="checkInSearch">
-              Find a person
-            </label>
-            <input
-              id="checkInSearch"
-              className="field"
-              type="search"
-              value={search}
-              placeholder="Part of a name or a club"
-              autoComplete="off"
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] sm:items-end">
           <div>
             <label className="label" htmlFor="checkInDivision">
               Division
@@ -158,8 +172,8 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
               ))}
             </select>
           </div>
+          <Tabs label="Who to list" value={show} onChange={(id) => setShow(id as CheckInShow)} items={CHECK_IN_SHOWS.map((item) => ({ id: item.id, label: item.label }))} />
         </div>
-        <Tabs label="Who to list" value={show} onChange={(id) => setShow(id as CheckInShow)} items={CHECK_IN_SHOWS.map((item) => ({ id: item.id, label: item.label }))} />
         <p className="digits text-base" aria-live="polite" data-filtered-counts>
           <span className="font-semibold">{counts.people === 1 ? "1 person" : `${counts.people} people`}</span>
           <span className="text-soft">
@@ -182,21 +196,10 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
               ? "No division is fought on this day. Put divisions on their days from Divisions."
               : "Add people on the Fighters page first."}
         </EmptyState>
+      ) : !search.trim() && show === "everyone" ? (
+        <DoorGroups people={people} division={division} row={row} />
       ) : (
-        <ul className="flex flex-col gap-2">
-          {people.map((person) => (
-            <PersonRow
-              key={person.id}
-              person={person}
-              division={division}
-              divisions={divisions}
-              open={openId === person.id}
-              onToggle={() => setOpenId(openId === person.id ? null : person.id)}
-              busy={busy}
-              act={act}
-            />
-          ))}
-        </ul>
+        <PersonList people={people} resetKey={`${search}|${show}|${division}`} row={row} />
       )}
 
       <HowThisWorks>
@@ -215,6 +218,38 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
         <p>When a ring finds no sticker or fails someone&apos;s gear, they show here as Sent back from a ring. Passing their gear here lets their matches go ahead.</p>
       </HowThisWorks>
     </DeskShell>
+  );
+}
+
+// A list of people, a page at a time.
+function PersonList({ people, resetKey, row }: { people: Person[]; resetKey: string; row: (person: Person) => React.ReactNode }) {
+  const page = usePaged(people, 25, resetKey);
+  return (
+    <div className="flex flex-col gap-3">
+      <ul className="flex flex-col gap-2">{page.shown.map(row)}</ul>
+      <ShowMore {...page.more} />
+    </div>
+  );
+}
+
+// The door's usual view: who still needs something first, and everyone
+// who is done folded away under its count.
+function DoorGroups({ people, division, row }: { people: Person[]; division: string; row: (person: Person) => React.ReactNode }) {
+  const { needs, done } = splitForDoor(people, division);
+  return (
+    <div className="flex flex-col gap-4" data-door-groups>
+      <section className="flex flex-col gap-2" aria-labelledby="stillNeedHeading">
+        <h2 id="stillNeedHeading" className="text-xl font-bold">
+          Still to check in or check gear <span className="digits text-base font-normal text-soft">({needs.length})</span>
+        </h2>
+        {needs.length === 0 ? <p className="text-base text-soft">Nobody: everyone listed is checked in with their gear passed.</p> : <PersonList people={needs} resetKey={division} row={row} />}
+      </section>
+      {done.length > 0 && (
+        <Disclosure title={`Checked in and gear passed (${done.length})`} icon="done" bodyClassName="flex flex-col gap-2 px-2 pb-3 sm:px-3" data-door-done>
+          <PersonList people={done} resetKey={division} row={row} />
+        </Disclosure>
+      )}
+    </div>
   );
 }
 
@@ -245,7 +280,7 @@ function PersonRow({
 }) {
   const entries = person.entries.filter((entry) => division === "all" || entry.divisionId === division);
   return (
-    <li className={`rounded-2xl border bg-panel ${open ? "border-soft" : "border-line"}`} data-person={person.id}>
+    <li className={`scroll-mt-40 rounded-2xl border bg-panel sm:scroll-mt-24 ${open ? "border-soft" : "border-line"}`} data-person={person.id}>
       <div className="flex items-stretch gap-2 p-2">
         <button type="button" className="flex min-h-12 min-w-0 flex-1 flex-col items-start gap-1 rounded-xl px-2 py-1 text-left hover:bg-raised/50" aria-expanded={open} onClick={onToggle}>
           <span className="flex w-full flex-wrap items-baseline gap-x-2">
@@ -351,12 +386,13 @@ function GearCheck({
         </p>
       )}
       <div className="mt-2 flex flex-wrap gap-2">
-        <Button small variant={entry.gear === "passed" && !entry.gearHeld ? "primary" : "secondary"} disabled={busy} onClick={() => set("passed")}>
+        <Button small className={entry.gear === "passed" && !entry.gearHeld ? "btn-on" : ""} aria-pressed={entry.gear === "passed" && !entry.gearHeld} disabled={busy} onClick={() => set("passed")}>
           Passed
         </Button>
         <Button
           small
-          variant={entry.gear === "needsFixing" ? "primary" : "secondary"}
+          className={entry.gear === "needsFixing" ? "btn-on" : ""}
+          aria-pressed={entry.gear === "needsFixing"}
           disabled={busy}
           aria-expanded={fixing}
           onClick={() => {
@@ -366,7 +402,7 @@ function GearCheck({
         >
           Needs fixing
         </Button>
-        <Button small variant={entry.gear === "notYet" && !entry.gearHeld ? "primary" : "secondary"} disabled={busy} onClick={() => set("notYet")}>
+        <Button small className={entry.gear === "notYet" && !entry.gearHeld ? "btn-on" : ""} aria-pressed={entry.gear === "notYet" && !entry.gearHeld} disabled={busy} onClick={() => set("notYet")}>
           Not yet
         </Button>
         <Button small variant="quiet" aria-expanded={showList} onClick={() => setShowList((now) => !now)}>

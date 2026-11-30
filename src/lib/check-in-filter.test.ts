@@ -1,7 +1,7 @@
 // The check-in page's filter: search, division and who to list, combined,
 // with counts for what is listed.
 import { describe, expect, it } from "vitest";
-import { checkInCounts, filterPeople, gearChecksText, sortForDoor, type FilterPerson } from "./check-in-filter";
+import { checkInCounts, filterPeople, gearChecksText, sortForDoor, splitForDoor, type FilterPerson } from "./check-in-filter";
 
 const OPEN = "open";
 const WOMENS = "womens";
@@ -71,5 +71,14 @@ describe("the order at the door (m13)", () => {
   it("puts people who still need something first, keeping each group in order", () => {
     const list = [person("Ada", true, "passed"), person("Bo", false, "notYet"), person("Cy", true, "notYet"), person("Di", true, "passed", true), person("Ed", true, "passed")];
     expect(sortForDoor(list, "all").map((item) => item.name)).toEqual(["Bo", "Cy", "Di", "Ada", "Ed"]);
+  });
+
+  it("splits the default view into who still needs something and who is done", () => {
+    const list = [person("Ada", true, "passed"), person("Bo", false, "notYet"), person("Cy", true, "notYet"), person("Ed", true, "passed")];
+    const split = splitForDoor(list, "all");
+    expect(split.needs.map((item) => item.name)).toEqual(["Bo", "Cy"]);
+    expect(split.done.map((item) => item.name)).toEqual(["Ada", "Ed"]);
+    // A division nobody of them is in: they still split by check-in alone.
+    expect(splitForDoor(list, "other").done.map((item) => item.name)).toEqual(["Ada", "Cy", "Ed"]);
   });
 });
