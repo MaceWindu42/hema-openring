@@ -39,7 +39,7 @@ The frame parts were sliced for a 256 mm bed. Print the builder's small test pie
 
 ## Status screen
 
-A small screen on the front of the rack shows the server's address, so a ring station can be pointed at it by hand when "openring.local" does not work (for example when a station lands on a different network). The panel holds a Waveshare 2.9 inch e-Paper module (89.5 × 38 mm board) on four M2 standoffs, driven over USB by a Seeed Studio XIAO ESP32S3 tucked behind it. What to buy, the wiring, putting the program on the board and what each screen means are in [The status screen](../../docs/setup/status-screen.md). Not tested on a real board yet.
+A small screen on the front of the rack shows the server's address, so a ring station can be pointed at it by hand when "openring.local" does not work (for example when a station lands on a different network). The panel was drawn for a Waveshare 2.9 inch e-Paper module (89.5 × 38 mm board) on four M2 standoffs. The recommended Seeed kit (a XIAO ESP32S3 on Seeed's ePaper driver board, with Seeed's 2.9 inch screen) goes on the same standoffs on a printed [screen carrier](screen-carrier/README.md) with the Waveshare board's outline and holes. What to buy, the wiring, putting the program on the board and what each screen means are in [The status screen](../../docs/setup/status-screen.md). Not tested on a real board yet.
 
 E-paper keeps its picture with no power, so the screen also says when it was last updated and whether OpenRing is running.
 

@@ -12,22 +12,47 @@ It plugs into a USB port on the server and needs nothing else. The server sends 
 
 Prices in US dollars, checked in November 2026. They change often.
 
+**The Seeed kit (recommended): everything from one shop, no loose wires.** All three come from [Seeed Studio](https://www.seeedstudio.com/), the screen and driver board from its California warehouse, so it is one order and one shipping charge.
+
 | Part | What to get | About |
 |---|---|---|
-| Screen | [Waveshare 2.9 inch e-Paper Module](https://www.waveshare.com/2.9inch-e-paper-module.htm), black and white, 296 by 128 (Waveshare part 12956). It comes with an 8-wire cable with plug-on ends | $22 |
-| Board | [Seeed Studio XIAO ESP32S3, pre-soldered](https://www.seeedstudio.com/Seeed-Studio-XIAO-ESP32S3-Pre-Soldered-p-6334.html) (Seeed part 102010634), also sold by DigiKey and on Amazon. Get the **pre-soldered** one: its pins are already fitted, so the screen's cable plugs straight on with no soldering | $8.50 |
+| Board | [Seeed Studio XIAO ESP32S3, **pre-soldered**](https://www.seeedstudio.com/Seeed-Studio-XIAO-ESP32S3-Pre-Soldered-p-6334.html) (Seeed part 102010634). It has the USB-C port. Get the pre-soldered one: the plain one comes with loose pins to solder before it fits the driver board | $8.50 |
+| Driver board | [ePaper Driver Board for Seeed Studio XIAO](https://www.seeedstudio.com/ePaper-breakout-Board-for-XIAO-V2-p-6374.html). It has the screen's ribbon connector and a socket the XIAO plugs into | $7 |
+| Screen | [2.9" Monochrome ePaper Display, 296x128](https://www.seeedstudio.com/2-9-Monochrome-ePaper-Display-with-296x128-Pixels-p-5782.html) (SSD1680 controller, 24-pin ribbon) | $11 |
 | Cable | A USB-A to USB-C cable, about 30 cm, that carries data (not a charge-only cable). Use USB-C to USB-C if the server has a free USB-C port | $5 |
-| Panel | The 1U status display panel from the [server rack](../../hardware/server-rack/README.md), printed, and four M2 screws for its standoffs | Filament |
+| Panel | The 1U status display panel from the [server rack](../../hardware/server-rack/README.md), the printed [screen carrier](../../hardware/server-rack/screen-carrier/README.md), four M2 screws and two small cable ties | Filament |
 
-About $36 in all.
+About $31 in all, plus shipping.
 
-Why these: the XIAO ESP32S3 has a USB-C port wired straight to its chip (no separate USB chip or driver), is easy to buy in the US, and comes with pins fitted. The server sees it as a plain serial port. The screen is the module the rack's panel was drawn for.
+The XIAO and the driver board are two halves of one stack: neither works alone. The XIAO's pins push into the driver board's socket, the screen's ribbon clips into the driver board, and the USB-C cable goes from the server into the XIAO, which powers both. The driver board's ON/OFF switch and BAT plug are for a battery only: leave them alone.
 
-**Check the screen's version.** Look for a label on the back of the screen: **V2** or **V3** both work (V3 is the same panel with its partial refresh table built in, and the program drives both the same way). Waveshare's own pages list V2 as the current one. The first version, **V1**, will not work with this program.
+**Or the Waveshare module**, if you already have one: the [Waveshare 2.9 inch e-Paper Module](https://www.waveshare.com/2.9inch-e-paper-module.htm) (part 12956, about $22, sold by Waveshare, not by Seeed) wired to the same pre-soldered XIAO with the 8-wire cable in its box. It screws straight onto the rack panel with no carrier. Look for a label on its back: **V2** or **V3** both work; the first version, **V1**, does not.
 
-## Wiring
+Why the XIAO ESP32S3: its USB-C port is wired straight to its chip (no separate USB chip or driver), so the server sees it as a plain serial port, and it is easy to buy in the US.
 
-Plug each wire of the screen's cable onto the board's pin in the table. The wires are labelled on the screen's end. Seen from the top with the USB-C port pointing up, the board's pins are (check against [Seeed's pin picture](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/)):
+## Putting it together
+
+### The Seeed kit
+
+1. Push the XIAO into the driver board's socket, USB-C port at the board's edge, as in Seeed's picture ("connect XIAO" on [the driver board's page](https://wiki.seeedstudio.com/xiao_eink_expansion_board_v2/)).
+2. Open the latch of the driver board's ribbon connector, slide the screen's ribbon in with its contacts the way Seeed's picture shows, and close the latch. Handle the ribbon gently: it is the weak point.
+3. Stick the screen face up onto the [screen carrier](../../hardware/server-rack/screen-carrier/README.md) between its guide edges, ribbon end at the notch, with thin double-sided tape. Fold the ribbon round the notch to the back, and tie the driver board to the back of the carrier with the two cable ties.
+4. Screw the carrier onto the rack panel's four M2 standoffs, screen towards the window, and run the USB cable to a USB port on the server.
+
+There is nothing to wire: the driver board joins the XIAO to the screen on these pins, which the program uses.
+
+| Screen | XIAO pin |
+|---|---|
+| RST | D0 (GPIO 1) |
+| CS | D1 (GPIO 2) |
+| BUSY | D2 (GPIO 3) |
+| DC | D3 (GPIO 4) |
+| CLK | D8 (GPIO 7) |
+| DIN | D10 (GPIO 9) |
+
+### The Waveshare module
+
+Plug each wire of the module's cable onto the board's pin in the table. The wires are labelled on the module's end. Seen from the top with the USB-C port pointing up, the board's pins are (check against [Seeed's pin picture](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/)):
 
 ```
             USB-C
@@ -48,10 +73,10 @@ Plug each wire of the screen's cable onto the board's pin in the table. The wire
 | CLK | D8 | Clock (GPIO 7) |
 | CS | D1 | Chip select (GPIO 2) |
 | DC | D3 | Data or command (GPIO 4) |
-| RST | D4 | Reset (GPIO 5) |
-| BUSY | D5 | The screen is busy (GPIO 6) |
+| RST | D0 | Reset (GPIO 1) |
+| BUSY | D2 | The screen is busy (GPIO 3) |
 
-D0, D2, D6, D7, D9 and 5V stay free. Fix the screen to the panel's four M2 standoffs, tuck the board behind it with a dab of hot glue or a strip of tape so no pins touch metal, and run the USB cable to a USB port on the server.
+D4, D5, D6, D7, D9 and 5V stay free. These are the same pins the Seeed driver board uses, so one program works with both. Fix the module to the panel's four M2 standoffs, tuck the board behind it with a dab of hot glue or a strip of tape so no pins touch metal, and run the USB cable to a USB port on the server.
 
 ## Putting the program on the board
 

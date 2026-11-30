@@ -1,5 +1,5 @@
-// HEMA OpenRing status screen: a Waveshare 2.9 inch e-Paper module (296 x
-// 128, black and white) on a Seeed Studio XIAO ESP32S3, plugged into the
+// HEMA OpenRing status screen: a 2.9 inch e-paper screen (296 x 128, black
+// and white) on a Seeed Studio XIAO ESP32S3, plugged into the
 // OpenRing server by USB. The server sends one JSON line now and then (see
 // docs/setup/status-screen.md, "The messages"); this program draws it.
 //
@@ -18,16 +18,21 @@
 
 using namespace openring;
 
-// The wiring (see docs/setup/status-screen.md). XIAO pin names in brackets.
-constexpr int PIN_SCK = 7;    // D8, to the module's CLK
-constexpr int PIN_MOSI = 9;   // D10, to DIN
-constexpr int PIN_CS = 2;     // D1, to CS
-constexpr int PIN_DC = 4;     // D3, to DC
-constexpr int PIN_RST = 5;    // D4, to RST
-constexpr int PIN_BUSY = 6;   // D5, to BUSY
+// The wiring (see docs/setup/status-screen.md): the pins of Seeed's "ePaper
+// Driver Board for Seeed Studio XIAO", so the XIAO simply plugs into it.
+// A Waveshare module is wired to the same pins. XIAO pin names after //.
+constexpr int PIN_SCK = 7;    // D8, CLK
+constexpr int PIN_MOSI = 9;   // D10, DIN
+constexpr int PIN_CS = 2;     // D1, CS
+constexpr int PIN_DC = 4;     // D3, DC
+constexpr int PIN_RST = 1;    // D0, RST
+constexpr int PIN_BUSY = 3;   // D2, BUSY
 
-// Waveshare 2.9 inch e-Paper Module V2 (and V3, which is the same panel
-// with its partial update table built in): SSD1680, GxEPD2_290_T94_V2.
+// A 2.9 inch, 296 x 128 black and white panel with an SSD1680 controller:
+// Seeed's 2.9" Monochrome ePaper Display, or the Waveshare 2.9 inch e-Paper
+// Module V2 (or V3, the same panel with its partial update table built in).
+// Not yet tried on either: if Seeed's panel shows smudged partial updates,
+// GxEPD2_290_GDEY029T94 is the driver to try next.
 GxEPD2_BW<GxEPD2_290_T94_V2, GxEPD2_290_T94_V2::HEIGHT> display(GxEPD2_290_T94_V2(PIN_CS, PIN_DC, PIN_RST, PIN_BUSY));
 GFXcanvas1 canvas(SCREEN_W, SCREEN_H);
 
