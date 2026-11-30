@@ -15,7 +15,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, getDb, type Db } from "./db";
-import { loadDayContext } from "./days";
+import { loadDayContext, setCurrentDay } from "./days";
 import { loadDeskData, updateSettings } from "./desk";
 import { runMigrations } from "./migrate";
 import { dbFile, migrationsDir } from "./paths";
@@ -102,6 +102,10 @@ describe("upgrading it", () => {
     const desk = await loadDeskData(db, "desk");
     expect(desk.tournament.timeZone).toBe("");
     expect(desk.days.list).toHaveLength(2);
+    // The fixture's days are in November 2026: once both have passed, the
+    // running day is the last one, so the first day is chosen as running
+    // before looking at ring 1's match, which is on it.
+    await setCurrentDay(db, context.days[0].id);
     expect((await loadBoardState(db, 1))?.current).not.toBeNull();
     await updateSettings(db, { timeZone: "Pacific/Auckland" });
     expect((await loadDeskData(db, "desk")).tournament.timeZone).toBe("Pacific/Auckland");
