@@ -260,7 +260,7 @@ describe("each step checks what it needs first", () => {
     const all = await steps();
     expect(all.some((step) => step.division?.id === empty)).toBe(false);
     expect(await next()).toBe("fighters");
-    expect(all.find((step) => step.id === "fighters")).toMatchObject({ href: `/desk/division/${empty}#people`, action: "Add people to Empty sabre", blocked: null });
+    expect(all.find((step) => step.id === "fighters")).toMatchObject({ href: `/desk/division/${empty}#now`, action: "Add people to Empty sabre", blocked: null });
   });
 
   it("asks for a division before people when there is none", async () => {
@@ -280,7 +280,7 @@ describe("each step checks what it needs first", () => {
     await addPerson(db, { name: "Ottilie Marsh", club: "", eventId: one });
     const draw = (await steps()).find((step) => step.id === `${one}:draw`);
     expect(draw?.state).toBe("todo");
-    expect(draw?.blocked).toEqual({ reason: "Only 1 person is entered. A pool needs at least 2.", href: `/desk/division/${one}#people`, action: "Add people" });
+    expect(draw?.blocked).toEqual({ reason: "Only 1 person is entered. A pool needs at least 2.", href: `/desk/division/${one}#now`, action: "Add people" });
     // The fighters step comes first and points at the same division.
     await tickBefore();
     expect(await next()).toBe("fighters");

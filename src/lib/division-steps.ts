@@ -90,7 +90,7 @@ export const checkInPage = (id: string) => `/desk/check-in?division=${id}`;
 // or null when they can. Used by the step tracker and the desk's guide.
 export function drawBlocked(facts: DivisionFacts): Blocked | null {
   const what = hasPools(facts.format) ? "A pool" : "A bracket";
-  const add = { label: "Add people", href: `${divisionPage(facts.id)}#people` };
+  const add = { label: "Add people", href: `${divisionPage(facts.id)}#now` };
   if (facts.entered === 0) return { reason: `Nobody is entered yet. ${what} needs at least 2 people.`, fix: add };
   if (facts.entered === 1) return { reason: `Only 1 person is entered. ${what} needs at least 2.`, fix: add };
   if (facts.ready >= 2) return null;

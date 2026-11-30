@@ -208,7 +208,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
           ? `${count(data.fighters.filter((fighter) => fighter.divisions.length > 0).length, "person", "people")} entered`
           : `${thin.map((division) => division.name).join(", ")} ${thin.length === 1 ? "has" : "have"} fewer than two people`,
     done: divisions.length > 0 && thin.length === 0,
-    href: thin.length > 0 ? `/desk/division/${thin[0].id}#people` : "/desk/fighters",
+    href: thin.length > 0 ? `/desk/division/${thin[0].id}#now` : "/desk/fighters",
     action: thin.length > 0 ? `Add people to ${thin[0].name}` : "Open Fighters",
     blocked: divisions.length === 0 ? { reason: "There is no division to enter people in yet.", href: "/desk/divisions/new", action: "Add a division" } : null,
   });

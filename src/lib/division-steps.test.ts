@@ -114,7 +114,7 @@ describe("the current step at each stage", () => {
 
 describe("why a step cannot be done yet", () => {
   it("says nobody is entered, and links to adding people", () => {
-    expect(drawBlocked({ ...empty })).toEqual({ reason: "Nobody is entered yet. A pool needs at least 2 people.", fix: { label: "Add people", href: "/desk/division/d1#people" } });
+    expect(drawBlocked({ ...empty })).toEqual({ reason: "Nobody is entered yet. A pool needs at least 2 people.", fix: { label: "Add people", href: "/desk/division/d1#now" } });
   });
   it("says only one is entered", () => {
     expect(drawBlocked({ ...empty, ...ready(1) })?.reason).toBe("Only 1 person is entered. A pool needs at least 2.");
