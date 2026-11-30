@@ -88,7 +88,7 @@ The overview screen and the live page follow along: pool tables while the pools 
 | **Divisions** | Each division with its status and progress, a button to open its page, its check-in, and **Add a division**, which opens a short wizard (see [Adding a division](#adding-a-division)). On an event of several days each card says its day in one line ("Day 1, from 09:30.") with **Edit day**. A division's page is a step tracker (see [Running a division](#running-a-division-pools-and-a-bracket)): its steps at the top with the current one open, then the parts it has reached, and **All settings** folded at the end. |
 | **How a tournament runs** | Under Help. The whole event on one page: set up, people, check-in, pools, bracket, results, with who does each (organiser at the desk, volunteer at the door, scorekeeper at the ring) and where. **Print the role cards** gives one printed page each for the door and check-in volunteer, a ring scorekeeper and the desk organiser. |
 | **Fighters** | Find a person, show one division, the list, **Add a person** and **Import from a spreadsheet**. **Edit** on a person's row corrects their name, club, HEMA Ratings id and the divisions they are entered in. A division they are already drawn into stays ticked: leaving it is a withdrawal, on the division's page. Someone with matches cannot be removed. |
-| **Settings** | Tabs for the event (name, rest time and the overview's timings with one **Save the event settings**, the event code, the time zone, the days), colours and logos, rule sets, the website link, backups, and the made-up tournament. |
+| **Settings** | Tabs for the event (name, rest time and the overview's timings with one **Save the event settings**, the event code, the time zone, the days), colours and logos, rule sets, the website link, backups, the made-up tournament, updates, and **Send a report** (see [Sending a report to the developers](#sending-a-report-to-the-developers)). |
 
 On an event of several days every page says at the top which day is running, and Today, Matches, Check-in, the planner and Pools and brackets show one day at a time (see [Events over several days](#events-over-several-days)).
 
@@ -98,7 +98,7 @@ Old links still work: `/desk` is Today, and `/desk/check-in`, `/desk/planner` an
 
 The big card at the top of **Today** always shows the one next thing to do, from setting the event up to downloading the backup at the end, with one button that opens the right page. [Running your first tournament](FIRST-TOURNAMENT.md) walks through every step.
 
-- **Four stages:** before the day (event, divisions, fighters, rings, the website link, a rehearsal on every ring), at the door (ring screens, overview screens, check-in, gear), running the divisions (for each division: pools drawn, pool matches on the rings, the gear check round at the ring when it has one, pools finished, who advances, the bracket finished, marked final), and the end (results and a backup downloaded).
+- **Four stages:** before the day (event, divisions, fighters, rings, the website link, a rehearsal on every ring), at the door (ring screens, overview screens, check-in, gear), running the divisions (for each division: pools drawn, pool matches on the rings, the gear check round at the ring when it has one, pools finished, who advances, the bracket finished, marked final), and the end (results and a backup downloaded, then, once every division is final, an optional report to the developers).
 - **Worked out from what happened** wherever it can be: screens that joined, people checked in, pools drawn, a confirmed result on each ring for the rehearsal, the results file and the backup downloaded from the desk.
 - **Ticked where it cannot know:** that the divisions' settings and the number of rings are right, and a rehearsal held another way. The card shows the tick button.
 - **Several days:** before the day and the end cover the whole event; at the door and running the divisions are for one day, with a line for each other day (see [Events over several days](#events-over-several-days)).
@@ -569,6 +569,17 @@ On the desk, under **Settings**, on the **Website link** tab:
 ### Trying it with a made-up website
 
 `node scripts/fake-website.mjs` starts a small made-up club website on `http://127.0.0.1:3401` that keeps everything in memory and checks everything it is sent against the agreement. On the desk, use the address `http://127.0.0.1:3401` and the access code it prints. Its tournament has a division called "Try-it longsword", which matches the made-up tournament's division by name. It is for trying the link out only: it never contacts anything.
+
+## Sending a report to the developers
+
+After an event you can send the people who make OpenRing a short report on how it ran: **Settings**, **Send a report**. It is optional and off unless you choose it. Once every division is marked final, the Next step guide offers it as its last step, which you can skip.
+
+- **Read the whole report first** opens it in plain words: the version and the server, the screens, each division by number with its format and timings, how matches ended, and counts of undos, reopened results and server errors. It never holds names of people, clubs or the event, scores, the event code, network addresses or the date. [Privacy](PRIVACY.md) lists exactly what is and is not in it.
+- **Your comments** are added to the report. Please do not type anyone's name: the report goes on a public page. The desk warns if it spots a fighter's, a club's or the event's name.
+- **Download the report** saves it as one text file, to send later. Venues often have no internet.
+- **Open the report form on GitHub** opens the project's report form in a new tab with the report filled in. It needs the internet and a free GitHub account. Read it there, tick the box and press **Create**. A very long report does not fit in the link: the form then gets a short summary, and you drag the downloaded file into it.
+
+The server never sends the report itself: only your browser does, when you press one of the two buttons. A few of the counts (Help opened, Add a division opened and finished, server errors, the storage's worst times) are kept in memory and start again from nothing when the server restarts.
 
 ## Your data
 

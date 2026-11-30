@@ -31,6 +31,8 @@
 // (node scripts/fake-website.mjs, on port 3401); without it, it is skipped
 // with a note, after checking that the desk carries on when the website
 // cannot be reached.
+// Last, the event report for the developers: organiser only, and with no
+// name, code, address or date in it.
 //
 // Run it only against a freshly started server with an EMPTY data folder:
 // it sets the event up and then changes the event code. Never point it at a
@@ -1082,6 +1084,38 @@ await organiser("/api/desk", { action: "removeDivision", eventId: divisionA.id }
 await organiser("/api/desk", { action: "removeDivision", eventId: divisionB.id });
 r = await organiser("/api/desk", { action: "removeDay", dayId: dayTwo.id });
 check("a day nothing was fought on can be removed again", r.status === 200 && r.json.data.days.list.length === 1, r.json.message ?? r.json.error);
+
+// ---------------------------------------------------------------------------
+// The event report for the developers: organiser only, and no names in it
+// ---------------------------------------------------------------------------
+
+r = await stranger("/api/desk/report");
+check("the event report needs the organiser sign-in", r.status === 401, `${r.status}`);
+r = await device("/api/desk/report");
+check("a ring screen cannot read the event report", r.status === 401, `${r.status}`);
+const forReport = (await organiser("/api/desk")).json;
+r = await organiser("/api/desk/report");
+const reportText = JSON.stringify(r.json?.report ?? null);
+check("the organiser gets the event report", r.status === 200 && r.json.report?.event?.divisions >= 1 && r.json.report?.version, reportText.slice(0, 120));
+const named = [
+  forReport.tournament.name,
+  forReport.tournament.eventCode,
+  forReport.organiser,
+  ...forReport.fighters.map((fighter) => fighter.name),
+  ...forReport.fighters.map((fighter) => fighter.club).filter(Boolean),
+  ...forReport.divisions.map((division) => division.name),
+  ...forReport.devices.map((device) => device.label),
+].filter((name) => name && name.length >= 3);
+// Whole words only: a division called "Open" is not in the field "reopened".
+const wholeWord = (name) => new RegExp(`(^|[^\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "iu");
+const leaked = named.filter((name) => wholeWord(name).test(reportText));
+check("the event report names no person, club, division, screen, event or code", named.length > 10 && leaked.length === 0, leaked.join(", "));
+check("the event report has no network address and no date", !/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/.test(reportText) && !/\d{4}-\d{2}-\d{2}/.test(reportText));
+r = await stranger("/api/desk/report", { action: "noted" });
+check("only the organiser can note the report as sent", r.status === 401, `${r.status}`);
+r = await organiser("/api/desk/report", { action: "noted" });
+check("the organiser's download of the report is noted for the guide", r.status === 200 && (await organiser("/api/desk")).json.guide.reportAt > 0);
+
 r = await organiser("/api/desk", { action: "clearDemo" });
 
 console.log(process.exitCode ? "\nSome checks failed." : "\nAll checks passed.");

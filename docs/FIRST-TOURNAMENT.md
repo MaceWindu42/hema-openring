@@ -73,6 +73,7 @@ A pools only division leaves out 7 and 8. A bracket only division leaves out 4 t
 
 11. **Results downloaded:** each final division's results file, from its page. The guide notices the download.
 12. **Backup downloaded:** under **Settings**, **Backup**, after the last division is final. Keep it on a USB stick.
+13. **Report to the developers (optional):** under **Settings**, **Send a report**. Counts and timings that help improve OpenRing, never names; you read all of it first. Download it to send from home, or skip it.
 
 **Each morning of an event of several days,** look at the top of Today: the running day is the one whose date is today. The rings only offer that day's matches. If a day runs past midnight, or the dates are wrong, choose the running day there. Then the day's own door and division steps follow.
 

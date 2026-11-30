@@ -22,6 +22,10 @@ Every screen is a web page from the one small server. These pictures are from th
 
 ![The How a tournament runs page](screenshots/tour-desk-help.png)
 
+**Sending a report to the developers.** Optional, under Settings. The whole report is folded above the comments box so it can be read before anything leaves: counts and timings, never names. Download it to send later, or open the project's GitHub form with it filled in.
+
+![Settings, Send a report, with a comment typed](screenshots/tour-desk-report.png)
+
 **The scorekeeper at the ring table.** A 1280 by 800 touchscreen: the clock, both scores and big buttons for each kind of hit.
 
 ![The scorekeeper's screen during a match](screenshots/tour-scorekeeper.png)

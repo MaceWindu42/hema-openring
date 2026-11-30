@@ -2,6 +2,10 @@
 
 What changed in each release of HEMA OpenRing, in plain words. The newest is first.
 
+## Not released yet
+
+- **Send a report to the developers**, if you choose to: Settings, Send a report, and the last, optional step of the Next step guide once every division is final. It shows the whole report first: counts, settings and timings, never names, scores, codes, addresses or the date. Download it as a file, or open the project's GitHub form with it filled in. Only your browser sends it, never the server. See [Privacy](docs/PRIVACY.md).
+
 ## 0.3.0
 
 **A 0.2.0 server updates to this from the organiser desk** (Settings, Updates, from the internet or a USB stick), and its ring stations then update themselves from the server. Nothing needs writing again.
