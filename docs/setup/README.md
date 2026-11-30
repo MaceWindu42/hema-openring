@@ -45,6 +45,8 @@ How to use the app on the day is in the [user guide](../USER-GUIDE.md). This gui
 | 7 | [Event day](7-event-day.md) | The kit, and an hour before the doors open |
 | 8 | [Updates and backups](8-updates-and-backups.md) | The server |
 
+Optional: [a status screen](status-screen.md) on the front of the server rack that always shows the server's address.
+
 You can try the app before buying anything: install Docker on any computer and follow [Try it in a few minutes](../../README.md#try-it-in-a-few-minutes).
 
 ## What has and has not been tried
@@ -59,6 +61,7 @@ Be honest with yourself about this before an event depends on it.
 | A Raspberry Pi as a ring station (touchscreen plus TV) | **Not tested yet.** The steps in [Ring stations](4-ring-stations.md) are a starting point, not a proven recipe |
 | A Raspberry Pi as the server | Not tested yet |
 | The ready-made server stick | Tested only in virtual PCs: running from the stick, installing, copying, updating, power cuts, BIOS and Secure Boot |
+| The status screen on the rack | **Never run on a real board.** Its screens were drawn on a PC, and the server's side tested with a pretend board |
 | The ready-made ring station card | **Never run on a real Raspberry Pi 5 or the real touchscreen.** Its window placement was tested on a Linux desktop with two pretend screens, and its start-up in an emulated arm64 computer |
 | The UniFi network steps | **Not tested yet.** Written from how UniFi works; menu names change between versions |
 | Real Wi-Fi in a full hall | Not tested yet |

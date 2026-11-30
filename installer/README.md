@@ -96,6 +96,17 @@ After installing, it asks for the stick to be taken out and restarts by itself w
 - **Offline**: nothing waits for the internet at start-up, and nothing needs it.
 - **Updates**: see [Updates](#updates) below.
 
+### The status screen
+
+An optional e-paper screen on the front of the server rack, on a small ESP32 board plugged into a USB port, that always shows the server's address (see [The status screen](../docs/setup/status-screen.md)). On the server:
+
+- `openring-status-screen.service` runs `openring-status-screen` at low priority. OpenRing does not depend on it; it is wanted by `openring.service` as well as `multi-user.target`, so an update, which restarts `openring.service`, starts it with no restart of the computer. With no board it only looks for one every 10 seconds.
+- The board is found by a udev rule, `/usr/local/lib/openring/openring-status-screen.rules` (USB id `303a:1001`), as `/dev/openring-status`. The service copies the rule into `/run/udev/rules.d` when it starts and asks udev to look again at boards already plugged in, because an update may not write `/etc/udev`.
+- It sends one JSON line on every change, every 30 seconds, at once when a board appears, and `off` when it stops. The address comes from `openring_addresses` (the same as the screen above the sign-in prompt, 169.254 addresses last), the state from `/run/openring/console-state` (which `openring-console` writes every 10 seconds), checked against `/api/server-health`, which also gives the version and the event's distance from UTC (kept in `/var/lib/openring/status-screen-offset` for when OpenRing is not answering). A write gives up after 5 seconds and never makes a file.
+- The board's program is built by `firmware/status-screen/build.sh` (run by `build.sh pc`) and kept on the server at `/usr/local/lib/openring/openring-status-screen.bin`, in the stick image and in the server update.
+
+`sh installer/pc/test/status-screen-test.sh` tests all of this with a pretend board, network and OpenRing in a container, including that every file is on the update's list and in the update.
+
 ### The secure address (https)
 
 `openring-https.service` starts Caddy after OpenRing, as a separate Compose project (`/opt/openring/https`, project `openring-https`, container `openring-caddy`), so that if Caddy fails the app and port 3400 carry on. Its Caddyfile and `caddy-run` are copied from `docker/https/` in the repository, the same files the `https` profile of `docker-compose.yml` uses:

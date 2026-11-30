@@ -17,6 +17,7 @@ Prices are in US dollars, checked in November 2026, and change often. Raspberry 
 | Backup sticks | Two USB sticks | Copies of the data during and after the event | $20 |
 | Cables | Short patch leads, one long network lead for the access point, a power strip, a 15 m extension lead | | $30 to $40 |
 | Internet (optional) | A UniFi travel router, a mobile hotspot puck or a Starlink Mini | Only for the link to a club website | Varies |
+| Status screen (optional) | A Waveshare 2.9 inch e-Paper Module, a Seeed Studio XIAO ESP32S3 (pre-soldered) and a USB cable: see [The status screen](status-screen.md) | Shows the server's address on the front of the rack, for when openring.local does not work. Not tested on a real board yet | $36 |
 
 A home router you already own works instead of the UniFi gear. You lose the easy guest network for spectators, and you must find your router's way of giving the server a fixed address.
 
