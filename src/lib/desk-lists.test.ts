@@ -10,8 +10,8 @@ function match(key: string, divisionId: string, stage: string | null, start: num
 
 describe("a ring's day as blocks", () => {
   it("names the part of a division a match belongs to", () => {
-    expect(blockPart("Pool B")).toBe("Pool B");
-    expect(blockPart("Pool A tie-break")).toBe("Pool A tie-break");
+    expect(blockPart("Pool B")).toBe("Pools");
+    expect(blockPart("Pool A tie-break")).toBe("Pools");
     expect(blockPart("Quarter-final")).toBe("Bracket");
     expect(blockPart("Losers round 2")).toBe("Bracket");
     expect(blockPart("Tie-break match")).toBe("Tie-breaks");
@@ -27,18 +27,19 @@ describe("a ring's day as blocks", () => {
       match("5", "sabre", "Final", null, { predicted: true }),
       match("6", "open", "Pool A", at(20)),
     ]);
-    expect(blocks.map((block) => [block.division, block.part, block.matches.length])).toEqual([
-      ["OPEN", "Pool A", 2],
-      ["OPEN", "Pool B", 1],
+    // Pools that share a ring take turns, so a division's pools in a row
+    // are one block, named after the pools in it.
+    expect(blocks.map((block) => [block.division, block.label, block.matches.length])).toEqual([
+      ["OPEN", "Pools A and B", 3],
       ["SABRE", "Bracket", 2],
       ["OPEN", "Pool A", 1],
     ]);
-    expect(blocks[0]).toMatchObject({ start: at(0), end: at(10), onNow: true, predicted: 0 });
-    expect(blocks[2]).toMatchObject({ start: at(15), end: at(20), onNow: false, predicted: 1 });
-    // The same pool coming back later is its own block, with its own key.
-    expect(new Set(blocks.map((block) => block.key)).size).toBe(4);
-    expect(blockCount(blocks[2])).toBe("2 matches, 1 predicted");
-    expect(blockCount(blocks[1])).toBe("1 match");
+    expect(blocks[0]).toMatchObject({ start: at(0), onNow: true, predicted: 0 });
+    expect(blocks[1]).toMatchObject({ start: at(15), end: at(20), onNow: false, predicted: 1 });
+    // The pools coming back later are their own block, with their own key.
+    expect(new Set(blocks.map((block) => block.key)).size).toBe(3);
+    expect(blockCount(blocks[1])).toBe("2 matches, 1 predicted");
+    expect(blockCount(blocks[2])).toBe("1 match");
     expect(planBlocks([])).toEqual([]);
   });
 });

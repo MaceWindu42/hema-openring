@@ -28,8 +28,12 @@ export interface PlanBlock<T extends BlockMatch> {
   key: string;
   divisionId: string;
   division: string;
-  // "Pool B", "Bracket", or "Added by hand".
+  // "Pools", "Bracket", "Tie-breaks" or "Added by hand": what the block
+  // is grouped by. Pools sharing a ring take turns round by round, so all
+  // of a division's pools in a row are one block.
   part: string;
+  // What the block is called: "Pools A, D and G", "Bracket".
+  label: string;
   matches: T[];
   // When the first match is expected to start and the last to end. Null
   // when no time could be worked out.
@@ -42,7 +46,7 @@ export interface PlanBlock<T extends BlockMatch> {
 // The part of a division a match belongs to: its pool, or the bracket.
 export function blockPart(stage: string | null): string {
   if (stage === null || stage === "") return "Added by hand";
-  if (/^Pool\b/.test(stage)) return stage.replace(/,.*$/, "");
+  if (/^Pool\b/.test(stage)) return "Pools";
   if (/^Tie-break/i.test(stage)) return "Tie-breaks";
   return "Bracket";
 }
@@ -59,7 +63,7 @@ export function planBlocks<T extends BlockMatch>(matches: readonly T[]): PlanBlo
       continue;
     }
     const seen = blocks.filter((block) => block.divisionId === match.divisionId && block.part === part).length;
-    blocks.push({ key: `${match.divisionId}:${part}:${seen}`, divisionId: match.divisionId, division: match.division, part, matches: [match], start: null, end: null, onNow: false, predicted: 0 });
+    blocks.push({ key: `${match.divisionId}:${part}:${seen}`, divisionId: match.divisionId, division: match.division, part, label: part, matches: [match], start: null, end: null, onNow: false, predicted: 0 });
   }
   for (const block of blocks) {
     const starts = block.matches.map((match) => match.start).filter((at): at is number => at !== null);
@@ -68,6 +72,10 @@ export function planBlocks<T extends BlockMatch>(matches: readonly T[]): PlanBlo
     block.end = ends.length > 0 ? Math.max(...ends) : null;
     block.onNow = block.matches.some((match) => match.status === "on now");
     block.predicted = block.matches.filter((match) => match.predicted).length;
+    if (block.part === "Pools") {
+      const letters = [...new Set(block.matches.map((match) => (match.stage ?? "").replace(/^Pool\s+/, "").replace(/[ ,].*$/, "")))].sort();
+      block.label = letters.length === 1 ? `Pool ${letters[0]}` : `Pools ${letters.slice(0, -1).join(", ")} and ${letters[letters.length - 1]}`;
+    }
   }
   return blocks;
 }

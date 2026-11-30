@@ -344,7 +344,7 @@ function RingColumn({ ring, rings, busy, act }: { ring: PlannerData["rings"][num
                 </span>
                 <span className="flex w-full flex-wrap items-center gap-2">
                   <span className="min-w-0 break-words font-semibold">
-                    {block.division}, {block.part}
+                    {block.division}, {block.label}
                   </span>
                   {block.onNow && <Badge tone="info">On now</Badge>}
                 </span>
