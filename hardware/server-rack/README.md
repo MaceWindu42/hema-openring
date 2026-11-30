@@ -43,11 +43,15 @@ A small screen on the front of the rack shows the server's address, so a ring st
 
 E-paper keeps its picture with no power, so the screen also says when it was last updated and whether OpenRing is running.
 
+## Access point
+
+The access point is not in the rack. A printed mount in [ap-mount/](ap-mount/) puts a UniFi U7 Lite on top of the rack for small rooms, or hangs it face down from a light stand at events.
+
 ## Check before printing everything
 
 - **The server's power brick** has no place of its own. With the PoE adapter on the top shelf as well, the shelf gets crowded. Strap the brick to the back of the shelf, or choose a taller frame with a second shelf.
 - **Cable room at the back**: 230 mm frame minus a 182 mm PC leaves about 48 mm for the power plug and network leads. Right-angle plugs help.
 - **The OptiPlex mount** was drawn for the 7020 Micro. Print it first and check your PC slides in, its rear ports are reachable and its vents stay clear. Take the PC's rubber feet off first.
-- **Outside the rack**: the battery backup is too big for a 10 inch rack and sits beside it. The access point goes on a stand near the rings.
+- **Outside the rack**: the battery backup is too big for a 10 inch rack and sits beside it. The access point goes on a stand near the rings (see [Access point](#access-point)).
 
 See also [Rack, cases and packing](../../docs/setup/6-rack-and-packing.md) and the [ring station stand](../ring-station-stand/).
