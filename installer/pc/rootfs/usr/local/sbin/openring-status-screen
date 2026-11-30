@@ -1,0 +1,256 @@
+#!/bin/sh
+# Keeps the status screen on the front of the server rack up to date: a
+# small e-paper screen on an ESP32 board, plugged into a USB port (see
+# docs/setup/status-screen.md). Run by openring-status-screen.service.
+#
+# Every 10 seconds it works out what to say, and sends it when it changed,
+# every 30 seconds anyway (the screen says "No word from the server" after
+# 2 minutes of silence), and at once when a board is plugged in. When the
+# service stops (the computer switching off), it sends "off".
+#
+#   openring-status-screen            the service itself
+#   openring-status-screen --line     prints the message it would send now
+#
+# It only reads: the address the same way the server's own screen finds it
+# (openring_addresses in common.sh), the state the server's own screen
+# worked out (openring-console leaves it in /run/openring/console-state),
+# and OpenRing's version and the event's clock from /api/server-health.
+# With no board plugged in it does nothing but look for one. Writing to
+# the board is cut off after 5 seconds, so a stuck board cannot hold it up,
+# and nothing here waits on OpenRing for more than 3 seconds.
+#
+# The board is found by the udev rule /usr/local/lib/openring/
+# openring-status-screen.rules, which this copies into /run/udev/rules.d
+# at start (an update can bring that file, but not write to /etc/udev), so
+# the board appears as /dev/openring-status.
+#
+# The message, one line of JSON (version 1; the whole format is in
+# docs/setup/status-screen.md):
+#   {"v":1,"state":"ready","reason":"OpenRing is running",
+#    "addr":["192.168.10.112"],"name":"openring.local","port":3400,
+#    "qr":"http://192.168.10.112:3400/","version":"0.2.1","time":"14:05"}
+set -u
+# shellcheck source=SCRIPTDIR/../lib/openring/common.sh
+. "${OPENRING_COMMON:-/usr/local/lib/openring/common.sh}"
+
+# Settings the tests change; nothing else should.
+device=${OPENRING_STATUS_DEVICE:-/dev/openring-status}
+rules_dir=${OPENRING_STATUS_RULES_DIR:-/run/udev/rules.d}
+look_every=${OPENRING_STATUS_LOOK:-10}
+send_every=${OPENRING_STATUS_SEND:-30}
+write_limit=${OPENRING_STATUS_WRITE_LIMIT:-5}
+health_url=${OPENRING_STATUS_HEALTH_URL:-http://127.0.0.1:$OPENRING_PORT/api/server-health}
+rules_source=/usr/local/lib/openring/openring-status-screen.rules
+# The event's distance from UTC in minutes, as OpenRing last said, so the
+# time stays right while OpenRing is not answering. The server's own clock
+# is on UTC.
+offset_file=$OPENRING_STATE/status-screen-offset
+# openring-console writes its state every 10 seconds; older than this, it
+# is not trusted.
+console_state=$OPENRING_RUN/console-state
+console_fresh=60
+
+say() { printf 'openring-status-screen: %s\n' "$*" >&2; }
+
+# json_string TEXT: TEXT as a JSON string. Control characters are left out,
+# backslashes and quotes escaped.
+json_string() {
+  printf '"%s"' "$(printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')"
+}
+
+# message STATE REASON VERSION TIME [ADDRESS...]: the line to send. The
+# first address is the main one, shown large, and the QR code opens it.
+message() {
+  state=$1 reason=$2 version=$3 clock=$4
+  shift 4
+  addr="" qr=""
+  for one in "$@"; do
+    if [ -z "$addr" ]; then
+      addr=$(json_string "$one")
+      qr=",\"qr\":$(json_string "http://$one:$OPENRING_PORT/")"
+    else
+      addr="$addr,$(json_string "$one")"
+    fi
+  done
+  printf '{"v":1,"state":%s,"reason":%s,"addr":[%s],"name":"openring.local","port":%s%s,"version":%s,"time":%s}\n' \
+    "$(json_string "$state")" "$(json_string "$reason")" "$addr" "$OPENRING_PORT" "$qr" \
+    "$(json_string "$version")" "$(json_string "$clock")"
+}
+
+# Asks OpenRing how it is: sets health_ok (1 when it answered), and
+# health_version and health_offset when it said.
+ask_openring() {
+  health_ok=0 health_version="" health_offset=""
+  answer=$(curl -fs --max-time 3 "$health_url" 2>/dev/null) || return 0
+  health_ok=1
+  health_version=$(printf '%s' "$answer" | sed -n 's/.*"version":"\([0-9A-Za-z.+-]*\)".*/\1/p')
+  health_offset=$(printf '%s' "$answer" | sed -n 's/.*"utcOffsetMinutes":\(-\{0,1\}[0-9]\{1,4\}\)[,}].*/\1/p')
+  return 0
+}
+
+# The time now on the event's clock, "14:05". The offset OpenRing gave is
+# kept for when it does not answer; with none ever given, the server's own
+# clock.
+event_clock() {
+  offset=$health_offset
+  if [ -n "$offset" ] && [ "$offset" -ge -1440 ] 2>/dev/null && [ "$offset" -le 1440 ]; then
+    if [ "$(cat "$offset_file" 2>/dev/null)" != "$offset" ]; then
+      printf '%s\n' "$offset" > "$offset_file.new" 2>/dev/null && mv "$offset_file.new" "$offset_file" 2>/dev/null
+    fi
+  else
+    offset=$(cat "$offset_file" 2>/dev/null)
+    case $offset in -[0-9]*|[0-9]*) ;; *) offset="" ;; esac
+  fi
+  if [ -n "$offset" ]; then
+    date -u -d "@$(($(date +%s) + offset * 60))" +%H:%M
+  else
+    date +%H:%M
+  fi
+}
+
+# How old a file is, in seconds (a large number when it is missing).
+age_of() {
+  changed=$(stat -c %Y "$1" 2>/dev/null) || { echo 999999; return; }
+  echo $(($(date +%s) - changed))
+}
+
+# The state and a short reason for the screen, from what the server's own
+# screen worked out (openring-console), checked against OpenRing's answer.
+# Sets state and reason.
+work_out_state() {
+  shown=""
+  if [ "$(age_of "$console_state")" -le "$console_fresh" ]; then
+    read -r shown first_time < "$console_state" 2>/dev/null || shown=""
+  fi
+  case $shown in
+    disk)
+      state=problem
+      if [ "$(openring_mode)" = stick ]; then reason="The USB stick has a problem"; else reason="The drive has a problem"; fi ;;
+    failed) state=problem reason="Something went wrong. Restart once." ;;
+    stuck) state=problem reason="Stuck for 30 minutes. Restart once." ;;
+    stopping) state=problem reason="Keeps stopping. Restart once." ;;
+    setup)
+      state=starting
+      if [ "${first_time:-0}" = 1 ]; then reason="Setting up. Leave it on."
+      else reason="Getting ready. Leave it on."; fi ;;
+    *)
+      # running, starting, or the server's screen has not said: OpenRing's
+      # own answer decides.
+      if [ "$health_ok" = 1 ]; then state=ready reason="OpenRing is running"
+      else state=starting reason="OpenRing is starting"; fi ;;
+  esac
+}
+
+# The line to send now.
+current_line() {
+  ask_openring
+  work_out_state
+  version=$health_version
+  [ -n "$version" ] || version=$(openring_version)
+  [ "$version" != unknown ] || version=""
+  clock=$(event_clock)
+  # shellcheck disable=SC2046 # one word per address, on purpose
+  message "$state" "$reason" "$version" "$clock" $(openring_addresses)
+}
+
+# Copies the udev rule that names the board into /run/udev/rules.d, and
+# asks udev to look again at boards plugged in before it was there.
+install_rule() {
+  [ -s "$rules_source" ] || return 0
+  rule=$rules_dir/70-openring-status-screen.rules
+  if ! cmp -s "$rules_source" "$rule"; then
+    if ! { mkdir -p "$rules_dir" && cp "$rules_source" "$rule.new" && mv "$rule.new" "$rule"; } 2>/dev/null; then
+      say "could not put the udev rule in $rules_dir"
+      return 0
+    fi
+    command -v udevadm >/dev/null 2>&1 && udevadm control --reload >/dev/null 2>&1
+  fi
+  if command -v udevadm >/dev/null 2>&1 && [ ! -e "$device" ]; then
+    for tty in /sys/class/tty/ttyACM*; do
+      [ -e "$tty" ] && udevadm trigger --action=change "$tty" >/dev/null 2>&1
+    done
+  fi
+  return 0
+}
+
+# send LINE: writes LINE to the board, giving up after a few seconds.
+# Answers 0 when it was written. Never makes a file: if the board went
+# between the look and the write, nothing is left where it was.
+send() {
+  printf '%s\n' "$1" | timeout "$write_limit" dd of="$device" oflag=append conv=nocreat,notrunc status=none 2>/dev/null
+}
+
+# The board as a serial port: raw, and leaving its control lines alone
+# when closed, so opening and closing it never resets the board.
+set_up_port() {
+  timeout "$write_limit" stty -F "$device" 115200 raw -echo -hupcl clocal >/dev/null 2>&1 || true
+}
+
+# For the tests: sourced with OPENRING_STATUS_LIBRARY=1, only the
+# functions above.
+if [ "${OPENRING_STATUS_LIBRARY:-}" = 1 ]; then return 0; fi
+
+if [ "${1:-}" = --line ]; then
+  current_line
+  exit 0
+fi
+if [ $# -gt 0 ]; then
+  echo "Usage: openring-status-screen [--line]" >&2
+  exit 2
+fi
+
+mkdir -p "$OPENRING_RUN" 2>/dev/null
+install_rule
+
+last_sent=""
+last_sent_at=0
+last_line=""
+board=""
+sleeper=""
+
+# Switching off: tell the screen, so the picture it keeps says so.
+goodbye() {
+  [ -n "$sleeper" ] && kill "$sleeper" 2>/dev/null
+  if [ -n "$board" ] && [ -e "$device" ]; then
+    # No asking OpenRing now: it is switching off too. The kept offset
+    # gives the event's clock.
+    health_offset=""
+    # shellcheck disable=SC2046
+    send "$(message off "" "$(openring_version)" "$(event_clock)" $(openring_addresses))" || true
+  fi
+  exit 0
+}
+trap goodbye TERM INT
+
+while :; do
+  if [ -e "$device" ]; then
+    # The device's identity changes when a board is plugged in again (and
+    # the board starts afresh, waiting for word), so send at once.
+    now_board=$(stat -L -c '%d:%i:%t:%T' "$device" 2>/dev/null)
+    if [ "$now_board" != "$board" ]; then
+      board=$now_board
+      last_sent=""
+      say "status screen found at $device"
+      set_up_port
+    fi
+    last_line=$(current_line)
+    now=$(date +%s)
+    if [ "$last_line" != "$last_sent" ] || [ $((now - last_sent_at)) -ge "$send_every" ]; then
+      if send "$last_line"; then
+        last_sent=$last_line
+        last_sent_at=$now
+      else
+        # Unplugged, or not reading: try again at the next look.
+        last_sent=""
+      fi
+    fi
+  elif [ -n "$board" ]; then
+    say "status screen unplugged"
+    board=""
+  fi
+  # Sleeping in the background lets "switching off" be handled at once.
+  sleep "$look_every" &
+  sleeper=$!
+  wait "$sleeper"
+  sleeper=""
+done

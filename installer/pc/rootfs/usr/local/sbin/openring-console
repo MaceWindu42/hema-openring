@@ -96,6 +96,11 @@ if { [ "$state" = setup ] || [ "$state" = starting ]; } && [ $((now - since)) -g
   state=stuck
 fi
 
+# The state, for the status screen on the rack (openring-status-screen),
+# so both screens always say the same.
+printf '%s %s\n' "$state" "$first_time" > "$OPENRING_RUN/console-state.new" \
+  && mv -f "$OPENRING_RUN/console-state.new" "$OPENRING_RUN/console-state"
+
 restart_advice() {
   echo "  Restart the computer once: press the power button, wait until it is off,"
   echo "  then switch it on again."

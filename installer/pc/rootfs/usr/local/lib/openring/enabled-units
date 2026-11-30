@@ -5,3 +5,4 @@ openring-console.timer
 openring-installer.service
 openring-update-request.path
 openring-update-check.timer
+openring-status-screen.service

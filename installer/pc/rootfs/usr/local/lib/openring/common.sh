@@ -39,10 +39,17 @@ openring_version() {
 }
 
 # Every IPv4 address on the wired and wireless network cards (not
-# Docker's own), one per line, or nothing.
+# Docker's own), one per line, or nothing. The first is the main one, which
+# this computer's screen and the status screen on the rack show first.
+# 169.254 addresses (made up by a card when no router answers) come last,
+# since they only work for a device cabled straight to this one.
 openring_addresses() {
   ip -4 -o addr show scope global 2>/dev/null \
-    | awk '$2 !~ /^(docker|br-|veth)/ { sub(/\/.*/, "", $4); print $4 }'
+    | awk '$2 !~ /^(docker|br-|veth)/ {
+             sub(/\/.*/, "", $4)
+             if ($4 ~ /^169\.254\./) late = late $4 "\n"; else print $4
+           }
+           END { printf "%s", late }'
 }
 
 # The disk that holds the running system, for example /dev/sdb.

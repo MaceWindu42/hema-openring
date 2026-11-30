@@ -1,0 +1,5 @@
+# The OpenRing status screen (docs/setup/status-screen.md): an ESP32-S3
+# board on its own USB port (Espressif's USB serial id 303a:1001), named
+# /dev/openring-status. openring-status-screen copies this file into
+# /run/udev/rules.d when it starts, so an update can bring it.
+SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", SYMLINK+="openring-status"

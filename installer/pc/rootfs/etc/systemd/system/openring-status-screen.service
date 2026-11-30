@@ -1,0 +1,33 @@
+# The status screen on the front of the server rack (an e-paper screen on a
+# small USB board): keeps it showing the server's address and whether
+# OpenRing is running. With no board plugged in it only looks for one, now
+# and then. It never holds OpenRing up: it only reads, at low priority, and
+# OpenRing does not depend on it.
+#
+# Wanted by openring.service as well, so an update (which restarts
+# openring.service) starts it without a restart of the computer.
+[Unit]
+Description=HEMA OpenRing status screen (if one is plugged in)
+After=systemd-udevd.service
+ConditionKernelCommandLine=!openring.mode=install
+ConditionKernelCommandLine=!openring.mode=copy
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/openring-status-screen
+Restart=always
+RestartSec=15
+# Time to send "off" to the screen when the computer switches off.
+TimeoutStopSec=15
+Nice=10
+IOSchedulingClass=idle
+CPUWeight=20
+MemoryMax=64M
+TasksMax=32
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target openring.service
