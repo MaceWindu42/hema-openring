@@ -21,7 +21,15 @@
 // can skip the optional steps. Ticks and skips are kept on the event (see
 // GuideState), so every desk sees the same guide.
 //
+// Each step checks what it needs first. A step that cannot be done yet
+// says why and points at what fixes it ("Only 1 person is entered. A pool
+// needs at least 2."), rather than sending the organiser to a page where
+// the button cannot work. Once any division is under way, the running
+// divisions come first: an optional setup step left undone never outranks
+// them (see nextGuideStep and optionalLeft).
+//
 // No server-only imports: used by pages in the browser as well.
+import { drawBlocked, type DivisionFacts } from "./division-steps";
 import type { DeskData } from "./server/desk";
 
 export interface GuideState {
@@ -92,7 +100,39 @@ export interface GuideStep {
   // The page that deals with it, and the words on its button.
   href: string;
   action: string;
+  // Set while it cannot be done yet: why, and the page that fixes it with
+  // the words for its button.
+  blocked: { reason: string; href: string; action: string } | null;
 }
+
+// What drawBlocked needs, from the desk's data for one division.
+export function deskDivisionFacts(division: DeskData["divisions"][number]): DivisionFacts {
+  const run = division.run;
+  return {
+    id: division.id,
+    format: run.pooled ? (run.bracketed ? "poolsThenElimination" : "poolsOnly") : "eliminationOnly",
+    entered: division.checkIn.entered,
+    drawNeedsCheckIn: run.drawNeedsCheckIn,
+    gearAtDoor: division.gearAtRing === "none",
+    ready: run.ready,
+    notCheckedIn: run.notCheckedIn,
+    gearToPass: run.gearToPass,
+    poolsDrawn: run.poolsDrawn,
+    poolMatchesMade: run.poolMatchesMade,
+    poolsComplete: run.poolsComplete,
+    tieBreaksOpen: 0,
+    advanced: run.advanced,
+    complete: run.complete,
+    final: run.final,
+    poolDone: division.stageFinished,
+    poolTotal: division.stageMatches,
+  };
+}
+
+const blockOf = (facts: DivisionFacts): GuideStep["blocked"] => {
+  const blocked = drawBlocked(facts);
+  return blocked ? { reason: blocked.reason, href: blocked.fix.href, action: blocked.fix.label } : null;
+};
 
 const count = (value: number, one: string, many = `${one}s`) => `${value} ${value === 1 ? one : many}`;
 
@@ -108,11 +148,12 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
   const multi = data.days.list.length > 1;
   const day = data.days.list.find((item) => item.id === dayId) ?? data.days.list[0];
   const steps: GuideStep[] = [];
-  const add = (step: Omit<GuideStep, "state" | "ticked" | "optional" | "tick"> & { done: boolean; optional?: boolean; tick?: string | null }) => {
-    const { done, optional = false, tick = null, ...rest } = step;
+  const add = (step: Omit<GuideStep, "state" | "ticked" | "optional" | "tick" | "blocked"> & { done: boolean; optional?: boolean; tick?: string | null; blocked?: GuideStep["blocked"] }) => {
+    const { done, optional = false, tick = null, blocked = null, ...rest } = step;
     const ticked = !done && tick !== null && state.ticked.includes(step.id);
     const skipped = !done && !ticked && optional && state.skipped.includes(step.id);
-    steps.push({ ...rest, optional, tick, ticked, state: done || ticked ? "done" : skipped ? "skipped" : "todo" });
+    const shown = done || ticked ? "done" : skipped ? "skipped" : "todo";
+    steps.push({ ...rest, optional, tick, ticked, state: shown, blocked: shown === "todo" ? blocked : null });
   };
 
   const divisions = data.divisions;
@@ -151,8 +192,8 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     detail: divisions.length === 0 ? "No divisions yet" : `${count(divisions.length, "division")}: ${divisions.map((division) => division.name).join(", ")}`,
     done: divisions.length > 0 && anyStarted,
     tick: divisions.length > 0 ? "Their settings are right" : null,
-    href: "/desk/divisions",
-    action: "Open Divisions",
+    href: divisions.length === 0 ? "/desk/divisions/new" : "/desk/divisions",
+    action: divisions.length === 0 ? "Add a division" : "Open Divisions",
   });
   const thin = divisions.filter((division) => division.checkIn.entered < 2);
   add({
@@ -167,8 +208,9 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
           ? `${count(data.fighters.filter((fighter) => fighter.divisions.length > 0).length, "person", "people")} entered`
           : `${thin.map((division) => division.name).join(", ")} ${thin.length === 1 ? "has" : "have"} fewer than two people`,
     done: divisions.length > 0 && thin.length === 0,
-    href: "/desk/fighters",
-    action: "Open Fighters",
+    href: thin.length > 0 ? `/desk/division/${thin[0].id}#people` : "/desk/fighters",
+    action: thin.length > 0 ? `Add people to ${thin[0].name}` : "Open Fighters",
+    blocked: divisions.length === 0 ? { reason: "There is no division to enter people in yet.", href: "/desk/divisions/new", action: "Add a division" } : null,
   });
   if (multi) {
     const empty = data.days.list.filter((item) => item.divisions === 0);
@@ -256,6 +298,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     done: (entered.length > 0 && arrived >= entered.length) || allStarted,
     href: `/desk/check-in?show=notCheckedIn${dayLink}`,
     action: "Open Check-in",
+    blocked: entered.length === 0 ? { reason: multi ? `Nobody is entered in a division on ${day.name} yet.` : "Nobody is entered in a division yet.", href: "/desk/fighters", action: "Open Fighters" } : null,
   });
   const atTheDoor = today.filter((division) => division.gearAtRing === "none");
   const onDay = (division: (typeof divisions)[number]) => (multi ? (division.checkInDays[day.id] ?? division.checkIn) : division.checkIn);
@@ -269,6 +312,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     done: atTheDoor.length === 0 || (arrived > 0 && gearLeft === 0) || allStarted,
     href: `/desk/check-in?show=gearToCheck${dayLink}`,
     action: "Open Check-in",
+    blocked: arrived === 0 ? { reason: "Nobody is checked in yet. Gear is checked once a person has checked in.", href: `/desk/check-in?show=notCheckedIn${dayLink}`, action: "Open Check-in" } : null,
   });
 
   // Running the divisions: the parts fought on the day.
@@ -279,10 +323,10 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     const page = `/desk/division/${division.id}`;
     const own = { stage: "divisions" as const, division: { id: division.id, name: division.name } };
     if (run.pooled && pools) {
-      add({ ...own, id: `${division.id}:draw`, label: "Pools drawn", todo: "Draw the pools, look at the draw, and accept it.", detail: run.poolsDrawn ? "Drawn" : "Not drawn yet", done: run.poolsDrawn, href: `${page}#pools`, action: "Open the division" });
-      add({ ...own, id: `${division.id}:poolMatches`, label: "Pool matches on the rings", todo: "Check each pool's ring, then put the pool matches on the rings.", detail: run.poolMatchesMade ? "On the rings" : "Not yet", done: run.poolMatchesMade, href: `${page}#pools`, action: "Open the division" });
+      add({ ...own, id: `${division.id}:draw`, label: "Pools drawn", todo: "Draw the pools, look at the draw, and accept it.", detail: run.poolsDrawn ? "Drawn" : "Not drawn yet", done: run.poolsDrawn, href: `${page}#now`, action: "Open the division", blocked: blockOf(deskDivisionFacts(division)) });
+      add({ ...own, id: `${division.id}:poolMatches`, label: "Pool matches on the rings", todo: "Check each pool's ring, then put the pool matches on the rings.", detail: run.poolMatchesMade ? "On the rings" : "Not yet", done: run.poolMatchesMade, href: `${page}#now`, action: "Open the division" });
     } else if (!run.pooled) {
-      add({ ...own, id: `${division.id}:draw`, label: "Seeding confirmed and bracket made", todo: "Check the seeding, choose the bracket's rings, and confirm it.", detail: run.advanced ? "Made" : "Not yet", done: run.advanced, href: `${page}#bracket`, action: "Open the division" });
+      add({ ...own, id: `${division.id}:draw`, label: "Seeding confirmed and bracket made", todo: "Check the seeding, choose the bracket's rings, and confirm it.", detail: run.advanced ? "Made" : "Not yet", done: run.advanced, href: `${page}#now`, action: "Open the division", blocked: blockOf(deskDivisionFacts(division)) });
     }
     if (division.gearAtRing !== "none" && pools) {
       const onRings = run.pooled ? run.poolMatchesMade : run.advanced;
@@ -301,7 +345,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
       add({ ...own, id: `${division.id}:poolsDone`, label: "Pools finished", todo: "The pool matches are fought at the rings. The tables follow as results are confirmed.", detail: run.poolsComplete ? "Every pool match has a result" : run.poolMatchesMade ? `${division.stageFinished} of ${count(division.stageMatches, "match", "matches")} finished` : "Not started", done: run.poolsComplete, href: `/desk/brackets?division=${division.id}`, action: "Open Pools and brackets" });
     }
     if (run.pooled && run.bracketed && bracket) {
-      add({ ...own, id: `${division.id}:advance`, label: "Who advances confirmed", todo: "Check who advances and how the cut was made, settle any ties, then confirm to make the bracket.", detail: run.advanced ? "Bracket made" : "Not yet", done: run.advanced, href: `${page}#advance`, action: "Open the division" });
+      add({ ...own, id: `${division.id}:advance`, label: "Who advances confirmed", todo: "Check who advances and how the cut was made, settle any ties, then confirm to make the bracket.", detail: run.advanced ? "Bracket made" : "Not yet", done: run.advanced, href: `${page}#now`, action: "Open the division" });
     }
     if (!bracket) continue;
     add({
@@ -314,7 +358,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
       href: `/desk/brackets?division=${division.id}`,
       action: "Open Pools and brackets",
     });
-    add({ ...own, id: `${division.id}:final`, label: "Marked final", todo: "Check the placings, then mark the division final.", detail: run.final ? "Final" : "Provisional", done: run.final, href: `${page}#results`, action: "Open the division" });
+    add({ ...own, id: `${division.id}:final`, label: "Marked final", todo: "Check the placings, then mark the division final.", detail: run.final ? "Final" : "Provisional", done: run.final, href: `${page}#now`, action: "Open the division" });
   }
 
   // The end, for the whole event.
@@ -345,10 +389,27 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
   return steps;
 }
 
-// The one next thing to do: the first step still to do. Null when every
-// step is done or skipped.
+// Whether a division is under way: one of its steps on the day is done.
+const underWay = (steps: readonly GuideStep[]) => steps.some((step) => step.stage === "divisions" && step.state === "done");
+
+// The one next thing to do. Before anything is under way, the first step
+// still to do, in order. Once a division is under way, the running
+// divisions come first (one that can be done before one that is waiting
+// for something), then any other step that is not optional. Null when
+// every step is done or skipped.
 export function nextGuideStep(steps: readonly GuideStep[]): GuideStep | null {
-  return steps.find((step) => step.state === "todo") ?? null;
+  const todo = steps.filter((step) => step.state === "todo");
+  if (!underWay(steps)) return todo[0] ?? null;
+  const running = todo.filter((step) => step.stage === "divisions");
+  return running.find((step) => step.blocked === null) ?? running[0] ?? todo.find((step) => !step.optional) ?? todo[0] ?? null;
+}
+
+// Optional setup steps left undone once the event is under way, for a
+// quiet line under the card instead of the card itself.
+export function optionalLeft(steps: readonly GuideStep[]): GuideStep[] {
+  if (!underWay(steps)) return [];
+  const next = nextGuideStep(steps);
+  return steps.filter((step) => step.optional && step.state === "todo" && step.id !== next?.id);
 }
 
 // How far each day other than "dayId" has got, in a line each, for an

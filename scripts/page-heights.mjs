@@ -4,8 +4,9 @@
 //
 // It builds the big event itself, through the app's own addresses: the
 // made-up tournament, about 100 more made-up fighters (some not checked
-// in yet), and the starting "Open" division with 40 people drawn into 2
-// pools of 20 on 3 rings, which makes about 380 waiting pool matches.
+// in yet), the starting "Open" division with 40 people drawn into 2
+// pools of 20 on 3 rings, which makes about 380 waiting pool matches, and
+// a "Big pools" division with 64 people in 8 pools of 8.
 //
 // Run it only against a freshly started copy with an EMPTY data folder.
 // Never point it at a real event.
@@ -76,6 +77,23 @@ if (!data.divisions.some((division) => division.started && division.id === open.
   await call(`/api/desk/divisions/${open.id}`, { action: "setPoolRing", poolNumber: 1, ringNumber: 2 });
   await call(`/api/desk/divisions/${open.id}`, { action: "setPoolRing", poolNumber: 2, ringNumber: 3 });
   await call(`/api/desk/divisions/${open.id}`, { action: "makePoolMatches" });
+}
+
+// A bigger division: 64 people in 8 pools of 8, drawn and on the rings.
+if (!data.divisions.some((division) => division.name === "Big pools")) {
+  const ruleSetId = data.ruleSets[0].id;
+  await call("/api/desk", { action: "addDivision", name: "Big pools", ruleSetId });
+  const big = (await call("/api/desk")).divisions.find((division) => division.name === "Big pools");
+  await call("/api/desk", { action: "addMadeUpFighters", count: 64, divisionIds: [big.id], ready: true });
+  const preview = (await call(`/api/desk/divisions/${big.id}`, { action: "previewDraw", poolCount: 8, drawNumber: 6464 })).preview;
+  await call(`/api/desk/divisions/${big.id}`, {
+    action: "acceptDraw",
+    poolCount: 8,
+    drawNumber: 6464,
+    expect: preview.pools.map((pool) => pool.members.map((member) => member.id)),
+  });
+  for (let pool = 1; pool <= 8; pool++) await call(`/api/desk/divisions/${big.id}`, { action: "setPoolRing", poolNumber: pool, ringNumber: ((pool - 1) % 3) + 1 });
+  await call(`/api/desk/divisions/${big.id}`, { action: "makePoolMatches" });
 }
 
 data = await call("/api/desk");

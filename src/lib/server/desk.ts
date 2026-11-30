@@ -776,6 +776,14 @@ export interface DeskData {
       // People due to fight in a waiting match whose gear has not been
       // checked at the ring yet, in a division that checks it there.
       gearToCheck: number;
+      // Who would go into the draw now (see drawBlocked in
+      // src/lib/division-steps.ts): whether the draw takes only people who
+      // are checked in, and of those entered, who is ready, who is not
+      // checked in, and who is checked in with gear still to pass.
+      drawNeedsCheckIn: boolean;
+      ready: number;
+      notCheckedIn: number;
+      gearToPass: number;
     };
     matches: number;
     isDemo: boolean;
@@ -1122,7 +1130,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       stageMatches: matches.filter((match) => match.eventId === event.id && match.stage !== null).length,
       stageFinished: matches.filter((match) => match.eventId === event.id && match.stage !== null && match.status === "finished").length,
       started: event._count.pools > 0 || event.advancedAt !== null,
-      run: divisionRun(event, matches, publicDivisions),
+      run: { ...divisionRun(event, matches, publicDivisions), ...drawReadiness(event, checkInOn(event.id, (ownDays.get(event.id) as { dayId: string }).dayId)) },
       matches: event._count.matches,
       isDemo: event.isDemo,
     })),
@@ -1172,12 +1180,25 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
   };
 }
 
+// Who would go into a division's draw now, from its check-in counts on the
+// day of its pools: the same rule as the draw itself (leftOutOf in
+// divisions.ts), counted rather than listed.
+function drawReadiness(
+  event: { drawNeedsCheckIn: boolean; gearAtRing: string },
+  counts: { entered: number; checkedIn: number; gearPassed: number },
+): Pick<DeskData["divisions"][number]["run"], "drawNeedsCheckIn" | "ready" | "notCheckedIn" | "gearToPass"> {
+  if (!event.drawNeedsCheckIn) return { drawNeedsCheckIn: false, ready: counts.entered, notCheckedIn: 0, gearToPass: 0 };
+  const notCheckedIn = Math.max(0, counts.entered - counts.checkedIn);
+  const gearToPass = gearAtRingOf(event.gearAtRing) === "none" ? Math.max(0, counts.checkedIn - counts.gearPassed) : 0;
+  return { drawNeedsCheckIn: true, ready: Math.max(0, counts.entered - notCheckedIn - gearToPass), notCheckedIn, gearToPass };
+}
+
 // How far one division has got, step by step, for the guide.
 function divisionRun(
   event: { id: string; format: string; gearAtRing: string; advancedAt: Date | null; finalAt: Date | null; _count: { pools: number } },
   matches: QueuedRow[],
   shown: { id: string; placings: unknown[] | null }[],
-): DeskData["divisions"][number]["run"] {
+): Omit<DeskData["divisions"][number]["run"], "drawNeedsCheckIn" | "ready" | "notCheckedIn" | "gearToPass"> {
   const own = matches.filter((match) => match.eventId === event.id);
   const pools = own.filter((match) => match.stage === "pool" || match.stage === "tiebreak");
   const poolMatchesMade = own.some((match) => match.stage === "pool");

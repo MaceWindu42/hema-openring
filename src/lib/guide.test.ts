@@ -8,7 +8,10 @@ import { setCheckedIn, setGear } from "./server/check-in";
 import { closeDb, type Db } from "./server/db";
 import { changeGuideStep, loadDeskData, noteDownload, removeDivision, updateSettings } from "./server/desk";
 import { markDivisionFinal, setDivisionCheckIn } from "./server/divisions";
-import { changeGuide, EMPTY_GUIDE, guideDayLines, guideSteps, nextGuideStep, readGuideState } from "./guide";
+import { changeGuide, EMPTY_GUIDE, guideDayLines, guideSteps, nextGuideStep, optionalLeft, readGuideState } from "./guide";
+import { acceptDraw, setDivisionFormat } from "./server/divisions";
+import { addDivision } from "./server/desk";
+import { addPerson } from "./server/people";
 import { loadTwoDayDemo } from "./server/demo";
 import { setDivisionDay } from "./server/days";
 
@@ -241,5 +244,81 @@ describe("an event over two days", () => {
     expect(guideSteps(desk).some((step) => step.id === "days")).toBe(false);
     expect(guideDayLines(desk)).toEqual([]);
     expect(guideSteps(desk).find((step) => step.id === "checkIn")?.href).toBe("/desk/check-in?show=notCheckedIn");
+  });
+});
+
+describe("each step checks what it needs first", () => {
+  const ruleSet = async () => (await db.ruleSet.findFirstOrThrow({ where: { builtIn: true } })).id;
+  const tickBefore = async () => {
+    for (const step of ["divisions", "rings", "rehearsal"]) await changeGuideStep(db, step, "tick");
+  };
+
+  it("sends an empty division to adding people, and never offers its draw", async () => {
+    await addDivision(db, { name: "Empty sabre", ruleSetId: await ruleSet() });
+    const empty = (await db.event.findFirstOrThrow({ where: { name: "Empty sabre" } })).id;
+    await tickBefore();
+    const all = await steps();
+    expect(all.some((step) => step.division?.id === empty)).toBe(false);
+    expect(await next()).toBe("fighters");
+    expect(all.find((step) => step.id === "fighters")).toMatchObject({ href: `/desk/division/${empty}#people`, action: "Add people to Empty sabre", blocked: null });
+  });
+
+  it("asks for a division before people when there is none", async () => {
+    await db.match.deleteMany({});
+    await db.entry.deleteMany({});
+    await db.pool.deleteMany({});
+    await db.event.deleteMany({});
+    const all = await steps();
+    expect(all.find((step) => step.id === "divisions")).toMatchObject({ href: "/desk/divisions/new", action: "Add a division" });
+    expect(all.find((step) => step.id === "fighters")?.blocked).toEqual({ reason: "There is no division to enter people in yet.", href: "/desk/divisions/new", action: "Add a division" });
+    expect(all.find((step) => step.id === "checkIn")?.blocked?.reason).toBe("Nobody is entered in a division yet.");
+  });
+
+  it("does not offer the draw with one person entered: it says why and links to adding people", async () => {
+    await addDivision(db, { name: "One sabre", ruleSetId: await ruleSet() });
+    const one = (await db.event.findFirstOrThrow({ where: { name: "One sabre" } })).id;
+    await addPerson(db, { name: "Ottilie Marsh", club: "", eventId: one });
+    const draw = (await steps()).find((step) => step.id === `${one}:draw`);
+    expect(draw?.state).toBe("todo");
+    expect(draw?.blocked).toEqual({ reason: "Only 1 person is entered. A pool needs at least 2.", href: `/desk/division/${one}#people`, action: "Add people" });
+    // The fighters step comes first and points at the same division.
+    await tickBefore();
+    expect(await next()).toBe("fighters");
+  });
+
+  it("does not offer the draw when people are entered but not checked in, and the division wants them checked in", async () => {
+    await addDivision(db, { name: "Late sabre", ruleSetId: await ruleSet() });
+    const late = (await db.event.findFirstOrThrow({ where: { name: "Late sabre" } })).id;
+    for (const name of ["Ada Brook", "Bea Corr", "Cy Dunn"]) await addPerson(db, { name, club: "", eventId: late });
+    const draw = (await steps()).find((step) => step.id === `${late}:draw`);
+    expect(draw?.blocked?.reason).toBe(
+      "None of the 3 people entered is ready for the draw (3 people not checked in). The draw only takes people who are checked in with their gear passed. A pool needs at least 2.",
+    );
+    expect(draw?.blocked).toMatchObject({ href: `/desk/check-in?division=${late}`, action: "Open check-in for this division" });
+    // Switched to draw everyone entered, the draw can go ahead.
+    await setDivisionCheckIn(db, late, { drawNeedsCheckIn: false });
+    expect((await steps()).find((step) => step.id === `${late}:draw`)?.blocked).toBeNull();
+    // A bracket only says "a bracket".
+    await setDivisionCheckIn(db, late, { drawNeedsCheckIn: true });
+    await setDivisionFormat(db, late, { format: "eliminationOnly" });
+    expect((await steps()).find((step) => step.id === `${late}:draw`)?.blocked?.reason).toMatch(/A bracket needs at least 2\.$/);
+  });
+
+  it("never lets an optional setup step outrank a division that is under way", async () => {
+    await tickBefore();
+    expect(await next()).toBe("website");
+    // The open division's pools are drawn: the event is under way, though
+    // the website link was neither set up nor skipped.
+    await setCheckedIn(db, "demo-fighter-8", true);
+    await setCheckedIn(db, "demo-fighter-12", true);
+    await setGear(db, "demo-fighter-5", OPEN, "passed");
+    await setGear(db, "demo-fighter-8", OPEN, "passed");
+    await acceptDraw(db, OPEN, { poolCount: 2, drawNumber: 424242 });
+    const all = await steps();
+    expect(nextGuideStep(all)?.id).toBe(`${OPEN}:poolMatches`);
+    expect(optionalLeft(all).map((step) => step.id)).toEqual(["website", "overviewScreens"]);
+    // Before anything was under way, nothing was listed as left over.
+    db = await freshDemo();
+    expect(optionalLeft(await steps())).toEqual([]);
   });
 });

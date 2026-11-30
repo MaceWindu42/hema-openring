@@ -4,7 +4,7 @@
 // with one button that opens the right page, and every step of the event
 // below it with where it stands. The steps are worked out in
 // src/lib/guide.ts.
-import { GUIDE_STAGES, guideDayLines, guideSteps, nextGuideStep, type GuideStep } from "@/lib/guide";
+import { GUIDE_STAGES, guideDayLines, guideSteps, nextGuideStep, optionalLeft, type GuideStep } from "@/lib/guide";
 import { Icon } from "../ui/icons";
 import { Badge, Button, ButtonLink, Card, ProgressBar } from "../ui/parts";
 import type { DeskSection } from "./use-desk";
@@ -16,6 +16,7 @@ export function NextStep({ data, act, busy, dayId = data.days.currentId }: DeskS
   const dayLines = guideDayLines(data, dayId);
   const day = data.days.list.length > 1 ? data.days.list.find((item) => item.id === dayId) : undefined;
   const next = nextGuideStep(steps);
+  const later = optionalLeft(steps);
   const done = steps.filter((step) => step.state !== "todo").length;
   const change = (step: GuideStep, what: "tick" | "skip" | "undo") => act({ action: "guide", step: step.id, change: what });
   return (
@@ -29,10 +30,17 @@ export function NextStep({ data, act, busy, dayId = data.days.currentId }: DeskS
           <h2 className="mt-1 break-words text-2xl font-bold sm:text-3xl">{next.label}</h2>
           <p className="mt-2 text-lg">{next.todo}</p>
           <p className="mt-1 text-base text-soft">Now: {next.detail}.</p>
+          {next.blocked && (
+            <p className="notice notice-warn mt-3" data-guide-blocked>
+              <span className="font-semibold">Not yet: </span>
+              {next.blocked.reason}
+            </p>
+          )}
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <ButtonLink variant="primary" href={next.href} className="min-h-14 px-6 text-lg">
-              {next.action}
+            <ButtonLink variant="primary" href={next.blocked?.href ?? next.href} className="min-h-14 px-6 text-lg">
+              {next.blocked?.action ?? next.action}
             </ButtonLink>
+            {next.blocked && <ButtonLink href={next.href}>{next.action}</ButtonLink>}
             {next.tick && (
               <Button disabled={busy} onClick={() => change(next, "tick")}>
                 {next.tick}
@@ -47,6 +55,22 @@ export function NextStep({ data, act, busy, dayId = data.days.currentId }: DeskS
         </Card>
       ) : (
         <Card tone="good" title="Every step is done" description="The event has run from start to finish. Keep the backup copy somewhere safe." data-next-step-card="none" />
+      )}
+      {later.length > 0 && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base text-soft" data-optional-left>
+          <span>Optional setup left:</span>
+          {later.map((step, index) => (
+            <span key={step.id} className="inline-flex items-center gap-1">
+              <a className="inline-flex min-h-12 items-center underline hover:text-white" href={step.href}>
+                {step.label}
+              </a>
+              <Button small variant="quiet" disabled={busy} onClick={() => change(step, "skip")} aria-label={`Skip ${step.label}`}>
+                Skip
+              </Button>
+              {index < later.length - 1 && <span aria-hidden="true">,</span>}
+            </span>
+          ))}
+        </p>
       )}
       {dayLines.length > 0 && (
         <ul className="flex flex-col gap-1 rounded-2xl border border-line bg-panel px-4 py-3 text-base" aria-label="The other days" data-guide-days>
@@ -119,6 +143,7 @@ function StepRow({ step, current, busy, onUndo }: { step: GuideStep; current: bo
         <span className="text-sm text-soft">{step.detail}</span>
       </a>
       {current && <Badge tone="accent">Next</Badge>}
+      {step.blocked && !current && <Badge tone="warn">Waiting</Badge>}
       {step.state === "skipped" && <Badge>Skipped</Badge>}
       {step.ticked && <Badge tone="good">Ticked</Badge>}
       {(step.state === "skipped" || step.ticked) && (
