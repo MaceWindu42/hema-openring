@@ -3,7 +3,8 @@
 // Settings: the event (name, code, rest, the overview's timings and the
 // days),
 // colours and logos, rule sets, the website link, backups and the made-up
-// tournament and updates, each on a tab of its own so the page stays short.
+// tournament, updates and the optional report to the developers, each on a
+// tab of its own so the page stays short.
 import { useRef, useState } from "react";
 import { deskBadges } from "@/lib/desk-today";
 import type { DeskData } from "@/lib/server/desk";
@@ -12,6 +13,7 @@ import { Button, ButtonLink, Card, HowThisWorks, PageHeader, SaveRow } from "../
 import { DeskShell } from "./DeskShell";
 import { deskDayTitle } from "./days";
 import { EventDays } from "./EventDays";
+import { EventReport } from "./EventReport";
 import { TimeZoneSetting } from "./TimeZoneSetting";
 import { Looks } from "./Looks";
 import { TryIt } from "./TryIt";
@@ -27,6 +29,7 @@ const TABS = [
   { id: "backup", label: "Backup" },
   { id: "try", label: "Try it" },
   { id: "updates", label: "Updates" },
+  { id: "report", label: "Send a report" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
@@ -44,7 +47,7 @@ export function SettingsPage({ initial, tab: firstTab }: { initial: DeskData; ta
 
   return (
     <DeskShell dayTitle={deskDayTitle(data)} page="settings" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
-      <PageHeader title="Settings" description="The event's name and code, its look, its rules, the website link, backups and updates." />
+      <PageHeader title="Settings" description="The event's name and code, its look, its rules, the website link, backups, updates and a report to the developers." />
       <DeskNotice message={message} onClose={() => setMessage(null)} busy={busy} />
       <Tabs label="Settings" value={tab} onChange={choose} items={TABS.map((item) => ({ id: item.id, label: item.label }))} />
 
@@ -72,6 +75,7 @@ export function SettingsPage({ initial, tab: firstTab }: { initial: DeskData; ta
       )}
       {tab === "try" && <TryIt data={data} act={act} busy={busy} place="settings" />}
       {tab === "updates" && <Updates />}
+      {tab === "report" && <EventReport data={data} />}
     </DeskShell>
   );
 }

@@ -1,0 +1,38 @@
+name: Event report
+description: Send the report from the organiser desk (Settings, Send a report) after an event. Counts and timings only.
+title: "Event report"
+labels: ["event-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Reports from real events show us what to make faster, clearer or sturdier.
+
+        **The easy way:** on the organiser desk, open Settings, then Send a report, and press "Open the report form on GitHub". This form then opens with the report filled in. If you downloaded the report as a file instead, drag that file into the report box below.
+
+        The report holds counts, settings and timings, never names. This page is public, so please read it once more before you press Create, and leave out people's names in your comments.
+  - type: input
+    id: version
+    attributes:
+      label: OpenRing version
+      description: Filled in from the report. Shown at the bottom of the desk's side menu too.
+      placeholder: "0.3.0"
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: Filled in from the desk, or drag the downloaded report file in here.
+    validations:
+      required: true
+  - type: textarea
+    id: comments
+    attributes:
+      label: Your comments
+      description: What went well, what was hard, what you wished it did. Optional. No names, please.
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before you send it
+      options:
+        - label: I have read the report and my comments, and they name nobody.
+          required: true
