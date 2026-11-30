@@ -672,7 +672,7 @@ main() {
   mkdir -p "$PROFILE"
   if [ -f "$LOG" ]; then mv -f "$LOG" "$LOG.old"; fi
   SERVER=$(current_server)
-  log "OpenRing kiosk $MY_VERSION starting. Server: $SERVER"
+  log "OpenRing kiosk $MY_VERSION starting. Server: $SERVER. Touchscreen model in openring.txt: $(setting screen)"
   calm_browser
   (umask 077 && mkdir -p "$RUN")
   TOKEN=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')

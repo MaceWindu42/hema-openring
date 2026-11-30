@@ -1,6 +1,0 @@
-
-# ---- HEMA OpenRing ring station ----
-# The Waveshare 10.1-DSI-TOUCH-A touchscreen, on the Pi 5's display
-# connector marked 1 (CAM/DISP 1), as Waveshare recommends. If it is on
-# connector 0 instead, add ,dsi0 to the end of the line.
-dtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a

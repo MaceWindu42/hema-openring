@@ -30,7 +30,21 @@ wifi_country=
 # you did not set it in Raspberry Pi Imager.
 hostname=
 
-# The touchscreen. "auto" finds it by itself. "none" ignores it, so the TV
+# Which touchscreen this station has:
+#   waveshare-10.1   the Waveshare 10.1-DSI-TOUCH-A (10.1 inch)
+#   rpi-touch-2-7    the Raspberry Pi Touch Display 2 (7 inch)
+#   auto             lets the Pi look for an official Raspberry Pi
+#                    touchscreen by itself (it does not find the Waveshare)
+# After a change the station restarts once by itself when it is switched
+# on, to load the new screen. That takes about a minute longer than usual.
+screen=waveshare-10.1
+
+# Which display connector the touchscreen's ribbon cable is in, on a Pi 5:
+# 1 (marked CAM/DISP 1, the usual one) or 0 (CAM/DISP 0). A Pi 4 has only
+# one, marked DISPLAY: leave this at 1.
+screen_connector=1
+
+# Whether the touchscreen is used. "auto" finds it by itself. "none" ignores it, so the TV
 # shows the scorekeeper page or the overview instead.
 touchscreen=auto
 

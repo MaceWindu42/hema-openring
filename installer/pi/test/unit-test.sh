@@ -180,6 +180,134 @@ printf 'server=http://bad address\n' > "$T/openring.txt"
 boot
 grep -qx 'server=http://openring.local:3400' "$T/boot.conf" && pass "a damaged address in openring.txt falls back to openring.local" || fail "boot.conf: $(cat "$T/boot.conf")"
 
+echo "== The touchscreen's lines in config.txt"
+# A config.txt like Raspberry Pi OS's own, ending in [all].
+cat > "$T/config.base" <<'END'
+# For more options and information see
+# http://rptl.io/configtxt
+dtparam=audio=on
+camera_auto_detect=1
+display_auto_detect=1
+auto_initramfs=1
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
+disable_fw_kms_setup=1
+arm_64bit=1
+disable_overscan=1
+arm_boost=1
+
+[cm4]
+otg_mode=1
+
+[cm5]
+dtoverlay=dwc2,dr_mode=host
+
+[all]
+END
+mkdir -p "$T/screen"
+printf 'Raspberry Pi 5 Model B Rev 1.0\0' > "$T/screen/pi5"
+printf 'Raspberry Pi 4 Model B Rev 1.5\0' > "$T/screen/pi4"
+# screenboot MODEL [--config-txt]: a start on that model, with openring.txt
+# from $T/screen/openring.txt and config.txt in $T/screen/config.txt. A
+# restart only leaves a mark.
+screenboot() {
+  local model=$1; shift
+  rm -f "$T/screen/restarted"
+  OPENRING_TXT=$T/screen/openring.txt OPENRING_KIOSK_CONF=$T/screen/boot.conf OPENRING_KIOSK_STATE=$T/screen/state \
+  OPENRING_KIOSK_HELPER=$HELPER OPENRING_CONFIG_TXT=$T/screen/config.txt OPENRING_KIOSK_MODEL_FILE=$T/screen/$model \
+  OPENRING_KIOSK_REBOOT_COMMAND="touch $T/screen/restarted" \
+    sh "$FILES/openring-kiosk-boot" "$@" >"$T/screen/log" 2>&1
+}
+# OpenRing's lines in config.txt, without the notes.
+block() {
+  sed -n '/^# ---- HEMA OpenRing touchscreen: start/,/^# ---- HEMA OpenRing touchscreen: end/p' "$T/screen/config.txt" | grep -v '^#'
+}
+restarted() { [ -e "$T/screen/restarted" ]; }
+# setting_line NAME VALUE: sets NAME=VALUE in openring.txt.
+setting_line() {
+  sed -i "s/^$1=.*/$1=$2/" "$T/screen/openring.txt"
+}
+
+# The image build: the default openring.txt gives the Waveshare's line.
+cp "$FILES/openring.txt" "$T/screen/openring.txt"
+cp "$T/config.base" "$T/screen/config.txt"
+screenboot pi5 --config-txt
+want=$(printf '[all]\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a')
+[ "$(block)" = "$want" ] && pass "the build writes the Waveshare's overlay, and no guessed one" || fail "build block: $(block)"
+head -n "$(wc -l < "$T/config.base")" "$T/screen/config.txt" | cmp -s - "$T/config.base" && pass "the rest of config.txt is kept" || fail "config.txt was spoiled: $(cat "$T/screen/config.txt")"
+! restarted && pass "the build never restarts anything" || fail "the build asked for a restart"
+cp "$T/screen/config.txt" "$T/screen/before"
+screenboot pi5
+cmp -s "$T/screen/config.txt" "$T/screen/before" && ! restarted && pass "a start with nothing changed leaves config.txt alone and does not restart" || fail "an ordinary start changed config.txt or restarted"
+grep -qx 'screen=waveshare-10.1' "$T/screen/boot.conf" && pass "the kiosk's settings name the screen" || fail "boot.conf: $(cat "$T/screen/boot.conf")"
+
+# Touch Display 2, written in Notepad (Windows line endings).
+setting_line screen rpi-touch-2-7
+sed -i 's/$/\r/' "$T/screen/openring.txt"
+screenboot pi5
+want=$(printf '[all]\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-ili9881-7inch')
+[ "$(block)" = "$want" ] && pass "screen=rpi-touch-2-7 writes the Touch Display 2's overlay (Windows line endings are fine)" || fail "Touch Display 2 block: $(block)"
+[ "$(grep -c 'waveshare' "$T/screen/config.txt")" = 0 ] && pass "and the Waveshare's line is gone" || fail "the Waveshare's line is still there"
+[ "$(grep -c 'HEMA OpenRing touchscreen: start' "$T/screen/config.txt")" = 1 ] && pass "OpenRing's lines are there once" || fail "OpenRing's lines are there more than once"
+restarted && pass "the station restarts once to load it" || fail "no restart after the screen changed"
+grep -q "Restarting once" "$T/screen/log" && pass "and says so in its journal" || fail "nothing said about the restart"
+screenboot pi5
+! restarted && pass "after the restart it starts as usual" || fail "it restarted again"
+
+# Connector 0 on a Pi 5; a Pi 4 has only one connector.
+setting_line screen_connector 0
+screenboot pi5
+want=$(printf '[all]\ndisplay_auto_detect=0\n[pi5]\ndtoverlay=vc4-kms-dsi-ili9881-7inch,dsi0\n[pi4]\ndtoverlay=vc4-kms-dsi-ili9881-7inch\n[all]')
+[ "$(block)" = "$want" ] && pass "screen_connector=0 gives a Pi 5 the dsi0 line and a Pi 4 its only connector" || fail "connector 0 block: $(block)"
+restarted && pass "a Pi 5 restarts for the other connector" || fail "a Pi 5 did not restart for the other connector"
+setting_line screen_connector 1
+screenboot pi4
+! restarted && pass "a Pi 4 does not restart when only a Pi 5's connector changed" || fail "a Pi 4 restarted for a Pi 5's connector"
+
+# A restart that did not take (the lines changed back by something else)
+# is not repeated.
+setting_line screen waveshare-10.1
+screenboot pi5
+restarted || fail "no restart for the Waveshare"
+sed -i 's/waveshare-panel-v2,10_1_inch_a/ili9881-7inch/' "$T/screen/config.txt"
+screenboot pi5
+! restarted && grep -q "already restarted once" "$T/screen/log" && pass "the station never restarts twice for the same setting" || fail "it restarted again for the same setting: $(cat "$T/screen/log")"
+grep -q 'waveshare-panel-v2' "$T/screen/config.txt" && pass "but the lines are written again" || fail "the lines were not written again"
+
+# auto: no line, the firmware looks by itself.
+setting_line screen auto
+screenboot pi5
+[ "$(block)" = "$(printf '[all]\ndisplay_auto_detect=1')" ] && ! grep -q '^dtoverlay=vc4-kms-dsi' "$T/screen/config.txt" \
+  && pass "screen=auto leaves the overlay to the Pi's own detection" || fail "auto block: $(block)"
+restarted && pass "and restarts once for it" || fail "no restart for auto"
+
+# Something we do not know: config.txt is left as it is.
+cp "$T/screen/config.txt" "$T/screen/before"
+setting_line screen hdmi-only
+screenboot pi5
+cmp -s "$T/screen/config.txt" "$T/screen/before" && ! restarted && grep -q "is not one of" "$T/screen/log" \
+  && pass "an unknown screen= leaves config.txt alone, with a warning" || fail "an unknown screen changed config.txt"
+
+# A card from the first builds (updated from the server): three lines with
+# no end mark, and no screen= in openring.txt.
+cp "$FILES/openring.txt" "$T/screen/openring.txt"
+sed -i '/^screen/d' "$T/screen/openring.txt"
+rm -f "$T/screen/state/screen-restarted"
+{ cat "$T/config.base"
+  printf '# ---- HEMA OpenRing ring station ----\n# The Waveshare 10.1-DSI-TOUCH-A touchscreen, on the display\n# connector marked 1 (CAM/DISP 1).\ndtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a\n'
+} > "$T/screen/config.txt"
+screenboot pi5
+[ "$(block)" = "$(printf '[all]\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a')" ] \
+  && [ "$(grep -c '^dtoverlay=vc4-kms-dsi-waveshare' "$T/screen/config.txt")" = 1 ] && ! grep -q 'ring station ----' "$T/screen/config.txt" \
+  && pass "the first builds' lines are replaced by OpenRing's marked ones" || fail "old lines: $(cat "$T/screen/config.txt")"
+! restarted && pass "with no restart, since the overlay is the same" || fail "it restarted for the same overlay"
+{ cat "$T/config.base"
+  printf '# ---- HEMA OpenRing ring station ----\n# A note.\ndtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a,dsi0\n'
+} > "$T/screen/config.txt"
+screenboot pi5
+block | grep -qx 'dtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a,dsi0' && ! restarted \
+  && pass "an old card set to connector 0 by hand keeps connector 0, with no restart" || fail "old connector 0: $(block)"
+
 echo "== The secure address: plain and secure forms of an address"
 expect_form() {
   local got

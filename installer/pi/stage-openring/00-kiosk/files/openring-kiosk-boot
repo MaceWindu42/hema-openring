@@ -6,7 +6,14 @@
 #    been changed by hand since (the card wins),
 #  - joins the Wi-Fi named there, if any, and then removes the password
 #    from the file,
-#  - sets the station's network name, if one is given.
+#  - sets the station's network name, if one is given,
+#  - writes the touchscreen's lines into config.txt from screen= and
+#    screen_connector=, and restarts the station once if they changed
+#    (the Pi reads config.txt only when it is switched on).
+#
+#   openring-kiosk-boot --config-txt
+#      Only writes the touchscreen's lines into config.txt, and never
+#      restarts. Used by the image build (installer/pi/stage-openring).
 #
 #   openring-kiosk-boot --save-server
 #      Run by openring-kiosk-server.path whenever an address is typed on
@@ -26,6 +33,13 @@ helper=${OPENRING_KIOSK_HELPER:-/usr/local/bin/openring-kiosk-helper}
 # The address typed on the station, and the last one written to the card.
 typed=$state/server-address
 written=$state/server-written
+# The Pi's own settings, read by its firmware before Linux starts, and the
+# command that restarts the station after the touchscreen's lines change.
+config=${OPENRING_CONFIG_TXT:-/boot/firmware/config.txt}
+reboot_command=${OPENRING_KIOSK_REBOOT_COMMAND:-systemctl --no-block reboot}
+# The touchscreen setting the station last restarted for, so it never
+# restarts twice for the same one.
+restarted_for=$state/screen-restarted
 
 # The value of a setting, without Windows line endings or spaces around it.
 get() {
@@ -41,6 +55,166 @@ get() {
 normalise() {
   python3 "$helper" --normalise "$1"
 }
+
+# ---- The touchscreen, in config.txt ----------------------------------------
+# The lines between these two marks at the end of config.txt are OpenRing's,
+# written from openring.txt at every start. The first image builds wrote
+# three lines under the first mark below instead, with no end mark; those
+# are taken out and replaced.
+block_start="# ---- HEMA OpenRing touchscreen: start ----"
+block_end="# ---- HEMA OpenRing touchscreen: end ----"
+old_block_start="# ---- HEMA OpenRing ring station ----"
+
+# The touchscreen model from screen=, or nothing when it is not one we know.
+#   waveshare-10.1   Waveshare 10.1-DSI-TOUCH-A, 800x1280
+#   rpi-touch-2-7    Raspberry Pi Touch Display 2, 7 inch, 720x1280
+#   auto             no line: the Pi's firmware finds an official Raspberry
+#                    Pi screen by itself (display_auto_detect); it does not
+#                    find the Waveshare
+screen_setting() {
+  value=$(get screen | tr '[:upper:]' '[:lower:]')
+  case ${value:-waveshare-10.1} in
+    waveshare-10.1|rpi-touch-2-7|auto) echo "${value:-waveshare-10.1}" ;;
+  esac
+}
+
+# The display connector from screen_connector=: 1 (the usual one, and the
+# Pi 4's only one) or 0 (a Pi 5's other one).
+screen_connector() {
+  case $(get screen_connector) in
+    0) echo 0 ;;
+    *) echo 1 ;;
+  esac
+}
+
+# OpenRing's lines for config.txt, for screen $1 on connector $2. Both
+# overlays drive DSI1 unless given ",dsi0". A Pi 5 has two connectors,
+# CAM/DISP 1 (DSI1) and CAM/DISP 0 (DSI0); a Pi 4 has one, DISPLAY, which
+# is DSI1. So the lines differ between the two only on connector 0.
+screen_block() {
+  case $1 in
+    waveshare-10.1) overlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a ;;
+    rpi-touch-2-7) overlay=vc4-kms-dsi-ili9881-7inch ;;
+    *) overlay="" ;;
+  esac
+  echo "$block_start"
+  echo "# Written at every start from screen=$1 and screen_connector=$2 in"
+  echo "# openring.txt. Change those, not these lines, which are replaced."
+  echo "[all]"
+  if [ -z "$overlay" ]; then
+    echo "display_auto_detect=1"
+  else
+    # The overlay named here, and not also one the firmware guesses.
+    echo "display_auto_detect=0"
+    if [ "$2" = 0 ]; then
+      echo "[pi5]"
+      echo "dtoverlay=$overlay,dsi0"
+      echo "[pi4]"
+      echo "dtoverlay=$overlay"
+      echo "[all]"
+    else
+      echo "dtoverlay=$overlay"
+    fi
+  fi
+  echo "$block_end"
+}
+
+# config.txt without OpenRing's lines (old or new).
+config_without_block() {
+  tr -d '\r' < "$config" | awk -v start="$block_start" -v end="$block_end" -v old="$old_block_start" '
+    $0 == start { inside = 1; next }
+    inside { if ($0 == end) inside = 0; next }
+    $0 == old { legacy = 1; next }
+    legacy && /^#/ { next }
+    legacy && /^dtoverlay=vc4-kms-dsi-waveshare-panel-v2/ { legacy = 0; next }
+    { legacy = 0; print }
+  ' | awk '
+    # Without blank lines at the end.
+    /^[[:space:]]*$/ { blank = blank $0 "\n"; next }
+    { printf "%s%s\n", blank, $0; blank = "" }
+  '
+}
+
+# OpenRing's lines (old or new) now in config.txt.
+config_block() {
+  tr -d '\r' < "$config" | awk -v start="$block_start" -v end="$block_end" -v old="$old_block_start" '
+    $0 == start { inside = 1 }
+    inside { print; if ($0 == end) inside = 0; next }
+    $0 == old { legacy = 1; print; next }
+    legacy && /^#/ { print; next }
+    legacy && /^dtoverlay=vc4-kms-dsi-waveshare-panel-v2/ { legacy = 0; print; next }
+    { legacy = 0 }
+  '
+}
+
+# The dtoverlay lines of OpenRing's lines (on standard input) that this Pi
+# uses: those under [all], and under [pi4] or [pi5] on that model. On a
+# model it does not know, all of them.
+overlays_here() {
+  model=$(tr -d '\0' < "${OPENRING_KIOSK_MODEL_FILE:-/proc/device-tree/model}" 2>/dev/null)
+  case $model in
+    *"Raspberry Pi 5"*|*"Compute Module 5"*) here=pi5 ;;
+    *"Raspberry Pi 4"*|*"Compute Module 4"*) here=pi4 ;;
+    *) here=any ;;
+  esac
+  awk -v here="$here" '
+    /^\[.*\]$/ { section = substr($0, 2, length($0) - 2); next }
+    /^dtoverlay=/ && (section == "" || section == "all" || section == here || here == "any") { print }
+  '
+}
+
+# Writes the touchscreen's lines into config.txt when they differ. With
+# "restart", restarts the station once when the overlays changed, so the
+# firmware loads the new ones. Going from the first builds' lines to these
+# for the same screen needs no restart.
+apply_screen() {
+  [ -f "$config" ] || return 0
+  screen=$(screen_setting)
+  if [ -z "$screen" ]; then
+    echo "openring.txt: screen=$(get screen) is not one of waveshare-10.1, rpi-touch-2-7 or auto; config.txt is left as it is" >&2
+    return 0
+  fi
+  have=$(config_block)
+  connector=$(screen_connector)
+  # A card from before screen_connector= whose line was given ",dsi0" by
+  # hand, as its note said to for connector 0, keeps connector 0.
+  if [ -z "$(get screen_connector)" ] && printf '%s\n' "$have" | grep -q '^dtoverlay=.*,dsi0'; then
+    connector=0
+  fi
+  want=$(screen_block "$screen" "$connector")
+  if [ "$want" = "$have" ]; then
+    if [ "${1:-}" = restart ]; then rm -f "$restarted_for"; fi
+    return 0
+  fi
+  { config_without_block; echo; printf '%s\n' "$want"; } > "$config.openring-new" \
+    && mv "$config.openring-new" "$config" \
+    && sync
+  if [ "$(config_block)" != "$want" ]; then
+    rm -f "$config.openring-new"
+    echo "Could not write the touchscreen's lines into $config" >&2
+    return 1
+  fi
+  echo "Wrote the lines for the touchscreen $screen (connector $connector) into config.txt"
+  [ "${1:-}" = restart ] || return 0
+  if [ "$(printf '%s\n' "$have" | overlays_here)" = "$(printf '%s\n' "$want" | overlays_here)" ]; then
+    return 0
+  fi
+  setting="$screen $connector"
+  if [ "$(cat "$restarted_for" 2>/dev/null)" = "$setting" ]; then
+    echo "The station already restarted once for the touchscreen $screen; not again" >&2
+    return 0
+  fi
+  mkdir -p "$state"
+  printf '%s\n' "$setting" > "$restarted_for"
+  sync
+  echo "Restarting once so the Pi loads the touchscreen $screen"
+  $reboot_command
+}
+
+if [ "${1:-}" = "--config-txt" ]; then
+  apply_screen
+  exit $?
+fi
 
 # ---- The server address, typed on the station --------------------------
 if [ "${1:-}" = "--save-server" ]; then
@@ -124,6 +298,7 @@ umask 022
   echo "server=$server"
   echo "touchscreen=$touchscreen"
   echo "touchscreen_rotation=$rotation"
+  echo "screen=$(screen_setting)"
 } > "$out.new"
 mv "$out.new" "$out"
 
@@ -162,4 +337,9 @@ if printf '%s' "$name" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$
     sed -i "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1\t$name/" /etc/hosts
   fi
 fi
+
+# ---- The touchscreen ---------------------------------------------------------
+# Last, so the Wi-Fi and the name are saved before a restart. This runs
+# before the screen session starts (Before=getty@tty1.service).
+apply_screen restart
 exit 0

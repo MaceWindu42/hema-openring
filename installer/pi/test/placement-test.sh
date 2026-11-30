@@ -1,7 +1,8 @@
 #!/bin/bash
 # Tests the ring station kiosk script (openring-kiosk) on a virtual X
 # screen split into two pretend monitors: a 1280x800 touchscreen on the
-# left and a 1920x1080 TV on the right. Uses the same window manager and
+# left and a 1920x1080 TV on the right (and, in part 7b, a 1280x720 one,
+# like the Raspberry Pi Touch Display 2 turned to landscape). Uses the same window manager and
 # browser as the Pi, and a stand-in server. Part 8 checks the secure
 # address in the real browser: a stand-in server with a throwaway
 # certificate authority, trusted on first contact, then a new one accepted
@@ -220,6 +221,20 @@ monitors "DSI-1=1280/217x800/136+0+0" "SPARE=1920/510x1080/290+1280+0"
 screens "DSI-1 connected primary 1280x800+0+0 right (normal left inverted right x axis y axis) 217mm x 136mm"
 start_kiosk ""
 expect_at "fake start page" "0 0 1280 800" "/start fills the only screen"
+stop_kiosk
+
+echo "== 7b. The Raspberry Pi Touch Display 2: a 1280x720 touchscreen and a TV"
+# The 7 inch panel is 720x1280; turned to landscape it is 1280x720. A Pi 5
+# may call it DSI-2 (connector 1). The strip under it is spare.
+monitors "DSI-2=1280/155x720/87+0+0" "HDMI-A-1=1920/510x1080/290+1280+0" "SPARE=1280/155x360/43+0+720"
+screens "DSI-2 connected primary 1280x720+0+0 right (normal left inverted right x axis y axis) 87mm x 155mm" \
+        "HDMI-A-1 connected 1920x1080+1280+0 (normal left inverted right x axis y axis) 510mm x 290mm" \
+        "DSI-1 disconnected (normal left inverted right x axis y axis)"
+start_kiosk
+expect_at "fake start page" "0 0 1280 720" "the scorekeeper page fills the 1280x720 touchscreen"
+expect_at "fake board page" "1280 0 1920 1080" "the scoreboard fills the TV"
+grep -q "Screens: touchscreen=DSI-2 tv=HDMI-A-1" "$T/home/kiosk.log" && pass "DSI-2 with a touch device counts as the touchscreen" || fail "the log does not name DSI-2 as the touchscreen"
+import -window root "$T/touch-display-2.png" 2>/dev/null && cp "$T/touch-display-2.png" /work/installer/out/test-touch-display-2.png
 stop_kiosk
 
 echo "== 8. The secure address: trusted on first contact, no warning, a new certificate accepted with the keyboard"

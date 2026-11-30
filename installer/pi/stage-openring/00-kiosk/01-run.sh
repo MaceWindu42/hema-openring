@@ -17,8 +17,12 @@ install -d -m 755 "${ROOTFS_DIR}/var/lib/openring-kiosk-updates"
 # The settings file on the card's FAT partition, readable from any computer.
 install -m 644 files/openring.txt "${ROOTFS_DIR}/boot/firmware/openring.txt"
 
-# The touchscreen, and a quiet screen at start-up.
-cat files/config-txt >> "${ROOTFS_DIR}/boot/firmware/config.txt"
+# The touchscreen's lines in config.txt, for the screen named in
+# openring.txt (the Waveshare 10.1-DSI-TOUCH-A unless changed there). The
+# same script rewrites them at every start from the card's openring.txt.
+OPENRING_TXT=files/openring.txt OPENRING_CONFIG_TXT="${ROOTFS_DIR}/boot/firmware/config.txt" \
+  sh files/openring-kiosk-boot --config-txt
+# A quiet screen at start-up.
 if ! grep -q consoleblank "${ROOTFS_DIR}/boot/firmware/cmdline.txt"; then
   sed -i '1 s/$/ consoleblank=0 logo.nologo vt.global_cursor_default=0/' "${ROOTFS_DIR}/boot/firmware/cmdline.txt"
 fi
