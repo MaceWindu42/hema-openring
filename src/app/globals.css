@@ -427,6 +427,15 @@ table {
   .rule-section {
     break-inside: avoid;
   }
+  /* Each role card on a page of its own. */
+  .role-card {
+    break-after: page;
+    border: none !important;
+    padding: 0 !important;
+  }
+  .role-card:last-child {
+    break-after: auto;
+  }
   main {
     padding: 0 !important;
     max-width: none !important;
