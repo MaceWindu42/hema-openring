@@ -131,9 +131,11 @@ export function ImportPeople({
               spellCheck={false}
               wrap="off"
             />
-            <button type="button" className="btn btn-primary mt-3" disabled={working || pasted.trim() === ""} onClick={() => check(pasted, [])}>
-              Check what was pasted
-            </button>
+            {pasted.trim() !== "" && (
+              <button type="button" className="btn btn-primary mt-3" disabled={working} onClick={() => check(pasted, [])}>
+                Check what was pasted
+              </button>
+            )}
           </div>
         </div>
       )}

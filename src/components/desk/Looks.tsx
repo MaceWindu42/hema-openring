@@ -7,7 +7,7 @@ import { useRef, useState } from "react";
 import { CORNER_NAME_MAX, CORNER_PRESETS, cornerWarnings, lookStyle, normaliseColour, type Corners, type Look } from "@/lib/look";
 import type { DeskData } from "@/lib/server/desk";
 import { Logo } from "../Logo";
-import { HowThisWorks } from "../ui/parts";
+import { Button, HowThisWorks, SaveRow } from "../ui/parts";
 
 type Act = (body: Record<string, unknown>, options?: { confirm?: string }) => Promise<boolean>;
 
@@ -162,16 +162,16 @@ function CornerEditor({ corners, busy, onSave, idPrefix = "event" }: { corners: 
           <p className="mt-1 text-sm text-soft">You can still save these. Check them on a scoreboard first.</p>
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn btn-primary" disabled={busy || !changed} onClick={() => onSave(draft)}>
-          Save the corners
-        </button>
-        {changed && (
-          <button type="button" className="btn" disabled={busy} onClick={() => setDraft({ red: { ...corners.red }, blue: { ...corners.blue } })}>
-            Put back what is saved
-          </button>
-        )}
-      </div>
+      {changed && (
+        <div className="flex flex-wrap gap-2" data-save-row>
+          <Button icon="check" disabled={busy} onClick={() => onSave(draft)}>
+            Save the corners
+          </Button>
+          <Button variant="quiet" disabled={busy} onClick={() => setDraft({ red: { ...corners.red }, blue: { ...corners.blue } })}>
+            Undo changes
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -261,9 +261,7 @@ function SaveLook({ act, busy, divisionId, what }: { act: Act; busy: boolean; di
         </label>
         <input id={id} className="field" value={name} placeholder="Club open look" maxLength={60} onChange={(event) => setName(event.target.value)} />
       </div>
-      <button type="submit" className="btn" disabled={busy || !name.trim()}>
-        Save the look
-      </button>
+      <SaveRow changed={name.trim() !== ""} busy={busy} label="Save the look" onUndo={() => setName("")} />
     </form>
   );
 }
@@ -419,9 +417,7 @@ function SavedLook({ look, data, act, busy }: { look: DeskData["looks"]["saved"]
             </label>
             <input id={`rename-${look.id}`} className="field" value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />
           </div>
-          <button type="submit" className="btn" disabled={busy || !name.trim()}>
-            Save the name
-          </button>
+          <SaveRow changed={name.trim() !== "" && name.trim() !== look.name} busy={busy} label="Save the name" />
           <button type="button" className="btn" onClick={() => setRenaming(false)}>
             Cancel
           </button>

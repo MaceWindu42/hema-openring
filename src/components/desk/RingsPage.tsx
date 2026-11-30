@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { deskBadges } from "@/lib/desk-today";
 import type { OverviewView } from "@/lib/overview-view";
 import type { DeskData } from "@/lib/server/desk";
-import { Badge, Button, ButtonLink, Card, EmptyState, HowThisWorks, PageHeader } from "../ui/parts";
+import { Badge, Button, ButtonLink, Card, EmptyState, HowThisWorks, PageHeader, SaveRow } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 import { deskDayTitle } from "./days";
 import { RingGrid } from "./RingTile";
@@ -159,9 +159,7 @@ function RingCount({ data, act, busy }: DeskSection) {
           required
         />
       </div>
-      <Button type="submit" disabled={busy || Number(count) === data.tournament.ringCount}>
-        Save
-      </Button>
+      <SaveRow changed={Number(count) !== data.tournament.ringCount} busy={busy} label="Save the number of rings" onUndo={() => setCount(String(data.tournament.ringCount))} />
     </form>
   );
 }
@@ -229,9 +227,7 @@ function DeviceRow({ device, data, act, busy }: DeskSection & { device: DeskData
             </label>
             <input id={`deviceName-${device.id}`} className="field" value={label} maxLength={60} onChange={(event) => setLabel(event.target.value)} placeholder="TV by the door" required />
           </div>
-          <Button type="submit" disabled={busy || !label.trim()}>
-            Save the name
-          </Button>
+          <SaveRow changed={label.trim() !== "" && label.trim() !== device.label.split(",")[0]} busy={busy} label="Save the name" onUndo={() => setLabel(device.label.split(",")[0])} />
         </form>
       )}
       {device.role === "overview" && (
@@ -326,9 +322,14 @@ function OverviewScreenSettings({ device, data, act, busy }: DeskSection & { dev
         </select>
       )}
       {show !== "everything" && !view && <p className="hint">Choose at least one.</p>}
-      <Button className="mt-3" disabled={busy || !view || JSON.stringify(view) === JSON.stringify(saved)} onClick={() => view && act({ action: "setOverviewView", deviceId: device.id, view })}>
-        Save what this screen shows
-      </Button>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (view) void act({ action: "setOverviewView", deviceId: device.id, view });
+        }}
+      >
+        <SaveRow className="mt-3" changed={view !== null && JSON.stringify(view) !== JSON.stringify(saved)} busy={busy} label="Save what this screen shows" />
+      </form>
     </div>
   );
 }

@@ -196,16 +196,23 @@ export function WebsiteLink({ onSaved }: { onSaved?: () => void }) {
         </div>
       )}
 
+      {!ready && <p className="mt-4 text-base text-soft">Fill in the website address and the access code below and save them. Then you can test the link.</p>}
       <div className="mt-4 flex flex-wrap gap-3">
-        <button type="button" className="btn btn-primary" disabled={working || !ready} onClick={() => act({ action: "test" })}>
-          Test the link
-        </button>
-        <button type="button" className="btn" disabled={working || !ready || !status.enabled} onClick={() => act({ action: "sendNow" })}>
-          Send now
-        </button>
-        <button type="button" className="btn" disabled={working || !ready} onClick={() => fetchEntrants(true)}>
-          Fetch entrants
-        </button>
+        {ready && (
+          <>
+            <button type="button" className="btn btn-primary" disabled={working} onClick={() => act({ action: "test" })}>
+              Test the link
+            </button>
+            {status.enabled && (
+              <button type="button" className="btn" disabled={working} onClick={() => act({ action: "sendNow" })}>
+                Send now
+              </button>
+            )}
+            <button type="button" className="btn" disabled={working} onClick={() => fetchEntrants(true)}>
+              Fetch entrants
+            </button>
+          </>
+        )}
         {ready && (
           <button
             type="button"

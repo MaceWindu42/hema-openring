@@ -6,7 +6,7 @@
 // event takes the zone of the browser it was set up on.
 import { useState } from "react";
 import { isTimeZone, ownTimeZone, setShownTimeZone } from "@/lib/event-days";
-import { Button, Card } from "../ui/parts";
+import { Button, Card, SaveRow } from "../ui/parts";
 import type { DeskSection } from "./use-desk";
 
 export function TimeZoneSetting({ data, act, busy }: DeskSection) {
@@ -39,9 +39,7 @@ export function TimeZoneSetting({ data, act, busy }: DeskSection) {
           <Button type="button" onClick={() => setZone(ownTimeZone())} disabled={busy}>
             Use this computer&apos;s time zone
           </Button>
-          <Button type="submit" disabled={busy || !changed || !known}>
-            Save the time zone
-          </Button>
+          <SaveRow changed={changed && known} busy={busy} label="Save the time zone" onUndo={() => setZone(saved || data.tournament.zone)} />
         </div>
       </form>
     </Card>

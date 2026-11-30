@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 import { deskBadges } from "@/lib/desk-today";
 import type { DeskData } from "@/lib/server/desk";
 import { Tabs } from "../ui/menus";
-import { Button, ButtonLink, Card, HowThisWorks, PageHeader } from "../ui/parts";
+import { Button, ButtonLink, Card, HowThisWorks, PageHeader, SaveRow } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 import { deskDayTitle } from "./days";
 import { EventDays } from "./EventDays";
@@ -82,7 +82,9 @@ function SettingForm({
   hint,
   children,
   saveLabel,
-  disabled,
+  changed,
+  busy,
+  onUndo,
   onSave,
 }: {
   id: string;
@@ -90,7 +92,10 @@ function SettingForm({
   hint?: string;
   children: React.ReactNode;
   saveLabel: string;
-  disabled: boolean;
+  // The save button shows once the field differs from what is saved.
+  changed: boolean;
+  busy: boolean;
+  onUndo: () => void;
   onSave: () => void;
 }) {
   return (
@@ -106,9 +111,7 @@ function SettingForm({
       </label>
       {children}
       {hint && <p className="hint">{hint}</p>}
-      <Button type="submit" className="self-start" disabled={disabled}>
-        {saveLabel}
-      </Button>
+      <SaveRow changed={changed} busy={busy} label={saveLabel} onUndo={onUndo} />
     </form>
   );
 }
@@ -169,9 +172,17 @@ function EventSettings({ data, act, busy }: DeskSection) {
             <p className="hint">When a result is confirmed, overview screens pop up its scorecard for this long. 0 turns scorecards off.</p>
           </div>
         </div>
-        <Button type="submit" variant="primary" className="self-start" disabled={busy || !changed}>
-          Save the event settings
-        </Button>
+        <SaveRow
+          changed={changed}
+          busy={busy}
+          label="Save the event settings"
+          onUndo={() => {
+            setName(data.tournament.name);
+            setRestMinutes(String(data.tournament.restSeconds / 60));
+            setPageSeconds(String(data.tournament.overviewPageSeconds));
+            setCardSeconds(String(data.tournament.scorecardSeconds));
+          }}
+        />
       </form>
       <div className="mt-6">
         <SettingForm
@@ -179,7 +190,9 @@ function EventSettings({ data, act, busy }: DeskSection) {
           label="Event code"
           hint="Ring screens enter this before they can score. Changing it stops every ring screen until it enters the new one."
           saveLabel="Change the code"
-          disabled={busy || eventCode.trim().toUpperCase() === data.tournament.eventCode}
+          changed={eventCode.trim() !== "" && eventCode.trim().toUpperCase() !== data.tournament.eventCode}
+          busy={busy}
+          onUndo={() => setEventCode(data.tournament.eventCode)}
           onSave={() =>
             void act(
               { action: "updateSettings", eventCode },

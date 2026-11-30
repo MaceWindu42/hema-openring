@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { dateText, isDate, isTime } from "@/lib/event-days";
 import type { DeskDay } from "@/lib/server/desk";
-import { Badge, Button, Card } from "../ui/parts";
+import { Badge, Button, Card, SaveRow } from "../ui/parts";
 import { TimeField } from "../ui/TimeField";
 import { RunningDay } from "./days";
 import type { DeskSection } from "./use-desk";
@@ -90,11 +90,7 @@ function OneDayDate({ day, act, busy }: Pick<DeskSection, "act" | "busy"> & { da
       </label>
       <input id="oneDayDate" className="field max-w-xs" type="date" value={date} onChange={(event) => setDate(event.target.value)} disabled={day.played} required />
       <p className="hint">{day.played ? `${day.dateText}. Matches have been fought, so the date stays.` : isDate(date) ? dateText(date) : "Choose the date."}</p>
-      {!day.played && (
-        <Button type="submit" className="self-start" disabled={busy || date === day.date || !isDate(date)}>
-          Save the date
-        </Button>
-      )}
+      {!day.played && <SaveRow changed={date !== day.date && isDate(date)} busy={busy} label="Save the date" onUndo={() => setDate(day.date)} />}
     </form>
   );
 }
@@ -152,13 +148,13 @@ function DayRow({ day, data, act, busy }: DeskSection & { day: DeskDay }) {
         <fieldset className="md:col-span-3">
           <legend className="label">Rings in use</legend>
           <div className="flex flex-wrap gap-2">
-            <button type="button" aria-pressed={every} className={`btn btn-small ${every ? "border-accent" : ""}`} onClick={() => setRings([])}>
+            <button type="button" aria-pressed={every} className={`btn btn-small ${every ? "btn-on" : ""}`} onClick={() => setRings([])}>
               Every ring
             </button>
             {Array.from({ length: ringCount }, (_, index) => index + 1).map((number) => {
               const on = every || rings.includes(number);
               return (
-                <button key={number} type="button" aria-pressed={on} aria-label={`Ring ${number}`} className={`btn btn-small min-w-12 px-2 ${on ? "border-accent bg-raised" : "text-soft"}`} onClick={() => toggle(number)}>
+                <button key={number} type="button" aria-pressed={on} aria-label={`Ring ${number}`} className={`btn btn-small min-w-12 px-2 ${on ? "btn-on" : "text-soft"}`} onClick={() => toggle(number)}>
                   {number}
                 </button>
               );
@@ -167,9 +163,17 @@ function DayRow({ day, data, act, busy }: DeskSection & { day: DeskDay }) {
           <p className="hint">{every ? `All ${ringCount} rings.` : `${rings.length} of ${ringCount} rings: ${rings.join(", ")}.`} The planner plans the day on these rings.</p>
         </fieldset>
         <div className="flex flex-wrap gap-2 md:col-span-3">
-          <Button type="submit" disabled={busy || !changed || !valid}>
-            Save {day.name}
-          </Button>
+          <SaveRow
+            changed={changed && valid}
+            busy={busy}
+            label={`Save ${day.name}`}
+            onUndo={() => {
+              setLabel(day.label);
+              setDate(day.date);
+              setHallCloses(day.hallCloses);
+              setRings(day.allRings ? [] : day.rings);
+            }}
+          />
           {day.canRemove && !day.played && (
             <Button
               variant="danger"
