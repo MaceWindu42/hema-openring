@@ -85,7 +85,8 @@ The overview screen and the live page follow along: pool tables while the pools 
 | **Matches** | One ring at a time from the tabs, or **All rings** as a short list. Each match has one **More** menu: Put on now, Move up, Move down, Move to ring, Remove (or Reopen once finished). **Add a match** is at the top. |
 | **Check-in** | See [Check-in and gear](#check-in-and-gear). |
 | **Day planner** | See [The day planner](#the-day-planner). |
-| **Divisions** | Each division with its status and progress, a button to open its page, its check-in, and **Add a division**. On an event of several days each card says its day in one line ("Day 1, from 09:30.") with **Edit day**. A division's page starts with links to each of its parts, the part that matters now marked. Once its pools are drawn or its bracket is made, the page leads with the pools, bracket, placings and matches, and folds **Edit this division**, the format, the rules and check-in into **Division settings** at the end. **Edit this division** renames it at any time and says what else can still change. A division's rule set (with **Read this rule set**), what the scorekeeper taps for a hit, its gear checklist and **Gear at the ring** are on the division's own page. |
+| **Divisions** | Each division with its status and progress, a button to open its page, its check-in, and **Add a division**, which opens a short wizard (see [Adding a division](#adding-a-division)). On an event of several days each card says its day in one line ("Day 1, from 09:30.") with **Edit day**. A division's page is a step tracker (see [Running a division](#running-a-division-pools-and-a-bracket)): its steps at the top with the current one open, then the parts it has reached, and **All settings** folded at the end. |
+| **How a tournament runs** | Under Help. The whole event on one page: set up, people, check-in, pools, bracket, results, with who does each (organiser at the desk, volunteer at the door, scorekeeper at the ring) and where. **Print the role cards** gives one printed page each for the door and check-in volunteer, a ring scorekeeper and the desk organiser. |
 | **Fighters** | Find a person, show one division, the list, **Add a person** and **Import from a spreadsheet**. **Edit** on a person's row corrects their name, club, HEMA Ratings id and the divisions they are entered in. A division they are already drawn into stays ticked: leaving it is a withdrawal, on the division's page. Someone with matches cannot be removed. |
 | **Settings** | Tabs for the event (name, rest time and the overview's timings with one **Save the event settings**, the event code, the time zone, the days), colours and logos, rule sets, the website link, backups, and the made-up tournament. |
 
@@ -101,6 +102,8 @@ The big card at the top of **Today** always shows the one next thing to do, from
 - **Worked out from what happened** wherever it can be: screens that joined, people checked in, pools drawn, a confirmed result on each ring for the rehearsal, the results file and the backup downloaded from the desk.
 - **Ticked where it cannot know:** that the divisions' settings and the number of rings are right, and a rehearsal held another way. The card shows the tick button.
 - **Several days:** before the day and the end cover the whole event; at the door and running the divisions are for one day, with a line for each other day (see [Events over several days](#events-over-several-days)).
+- **Each step checks what it needs first.** A step that cannot be done yet says why on the card and its button opens what fixes it: a division with nobody, or one person, entered is never offered its draw; people entered but not checked in, in a division that draws only those checked in, lead to that division's check-in.
+- **A running event comes first.** Once a division is under way, an optional setup step left undone never takes the card: it moves to a quiet "Optional setup left" line under it, with **Skip**.
 - **Optional steps** (the website link, overview screens) have **Skip this**. Ticks and skips are kept on the server, so every desk sees the same guide. **Every step**, below the card, lists them all with where each stands, and **Undo** takes a tick or a skip back.
 
 ### Times and the time zone
@@ -109,9 +112,9 @@ Every time on the desk and the screens is on the 24-hour clock, in the event's t
 
 ### Renaming
 
-- **A division:** on its page, under **Edit this division**, at any time. The name is only what is shown: its people, pools, matches, screens and the website link all point at the division itself, so nothing else changes. Two divisions cannot share a name. A spreadsheet made before the rename has the old name as a column heading: download the template again, or rename the column.
+- **A division:** on its page, under **All settings**, **Name and day**, at any time. The name is only what is shown: its people, pools, matches, screens and the website link all point at the division itself, so nothing else changes. Two divisions cannot share a name. A spreadsheet made before the rename has the old name as a column heading: download the template again, or rename the column.
 - **The event:** under **Settings**, **Event**.
-- **What else can still change** is listed under **Edit this division**, with why the rest is fixed, such as "Fixed: The pools have been drawn. Discard them to change the format."
+- **What else can still change:** under **All settings**, each setting can be changed in place, or says in one line why it is fixed now, such as "Fixed now: the pools have been drawn. Discard them to change the format."
 
 ## Events over several days
 
@@ -267,7 +270,24 @@ Keep a paper score sheet at every table anyway.
 
 ## Running a division: pools and a bracket
 
-Every division has a page of its own: on the desk's **Divisions** page, press **Open the division**. Everything for the division is there, from its rule set and gear settings to the draw and the results file, and the page says in one line what to do next.
+Every division has a page of its own: on the desk's **Divisions** page, press **Open the division**.
+
+- **The steps** come first: set up, people entered, checked in, pools drawn, pool matches on the rings, pools finished, who goes through, bracket, placings and marked final (a pools only or bracket only division shows only its own). Done steps are one line with a tick; the current step is open with what it means, why it matters, what to do now and one main button; later steps are one grey line. When the current step cannot be done yet it says exactly why and links to what fixes it ("Only 1 person is entered. A pool needs at least 2." with **Add people**).
+- **Below the steps**, only what the division has reached: its people and seed numbers before the draw, the pools as a compact grid (each card has its name, ring, progress and top rows; open one for its whole table, with **Previous pool** and **Next pool**, or jump with **Go to a pool**), the bracket, the placings, and its matches: by default only what is on now, next on each ring and the latest results, with **Waiting**, **Finished** and **All**, a pool filter, and 25 at a time.
+- **All settings**, folded at the end: name and day, rules, format, gear and check-in, people and seeds, withdrawals.
+
+### Adding a division
+
+**Add a division** on Divisions (and the Next step guide's button when there is none) opens a wizard, one screen a question, with **Back**, **Next** and "Step 2 of 6". The usual answer is already picked and marked "(most events)", so pressing **Next** on every screen gives a normal division: pools of about 6, then the best 8 overall into a single elimination bracket with a bronze match, gear checked at the check-in table.
+
+1. **Name and day.** The day only on an event of several days.
+2. **Rules.** The rule set, each with a paragraph about it and **Read the full rule set**, and what the scorekeeper taps for a hit, with a picture of their buttons.
+3. **Format.** Pools then a bracket, pools only, or a bracket only, each with a small picture; about how many people in each pool, with what it means ("Pools of 6 mean 15 matches each", and a warning above 8); single or double elimination; the bronze match or the bracket reset; how many go through.
+4. **Gear checks.** At the check-in table, at the ring with a sticker, a full check at the ring, or no gear check in OpenRing. Each says what the volunteers will do. "No gear check" also means the draw takes everyone entered, checked in or not.
+5. **People.** Tick people already in the event (find them by name or club) or type new ones. Optional: **Skip for now**.
+6. **Summary.** The division in plain sentences, each with **Change**, and **Create the division**, which opens its page.
+
+Nothing is saved until **Create the division**. With the same name, rule set and format, the wizard makes exactly the division the old one-card form made.
 
 ### Format
 
@@ -279,12 +299,12 @@ Choose the format when you add a division, or on its page until the pools are dr
 
 ### Drawing pools
 
-- Choose the number of pools, or about how many people you want in each. Only people entered in the division (not withdrawn) are drawn, and, unless the organiser switches it off on the division's page, only those who are checked in with their gear passed for this division. The draw lists who it left out and why ("Not checked in", "Gear needs fixing: gorget missing"). Pool sizes never differ by more than one.
+- Choose about how many people you want in each pool (the division's own pool size, 6 unless changed, comes first), or the number of pools. While you choose, the page says what it means: "7 pools: 5 of 6 and 2 of 5. Pools of 6 mean 15 matches each.", with a warning above 8 in a pool ("Pools of 20 mean 190 matches each. Most events use 5 to 7."). Only people entered in the division (not withdrawn) are drawn, and, unless the organiser switches it off on the division's page, only those who are checked in with their gear passed for this division. The draw lists who it left out and why ("Not checked in", "Gear needs fixing: gorget missing"). Pool sizes never differ by more than one.
 - **You see the draw before anything is saved.** It says the pool sizes, and any pool where clubmates could not be kept apart.
 - **Clubs are spread** across the pools as evenly as possible, unless the organiser switches **Spread clubmates across pools where possible** off on the division's page (it is on unless changed). People with no club are never treated as clubmates. It is best effort and never stops a draw. Switched off, the draw is seeded and otherwise random, and says nothing about clubmates. Changing the switch only changes the next draw, never pools already accepted.
 - **Seed numbers** are optional, on the division's page before the draw: 1 is the strongest. Seeded people go in first, strongest first, in a snake (pools A, B, C, then C, B, A), which keeps the strongest apart. Everyone else is drawn at random around them.
 - **Each draw has a draw number.** The same people, the same number of pools and the same draw number always give the same draw, so "Draw again" gives a new one and "Show that draw" brings back one you saw before.
-- **Until the first pool match starts** you can move a person to another pool, draw again, or discard the pools. After that the pools are locked, and the page says why: results already depend on who is in which pool. A final call counts as a start.
+- **Until the first pool match starts** you can move a person to another pool (open the pool, then **Move** at the end of their row in its table), draw again, or discard the pools (under **Change the pools** in the step). After that the pools are locked, and the page says why: results already depend on who is in which pool. A final call counts as a start.
 
 ### Pool matches
 

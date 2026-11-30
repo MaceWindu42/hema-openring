@@ -953,6 +953,45 @@ r = await organiser(`/api/desk/divisions/${big.id}`, { action: "rename", name: "
 check("a division can be renamed", r.status === 200 && r.json.view.name === "Smoke open longsword", r.json.message ?? r.json.error);
 r = await organiser(`/api/desk/divisions/${big.id}`, { action: "rename", name: "try-it longsword" });
 check("but not to another division's name", r.status === 409, r.json.error);
+// The "Add a division" wizard: every choice and its people in one call,
+// then the division's page leads with its steps.
+r = await organiser("/api/desk", {
+  action: "createDivision",
+  name: "Smoke wizard sabre",
+  dayId: null,
+  ruleSetId: ruleSetIds[0],
+  recordingLevel: null,
+  format: "poolsThenElimination",
+  bracketType: "single",
+  bronzeMatch: true,
+  bracketReset: true,
+  advanceMode: "overall",
+  advanceCount: 4,
+  poolSize: 5,
+  gear: "sticker",
+  people: { personIds: [], added: [{ name: "Wizard Ada", club: "Smoke hall" }] },
+});
+const wizard = r.json.data?.divisions.find((division) => division.id === r.json.created);
+check(
+  "the wizard makes a division with its choices and enters its people",
+  r.status === 200 && wizard?.name === "Smoke wizard sabre" && wizard.gearAtRing === "sticker" && wizard.checkIn.entered === 1 && /set up with 1 person entered/.test(r.json.message ?? ""),
+  r.json.message ?? r.json.error,
+);
+r = await organiser(`/api/desk/divisions/${wizard.id}`);
+check("the wizard's division keeps its pool size", r.status === 200 && r.json.poolSize === 5 && r.json.advanceCount === 4, `${r.json.poolSize} ${r.json.advanceCount}`);
+r = await organiser(`/desk/division/${wizard.id}`);
+check("its page leads with the step tracker, asking for people before any draw", r.status === 200 && r.text.includes("data-stepper") && r.text.includes("Only 1 person is entered"), `${r.status}`);
+r = await organiser("/api/desk", { action: "createDivision", name: "smoke WIZARD sabre", dayId: null, ruleSetId: ruleSetIds[0], recordingLevel: null, format: "poolsOnly", bracketType: "single", bronzeMatch: true, bracketReset: true, advanceMode: "overall", advanceCount: 8, poolSize: 6, gear: "table" });
+check("the wizard refuses a name already used", r.status === 409, r.json.error);
+r = await organiser(`/api/desk/divisions/${wizard.id}`, { action: "enterPeople", personIds: [], added: [{ name: "Wizard Bea", club: "" }] });
+check("people can be added from a division's page", r.status === 200 && r.json.view.entrants.length === 2, r.json.message ?? r.json.error);
+r = await organiser("/desk/divisions/new");
+check("the wizard's page opens", r.status === 200 && r.text.includes("Step 1 of 6"), `${r.status}`);
+r = await organiser("/desk/help");
+check("the Help page explains how a tournament runs", r.status === 200 && r.text.includes("How a tournament runs") && r.text.includes("Scorekeeper at the ring"), `${r.status}`);
+r = await organiser("/desk/help/cards");
+check("the role cards are there to print", r.status === 200 && r.text.includes("Door and check-in volunteer") && r.text.includes("Ring scorekeeper") && r.text.includes("Desk organiser"), `${r.status}`);
+
 r = await organiser("/api/desk", { action: "guide", step: "rings", change: "tick" });
 check("a guide step can be ticked, and it is remembered", r.status === 200 && r.json.data.guide.ticked.includes("rings"), JSON.stringify(r.json.data.guide));
 r = await organiser("/api/desk", { action: "guide", step: "website", change: "skip" });
