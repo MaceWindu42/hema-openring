@@ -148,7 +148,9 @@ export function divisionSteps(facts: DivisionFacts): DivisionStep[] {
   );
   const checkLine = !facts.drawNeedsCheckIn
     ? "The draw takes everyone entered, checked in or not."
-    : `${facts.entered - facts.notCheckedIn} of ${facts.entered} checked in${facts.gearAtDoor ? `, ${facts.entered - facts.notCheckedIn - facts.gearToPass} with gear passed` : ""}.`;
+    : facts.entered === 0
+      ? "People check in at the door on the day."
+      : `${facts.entered - facts.notCheckedIn} of ${facts.entered} checked in${facts.gearAtDoor ? `, ${facts.entered - facts.notCheckedIn - facts.gearToPass} with gear passed` : ""}.`;
   add(
     {
       id: "checkIn",

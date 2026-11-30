@@ -36,9 +36,23 @@ export function HelpPage({ initial }: { initial: DeskData }) {
         }
       />
 
-      <ol className="grid gap-3 md:grid-cols-3 xl:grid-cols-6" aria-label="The stages of an event" data-flow>
+      {/* The flow at a glance, then each stage in a card. */}
+      <ol className="flex flex-wrap items-center gap-2" aria-label="The flow, in order" data-flow-strip>
         {STAGES.map((stage, index) => (
-          <li key={stage.id} className="relative flex min-w-0 flex-col gap-2 rounded-2xl border border-line bg-panel p-4 shadow-card" data-stage={stage.id}>
+          <li key={stage.id} className="flex items-center gap-2">
+            <a href={`#stage-${stage.id}`} className="inline-flex min-h-12 items-center gap-2 rounded-full border border-line bg-panel px-4 text-base font-semibold hover:border-soft">
+              <span className="digits text-soft">{index + 1}</span>
+              <Icon name={STAGE_ICON[stage.id] ?? "info"} className="h-4 w-4 text-soft" />
+              {stage.title}
+            </a>
+            {index < STAGES.length - 1 && <Icon name="start" className="h-4 w-4 text-soft" />}
+          </li>
+        ))}
+      </ol>
+
+      <ol className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="The stages of an event" data-flow>
+        {STAGES.map((stage, index) => (
+          <li key={stage.id} id={`stage-${stage.id}`} className="relative flex min-w-0 flex-col gap-2 rounded-2xl border border-line bg-panel p-4 shadow-card" data-stage={stage.id}>
             <div className="flex items-center gap-2">
               <span className="digits grid h-8 w-8 shrink-0 place-items-center rounded-full bg-raised text-sm font-bold" aria-hidden="true">
                 {index + 1}

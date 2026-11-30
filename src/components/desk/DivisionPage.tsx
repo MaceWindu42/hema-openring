@@ -196,7 +196,7 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
 
         {/* What the division has reached, latest first: the placings, then
             the bracket, then the pools. */}
-        {!drawMade && <PeopleArea {...props} />}
+        {!drawMade && view.entrants.length > 0 && <PeopleArea {...props} />}
         {view.placings && <ResultsArea {...props} />}
         {view.bracket && <BracketArea {...props} rings={rings} />}
         {pooled && view.poolsDrawn && <PoolsArea {...props} rings={rings} />}
@@ -525,12 +525,17 @@ function EnterPeopleForm({ view, act, busy, idPrefix, primary = false }: CardPro
       }}
     >
       <AddPeople others={view.others} value={choice} onChange={setChoice} idPrefix={idPrefix} />
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" variant={primary ? "primary" : "secondary"} disabled={busy || count === 0} data-enter-people>
-          {count === 0 ? "Enter the people" : `Enter ${count === 1 ? "1 person" : `${count} people`}`}
-        </Button>
-        {count === 0 && <p className="text-sm text-soft">Tick or type at least one person first.</p>}
-      </div>
+      {/* Like a save button: there once someone is ticked or typed. */}
+      {count > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" variant={primary ? "primary" : "secondary"} disabled={busy} data-enter-people>
+            Enter {count === 1 ? "1 person" : `${count} people`}
+          </Button>
+          <Button variant="quiet" disabled={busy} onClick={() => setChoice(NO_PEOPLE)}>
+            Undo changes
+          </Button>
+        </div>
+      )}
     </form>
   );
 }
@@ -867,7 +872,7 @@ function PoolsArea({ view, act, busy, rings }: CardProps & { rings: number[] }) 
         {view.pools.length === 1 ? "1 pool" : `${view.pools.length} pools`}
         {view.drawNumber !== null && <>, draw number <span className="digits font-semibold text-white">{view.drawNumber}</span></>}.{" "}
         {view.poolMatchesMade ? `${done} of ${total} pool matches finished.` : "The matches are not on the rings yet."}{" "}
-        {canMove ? "Open a pool to move a person to another pool." : view.locks.pools ? `The pools are fixed now: ${lower(view.locks.pools.split(".")[0])}.` : ""}
+        {canMove ? "Open a pool to move a person to another pool." : view.locks.pools ? (view.advanced ? "Fixed now: the bracket has been made from these pools." : "Fixed now: a pool match has started, so nobody can move pool.") : ""}
       </p>
       <PoolGrid
         pools={view.pools}

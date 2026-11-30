@@ -518,7 +518,7 @@ function FormatStep({ setup, change, people }: { setup: DivisionSetup; change: (
                 Overall, or from each pool
               </label>
               <select id="wizardAdvanceMode" className="field" value={setup.advanceMode} onChange={(event) => change({ advanceMode: event.target.value === "perPool" ? "perPool" : "overall" })}>
-                <option value="overall">overall: the best across every pool (most events)</option>
+                <option value="overall">overall, from every pool (most events)</option>
                 <option value="perPool">from each pool</option>
               </select>
             </div>
