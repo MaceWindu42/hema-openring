@@ -214,7 +214,7 @@ function useScorecard(state: PublicState | null, view: OverviewView, offsetMs: n
 function Frame({ children }: { children: ReactNode }) {
   return (
     <div className="ov-root flex h-dvh flex-col overflow-hidden bg-ink">
-      <FullScreenButton fadeAfterMs={8000} />
+      <FullScreenButton />
       {children}
     </div>
   );
