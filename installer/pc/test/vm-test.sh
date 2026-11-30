@@ -639,6 +639,19 @@ test_bundle() {
     ssh_as "$new" "sudo mkdir -p /mnt/updates && sudo mount -o ro LABEL=UPDATE /mnt/updates; $1; echo \"exit=\$?\"; sudo umount /mnt/updates" | tr -d '\r'
   }
 
+  note "The status screen service, with no board plugged in"
+  out_log=$(as_root "systemctl is-active openring-status-screen.service; test -e /dev/openring-status && echo board-found; test -s /run/udev/rules.d/70-openring-status-screen.rules && echo rule-there; test -s /usr/local/lib/openring/openring-status-screen.bin && echo program-there; sudo openring-status-screen --line")
+  printf '%s\n' "$out_log" | grep -qx active \
+    && pass "bundle: the status screen service runs with no board" || fail "bundle: the status screen service is not running: $out_log"
+  printf '%s\n' "$out_log" | grep -qx board-found \
+    && fail "bundle: a status screen was found where there is none: $out_log" || pass "bundle: no status screen is found where there is none"
+  printf '%s\n' "$out_log" | grep -qx rule-there \
+    && pass "bundle: the status screen's udev rule is in place" || fail "bundle: no udev rule for the status screen: $out_log"
+  printf '%s\n' "$out_log" | grep -qx program-there \
+    && pass "bundle: the stick carries the status screen's program" || fail "bundle: the stick has no status screen program: $out_log"
+  printf '%s\n' "$out_log" | grep -q "\"state\":\"ready\",\"reason\":\"OpenRing is running\",\"addr\":\[\"10.0.2.15\"\].*\"version\":\"$version\"" \
+    && pass "bundle: the status screen's message says ready, with the address and version" || fail "bundle: the status screen's message: $out_log"
+
   note "The desk's Updates tab"
   rm -f /vm/desk-cookies
   [ "$(desk -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"name":"organiser","password":"vm-test-only-password"}' "http://127.0.0.1:$port/api/auth/sign-in")" = 200 ] \
