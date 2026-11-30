@@ -2,9 +2,10 @@
 # Builds the OpenRing images on any computer with Docker: Windows (Git Bash),
 # macOS or Linux. Nothing else needs installing.
 #
-#   sh installer/build.sh pc        the PC server stick image, and the
+#   sh installer/build.sh pc        the PC server stick image, the
 #                                   signed update files (server and ring
-#                                   station)
+#                                   station) and the status screen's
+#                                   program
 #   sh installer/build.sh pi        the Raspberry Pi ring station image
 #   sh installer/build.sh all       both
 #   sh installer/build.sh bundles   only the signed update files, from the
@@ -80,6 +81,8 @@ build_pc() {
   echo "== Getting Caddy ($caddy_image, linux/amd64) for the secure address"
   docker pull --platform linux/amd64 "$caddy_image"
   docker save --platform linux/amd64 "$caddy_image" | gzip -1 > "$repo/installer/out/cache/openring-caddy-amd64.tar.gz"
+  echo "== Building the status screen's program (firmware/status-screen)"
+  sh "$repo/firmware/status-screen/build.sh"
   echo "== Making the signed update files"
   make_bundles all
   echo "== Building the stick image (this takes a while)"

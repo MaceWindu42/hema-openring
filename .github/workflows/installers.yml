@@ -8,6 +8,8 @@
 #                                                   the ring station update)
 #   openring-ring-station-update-VERSION.tar.gz     the signed ring station update
 #   openring-server-VERSION-amd64.tar.gz            the app alone, for older servers
+#   openring-status-screen-VERSION.bin              the status screen's program, written
+#                                                   to the board at address 0
 #   SHA256SUMS                                      every file's SHA-256
 #
 # The update files are signed with the repository secret
@@ -111,6 +113,7 @@ jobs:
         run: |
           v=${{ needs.prepare.outputs.version }}
           (cd installer/out/cache && sha256sum "openring-server-$v-amd64.tar.gz" > "openring-server-$v-amd64.tar.gz.sha256")
+          (cd firmware/status-screen/out && sha256sum "openring-status-screen-$v.bin" > "openring-status-screen-$v.bin.sha256")
           gh release upload "${{ needs.prepare.outputs.tag }}" --clobber \
             "installer/out/openring-server-$v.img.xz" \
             "installer/out/openring-server-$v.img.xz.sha256" \
@@ -119,7 +122,9 @@ jobs:
             "installer/out/openring-ring-station-update-$v.tar.gz" \
             "installer/out/openring-ring-station-update-$v.tar.gz.sha256" \
             "installer/out/cache/openring-server-$v-amd64.tar.gz" \
-            "installer/out/cache/openring-server-$v-amd64.tar.gz.sha256"
+            "installer/out/cache/openring-server-$v-amd64.tar.gz.sha256" \
+            "firmware/status-screen/out/openring-status-screen-$v.bin" \
+            "firmware/status-screen/out/openring-status-screen-$v.bin.sha256"
 
   pi:
     needs: prepare

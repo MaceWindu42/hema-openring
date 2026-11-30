@@ -130,6 +130,15 @@ mkdir -p "$rootfs/opt/openring/station-updates" "$rootfs/opt/openring/requests" 
   "$rootfs/opt/openring/update-status" "$rootfs/opt/openring/backups"
 tar -xzf "$station_update" -C "$rootfs/opt/openring/station-updates" manifest manifest.sig kiosk.tar.gz
 cp "$station_update" "$rootfs/opt/openring/station-updates/"
+# The status screen's program (firmware/status-screen/build.sh), kept on
+# the server for flashing a board, as an update brings it.
+status_program=/work/firmware/status-screen/out/openring-status-screen-$version.bin
+rm -f "$rootfs/usr/local/lib/openring/openring-status-screen.bin"
+if [ -s "$status_program" ]; then
+  install -m 644 "$status_program" "$rootfs/usr/local/lib/openring/openring-status-screen.bin"
+else
+  echo "No status screen program in firmware/status-screen/out, so the stick carries none"
+fi
 chmod 644 "$rootfs"/opt/openring/station-updates/*
 chown 1000:1000 "$rootfs/opt/openring/requests"
 chmod 700 "$rootfs/opt/openring/backups"

@@ -8,7 +8,8 @@
 #   openring-server-update-VERSION.tar.gz         the app image, Caddy's
 #       image, the server's own files ("system": /usr/local/sbin/openring-*,
 #       /usr/local/lib/openring, the systemd units, the Compose files, the
-#       Caddyfile) and the ring station bundle above
+#       Caddyfile, the status screen's program) and the ring station bundle
+#       above
 #
 # Each bundle is a tar file holding a manifest (its version, the oldest
 # version it can update, and the SHA-256 of each part), the manifest's
@@ -201,6 +202,17 @@ make_server() {
     case $path in usr/local/sbin/*) mode=755 ;; *) mode=644 ;; esac
     install -D -m "$mode" "$rootfs/$path" "$stage/$path"
   done
+  # The status screen's program (firmware/status-screen/build.sh), kept on
+  # the server for flashing a board, as on the stick. A release must have
+  # it; a build on this computer only says when it is missing.
+  status_program=$repo/firmware/status-screen/out/openring-status-screen-$version.bin
+  if [ -s "$status_program" ]; then
+    install -D -m 644 "$status_program" "$stage/usr/local/lib/openring/openring-status-screen.bin"
+  elif [ -n "${GITHUB_ACTIONS:-}" ]; then
+    die "missing $status_program (run firmware/status-screen/build.sh)"
+  else
+    say "== No status screen program in firmware/status-screen/out, so the server update carries none"
+  fi
   # The secure address's files, from docker/https as for the stick.
   install -D -m 644 "$repo/docker/https/Caddyfile" "$stage/opt/openring/https/Caddyfile"
   install -D -m 755 "$repo/docker/https/caddy-run" "$stage/opt/openring/https/caddy-run"
