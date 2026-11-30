@@ -20,6 +20,8 @@ Prices are in US dollars, checked in November 2026, and change often. Raspberry 
 
 A home router you already own works instead of the UniFi gear. You lose the easy guest network for spectators, and you must find your router's way of giving the server a fixed address.
 
+**Starting with no network gear at all?** One [UniFi Express 7](https://store.ui.com/us/en/products/ux7) (about $199) is a gateway and a Wi-Fi access point in one box, so it replaces the gateway, the access point and the PoE adapter above (about $245 together). The server plugs into its one network socket and an internet link, if you have one, into the other. It needs a mains socket where it stands, and it is made to stand on a table rather than hang high on a tripod, so coverage across a full hall may be weaker than an access point above head height. Buy one, not the "Whole Home WiFi" packs: extra units relay over Wi-Fi, which only helps across several rooms. Not tested with OpenRing yet.
+
 ## Each ring
 
 | Part | What to get | About |
