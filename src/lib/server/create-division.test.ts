@@ -27,8 +27,9 @@ const setup = (extra: Partial<DivisionSetup>): DivisionSetup => ({ ...SETUP_DEFA
 
 // Everything stored about a division except what is its own.
 const settingsOf = async (name: string) => {
-  const { id: _id, name: _name, createdAt: _created, ...rest } = await db.event.findFirstOrThrow({ where: { name } });
-  return rest;
+  const row: Record<string, unknown> = { ...(await db.event.findFirstOrThrow({ where: { name } })) };
+  for (const own of ["id", "name", "createdAt"]) delete row[own];
+  return row;
 };
 
 describe("the wizard against the old form", () => {
