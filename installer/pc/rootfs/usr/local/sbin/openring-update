@@ -55,6 +55,7 @@ trap 'rm -f "$OPENRING_UPDATE_COPY"' EXIT
 
 RELEASES=MaceWindu42/hema-openring
 API=https://api.github.com/repos/$RELEASES/releases/latest
+REPO_API=https://api.github.com/repos/$RELEASES
 DOWNLOADS=https://github.com/$RELEASES/releases/download
 KEYS=/usr/local/lib/openring
 WORK=/var/tmp/openring-update
@@ -588,16 +589,25 @@ check_latest() {
   case $code in
     200) ;;
     000|"")
-      check_json false "" false "There is no internet just now."
-      say "There is no internet just now, so OpenRing could not look for updates. That is fine at an event: update at home before the next one."
+      check_json false "" false "There is no internet just now, or GitHub could not be reached."
+      say "There is no internet just now (or GitHub could not be reached), so OpenRing could not look for updates. That is fine at an event: update at home before the next one."
       return 1 ;;
     404)
-      check_json true "" false "No version has been published yet."
-      say "No version of OpenRing has been published yet."
+      # GitHub answers 404 both when the project has no release yet and
+      # when its page cannot be read without signing in (a private
+      # repository). Asking for the project itself tells the two apart.
+      repo_code=$(curl -sS --connect-timeout 8 --max-time 30 --max-filesize 2000000 -o /dev/null -w '%{http_code}'         -H 'Accept: application/vnd.github+json' -A "HEMA-OpenRing-server/$(openring_version)" "$REPO_API" 2>/dev/null)
+      if [ "$repo_code" = 200 ]; then
+        check_json true "" false "No version has been released yet."
+        say "No version of OpenRing has been released yet, so there is nothing newer to install."
+      else
+        check_json true "" false "The release page could not be read. The repository may be private, or GitHub is unreachable."
+        say "The release page could not be read (the repository may be private, or GitHub is unreachable). Use an update file on a USB stick instead."
+      fi
       return 1 ;;
     *)
-      check_json true "" false "GitHub did not answer properly (HTTP $code). Try again later."
-      say "GitHub did not answer properly (HTTP $code). Try again later."
+      check_json true "" false "The release page could not be read (GitHub answered HTTP $code). Try again later."
+      say "The release page could not be read (GitHub answered HTTP $code). Try again later, or use an update file on a USB stick."
       return 1 ;;
   esac
   tag=$(tr -d '\n' < "$CHECK/release.json.new" | grep -o '"tag_name": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
