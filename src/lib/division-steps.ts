@@ -201,7 +201,7 @@ export function divisionSteps(facts: DivisionFacts): DivisionStep[] {
         todo:
           facts.tieBreaksOpen > 0
             ? `${facts.tieBreaksOpen === 1 ? "A tie-break match is" : `${facts.tieBreaksOpen} tie-break matches are`} waiting to be fought.`
-            : `Nothing to press here: ${facts.poolTotal - facts.poolDone} of ${facts.poolTotal} matches still to fight. Keep an eye on the tables.`,
+            : `The scorekeepers fight them at the rings: ${facts.poolTotal - facts.poolDone} of ${facts.poolTotal} still to fight. Follow the tables below as results come in.`,
         ...none,
       },
       facts.poolsComplete && facts.tieBreaksOpen === 0,
@@ -237,7 +237,7 @@ export function divisionSteps(facts: DivisionFacts): DivisionStep[] {
         line: "The bracket is fought at the rings.",
         means: "The bracket matches are fought at the rings. Each winner moves on by themselves when the result is confirmed.",
         why: "The placings come from the bracket.",
-        todo: "Nothing to press here: follow the bracket below. A match can be moved to another ring under Matches.",
+        todo: "The scorekeepers fight it at the rings. Follow the bracket below; a match can be moved to another ring under Matches.",
         ...none,
       },
       facts.complete,

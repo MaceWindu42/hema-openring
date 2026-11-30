@@ -194,10 +194,12 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
           {(step) => <StepWork step={step} {...props} preview={preview} clearPreview={() => setPreview(null)} rings={rings} onGoOn={() => setGoOn(true)} />}
         </Stepper>
 
+        {/* What the division has reached, latest first: the placings, then
+            the bracket, then the pools. */}
         {!drawMade && <PeopleArea {...props} />}
-        {pooled && view.poolsDrawn && <PoolsArea {...props} rings={rings} />}
-        {view.bracket && <BracketArea {...props} rings={rings} />}
         {view.placings && <ResultsArea {...props} />}
+        {view.bracket && <BracketArea {...props} rings={rings} />}
+        {pooled && view.poolsDrawn && <PoolsArea {...props} rings={rings} />}
         {view.matches.length > 0 && <MatchesArea {...props} />}
 
         <Disclosure id="settings" title="All settings" big bodyClassName="flex flex-col gap-4 px-2 pb-4 sm:px-4" data-division-settings>
@@ -279,8 +281,8 @@ function Stepper({ steps, view, children }: { steps: DivisionStep[]; view: Divis
   const later = steps.filter((step) => step.state === "later");
   // Done steps, except the last one, fold into one line, so the current
   // step and its button stay near the top.
-  const folded = current ? done.slice(0, -1) : [];
-  const shown = current ? done.slice(-1) : done;
+  const folded = current ? done.slice(0, -1) : done;
+  const shown = current ? done.slice(-1) : [];
   const doneRow = (step: DivisionStep) => <DoneRow key={step.id} step={step} view={view} />;
   return (
     <section className="card flex flex-col gap-2" aria-labelledby="stepsHeading" id="steps" data-stepper>
@@ -288,7 +290,7 @@ function Stepper({ steps, view, children }: { steps: DivisionStep[]; view: Divis
         {current ? `Where this division is: step ${current.number} of ${steps.length}` : "Every step is done"}
       </h2>
       {folded.length > 0 && (
-        <Disclosure title={`Steps 1 to ${folded.length} done`} icon="done" bodyClassName="px-2 pb-2">
+        <Disclosure title={!current ? `All ${steps.length} steps done` : folded.length === 1 ? "Step 1 done" : `Steps 1 to ${folded.length} done`} icon="done" bodyClassName="px-2 pb-2">
           <ol className="flex flex-col gap-1">{folded.map(doneRow)}</ol>
         </Disclosure>
       )}
@@ -353,10 +355,18 @@ function StepDot({ step }: { step: DivisionStep }) {
 }
 
 function DoneRow({ step, view }: { step: DivisionStep; view: DivisionView }) {
-  const line =
-    step.id === "setup"
-      ? `${formatSentence(view)} ${gearSentence(gearChoiceOf(view.checkIn.gearAtRing, view.checkIn.drawNeedsCheckIn))}`
-      : step.line;
+  // How a done step went, in a line.
+  const poolCount = view.pools.length === 1 ? "1 pool" : `${view.pools.length} pools`;
+  const lines: Partial<Record<DivisionStep["id"], string>> = {
+    setup: `${formatSentence(view)} ${gearSentence(gearChoiceOf(view.checkIn.gearAtRing, view.checkIn.drawNeedsCheckIn))}`,
+    draw: `${poolCount}${view.drawNumber !== null ? `, draw number ${view.drawNumber}` : ""}.`,
+    poolMatches: `${poolCount} on ${[...new Set(view.pools.map((pool) => pool.ringNumber))].length === 1 ? `ring ${view.pools[0]?.ringNumber ?? 1}` : "their rings"}.`,
+    poolsDone: "Every pool match has a result.",
+    advance: view.advance?.kind === "direct" ? "The bracket was made from the seeding." : `${view.advanceText}.`,
+    bracket: "Every bracket match has a result.",
+    final: "The placings are final.",
+  };
+  const line = lines[step.id] ?? step.line;
   const link =
     step.id === "setup"
       ? { href: "#settings", label: "Change settings" }
@@ -693,7 +703,7 @@ function DrawPanel({ view, act, busy, preview, clearPreview, onDone }: CardProps
                 <h5 className="text-lg font-bold">{pool.name}</h5>
                 <ol className="mt-1 flex flex-col gap-0.5">
                   {pool.members.map((member) => (
-                    <li key={member.id} className="min-w-0 truncate text-base">
+                    <li key={member.id} className="min-w-0 truncate text-base" title={`${member.name}${member.club ? `, ${member.club}` : ""}`}>
                       {member.name}
                       {member.club && <span className="text-sm text-soft">, {member.club}</span>}
                       {member.seed !== null && <span className="ml-1 text-sm text-soft">(seed {member.seed})</span>}
@@ -1086,6 +1096,14 @@ function BracketRingsPicker({ view, act, busy, rings, later = false }: CardProps
     const closingRing = plan.closingRing === plan.rings[0] ? chosen[0] : plan.closingRing;
     void act({ action: "setBracketRings", rings: chosen, closingRing });
   };
+  // With one ring there is nothing to choose.
+  if (rings.length === 1) {
+    return (
+      <p className="text-base" data-bracket-rings-text>
+        {view.bracketRingsText}
+      </p>
+    );
+  }
   return (
     <div data-bracket-rings>
       <p className="label">{later ? "Rings for the bracket matches still to be made" : "Rings for the bracket"}</p>

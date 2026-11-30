@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DivisionWizard, type WizardRuleSet } from "@/components/desk/DivisionWizard";
 import { getDb } from "@/lib/server/db";
+import { defaultRuleSetRow } from "@/lib/server/desk";
 import { rulesFromConfig } from "@/lib/server/ring-state";
 import { explainRuleSet } from "@/lib/scoring/explain";
 import { recordingChoices } from "@/lib/scoring/recording-words";
@@ -13,7 +14,10 @@ export const metadata: Metadata = { title: "Add a division" };
 // summary, with the usual choice already made on each.
 export default async function Page() {
   const data = await deskPageData();
-  const rows = await (await getDb()).ruleSet.findMany({ orderBy: [{ builtIn: "desc" }, { name: "asc" }, { version: "asc" }] });
+  const db = await getDb();
+  const rows = await db.ruleSet.findMany({ orderBy: [{ builtIn: "desc" }, { name: "asc" }, { version: "asc" }] });
+  // The bundled rule set a new event starts with is the usual choice.
+  const usual = await defaultRuleSetRow(db).then((row) => row.id).catch(() => rows[0]?.id ?? "");
   const ruleSets: WizardRuleSet[] = rows.map((row) => {
     const rules = rulesFromConfig(row.config);
     const sections = explainRuleSet(rules);
@@ -26,5 +30,5 @@ export default async function Page() {
       choices: recordingChoices(rules),
     };
   });
-  return <DivisionWizard initial={data} ruleSets={ruleSets} />;
+  return <DivisionWizard initial={data} ruleSets={ruleSets} usualRuleSetId={usual} />;
 }

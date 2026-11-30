@@ -42,7 +42,7 @@ const STEPS = ["Name and day", "Rules", "Format", "Gear checks", "People", "Summ
 
 const USUAL = <span className="font-normal text-soft"> (most events)</span>;
 
-export function DivisionWizard({ initial, ruleSets }: { initial: DeskData; ruleSets: WizardRuleSet[] }) {
+export function DivisionWizard({ initial, ruleSets, usualRuleSetId }: { initial: DeskData; ruleSets: WizardRuleSet[]; usualRuleSetId: string }) {
   const data = initial;
   const router = useRouter();
   const multi = data.days.list.length > 1;
@@ -51,7 +51,7 @@ export function DivisionWizard({ initial, ruleSets }: { initial: DeskData; ruleS
     ...SETUP_DEFAULTS,
     name: "",
     dayId: multi ? data.days.currentId : null,
-    ruleSetId: ruleSets[0]?.id ?? "",
+    ruleSetId: ruleSets.some((item) => item.id === usualRuleSetId) ? usualRuleSetId : (ruleSets[0]?.id ?? ""),
     recordingLevel: null,
   });
   const [people, setPeople] = useState<PeopleChoice>(NO_PEOPLE);
@@ -81,15 +81,14 @@ export function DivisionWizard({ initial, ruleSets }: { initial: DeskData; ruleS
   };
   const blocked = stopper(step);
 
-  // A new step's question gets the focus, so a screen reader starts there
-  // and the page is back at the top.
+  // A new step starts at the top of the page, and a screen reader hears
+  // its question (the heading is a live region).
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {
       first.current = false;
       return;
     }
-    heading.current?.focus();
     window.scrollTo({ top: 0 });
   }, [step]);
 
@@ -145,7 +144,7 @@ export function DivisionWizard({ initial, ruleSets }: { initial: DeskData; ruleS
         }}
         data-wizard-step={step + 1}
       >
-        <h2 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">
+        <h2 ref={heading} aria-live="polite" className="text-2xl font-bold">
           {QUESTIONS[step]}
         </h2>
 
@@ -191,7 +190,7 @@ export function DivisionWizard({ initial, ruleSets }: { initial: DeskData; ruleS
           <>
             <fieldset className="flex flex-col gap-3">
               <legend className="label">Rule set: what each hit scores and how a match ends</legend>
-              {ruleSets.map((item, index) => (
+              {ruleSets.map((item) => (
                 <Choice
                   key={item.id}
                   name="wizardRules"
@@ -200,7 +199,7 @@ export function DivisionWizard({ initial, ruleSets }: { initial: DeskData; ruleS
                   title={
                     <>
                       {item.name}
-                      {index === 0 && USUAL}
+                      {item.id === usualRuleSetId && USUAL}
                     </>
                   }
                 >
@@ -286,7 +285,7 @@ export function DivisionWizard({ initial, ruleSets }: { initial: DeskData; ruleS
             <p className="text-base text-soft">
               Optional. Tick people already in the event, or type new ones. You can skip this and add people later, from the division&apos;s page or from a spreadsheet.
             </p>
-            <AddPeople others={others} value={people} onChange={setPeople} idPrefix="wizardPeople" />
+            <AddPeople others={others} value={people} onChange={setPeople} idPrefix="wizardPeople" inWizard />
           </>
         )}
 
@@ -525,7 +524,7 @@ function FormatStep({ setup, change, people }: { setup: DivisionSetup; change: (
             </div>
           </div>
           <p className="hint">
-            8 overall is the usual choice: a bracket of 8 has quarter-finals, semi-finals and a final. A number that is not 4, 8, 16 and so on gives the top seeds a bye. {WORDS.bye}
+            8 overall is the usual choice: a bracket of 8 has quarter-finals, semi-finals and a final. With a number that is not 4, 8, 16 and so on, the top seeds get a bye: a free pass to the next round.
           </p>
         </fieldset>
       )}

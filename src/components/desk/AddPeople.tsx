@@ -25,12 +25,16 @@ export function AddPeople({
   value,
   onChange,
   idPrefix = "addPeople",
+  inWizard = false,
 }: {
   // People in the event who are not in the division yet.
   others: { id: string; name: string; club: string }[];
   value: PeopleChoice;
   onChange: (next: PeopleChoice) => void;
   idPrefix?: string;
+  // In the wizard the division does not exist yet, so the spreadsheet
+  // import comes after it is created, and there is no link away.
+  inWizard?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const words = search.trim().toLowerCase();
@@ -125,12 +129,16 @@ export function AddPeople({
         </div>
       </section>
 
-      <p className="text-base text-soft">
-        Many people at once? Import them from a spreadsheet on Fighters, with a column for this division.{" "}
-        <ButtonLink small variant="quiet" href="/desk/fighters">
-          Open Fighters
-        </ButtonLink>
-      </p>
+      {inWizard ? (
+        <p className="text-base text-soft">Many people at once? Create the division first, then import them from a spreadsheet on Fighters, with a column for this division.</p>
+      ) : (
+        <p className="text-base text-soft">
+          Many people at once? Import them from a spreadsheet on Fighters, with a column for this division.{" "}
+          <ButtonLink small variant="quiet" href="/desk/fighters">
+            Open Fighters
+          </ButtonLink>
+        </p>
+      )}
     </div>
   );
 }

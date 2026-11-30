@@ -53,7 +53,7 @@ export const GEAR_CHOICES: { id: GearChoice; label: string; usual: boolean; expl
     usual: true,
     explain: "Gear is checked once, at a table by the door, against this division's checklist.",
     volunteers:
-      "The door volunteer checks each person in, then goes through the checklist with them and presses Pass (or notes what to fix). Only people checked in with their gear passed go into the draw.",
+      "The door volunteer checks each person in, then goes through the checklist with them and presses Passed (or Needs fixing, with what to fix). Only people checked in with their gear passed go into the draw.",
   },
   {
     id: "sticker",
@@ -132,7 +132,7 @@ export const BRACKET_CHOICES: { id: BracketType; label: string; usual: boolean; 
 
 // A few words that are used everywhere, said once where they first appear.
 export const WORDS = {
-  pool: "A pool is a small group, usually 4 to 7 people, where everyone fights everyone else once.",
+  pool: "A pool is a small group, usually 5 to 7 people, where everyone fights everyone else once.",
   bracket: "A bracket is a knockout tree: the winner of each match moves on, the loser is out.",
   seed: "A seed number puts the strongest apart: seed 1 is the strongest. Seeds are optional.",
   bye: "A bye is a free pass to the next round, given to the top seeds when the number of people is not 4, 8, 16 and so on.",
@@ -175,7 +175,7 @@ export function setupSentences(
     formatSentence(setup),
     gearSentence(setup.gear),
   ];
-  if (names.people !== undefined) lines.push(names.people === 0 ? "Nobody entered yet: you can add people on its page." : `${capital(people(names.people))} entered.`);
+  if (names.people !== undefined) lines.push(names.people === 0 ? "Nobody entered yet: you can add people on its page." : `${capital(people(names.people))} will be entered.`);
   return lines;
 }
 
