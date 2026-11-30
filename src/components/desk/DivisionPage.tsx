@@ -285,7 +285,7 @@ function Stepper({ steps, view, children }: { steps: DivisionStep[]; view: Divis
   return (
     <section className="card flex flex-col gap-2" aria-labelledby="stepsHeading" id="steps" data-stepper>
       <h2 id="stepsHeading" className="text-xl font-bold">
-        {current ? `Step ${current.number} of ${steps.length}: ${current.label}` : "Every step is done"}
+        {current ? `Where this division is: step ${current.number} of ${steps.length}` : "Every step is done"}
       </h2>
       {folded.length > 0 && (
         <Disclosure title={`Steps 1 to ${folded.length} done`} icon="done" bodyClassName="px-2 pb-2">

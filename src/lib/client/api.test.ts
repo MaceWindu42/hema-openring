@@ -95,7 +95,9 @@ describe("which requests are heavy", () => {
 
   it("keeps the requests that keep pages fresh short, so a page notices quickly that the server is gone", () => {
     for (const file of ["desk/use-desk.tsx", "desk/DivisionPage.tsx", "desk/Planner.tsx", "desk/WebsiteLink.tsx"]) {
-      const polls = source(file).match(/api<[^>]*>\([^,]+, \{ timeoutMs: (\d+) \}\)/g) ?? [];
+      // api(path, { timeoutMs }), or poll(path, etag, { timeoutMs }) for a
+      // page that sends back the fingerprint of what it has.
+      const polls = source(file).match(/(?:api<[^>]*>\([^,]+|poll<[^>]*>\([^,]+, [^,]+), \{ timeoutMs: (\d+) \}\)/g) ?? [];
       expect(polls.length, file).toBeGreaterThan(0);
       for (const poll of polls) expect(Number(/timeoutMs: (\d+)/.exec(poll)?.[1]), file).toBeLessThanOrEqual(DEFAULT_TIMEOUT_MS);
     }
