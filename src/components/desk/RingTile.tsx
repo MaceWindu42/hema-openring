@@ -5,7 +5,9 @@
 // match on now or next, and how many are waiting. Works for one ring or
 // twenty.
 import type { ReactNode } from "react";
+import { ringWaitLine } from "@/lib/desk-lists";
 import { MATCH_STATE_TONE, MATCH_STATE_WORDS } from "@/lib/match-state-tone";
+import { clockTime } from "@/lib/queue";
 import type { DeskData } from "@/lib/server/desk";
 import { Badge, type Tone } from "../ui/parts";
 
@@ -57,7 +59,7 @@ export function RingTile({ ring, multiDay, actions }: { ring: DeskRing; multiDay
             {status.next}
           </>
         ) : status.waiting > 0 ? (
-          <span className="text-warn">Waiting for a fighter</span>
+          <span className="text-warn" data-ring-waiting>{ringWaitLine(ring.matches, clockTime)}</span>
         ) : (
           <span className="text-soft">Nothing waiting</span>
         )}

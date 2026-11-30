@@ -5,10 +5,12 @@
 // removing it or reopening it. Adding a match by hand is here too.
 import { useState } from "react";
 import { deskBadges } from "@/lib/desk-today";
+import { ringWaitLine } from "@/lib/desk-lists";
 import { clockTime } from "@/lib/queue";
 import type { DeskData } from "@/lib/server/desk";
 import { MATCH_STATE_TONE, MATCH_STATE_WORDS } from "@/lib/match-state-tone";
 import { MenuItem, MoreMenu, Tabs } from "../ui/menus";
+import { PAGE_ROWS, ShowMore, usePaged } from "../ui/paging";
 import { Badge, Button, Card, EmptyState, HowThisWorks, PageHeader, type Tone } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 import { DayPicker, useShownDay } from "./days";
@@ -116,7 +118,7 @@ export function MatchesPage({ initial, ring: wanted, day }: { initial: DeskData;
                           {item.status.next}
                         </>
                       ) : item.status.waiting > 0 ? (
-                        running ? <span className="text-warn">Waiting for a fighter</span> : <span className="text-soft">Waits until {shownDay?.name ?? "its day"} is running</span>
+                        running ? <span className="text-warn">{ringWaitLine(item.matches, clockTime)}</span> : <span className="text-soft">Waits until {shownDay?.name ?? "its day"} is running</span>
                       ) : (
                         <span className="text-soft">Nothing waiting</span>
                       )}
@@ -157,6 +159,13 @@ function RingMatches({ ring, data, act, busy, running = true }: DeskSection & { 
   const [showFinished, setShowFinished] = useState(false);
   const open = ring.matches.filter((match) => match.status !== "finished");
   const finished = ring.matches.filter((match) => match.status === "finished");
+  // The match on now and the next one always show. The rest of the list is
+  // a page at a time, so a ring with hundreds of pool matches stays short.
+  const head = open.filter((match) => match.status === "on now" || match.status === "next");
+  const rest = open.filter((match) => match.status !== "on now" && match.status !== "next");
+  const waitingPage = usePaged(rest, PAGE_ROWS, String(ring.number));
+  const finishedPage = usePaged([...finished].reverse(), PAGE_ROWS, String(ring.number));
+  const placeOf = new Map(open.map((match, index) => [match.id, index + 1]));
   return (
     <Card
       title={`Ring ${ring.number}`}
@@ -166,23 +175,44 @@ function RingMatches({ ring, data, act, busy, running = true }: DeskSection & { 
       {open.length === 0 ? (
         <EmptyState title="Nothing waiting on this ring">Add a match above, or put a division&apos;s pools or bracket on this ring from its page.</EmptyState>
       ) : (
-        <ol className="flex flex-col gap-2">
-          {open.map((match, index) => (
-            <MatchRow key={match.id} match={match} place={index + 1} ringNumber={ring.number} data={data} act={act} busy={busy} running={running} />
-          ))}
-        </ol>
+        <div className="flex flex-col gap-4">
+          {head.length > 0 && (
+            <ol className="flex flex-col gap-2" aria-label="On now and next">
+              {head.map((match) => (
+                <MatchRow key={match.id} match={match} place={placeOf.get(match.id) ?? null} ringNumber={ring.number} data={data} act={act} busy={busy} running={running} />
+              ))}
+            </ol>
+          )}
+          {rest.length > 0 && (
+            <section aria-label="Waiting" className="flex flex-col gap-2">
+              <h3 className="text-lg font-bold">
+                Waiting <span className="digits text-base font-normal text-soft">({rest.length})</span>
+              </h3>
+              <ol className="flex flex-col gap-2">
+                {waitingPage.shown.map((match) => (
+                  <MatchRow key={match.id} match={match} place={placeOf.get(match.id) ?? null} ringNumber={ring.number} data={data} act={act} busy={busy} running={running} />
+                ))}
+              </ol>
+              <ShowMore {...waitingPage.more} />
+            </section>
+          )}
+        </div>
       )}
       {finished.length > 0 && (
-        <div className="mt-4">
-          <Button small variant="quiet" aria-expanded={showFinished} onClick={() => setShowFinished((now) => !now)}>
+        <div className="mt-4 flex flex-col gap-2">
+          <Button small variant="quiet" className="self-start" aria-expanded={showFinished} onClick={() => setShowFinished((now) => !now)}>
             {showFinished ? "Hide finished matches" : `Show finished matches (${finished.length})`}
           </Button>
           {showFinished && (
-            <ol className="mt-2 flex flex-col gap-2">
-              {finished.map((match) => (
-                <MatchRow key={match.id} match={match} place={null} ringNumber={ring.number} data={data} act={act} busy={busy} />
-              ))}
-            </ol>
+            <>
+              <p className="text-sm text-soft">Newest first.</p>
+              <ol className="flex flex-col gap-2">
+                {finishedPage.shown.map((match) => (
+                  <MatchRow key={match.id} match={match} place={null} ringNumber={ring.number} data={data} act={act} busy={busy} />
+                ))}
+              </ol>
+              <ShowMore {...finishedPage.more} />
+            </>
           )}
         </div>
       )}
@@ -397,7 +427,7 @@ function AddMatch({ data, act, busy, ringNumber: startRing, onDone }: DeskSectio
           <FighterSelect id="matchBlue" fighters={data.fighters} value={blueFighterId} onChange={setBlue} />
         </div>
         <div className="sm:col-span-2">
-          <Button type="submit" variant="primary" disabled={busy || !redFighterId || !blueFighterId}>
+          <Button type="submit" variant="primary" disabled={busy}>
             Add the match
           </Button>
         </div>
