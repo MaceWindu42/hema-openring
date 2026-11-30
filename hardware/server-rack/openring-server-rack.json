@@ -15,13 +15,13 @@
     {
       "id": "pl_mx2ows5t_1",
       "partId": "fit-ucg-ultra-1u-10in",
-      "u": 4,
+      "u": 3,
       "face": "front"
     },
     {
       "id": "pl_mx2ox2dw_2",
       "partId": "unifi-ucg-ultra",
-      "u": 4,
+      "u": 3,
       "face": "front",
       "parentId": "pl_mx2ows5t_1",
       "slot": 0
@@ -29,13 +29,13 @@
     {
       "id": "pl_mx2oxclw_3",
       "partId": "px-dell-7020-1u",
-      "u": 3,
+      "u": 2,
       "face": "front"
     },
     {
       "id": "pl_mx2oxv6j_4",
       "partId": "shelf-1u-10in",
-      "u": 2,
+      "u": 4,
       "face": "front"
     },
     {
