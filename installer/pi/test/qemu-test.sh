@@ -182,8 +182,11 @@ if grep -qx 'dtoverlay=vc4-kms-dsi-ili9881-7inch' /vm/boot/config.txt && ! grep 
 else
   fail "config.txt was not rewritten for the Touch Display 2: $(tail -n 12 /vm/boot/config.txt)"
 fi
-[ "$(cat /vm/root/var/lib/openring-kiosk/screen-restarted 2>/dev/null)" = "rpi-touch-2-7 1" ] \
-  && pass "the station restarted for the new screen" || fail "the station did not note a restart for the new screen"
+# The mark of a restart is removed again by the start after it, once
+# config.txt is as wanted; it only stays when the restart did not take.
+[ ! -e /vm/root/var/lib/openring-kiosk/screen-restarted ] \
+  && pass "after the restart the station found config.txt as wanted" \
+  || fail "the restart did not take: $(cat /vm/root/var/lib/openring-kiosk/screen-restarted)"
 boots=$(grep -c 'Linux version' /vm/serial.log)
 [ "$boots" = 2 ] && pass "it started twice: once to write config.txt, once with it" || fail "the system started $boots time(s), not 2"
 detach
