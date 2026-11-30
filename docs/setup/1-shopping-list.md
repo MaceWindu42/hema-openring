@@ -28,12 +28,36 @@ A home router you already own works instead of the UniFi gear. You lose the easy
 | Power | [Raspberry Pi 27 W USB-C power supply](https://www.raspberrypi.com/products/27w-power-supply/). It also powers the touchscreen | $13 |
 | Cooling | [Raspberry Pi Active Cooler](https://www.raspberrypi.com/products/active-cooler/) | $8 |
 | Storage | [Raspberry Pi SD card](https://www.raspberrypi.com/products/sd-cards/), 32 GB, plus a spare per ring | $12 each |
-| Touchscreen | [Waveshare 10.1-DSI-TOUCH-A](https://www.waveshare.com/10.1-dsi-touch-a.htm), 10.1 inch, joined to the Pi by a ribbon cable | $60 |
+| Touchscreen | [Waveshare 10.1-DSI-TOUCH-A](https://www.waveshare.com/10.1-dsi-touch-a.htm), 10.1 inch, joined to the Pi by a ribbon cable. Or the smaller [Raspberry Pi Touch Display 2, 7 inch](https://www.raspberrypi.com/products/touch-display-2/), easier to find in US shops: see [Which touchscreen?](#which-touchscreen) | $55 to $60 (Waveshare), $60 to $88 (Touch Display 2) |
 | TV lead | [Micro HDMI to HDMI cable](https://www.raspberrypi.com/products/micro-hdmi-to-standard-hdmi-a-cable/), 2 m. For a TV further away, add an ordinary HDMI lead and a joiner | $9 |
 | TV | Any TV with an HDMI input. Bigger is better across a hall | Owned |
 | Stand | Printed, see [Rack, cases and packing](6-rack-and-packing.md) | Filament |
 
-That is about $210 a ring with the 4 GB Pi.
+That is about $210 a ring with the 4 GB Pi, or up to about $240 with a Touch Display 2 bought from a US reseller.
+
+### Which touchscreen?
+
+The ring station image works with either. Tell each station which one it has with the `screen=` line in `openring.txt` (see [Ready-made images](0-easy-install.md#which-touchscreen)).
+
+| | Waveshare 10.1-DSI-TOUCH-A | Raspberry Pi Touch Display 2, 7 inch |
+|---|---|---|
+| Size | 10.1 inch, 1280 by 800 | 7 inch, 1280 by 720 (made upright, 720 by 1280, and turned on its side by the station) |
+| Price | About $55 from Waveshare | $60 list. In late 2026 US resellers mostly ask about $88 |
+| Buying in the US | Mostly from Waveshare itself or Amazon, with shipping times to match | Sold by the usual Raspberry Pi resellers (Adafruit, PiShop, CanaKit, Micro Center and others) |
+| Buttons on the screen | The size the scorekeeper page was designed for | About 30% smaller in real life. The page lays itself out for this screen so the scoring buttons stay at least 10 mm tall and the two big corner buttons at least 15 by 25 mm, but everything is smaller to read and to hit |
+| `screen=` in `openring.txt` | `waveshare-10.1` (the default) | `rpi-touch-2-7` |
+| Tested on a real station | Not yet | Not yet |
+
+Pick the Waveshare if you can get it in time: the bigger buttons are easier to hit in a hurry. Pick the Touch Display 2 if you need the screens next week from a shop down the road. Use one kind for every ring if you can, so the stands and the spares are the same.
+
+**The cables.** Both screens take their power from the Pi's pins with the short lead in the box, and their picture through a flat ribbon cable. The Pi 5 has a small 22-way display connector; the Pi 4 has a wider 15-way one, marked DISPLAY. Each box has the cable for both:
+
+- **Touch Display 2 on a Pi 5:** the ribbon with one narrow end and one wide end (22-way to 15-way, "Standard to Mini"). The narrow end goes into the Pi, the wide end into the screen. Use the Pi's connector marked CAM/DISP 1.
+- **Touch Display 2 on a Pi 4:** the ribbon with two wide ends (15-way to 15-way). Into the Pi's DISPLAY connector.
+- **Waveshare on a Pi 5:** the 22-way ribbon cable (there are two in the box, one spare). Into the Pi's CAM/DISP 1 connector.
+- **Waveshare on a Pi 4:** the short MIPI-DSI cable (12 cm) from the box, into the Pi's DISPLAY connector.
+
+The gold contacts face the way the pictures in the screen's own instructions show. If the screen stays black, the cable is in the wrong way round or not pushed fully home far more often than anything else.
 
 ### Does it have to be a Raspberry Pi 5?
 
@@ -43,7 +67,7 @@ No. A ring station is only two web pages on two screens. Anything with a current
 |---|---|---|
 | Raspberry Pi 5, 4 GB | Yes | The kit this guide is written around |
 | Raspberry Pi 5, 2 GB | Probably | Two simple pages should fit. Try one first |
-| Raspberry Pi 4, 4 GB | Yes | Saves little if bought new; good if you already own some |
+| Raspberry Pi 4, 4 GB | Yes | Saves little if bought new; good if you already own some. Both touchscreens work on it, with the Pi 4 cable from the box (above) |
 | Raspberry Pi 3 or Zero | No | Too little memory for two browser pages |
 | An old laptop | Yes, and free | Its own screen is the scorekeeper page, the TV is the scoreboard. A mouse does the tapping |
 | A second-hand mini PC | Yes | Needs a USB touch monitor for a touchscreen |

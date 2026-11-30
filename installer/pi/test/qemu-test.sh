@@ -8,10 +8,17 @@
 # first screen stands in for the touchscreen (touchscreen=Virtual-1 in
 # openring.txt), because QEMU has no DSI touchscreen.
 #
-# Checks: the kiosk starts by itself, picks the screens, shows the waiting
-# page and then asks the server for /start (and /board if QEMU shows a
-# second screen), cloud-init applied the name and user, and openring.txt's
-# Wi-Fi was saved and its password removed from the file.
+# openring.txt also names the Touch Display 2 (screen=rpi-touch-2-7)
+# instead of the Waveshare the card is built for, so the station must
+# rewrite config.txt and restart once by itself. QEMU cannot show a DSI
+# panel, so only that part is checked, not the panel.
+#
+# Checks: the card's config.txt has the Waveshare's lines, the station
+# rewrites them for the Touch Display 2 and restarts once (and only once),
+# the kiosk starts by itself, picks the screens, shows the waiting page and
+# then asks the server for /start (and /board if QEMU shows a second
+# screen), cloud-init applied the name and user, and openring.txt's Wi-Fi
+# was saved and its password removed from the file.
 # pass always succeeds, so "check && pass || fail" is safe.
 # shellcheck disable=SC2015
 set -u
@@ -76,8 +83,16 @@ sed -i \
   -e 's|^wifi_password=.*|wifi_password=qemu-test-only-wifi|' \
   -e 's|^wifi_country=.*|wifi_country=GB|' \
   -e 's|^touchscreen=.*|touchscreen=Virtual-1|' \
+  -e 's|^screen=.*|screen=rpi-touch-2-7|' \
   /vm/boot/openring.txt
-grep -E '^(server|wifi_|touchscreen)' /vm/boot/openring.txt
+grep -E '^(server|wifi_|touchscreen|screen)' /vm/boot/openring.txt
+if grep -qx 'dtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a' /vm/boot/config.txt \
+  && grep -qx 'display_auto_detect=0' /vm/boot/config.txt \
+  && grep -q '^# ---- HEMA OpenRing touchscreen: end' /vm/boot/config.txt; then
+  pass "the card's config.txt has the Waveshare's lines between OpenRing's marks"
+else
+  fail "the card's config.txt does not have the Waveshare's lines: $(tail -n 12 /vm/boot/config.txt)"
+fi
 # For this test copy only: keep Chromium's own messages, to see what it
 # did, and give the kiosk this browser instead of the plain one. Under full
 # emulation Chromium's helper processes start too slowly to connect within
@@ -162,6 +177,15 @@ grep -q '^wifi_password=(saved)' /vm/boot/openring.txt && pass "the Wi-Fi passwo
   && pass "the Wi-Fi from openring.txt was saved" || fail "the Wi-Fi from openring.txt was not saved"
 grep -q qemu-test-only-wifi /vm/root/etc/NetworkManager/system-connections/openring-wifi.nmconnection 2>/dev/null \
   && pass "the saved Wi-Fi has its password" || fail "the saved Wi-Fi has no password"
+if grep -qx 'dtoverlay=vc4-kms-dsi-ili9881-7inch' /vm/boot/config.txt && ! grep -q 'waveshare' /vm/boot/config.txt; then
+  pass "screen=rpi-touch-2-7 put the Touch Display 2's overlay in config.txt in place of the Waveshare's"
+else
+  fail "config.txt was not rewritten for the Touch Display 2: $(tail -n 12 /vm/boot/config.txt)"
+fi
+[ "$(cat /vm/root/var/lib/openring-kiosk/screen-restarted 2>/dev/null)" = "rpi-touch-2-7 1" ] \
+  && pass "the station restarted for the new screen" || fail "the station did not note a restart for the new screen"
+boots=$(grep -c 'Linux version' /vm/serial.log)
+[ "$boots" = 2 ] && pass "it started twice: once to write config.txt, once with it" || fail "the system started $boots time(s), not 2"
 detach
 rm -f /vm/pi.img
 

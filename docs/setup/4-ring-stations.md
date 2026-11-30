@@ -27,7 +27,7 @@ Do not use a private or incognito window: the scorekeeper page saves entries in 
 ### 1. Put it together
 
 1. Fit the Active Cooler to the Pi.
-2. Screw the Pi to the back of the Waveshare screen and join them with the ribbon cable, following [Waveshare's instructions for the 10.1-DSI-TOUCH-A](https://www.waveshare.com/10.1-dsi-touch-a.htm). The screen takes its power from the Pi.
+2. Screw the Pi to the back of the screen and join them with the ribbon cable, following the screen's own instructions: [Waveshare's for the 10.1-DSI-TOUCH-A](https://www.waveshare.com/10.1-dsi-touch-a.htm), or [Raspberry Pi's for the Touch Display 2](https://www.raspberrypi.com/documentation/accessories/touch-display-2.html). On a Pi 5 use the connector marked CAM/DISP 1; a Pi 4 has one, marked DISPLAY. Each screen comes with a cable for each kind of Pi: see the [shopping list](1-shopping-list.md#which-touchscreen). The screen takes its power from the Pi's pins, with the short lead in its box.
 3. Plug the TV into the Pi's HDMI port nearest the power socket (HDMI 0).
 
 ### 2. Write the SD card
@@ -46,9 +46,13 @@ Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on another comp
 
 Put the card in, power it on and wait for the desktop.
 
-1. **Touchscreen.** If the touchscreen stays blank, add the line Waveshare gives for this screen to the end of `/boot/firmware/config.txt` and restart. The exact line is on Waveshare's page for the 10.1-DSI-TOUCH-A.
-2. **Landscape.** The screen is upright by nature. Open **Preferences, Screen Configuration**, choose the touchscreen (its name starts with DSI), set its orientation so it reads the right way round on its stand, and apply.
-3. **Note where the screens sit.** In the same tool, note which screen is on the left and how wide it is (for a landscape touchscreen, 1280 pixels). The start-up script below needs that number.
+1. **Touchscreen.** If the touchscreen stays blank, add the line for your screen to the end of `/boot/firmware/config.txt` and restart:
+   - Waveshare 10.1-DSI-TOUCH-A: `dtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a`
+   - Touch Display 2, 7 inch: `dtoverlay=vc4-kms-dsi-ili9881-7inch`
+
+   On a Pi 5 with the cable in CAM/DISP 0, add `,dsi0` to the end of the line. A Pi 4 never needs it. Raspberry Pi OS usually finds the Touch Display 2 by itself, so for that screen the line may not be needed at all.
+2. **Landscape.** Both screens are upright by nature. Open **Preferences, Screen Configuration**, choose the touchscreen (its name starts with DSI), set its orientation so it reads the right way round on its stand, and apply.
+3. **Note where the screens sit.** In the same tool, note which screen is on the left and how wide it is (for either touchscreen on its side, 1280 pixels). The start-up script below needs that number.
 4. **Never go blank.** Open a terminal and run `sudo raspi-config`. Under **Display Options**, turn **Screen Blanking** off.
 5. **Use X11.** Still in `raspi-config`, under **Advanced Options**, look for the choice between Wayland and X11 and choose **X11**. With X11 the start-up script can put each page on its own screen. If your version of Raspberry Pi OS no longer offers X11, the script will need a different way of placing windows: report it.
 6. Restart.
@@ -118,6 +122,24 @@ When the event code changes (a new event), every screen asks for the new code on
 Write a card for each ring the same way, with hostname `ring2`, `ring3`, and `RING=2`, `RING=3` in the script. Label each Pi, its case, its power supply and its tote with the ring number.
 
 A tested ready-made image will make this a matter of writing a card and choosing the ring on the screen. Until then, once one Pi works, you can copy its card (Raspberry Pi Imager and other tools can read a card into an image file), and change the hostname and `RING` on each copy.
+
+## Which touchscreen
+
+Two touchscreens are supported, on a Raspberry Pi 5 or a Pi 4 (see the [shopping list](1-shopping-list.md#which-touchscreen) for the trade-offs and the cables):
+
+| Screen | `screen=` in `openring.txt` | Picture on its side |
+|---|---|---|
+| Waveshare 10.1-DSI-TOUCH-A, 10.1 inch | `waveshare-10.1` (the default) | 1280 by 800 |
+| Raspberry Pi Touch Display 2, 7 inch | `rpi-touch-2-7` | 1280 by 720 |
+
+With the ready-made card, choose the screen in `openring.txt` on the card's **bootfs** drive, as in [Ready-made images: which touchscreen](0-easy-install.md#which-touchscreen). The station writes the matching lines into `config.txt` at every start, between two lines marked "HEMA OpenRing touchscreen", and restarts once by itself when they change, because the Pi only reads `config.txt` when it is switched on. `screen_connector=0` is for a Pi 5 whose ribbon cable is in CAM/DISP 0 instead of CAM/DISP 1.
+
+What to check on a new station, whichever screen:
+
+1. The start page fills the touchscreen, in landscape, the right way up. If it is upside down, change `touchscreen_rotation=right` to `left` in `openring.txt`.
+2. Taps land under your finger, in all four corners.
+3. With a TV plugged in, the scoreboard is on the TV and the scorekeeper page on the touchscreen, not the other way round.
+4. On the scorekeeper page with a match on, the two corner buttons, the clock button and the row of Double, No exchange, Ring-out and Undo are all on the screen, with nothing cut off at the bottom. On the 7 inch screen the "Less often" buttons and Adjust clock sit in one row at the bottom, beside the last entry.
 
 ## Checking a ring station
 

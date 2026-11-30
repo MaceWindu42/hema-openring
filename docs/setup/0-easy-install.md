@@ -10,7 +10,7 @@ The longer pages in this guide ([the server](2-server.md), [ring stations](4-rin
 
 - A computer to download the files and write them: Windows, macOS or Linux.
 - For the server: a PC (see the [shopping list](1-shopping-list.md)) and a **USB 3 stick of 32 GB or more from a known brand** (SanDisk, Samsung, Kingston or similar). It will be wiped.
-- For each ring station: a Raspberry Pi 5 with its touchscreen, and an SD card of 32 GB or more. It will be wiped.
+- For each ring station: a Raspberry Pi 5 (or 4) with its touchscreen, and an SD card of 32 GB or more. It will be wiped. Two touchscreens are supported: the Waveshare 10.1-DSI-TOUCH-A and the Raspberry Pi Touch Display 2, 7 inch (see the [shopping list](1-shopping-list.md#which-touchscreen)).
 - A program to write the files. Either of these free programs works for both:
   - [balenaEtcher](https://etcher.balena.io/) (Windows, macOS, Linux)
   - [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (Windows, macOS, Linux). You need this one for the ring stations' Wi-Fi settings.
@@ -186,7 +186,7 @@ You set the scoring Wi-Fi, the station's name and a user while writing the card.
 **With Raspberry Pi Imager and the manifest (recommended):**
 
 1. Put the SD card in your computer. Double-click `openring-ring-station-VERSION.rpi-imager-manifest`: Raspberry Pi Imager opens with the OpenRing ring station in its list. (If double-clicking does not open it: in Imager, open **App Options**, next to **Content Repository** press **Edit**, choose **Use custom file**, pick the manifest, then **Apply & Restart**.)
-2. **Device**: Raspberry Pi 5.
+2. **Device**: Raspberry Pi 5 (or Raspberry Pi 4).
 3. **Operating system**: HEMA OpenRing ring station.
 4. **Storage**: your SD card.
 5. Imager then asks for its settings. Fill in:
@@ -201,6 +201,32 @@ You set the scoring Wi-Fi, the station's name and a user while writing the card.
 The field names can differ a little between Imager versions; the five things to set are the same.
 
 **Without the manifest** (for example while the project's downloads need a GitHub sign-in): write `openring-ring-station-VERSION.img.xz` with balenaEtcher, or with Raspberry Pi Imager and **Use custom**. Imager then offers no settings. Afterwards, take the card out and put it back in: a drive called **bootfs** appears. Open the file **openring.txt** on it in Notepad or TextEdit, fill in `wifi_name`, `wifi_password`, `wifi_country` and `hostname`, and save. The password is moved inside the Pi at the first start and removed from the file. A station written this way has no user for looking after it, which is fine for scoring.
+
+### Which touchscreen
+
+The card is ready for the **Waveshare 10.1-DSI-TOUCH-A**. For the **Raspberry Pi Touch Display 2, 7 inch**, change one line before the first start: take the card out and put it back in, open **openring.txt** on the **bootfs** drive in Notepad or TextEdit, and change
+
+```
+screen=waveshare-10.1
+```
+
+to
+
+```
+screen=rpi-touch-2-7
+```
+
+Save it. The other choice is `screen=auto`, which lets the Pi look for an official Raspberry Pi touchscreen by itself; it never finds the Waveshare, so `rpi-touch-2-7` is the safer choice for the Touch Display 2.
+
+On a Pi 5 the ribbon cable goes into the display connector marked **CAM/DISP 1**. If you used **CAM/DISP 0** instead, also change `screen_connector=1` to `screen_connector=0`. A Pi 4 has only one display connector (marked DISPLAY): leave `screen_connector=1`.
+
+The Pi reads its screen settings only when it is switched on, so the station applies a change by **restarting once by itself** at the next start. That start takes about a minute longer, and the touchscreen may stay black or show a small picture until the restart. This also happens later if you change `screen` or `screen_connector` on a station that already works.
+
+**What to check** after the first start:
+
+- The touchscreen shows the start page in landscape, the right way up. If it is upside down, change `touchscreen_rotation=right` to `left` in `openring.txt` (on a Touch Display 2 this depends on which way round it sits in its stand).
+- A tap lands where your finger is. The station turns the touch with the picture by itself, so this should follow; if it does not, write down what happens and report it.
+- On the scorekeeper page the whole match fits on the screen with nothing cut off at the bottom.
 
 ### Put it together and start it
 
@@ -269,7 +295,7 @@ Tapping the screen does not trust it, only a keyboard does, so a passer-by canno
 | The server's screen says "Secure address (https): not working just now" | The plain server address still works, so scoring is not affected. Restart the computer once when it suits you. |
 | A ring station says "The server's certificate has changed" | See [When a station says the server's certificate has changed](#when-a-station-says-the-servers-certificate-has-changed). |
 | A screen says "Reconnecting" or "Offline" | Several requests in a row got no answer, or nothing for 10 seconds or more. Check the Wi-Fi and that the server is on. A scorekeeper keeps every entry and sends it when the server answers again. |
-| The touchscreen stays black | Check the ribbon cable and the power lead between the screen and the Pi, as in Waveshare's instructions. If the screen is on the Pi's other display connector, see the note at the end of `config.txt` on the bootfs drive. |
+| The touchscreen stays black | Check the ribbon cable and the power lead between the screen and the Pi, as in the screen's own instructions, and that the cable is the right one for your Pi (see the [shopping list](1-shopping-list.md#which-touchscreen)). Check `screen=` in `openring.txt` names your screen (`waveshare-10.1` or `rpi-touch-2-7`), and on a Pi 5 that `screen_connector=` matches the connector the cable is in (1 for CAM/DISP 1, 0 for CAM/DISP 0). After changing either, switch on and wait: the station restarts once by itself. Do not edit the lines between the "HEMA OpenRing touchscreen" marks in `config.txt`: they are written again from `openring.txt` at every start. |
 | The touchscreen picture is sideways or upside down | Change `touchscreen_rotation` in `openring.txt` to `left`, `right`, `normal` or `inverted`. |
 | The TV shows nothing | Use the Pi's HDMI port nearest the power socket, switch the TV to that input, and wait a few seconds. |
 | A station does not join the Wi-Fi | Write the card again and check the Wi-Fi name and password, or set them in `openring.txt`. |

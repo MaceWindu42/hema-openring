@@ -179,7 +179,7 @@ pi-gen rather than rpi-image-gen: pi-gen is what builds the official image, so t
 - `openring-kiosk-helper`, a small Python program the kiosk starts as its own user, listening on 127.0.0.1:3499 only, that saves a server address typed on the waiting page (below), and `openring-kiosk-server.path`, which writes that address into `openring.txt` as root.
 - An openbox shortcut, Ctrl+Alt+S, that opens the server address page.
 - `certutil` (`libnss3-tools`) and `openssl`, for trusting the server's certificate in the browser's own list (below), and `openring-kiosk-clock.timer`, which sets the station's clock from the server's every minute while it has no internet time.
-- The Waveshare 10.1-DSI-TOUCH-A overlay in `config.txt`: `dtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a` (Waveshare's line for the Pi 5's DSI port 1).
+- The touchscreen's lines in `config.txt`, written by `openring-kiosk-boot --config-txt` from the default `openring.txt` (the Waveshare 10.1-DSI-TOUCH-A), and again at every start from the card's own (below).
 - The system log kept in memory (`Storage=volatile`).
 
 ### Why X11 and not Wayland
@@ -234,9 +234,29 @@ The station never fetches anything from the internet. Its own files (the kiosk s
 
 Raspberry Pi OS itself is not updated by this: see [Updating a ring station's system](../docs/setup/8-updates-and-backups.md#updating-a-ring-stations-system).
 
+### The touchscreen model
+
+Two DSI touchscreens are supported, chosen with `screen=` in `openring.txt`:
+
+| `screen=` | Screen | Overlay | Panel | On its side |
+|---|---|---|---|---|
+| `waveshare-10.1` (default) | Waveshare 10.1-DSI-TOUCH-A | `vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a` | 800x1280 | 1280x800 |
+| `rpi-touch-2-7` | Raspberry Pi Touch Display 2, 7 inch | `vc4-kms-dsi-ili9881-7inch` | 720x1280 | 1280x720 |
+| `auto` | An official Raspberry Pi screen, found by the firmware | none (`display_auto_detect=1`) | | |
+
+Sources: the overlays' entries in Raspberry Pi's [overlay README](https://github.com/raspberrypi/linux/blob/rpi-6.12.y/arch/arm/boot/dts/overlays/README) and their `.dts` files; Raspberry Pi's [Touch Display 2 page](https://www.raspberrypi.com/documentation/accessories/touch-display-2.html) (the overlay, `,dsi0` for port 0, which cable goes to a Pi 5 and to a Pi 4); [Waveshare's 10.1-DSI-TOUCH-A page](https://www.waveshare.com/wiki/10.1-DSI-TOUCH-A).
+
+Both overlays drive DSI1 and its I2C bus (`i2c_csi_dsi`) unless given `dsi0`. On a Pi 5, DSI1 is the connector marked CAM/DISP 1 and DSI0 is CAM/DISP 0. A Pi 4 has one display connector, DISPLAY, which is DSI1, so the same line suits both; they only differ on connector 0, which a Pi 4 does not have. `screen_connector=0` therefore writes the line with `,dsi0` under `[pi5]` and without it under `[pi4]`. With a named screen the lines also set `display_auto_detect=0` (after Raspberry Pi OS's own `display_auto_detect=1`, so it wins), so the firmware loads only the overlay named, never one it guesses.
+
+The overlays' own `rotation` parameter is not used. As for the Waveshare, the kiosk turns the picture with `xrandr --rotate` (`touchscreen_rotation=`, `right` by default) and ties the touch device to the touchscreen with `xinput map-to-output`, which turns the touches with it; the Touch Display 2's touch controller is a Goodix GT911, whose name ("Goodix Capacitive TouchScreen") the kiosk's touch device search finds like the Waveshare's. `pick_touch` takes any connected `DSI-*` output with a touch device, whatever its number (a Pi 5 may call DSI1 `DSI-2`) and its size.
+
+**Applying it.** `config.txt` is read by the firmware before Linux starts, so a change needs one restart. At every start `openring-kiosk-boot` (before `getty@tty1`, so before the screen session) works out the lines from `screen=` and `screen_connector=`, and if the block between `# ---- HEMA OpenRing touchscreen: start ----` and `... end ----` at the end of `config.txt` differs, writes it (a new file renamed over the old, then `sync`) and runs `systemctl --no-block reboot`. It restarts only when the overlay lines that this model of Pi uses changed (`[all]` and `[pi4]` or `[pi5]`, from `/proc/device-tree/model`), and at most once for the same setting (`/var/lib/openring-kiosk/screen-restarted`), so a card that cannot be written never restarts in a loop. An unknown `screen=` leaves `config.txt` alone, with a warning in the journal. Cards from the first builds have three lines under `# ---- HEMA OpenRing ring station ----` and no end mark: they are replaced by the marked block with no restart, since the overlay is the same, and a line given `,dsi0` by hand keeps connector 0.
+
+**The scorekeeper page at 1280x720.** At 7 inches the panel has about 210 pixels per inch against about 150 for the 10.1 inch, so the same CSS sizes come out about 30% smaller. The page is not scaled up for it (a `--force-device-scale-factor` would scale the TV's window too, both being windows of one browser, and leave even less room); instead a screen 720 pixels tall or less gets a compact layout (see `src/components/scorekeeper/Scorekeeper.tsx`). `node scripts/scorekeeper-720.mjs URL` checks it against a fresh server.
+
 ### openring.txt
 
-On the card's FAT partition (`bootfs`), readable from any computer. It holds the server address (default `http://openring.local:3400`), optional Wi-Fi name, password and country (for when Imager's settings were not used; the password is moved into NetworkManager at the next start and replaced by `(saved)`), an optional station name, and the touchscreen settings. Each setting is explained by a comment inside the file.
+On the card's FAT partition (`bootfs`), readable from any computer. It holds the server address (default `http://openring.local:3400`), optional Wi-Fi name, password and country (for when Imager's settings were not used; the password is moved into NetworkManager at the next start and replaced by `(saved)`), an optional station name, the touchscreen model and connector (above), and the touchscreen settings. Each setting is explained by a comment inside the file.
 
 ### Raspberry Pi Imager
 
@@ -252,7 +272,11 @@ The scorekeeper page keeps entries that have not reached the server in the brows
 sh installer/pi/test/run-tests.sh
 ```
 
-runs shellcheck on every installer script, the unit and update tests (below) and the window placement test: Xvfb with a virtual screen split into a 1280x800 "touchscreen" and a 1920x1080 "TV", with openbox and Chromium as on the Pi and a stand-in server. It checks that each page lands on its screen, that a TV unplugged and plugged back in is handled, that a window taken out of full screen is put back, the TV-only and touch-only cases, and the waiting page. A screenshot goes to `installer/out/test-two-screens.png`.
+runs shellcheck on every installer script, the unit and update tests (below) and the window placement test: Xvfb with a virtual screen split into a 1280x800 "touchscreen" and a 1920x1080 "TV", with openbox and Chromium as on the Pi and a stand-in server. It checks that each page lands on its screen, that a TV unplugged and plugged back in is handled, that a window taken out of full screen is put back, the TV-only and touch-only cases, and the waiting page. Part 7b does the same with a 1280x720 touchscreen called `DSI-2` beside the TV, like a Touch Display 2 on its side (screenshot `installer/out/test-touch-display-2.png`). A screenshot goes to `installer/out/test-two-screens.png`.
+
+`unit-test.sh` also checks the touchscreen's lines in `config.txt` on a copy of Raspberry Pi OS's own: the build's lines for the default (the Waveshare, `display_auto_detect=0`, the rest kept), no change and no restart on an ordinary start, `rpi-touch-2-7` from a file saved with Windows line endings (the Touch Display 2's line, the Waveshare's gone, the block there once, one restart and none after it), `screen_connector=0` (`,dsi0` under `[pi5]`, the plain line under `[pi4]`, a restart on a Pi 5 and none on a Pi 4), never two restarts for the same setting, `auto`, an unknown name left alone, and the first builds' lines replaced with no restart (keeping a hand-made `,dsi0`).
+
+Neither these tests nor QEMU can show a DSI panel: whether the firmware loads the overlay, the panel lights, the touch controller answers and the picture and touches turn the right way can only be checked on a real Pi with the real screen.
 
 The placement test ends with the secure address in the real browser: a stand-in server with a throwaway certificate authority (`installer/pi/test/make-ca.sh`) offers its root certificate on its plain address and answers on its secure one. The station must trust it on first contact and open both pages at the secure address with no certificate warning (the secure server is asked for `/start` and `/board`, which a browser showing a warning never does); then, with a second authority on the same server, show the new certificate by itself and use the plain address, not trust it by itself, and after Enter open the pages at the secure address again with the new one. Screenshots go to `installer/out/test-https.png` and `installer/out/test-https-changed.png`.
 
