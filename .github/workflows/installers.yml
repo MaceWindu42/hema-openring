@@ -113,7 +113,10 @@ jobs:
         run: |
           v=${{ needs.prepare.outputs.version }}
           (cd installer/out/cache && sha256sum "openring-server-$v-amd64.tar.gz" > "openring-server-$v-amd64.tar.gz.sha256")
-          (cd firmware/status-screen/out && sha256sum "openring-status-screen-$v.bin" > "openring-status-screen-$v.bin.sha256")
+          # The firmware's out folder belongs to root (Docker made it), so its
+          # program is copied next to the others to get its checksum file.
+          cp "firmware/status-screen/out/openring-status-screen-$v.bin" installer/out/cache/
+          (cd installer/out/cache && sha256sum "openring-status-screen-$v.bin" > "openring-status-screen-$v.bin.sha256")
           gh release upload "${{ needs.prepare.outputs.tag }}" --clobber \
             "installer/out/openring-server-$v.img.xz" \
             "installer/out/openring-server-$v.img.xz.sha256" \
@@ -123,8 +126,8 @@ jobs:
             "installer/out/openring-ring-station-update-$v.tar.gz.sha256" \
             "installer/out/cache/openring-server-$v-amd64.tar.gz" \
             "installer/out/cache/openring-server-$v-amd64.tar.gz.sha256" \
-            "firmware/status-screen/out/openring-status-screen-$v.bin" \
-            "firmware/status-screen/out/openring-status-screen-$v.bin.sha256"
+            "installer/out/cache/openring-status-screen-$v.bin" \
+            "installer/out/cache/openring-status-screen-$v.bin.sha256"
 
   pi:
     needs: prepare
