@@ -8,6 +8,19 @@
 // division, and the rule set gives the buttons. Everything goes through the
 // offline queue (see use-ring.ts), so the page works the same with or
 // without a connection.
+//
+// Two touchscreens: the Waveshare 10.1 inch (1280 by 800, about 150 pixels
+// per inch) and the Raspberry Pi Touch Display 2, 7 inch (1280 by 720,
+// about 210 pixels per inch). On the 7 inch the same CSS sizes come out
+// about 30% smaller, with 80 fewer pixels of height. So a screen 720
+// pixels tall or less (and at least 768 wide) gets a compact layout, each
+// of its classes marked [@media(min-width:768px)_and_(max-height:720px)]:
+// tighter spacing, Adjust clock moved to the "Less often" row, which sits
+// beside the last entry, the main buttons at least 84 pixels tall (10 mm
+// on the 7 inch) and the corner buttons at least 128 (15.5 mm). The 1280
+// by 800 layout is unchanged. A larger device scale factor for the kiosk
+// was not used: the touchscreen and the TV are windows of one browser,
+// which would scale both, and it would leave even less room.
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { callUpLines, idleRingWords } from "@/lib/on-deck";
@@ -180,7 +193,7 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
       pendingCount={ring.pendingCount}
       title={current ? `${divisionAndStage(current.match.division, current.match.stage)} · ${current.rules.name}` : ring.snapshot.tournamentName}
     >
-      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-3 md:p-4">
+      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-3 md:p-4 [@media(min-width:768px)_and_(max-height:720px)]:gap-2 [@media(min-width:768px)_and_(max-height:720px)]:p-3">
         {ring.link === "refused" && <Refused message={ring.refusedMessage} />}
         {ring.saveFailed && (
           <p className="notice notice-danger flex items-center gap-3" role="alert">
@@ -392,7 +405,7 @@ function Shell({
   };
   return (
     <div className="ring-ui flex min-h-dvh flex-col">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-3 py-2 md:px-4">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-3 py-2 md:px-4 [@media(min-width:768px)_and_(max-height:720px)]:py-1">
         <div className="flex items-center gap-3">
           <OpenRingMark className="h-9 w-9" />
           <p className="digits text-ring-title font-bold">Ring {ringNumber}</p>
@@ -587,10 +600,10 @@ function MatchPanel({
           penalties={state.penalties.red}
           onNotHere={canMarkNotHere ? () => notHere("red") : undefined}
         />
-        <div className="order-last col-span-2 flex flex-row flex-wrap items-center justify-center gap-4 rounded-2xl border border-line bg-panel p-3 shadow-card md:order-none md:col-span-1 md:flex-col md:flex-nowrap md:gap-2">
+        <div className="order-last col-span-2 flex flex-row flex-wrap items-center justify-center gap-4 rounded-2xl border border-line bg-panel p-3 shadow-card md:order-none md:col-span-1 md:flex-col md:flex-nowrap md:gap-2 [@media(min-width:768px)_and_(max-height:720px)]:justify-between [@media(min-width:768px)_and_(max-height:720px)]:p-2">
           <div className="text-center">
             <p
-              className={`digits text-ring-clock font-black ${state.onHold ? "text-info" : state.timeUp ? "text-accent" : ""}`}
+              className={`digits text-ring-clock font-black [@media(min-width:768px)_and_(max-height:720px)]:text-[4rem] ${state.onHold ? "text-info" : state.timeUp ? "text-accent" : ""}`}
               aria-label="Match clock"
               data-clock
             >
@@ -623,14 +636,14 @@ function MatchPanel({
             </p>
           </div>
           {state.clock.running ? (
-            <button type="button" className="btn min-h-16 w-44 text-ring-action md:w-full" onClick={() => record({ kind: "clock_stop" })}>
+            <button type="button" className="btn min-h-16 w-44 text-ring-action md:w-full [@media(min-width:768px)_and_(max-height:720px)]:min-h-[84px]" onClick={() => record({ kind: "clock_stop" })}>
               <Icon name="stop" className="h-6 w-6" />
               Stop clock
             </button>
           ) : (
             <button
               type="button"
-              className="btn btn-primary min-h-16 w-44 text-ring-action md:w-full"
+              className="btn btn-primary min-h-16 w-44 text-ring-action md:w-full [@media(min-width:768px)_and_(max-height:720px)]:min-h-[84px]"
               disabled={!canStartClock}
               onClick={() => record({ kind: "clock_start" })}
             >
@@ -638,7 +651,7 @@ function MatchPanel({
               Start clock
             </button>
           )}
-          <button type="button" className="btn btn-small text-ring-label w-44 md:w-full" disabled={state.onHold || gearBlocks} onClick={() => setFlow({ step: "clock" })}>
+          <button type="button" className="btn btn-small text-ring-label w-44 md:w-full [@media(min-width:768px)_and_(max-height:720px)]:hidden" disabled={state.onHold || gearBlocks} onClick={() => setFlow({ step: "clock" })}>
             <Icon name="timer" className="h-5 w-5" />
             Adjust clock
           </button>
@@ -659,7 +672,7 @@ function MatchPanel({
       {!call && afterScores}
 
       {/* What to enter next */}
-      <section className="flex flex-1 flex-col gap-4">
+      <section className="flex flex-1 flex-col gap-4 [@media(min-width:768px)_and_(max-height:720px)]:gap-2">
         {unchecked && !call && flow.step === "idle" && (
           <p className="notice notice-warn text-ring-body" role="alert">
             When this screen last heard from the server, {unchecked.name} was fighting on ring {unchecked.ringNumber}. This screen is
@@ -746,7 +759,7 @@ function MatchPanel({
         {!state.onHold && !call && flow.step === "idle" && !gearBlocks && (
           <>
             {suddenDeathOffered && (
-              <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent bg-accent-soft" data-sudden-death-offer>
+              <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent bg-accent-soft [@media(min-width:768px)_and_(max-height:720px)]:py-1" data-sudden-death-offer>
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-2 text-ring-title font-bold">
                     <Icon name="suddenDeath" className="h-6 w-6 text-accent" />
@@ -759,7 +772,7 @@ function MatchPanel({
                 </div>
                 <button
                   type="button"
-                  className="btn btn-primary attention min-h-16 px-8 text-ring-action"
+                  className="btn btn-primary attention min-h-16 px-8 text-ring-action [@media(min-width:768px)_and_(max-height:720px)]:min-h-[84px]"
                   onClick={() => {
                     record({ kind: "sudden_death_start" });
                     if (fromTheStart && !state.clock.running) record({ kind: "clock_start" });
@@ -798,21 +811,21 @@ function MatchPanel({
               </div>
             )}
             {state.finish && !suddenDeathOffered && (
-              <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent bg-accent-soft" data-finish-offer>
+              <div className="notice flex flex-wrap items-center justify-between gap-3 border-accent bg-accent-soft [@media(min-width:768px)_and_(max-height:720px)]:py-1" data-finish-offer>
                 <p className="flex min-w-0 flex-1 items-center gap-3 text-ring-title font-bold">
                   <Icon name="done" className="h-7 w-7 shrink-0 text-accent" />
                   {describeFinish(rules, state.finish, names, corners)}
                 </p>
-                <button type="button" className="btn btn-primary attention min-h-16 px-8 text-ring-action" onClick={() => setFlow({ step: "finish" })}>
+                <button type="button" className="btn btn-primary attention min-h-16 px-8 text-ring-action [@media(min-width:768px)_and_(max-height:720px)]:min-h-[84px]" onClick={() => setFlow({ step: "finish" })}>
                   Confirm result
                 </button>
               </div>
             )}
             {/* Scoring: the two corners, far apart, then the other exchanges. */}
-            <div className="grid flex-1 grid-cols-2 gap-6" data-scoring>
+            <div className="grid flex-1 grid-cols-2 gap-6 [@media(min-width:768px)_and_(max-height:720px)]:gap-4" data-scoring>
               <button
                 type="button"
-                className="btn btn-red min-h-32 flex-col gap-1 rounded-2xl text-ring-title md:min-h-40 md:text-ring-name"
+                className="btn btn-red min-h-32 flex-col gap-1 rounded-2xl text-ring-title md:min-h-40 md:text-ring-name [@media(min-width:768px)_and_(max-height:720px)]:min-h-[128px]"
                 onClick={() => start({ step: "hit", side: "red", modifiers: [] })}
               >
                 {corners.red} scored
@@ -820,7 +833,7 @@ function MatchPanel({
               </button>
               <button
                 type="button"
-                className="btn btn-blue min-h-32 flex-col gap-1 rounded-2xl text-ring-title md:min-h-40 md:text-ring-name"
+                className="btn btn-blue min-h-32 flex-col gap-1 rounded-2xl text-ring-title md:min-h-40 md:text-ring-name [@media(min-width:768px)_and_(max-height:720px)]:min-h-[128px]"
                 onClick={() => start({ step: "hit", side: "blue", modifiers: [] })}
               >
                 {corners.blue} scored
@@ -830,7 +843,7 @@ function MatchPanel({
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <button
                 type="button"
-                className="btn min-h-16 text-ring-body"
+                className="btn min-h-16 text-ring-body [@media(min-width:768px)_and_(max-height:720px)]:min-h-[84px]"
                 onClick={() =>
                   start(
                     doubleKind === "none"
@@ -846,63 +859,75 @@ function MatchPanel({
               </button>
               <button
                 type="button"
-                className="btn min-h-16 text-ring-body"
+                className="btn min-h-16 text-ring-body [@media(min-width:768px)_and_(max-height:720px)]:min-h-[84px]"
                 onClick={() => start({ step: "preview", draft: { kind: "no_exchange" } })}
               >
                 <Icon name="noExchange" className="h-6 w-6" />
                 No exchange
               </button>
-              <button type="button" className="btn min-h-16 text-ring-body" onClick={() => start({ step: "ring-out" })}>
+              <button type="button" className="btn min-h-16 text-ring-body [@media(min-width:768px)_and_(max-height:720px)]:min-h-[84px]" onClick={() => start({ step: "ring-out" })}>
                 <Icon name="ringOut" className="h-6 w-6" />
                 Ring-out
               </button>
-              <button type="button" className="btn min-h-16 text-ring-body" disabled={!state.undoableId} onClick={() => setFlow({ step: "undo" })}>
+              <button type="button" className="btn min-h-16 text-ring-body [@media(min-width:768px)_and_(max-height:720px)]:min-h-[84px]" disabled={!state.undoableId} onClick={() => setFlow({ step: "undo" })}>
                 <Icon name="undo" className="h-6 w-6" />
                 Undo
               </button>
             </div>
 
-            {/* Rarely wanted, set apart so a hurried tap lands on scoring instead. */}
-            <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4" data-rare-actions>
-              <p className="mr-auto text-ring-label font-semibold text-faint">Less often</p>
-              <button
-                type="button"
-                className="btn btn-danger min-h-14 text-ring-label"
-                disabled={rules.penalties.types.length === 0}
-                onClick={() => start({ step: "penalty-side" })}
-              >
-                <Icon name="penalty" className="h-5 w-5" />
-                Penalty
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger min-h-14 text-ring-label"
-                disabled={!state.started}
-                onClick={() => {
-                  record({ kind: "hold_start" });
-                  setFlow(IDLE);
-                }}
-              >
-                <Icon name="medical" className="h-5 w-5" />
-                Medical hold
-              </button>
-              {!state.finish && state.started && (
-                <button type="button" className="btn min-h-14 text-ring-label" onClick={() => setFlow({ step: "finish" })}>
-                  <Icon name="done" className="h-5 w-5" />
-                  Finish match early
+            {/* Rarely wanted, set apart so a hurried tap lands on scoring instead.
+                On a short screen, one row with the last entry on the left. */}
+            <div className="flex flex-col gap-4 [@media(min-width:768px)_and_(max-height:720px)]:flex-row-reverse [@media(min-width:768px)_and_(max-height:720px)]:items-center [@media(min-width:768px)_and_(max-height:720px)]:border-t [@media(min-width:768px)_and_(max-height:720px)]:border-line [@media(min-width:768px)_and_(max-height:720px)]:pt-2">
+              <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4 [@media(min-width:768px)_and_(max-height:720px)]:flex-nowrap [@media(min-width:768px)_and_(max-height:720px)]:border-t-0 [@media(min-width:768px)_and_(max-height:720px)]:pt-0" data-rare-actions>
+                <p className="mr-auto text-ring-label font-semibold text-faint [@media(min-width:768px)_and_(max-height:720px)]:hidden">Less often</p>
+                <button
+                  type="button"
+                  className="btn hidden min-h-14 text-ring-label [@media(min-width:768px)_and_(max-height:720px)]:inline-flex"
+                  disabled={state.onHold || gearBlocks}
+                  onClick={() => setFlow({ step: "clock" })}
+                >
+                  <Icon name="timer" className="h-5 w-5" />
+                  Adjust clock
                 </button>
-              )}
-            </div>
+                <button
+                  type="button"
+                  className="btn btn-danger min-h-14 text-ring-label"
+                  disabled={rules.penalties.types.length === 0}
+                  onClick={() => start({ step: "penalty-side" })}
+                >
+                  <Icon name="penalty" className="h-5 w-5" />
+                  Penalty
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger min-h-14 text-ring-label"
+                  disabled={!state.started}
+                  onClick={() => {
+                    record({ kind: "hold_start" });
+                    setFlow(IDLE);
+                  }}
+                >
+                  <Icon name="medical" className="h-5 w-5" />
+                  Medical hold
+                </button>
+                {!state.finish && state.started && (
+                  <button type="button" className="btn min-h-14 text-ring-label" onClick={() => setFlow({ step: "finish" })}>
+                    <Icon name="done" className="h-5 w-5" />
+                    Finish match early
+                  </button>
+                )}
+              </div>
 
-            <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 text-ring-label text-soft">
-              <p className="min-w-0 flex-1">
-                <span className="font-semibold text-white">{state.last ? `Last: ${describeScored(rules, state.last, corners)}` : "Nothing entered yet."}</span>
-                {state.doubles > 0 ? <span className="digits"> Doubles so far: {state.doubles}.</span> : ""}
-              </p>
-              <div data-call-up>
-                {callUp.map((line) => (
-                  <p key={line}>{line}</p>
-                ))}
+              <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 text-ring-label text-soft [@media(min-width:768px)_and_(max-height:720px)]:min-w-0 [@media(min-width:768px)_and_(max-height:720px)]:flex-1 [@media(min-width:768px)_and_(max-height:720px)]:flex-col [@media(min-width:768px)_and_(max-height:720px)]:flex-nowrap [@media(min-width:768px)_and_(max-height:720px)]:gap-y-0">
+                <p className="min-w-0 flex-1">
+                  <span className="font-semibold text-white">{state.last ? `Last: ${describeScored(rules, state.last, corners)}` : "Nothing entered yet."}</span>
+                  {state.doubles > 0 ? <span className="digits"> Doubles so far: {state.doubles}.</span> : ""}
+                </p>
+                <div data-call-up>
+                  {callUp.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
               </div>
             </div>
             {rules.notes && <p className="text-ring-label text-soft">Notes: {rules.notes}</p>}
@@ -1331,7 +1356,7 @@ function FighterCard({
             </button>
           )}
         </div>
-        <p className="digits text-6xl font-black leading-none md:text-ring-score" data-score>
+        <p className="digits text-6xl font-black leading-none md:text-ring-score [@media(min-width:768px)_and_(max-height:720px)]:text-[6rem]" data-score>
           {score}
         </p>
       </div>
@@ -1359,8 +1384,8 @@ function Step({
 }) {
   const border = tone === "red" ? "border-red" : tone === "blue" ? "border-blue" : tone === "info" ? "border-info" : "border-line";
   return (
-    <div className={`flex-1 rounded-2xl border-4 bg-panel p-4 shadow-card md:p-5 ${border}`} data-step-panel>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div className={`flex-1 rounded-2xl border-4 bg-panel p-4 shadow-card md:p-5 [@media(min-width:768px)_and_(max-height:720px)]:p-3 ${border}`} data-step-panel>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 [@media(min-width:768px)_and_(max-height:720px)]:mb-2">
         <h2 className="flex min-w-0 items-center gap-3 text-ring-title font-bold">
           {icon && <Icon name={icon} className={`h-7 w-7 ${tone === "info" ? "text-info" : "text-soft"}`} />}
           {title}
@@ -1534,8 +1559,8 @@ function Preview({
       {after.suddenDeath && !before.finish && !after.finish && (scored.entry.kind === "double" || (scored.entry.kind === "hit" && scored.entry.afterblow)) && (
         <p className="mt-2 text-ring-body font-bold">In sudden death this scores nothing and the match goes on.</p>
       )}
-      <div className="mt-6 flex flex-wrap gap-6">
-        <button type="button" className="btn btn-primary min-h-24 flex-1 px-10 text-ring-name sm:min-w-72 sm:flex-none md:min-h-32" onClick={onConfirm}>
+      <div className="mt-6 flex flex-wrap gap-6 [@media(min-width:768px)_and_(max-height:720px)]:mt-4">
+        <button type="button" className="btn btn-primary min-h-24 flex-1 px-10 text-ring-name sm:min-w-72 sm:flex-none md:min-h-32 [@media(min-width:768px)_and_(max-height:720px)]:min-h-24" onClick={onConfirm}>
           <Icon name="check" className="h-8 w-8" />
           Confirm
         </button>
@@ -1543,14 +1568,14 @@ function Preview({
           <button
             type="button"
             aria-pressed={Boolean(draft.afterblow)}
-            className={`btn min-h-24 flex-1 px-8 text-ring-action sm:min-w-56 sm:flex-none md:min-h-32 ${draft.afterblow ? "border-accent" : ""}`}
+            className={`btn min-h-24 flex-1 px-8 text-ring-action sm:min-w-56 sm:flex-none md:min-h-32 [@media(min-width:768px)_and_(max-height:720px)]:min-h-24 ${draft.afterblow ? "border-accent" : ""}`}
             onClick={() => onAfterblow(draft)}
           >
             {draft.afterblow ? "Remove afterblow" : "Afterblow"}
           </button>
         )}
         {canAddDetail && draft.kind === "hit" && (
-          <button type="button" className="btn min-h-24 flex-1 px-8 text-ring-body sm:flex-none md:min-h-32" onClick={() => onAddDetail(draft)}>
+          <button type="button" className="btn min-h-24 flex-1 px-8 text-ring-body sm:flex-none md:min-h-32 [@media(min-width:768px)_and_(max-height:720px)]:min-h-24" onClick={() => onAddDetail(draft)}>
             Add detail
           </button>
         )}
