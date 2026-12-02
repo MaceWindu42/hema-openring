@@ -40,7 +40,7 @@ export interface DivisionReport {
   // "Division 1" is the first one added. Never its name.
   number: number;
   day: number;
-  format: "poolsOnly" | "poolsThenElimination" | "eliminationOnly";
+  format: "poolsOnly" | "poolsThenElimination" | "eliminationOnly" | "roundRobin" | "poolsThenFinalPool";
   bracket: "none" | "single" | "double";
   bracketSize: number | null;
   bronzeMatch: boolean;
@@ -59,6 +59,9 @@ export interface DivisionReport {
   // for the bracket, in minutes.
   poolMinutes: number | null;
   bracketMinutes: number | null;
+  // The same for a final pool. Missing from a report made by an older
+  // version.
+  finalPoolMinutes?: number | null;
   final: boolean;
 }
 
@@ -192,6 +195,8 @@ const FORMAT_WORDS: Record<DivisionReport["format"], string> = {
   poolsOnly: "pools only",
   poolsThenElimination: "pools, then a bracket",
   eliminationOnly: "a bracket only",
+  roundRobin: "a round robin (one pool of everyone)",
+  poolsThenFinalPool: "pools, then a final pool",
 };
 
 const GEAR_WORDS: Record<string, string> = { door: "at the door", sticker: "sticker checked at the ring", full: "full check at the ring" };
@@ -233,6 +238,7 @@ function divisionLines(division: DivisionReport): string[] {
   const took: string[] = [];
   if (division.poolMinutes !== null) took.push(`the pools took ${division.poolMinutes} minutes`);
   if (division.bracketMinutes !== null) took.push(`the bracket took ${division.bracketMinutes} minutes`);
+  if (division.finalPoolMinutes !== undefined && division.finalPoolMinutes !== null) took.push(`the final pool took ${division.finalPoolMinutes} minutes`);
   lines.push(`${took.length > 0 ? `${took.join(", ").replace(/^t/, "T")}. ` : ""}Marked final: ${yesNo(division.final)}`);
   return lines;
 }

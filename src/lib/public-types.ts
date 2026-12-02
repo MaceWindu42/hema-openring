@@ -272,6 +272,11 @@ export interface PublicDivision {
   // Headings for the numbers in each pool table row's "values".
   columns: { label: string; hint: string }[];
   pools: PublicPool[];
+  // The final pool of "Pools, then a final pool", once it is drawn: the best
+  // from the pools, everyone against everyone. Its table decides the top
+  // placings. Named "Final pool". Null for every other division, and
+  // missing from a picture sent by an older version.
+  finalPool?: PublicPool | null;
   bracket: PublicBracket | null;
   // Null until the division's last match is confirmed.
   placings: PublicPlacing[] | null;
@@ -280,9 +285,10 @@ export interface PublicDivision {
   // aside is in no table and has no placing, only this. Missing from a
   // picture sent by an older version.
   withdrawn?: PublicFighter[];
-  // How many go on to the bracket from each pool, when the division takes
-  // the same number from every pool. Null when it takes the best overall,
-  // or has no bracket. Missing from a picture sent by an older version.
+  // How many go on to the bracket (or the final pool) from each pool, when
+  // the division takes the same number from every pool. Null when it takes
+  // the best overall, or has nothing after the pools. Missing from a
+  // picture sent by an older version.
   advancePerPool?: number | null;
   // False while the placings are provisional. "finalAt" is when the
   // organiser marked the division final, on the server's clock.

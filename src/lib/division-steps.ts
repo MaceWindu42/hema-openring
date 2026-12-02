@@ -7,10 +7,13 @@
 //   4 Pools drawn             (with pools)
 //   5 Pool matches on rings   (with pools)
 //   6 Pools finished          (with pools)
-//   7 Who goes through        (pools then a bracket), or the seeding
-//                             (a bracket only)
-//   8 Bracket                 (with a bracket)
+//   7 Who goes through        (pools then a bracket, or pools then a final
+//                             pool), or the seeding (a bracket only)
+//   8 Bracket                 (with a bracket), or Final pool (with one)
 //   9 Placings, marked final
+//
+// A round robin is pools only with one pool, so its steps are those of
+// pools only, in its own words, and never a bracket step.
 //
 // The current step is the first one not done. Each step checks what it
 // needs before it can be done, and when something is missing it says
@@ -18,7 +21,8 @@
 // pool needs at least 2."), rather than offering a step that cannot work.
 //
 // No server-only imports: used by pages in the browser as well.
-import { hasBracket, hasPools, type FormatId } from "./tournament/formats";
+import { hasBracket, hasFinalPool, hasPools, isRoundRobin, type FormatId } from "./tournament/formats";
+import { ROUND_ROBIN, roundRobinWords } from "./tournament/pools";
 
 // What a division's steps are worked out from. Both the division page's
 // view and the desk's data give these (see factsFromView in the page, and
@@ -50,9 +54,14 @@ export interface DivisionFacts {
   poolTotal: number;
   // The organiser chose to go on to the draw without everyone checked in.
   goOnWithoutAll?: boolean;
+  // The final pool's matches finished, of all of them, and its tie-break
+  // matches still to fight. Only for "Pools, then a final pool".
+  finalDone?: number;
+  finalTotal?: number;
+  finalTieBreaksOpen?: number;
 }
 
-export type DivisionStepId = "setup" | "people" | "checkIn" | "draw" | "poolMatches" | "poolsDone" | "advance" | "bracket" | "final";
+export type DivisionStepId = "setup" | "people" | "checkIn" | "draw" | "poolMatches" | "poolsDone" | "advance" | "bracket" | "finalPool" | "final";
 
 export interface StepLink {
   label: string;
@@ -93,6 +102,9 @@ export function drawBlocked(facts: DivisionFacts): Blocked | null {
   const add = { label: "Add people", href: `${divisionPage(facts.id)}#now` };
   if (facts.entered === 0) return { reason: `Nobody is entered yet. ${what} needs at least 2 people.`, fix: add };
   if (facts.entered === 1) return { reason: `Only 1 person is entered. ${what} needs at least 2.`, fix: add };
+  if (isRoundRobin(facts.format) && facts.ready > ROUND_ROBIN.max) {
+    return { reason: roundRobinWords(facts.ready).text, fix: { label: "Change the format", href: `${divisionPage(facts.id)}#format` } };
+  }
   if (facts.ready >= 2) return null;
   const missing: string[] = [];
   if (facts.notCheckedIn > 0) missing.push(`${people(facts.notCheckedIn)} not checked in`);
@@ -109,6 +121,8 @@ export function drawBlocked(facts: DivisionFacts): Blocked | null {
 export function divisionSteps(facts: DivisionFacts): DivisionStep[] {
   const pooled = hasPools(facts.format);
   const bracketed = hasBracket(facts.format);
+  const finalPool = hasFinalPool(facts.format);
+  const oneBig = isRoundRobin(facts.format);
   const drawMade = pooled ? facts.poolsDrawn : facts.advanced;
   const allReady = facts.ready >= facts.entered;
   const steps: Omit<DivisionStep, "number" | "state">[] = [];
@@ -168,7 +182,32 @@ export function divisionSteps(facts: DivisionFacts): DivisionStep[] {
     },
     drawMade || (facts.entered >= 2 && (allReady || (facts.goOnWithoutAll === true && facts.ready >= 2))),
   );
-  if (pooled) {
+  if (pooled && oneBig) {
+    add(
+      {
+        id: "draw",
+        label: "Round robin drawn",
+        line: "Everyone goes into one pool.",
+        means: "Everyone goes into one pool, in an order drawn at random. Everyone fights everyone, so seeds and clubs make no difference.",
+        why: "The matches are made from who is in the pool.",
+        todo: "Look at the draw and accept it. Nothing is saved until you accept.",
+        blocked: drawBlocked(facts),
+      },
+      facts.poolsDrawn,
+    );
+    add(
+      {
+        id: "poolMatches",
+        label: "Matches on the ring",
+        line: "Every pairing is put on the ring's list.",
+        means: "Every pairing is made into a match and put at the end of the ring's list. All of them are fought on one ring.",
+        why: "The scorekeepers can only start matches that are on their ring.",
+        todo: "Check which ring the round robin is fought on, then put the matches on it.",
+        ...none,
+      },
+      facts.poolMatchesMade,
+    );
+  } else if (pooled) {
     add(
       {
         id: "draw",
@@ -193,20 +232,61 @@ export function divisionSteps(facts: DivisionFacts): DivisionStep[] {
       },
       facts.poolMatchesMade,
     );
+  }
+  if (pooled) {
     add(
       {
         id: "poolsDone",
-        label: "Pools finished",
-        line: facts.poolMatchesMade ? `${facts.poolDone} of ${facts.poolTotal} pool matches finished.` : "The pool matches are fought at the rings.",
-        means: "The scorekeepers run the pool matches. The tables below follow each confirmed result.",
-        why: bracketed ? "Who goes through to the bracket comes from the finished tables." : "The placings come from the finished tables.",
+        label: oneBig ? "Round robin finished" : "Pools finished",
+        line: facts.poolMatchesMade ? `${facts.poolDone} of ${facts.poolTotal} ${oneBig ? "matches" : "pool matches"} finished.` : `The ${oneBig ? "" : "pool "}matches are fought at the rings.`,
+        means: oneBig ? "The scorekeepers run the matches. The table below follows each confirmed result." : "The scorekeepers run the pool matches. The tables below follow each confirmed result.",
+        why: bracketed
+          ? "Who goes through to the bracket comes from the finished tables."
+          : finalPool
+            ? "Who goes through to the final pool comes from the finished tables."
+            : oneBig
+              ? "The placings come from the finished table."
+              : "The placings come from the finished tables.",
         todo:
           facts.tieBreaksOpen > 0
             ? `${facts.tieBreaksOpen === 1 ? "A tie-break match is" : `${facts.tieBreaksOpen} tie-break matches are`} waiting to be fought.`
-            : `The scorekeepers fight them at the rings: ${facts.poolTotal - facts.poolDone} of ${facts.poolTotal} still to fight. Follow the tables below as results come in.`,
+            : oneBig
+              ? `The scorekeeper fights them at the ring: ${facts.poolTotal - facts.poolDone} of ${facts.poolTotal} still to fight. Follow the table below as results come in.`
+              : `The scorekeepers fight them at the rings: ${facts.poolTotal - facts.poolDone} of ${facts.poolTotal} still to fight. Follow the tables below as results come in.`,
         ...none,
       },
       facts.poolsComplete && facts.tieBreaksOpen === 0,
+    );
+  }
+  if (finalPool) {
+    add(
+      {
+        id: "advance",
+        label: "Who goes to the final pool confirmed",
+        line: "The best from the pools go through to the final pool.",
+        means: "The best from the pools go through to the final pool, where everyone fights everyone else once more.",
+        why: "Nothing goes into the final pool until you have checked the cut and settled any tie across it.",
+        todo: "Check who goes through and how the cut was made, settle any tie across the cut, choose its ring, then confirm to draw the final pool.",
+        ...none,
+      },
+      facts.advanced,
+    );
+    const left = (facts.finalTotal ?? 0) - (facts.finalDone ?? 0);
+    const tieBreaks = facts.finalTieBreaksOpen ?? 0;
+    add(
+      {
+        id: "finalPool",
+        label: "Final pool",
+        line: facts.advanced && facts.finalTotal ? `${facts.finalDone ?? 0} of ${facts.finalTotal} final pool matches finished.` : "The final pool is fought at its ring.",
+        means: "Everyone in the final pool fights everyone else. Its table follows each confirmed result.",
+        why: "The final pool's table decides 1st, 2nd, 3rd and onwards. Everyone else is placed after them by the pool standings.",
+        todo:
+          tieBreaks > 0
+            ? `${tieBreaks === 1 ? "A tie-break match is" : `${tieBreaks} tie-break matches are`} waiting to be fought.`
+            : `The scorekeeper fights them at the ring: ${left} of ${facts.finalTotal ?? 0} still to fight. Follow the final pool's table below as results come in.`,
+        ...none,
+      },
+      facts.complete,
     );
   }
   if (bracketed) {

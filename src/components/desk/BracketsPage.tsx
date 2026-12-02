@@ -146,6 +146,11 @@ export function DivisionPicture({ division }: { division: PublicDivision }) {
           </div>
         </Card>
       )}
+      {division.finalPool && (
+        <Card title="Final pool" description="Everyone in it fights everyone else. Its table decides 1st, 2nd, 3rd and onwards." data-brackets-final-pool>
+          <PoolGrid pools={[division.finalPool]} columns={division.columns} withdrawn={withdrawn} caption={division.name} />
+        </Card>
+      )}
       {division.pools.length > 0 && (
         <Card title={division.pools.length === 1 ? "Pool" : `Pools (${division.pools.length})`} description={division.pools.length > 1 ? "Tap a pool for its whole table." : undefined} data-brackets-pools>
           <PoolGrid pools={division.pools} columns={division.columns} withdrawn={withdrawn} caption={division.name} />

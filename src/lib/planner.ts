@@ -260,12 +260,13 @@ export const PLANNED_POOL_SIZE = 6;
 // bracket and grand final.
 export function plannedMatches(
   part: "pools" | "bracket",
-  input: { entered: number; advanceCount: number; pooled: boolean; bracketType: "single" | "double"; bronzeMatch: boolean },
+  input: { entered: number; advanceCount: number; pooled: boolean; bracketType: "single" | "double"; bronzeMatch: boolean; onePool?: boolean; finalPool?: boolean },
 ): number {
   const people = Math.max(0, input.entered);
   if (part === "pools") {
     if (people < 2) return 0;
-    const pools = Math.max(1, Math.round(people / PLANNED_POOL_SIZE));
+    // A round robin is one pool of everyone.
+    const pools = input.onePool ? 1 : Math.max(1, Math.round(people / PLANNED_POOL_SIZE));
     let total = 0;
     for (let index = 0; index < pools; index++) {
       const size = Math.floor(people / pools) + (index < people % pools ? 1 : 0);
@@ -275,6 +276,8 @@ export function plannedMatches(
   }
   const size = input.pooled ? Math.min(input.advanceCount, people) : people;
   if (size < 2) return 0;
+  // A final pool: everyone in it against everyone else.
+  if (input.finalPool) return (size * (size - 1)) / 2;
   if (input.bracketType === "double") return 2 * size - 1;
   return size - 1 + (input.bronzeMatch && size >= 4 ? 1 : 0);
 }

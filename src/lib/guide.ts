@@ -121,7 +121,7 @@ export function deskDivisionFacts(division: DeskData["divisions"][number]): Divi
   const run = division.run;
   return {
     id: division.id,
-    format: run.pooled ? (run.bracketed ? "poolsThenElimination" : "poolsOnly") : "eliminationOnly",
+    format: run.format,
     entered: division.checkIn.entered,
     drawNeedsCheckIn: run.drawNeedsCheckIn,
     gearAtDoor: division.gearAtRing === "none",
@@ -358,12 +358,19 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     if (run.pooled && run.bracketed && bracket) {
       add({ ...own, id: `${division.id}:advance`, label: "Who advances confirmed", todo: "Check who advances and how the cut was made, settle any ties, then confirm to make the bracket.", detail: run.advanced ? "Bracket made" : "Not yet", done: run.advanced, href: `${page}#now`, action: "Open the division" });
     }
+    if (run.pooled && run.finalPool && bracket) {
+      add({ ...own, id: `${division.id}:advance`, label: "Who goes to the final pool confirmed", todo: "Check who goes through and how the cut was made, settle any tie across the cut, then confirm to draw the final pool.", detail: run.advanced ? "Final pool drawn" : "Not yet", done: run.advanced, href: `${page}#now`, action: "Open the division" });
+    }
     if (!bracket) continue;
     add({
       ...own,
       id: `${division.id}:finished`,
-      label: run.bracketed ? "Bracket finished" : "Placings ready",
-      todo: run.bracketed ? "The bracket is fought at the rings. Winners move on by themselves." : "The last pool results are confirmed at the rings.",
+      label: run.bracketed ? "Bracket finished" : run.finalPool ? "Final pool finished" : "Placings ready",
+      todo: run.bracketed
+        ? "The bracket is fought at the rings. Winners move on by themselves."
+        : run.finalPool
+          ? "The final pool is fought at its ring. Its table decides the placings."
+          : "The last pool results are confirmed at the rings.",
       detail: run.complete ? "Placings ready" : "Still being fought",
       done: run.complete,
       href: `/desk/brackets?division=${division.id}`,

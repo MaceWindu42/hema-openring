@@ -8,7 +8,7 @@ import type { GearAtRing } from "./gear-at-ring";
 import type { RecordingLevel } from "./scoring/ruleset-schema";
 import type { BracketType } from "./tournament/division";
 import { DEFAULT_FORMAT, type AdvanceMode, type FormatId } from "./tournament/formats";
-import { POOL_SIZE } from "./tournament/pools";
+import { POOL_SIZE, ROUND_ROBIN, matchesInPool } from "./tournament/pools";
 
 // How gear is checked, as the wizard asks it. Each is a pair of the
 // division's stored settings (see gearSettings).
@@ -98,6 +98,9 @@ export function gearChoiceOf(gearAtRing: GearAtRing, drawNeedsCheckIn: boolean):
   return drawNeedsCheckIn ? "table" : "none";
 }
 
+// How many usually go on to a final pool: 4 make 6 matches, 6 make 15.
+export const FINAL_POOL_USUAL = 4;
+
 export const FORMAT_CHOICES: { id: FormatId; label: string; usual: boolean; explain: string }[] = [
   {
     id: "poolsThenElimination",
@@ -111,6 +114,19 @@ export const FORMAT_CHOICES: { id: FormatId; label: string; usual: boolean; expl
     label: "Pools only",
     usual: false,
     explain: "Everyone fights everyone else in their pool, and the pool tables decide the placings. Good for a small division or a friendly.",
+  },
+  {
+    id: "roundRobin",
+    label: "Round robin: everyone fights everyone",
+    usual: false,
+    explain: `The whole division is one pool. Everyone fights everyone else once, and the table decides the placings. Fair, but long, and all on one ring: 6 people mean ${matchesInPool(6)} matches, 8 people ${matchesInPool(8)}, 12 people ${matchesInPool(12)}. For up to ${ROUND_ROBIN.max} people.`,
+  },
+  {
+    id: "poolsThenFinalPool",
+    label: "Pools, then a final pool",
+    usual: false,
+    explain:
+      "Everyone fights in a pool first. The best few, usually 4 to 6, then go on to a final pool, where they all fight each other once more. The final pool's table decides 1st, 2nd, 3rd and onwards, and everyone else is placed after them by the pool tables.",
   },
   {
     id: "eliminationOnly",
@@ -153,6 +169,10 @@ function bracketWords(setup: Pick<DivisionSetup, "bracketType" | "bronzeMatch" |
 export function formatSentence(setup: Pick<DivisionSetup, "format" | "bracketType" | "bronzeMatch" | "bracketReset" | "advanceMode" | "advanceCount" | "poolSize">): string {
   const who = setup.advanceMode === "perPool" ? `the best ${setup.advanceCount} from each pool` : `the best ${setup.advanceCount} overall`;
   if (setup.format === "poolsOnly") return `Pools of about ${setup.poolSize}, where everyone fights everyone else in their pool. The pool tables decide the placings.`;
+  if (setup.format === "roundRobin") return "A round robin: one pool of everyone, where everyone fights everyone else once. Its table decides the placings.";
+  if (setup.format === "poolsThenFinalPool") {
+    return `Pools of about ${setup.poolSize}, then ${who} go to a final pool, where they all fight each other. The final pool's table decides 1st, 2nd and 3rd, and everyone else is placed after them by the pool tables.`;
+  }
   if (setup.format === "eliminationOnly") return `${capital(bracketWords(setup))} from the start, with no pools.`;
   return `Pools of about ${setup.poolSize}, then ${who} go to ${bracketWords(setup)}.`;
 }

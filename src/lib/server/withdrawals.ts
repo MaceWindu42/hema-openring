@@ -22,7 +22,8 @@ import { makeBracketMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
 import { reopenMatchIn } from "./desk";
 import { loadDivision } from "./division-data";
-import { undoBlocked, withdrawOptions } from "./divisions";
+import { takeBackSecondStage, undoBlocked, withdrawOptions } from "./divisions";
+import { formatOf, hasFinalPool } from "@/lib/tournament/formats";
 import { HttpError } from "./http";
 import { readChanges, settleWithdrawnMatches } from "./withdrawn-matches";
 
@@ -65,11 +66,12 @@ export async function withdrawFromDivision(db: Db, eventId: string, input: Withd
     if (options.choosePools) pools = (input.pools as PoolChoice | undefined) ?? "forfeit";
     else if (options.stage === "afterPools" || options.stage === "bracket" || options.stage === "out") pools = "forfeit";
     let remade = false;
+    // In "Pools, then a final pool" the final pool stands where a bracket
+    // would: the same choices, in its own words.
+    const second = hasFinalPool(formatOf(loaded.row.format)) ? "final pool" : "bracket";
     if (input.bracket === "remake") {
-      if (!options.canRemakeBracket) throw new HttpError(409, "A bracket match has already started, so the bracket stands. Their matches are given to their opponents as they come up.");
-      await tx.match.deleteMany({ where: { eventId, stage: { in: ["bracket", "bronze"] } } });
-      await tx.entry.updateMany({ where: { eventId }, data: { bracketSeed: null, bracketSlot: null } });
-      await tx.event.update({ where: { id: eventId }, data: { advancedAt: null, advanceNotes: null, bracketSize: null } });
+      if (!options.canRemakeBracket) throw new HttpError(409, `A ${second} match has already started, so the ${second} stands. Their matches are given to their opponents as they come up.`);
+      await takeBackSecondStage(tx, eventId);
       remade = true;
     }
     if (pools === "setAside") {
@@ -95,8 +97,8 @@ export async function withdrawFromDivision(db: Db, eventId: string, input: Withd
         return `${name} is withdrawn. Their pool results stay, and the next person in the standings moves up.`;
       case "bracket":
         return remade
-          ? `${name} is withdrawn and the bracket was taken back. Check who advances below and confirm the bracket again: the next person in the standings moves up.`
-          : `${name} is withdrawn. Their bracket matches go to their opponents as forfeits as they come up.${changedText}`;
+          ? `${name} is withdrawn and the ${second} was taken back. Check who advances below and confirm the ${second} again: the next person in the standings moves up.`
+          : `${name} is withdrawn. Their ${second} matches go to their opponents as forfeits as they come up.${changedText}`;
       case "out":
         return `${name} is withdrawn. They keep their place, marked withdrawn.`;
     }

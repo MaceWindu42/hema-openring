@@ -8,7 +8,7 @@
 // On an event of several days both tabs have a day picker, "Today" first,
 // and a match on now is listed above whatever day is picked.
 import { useState } from "react";
-import { divisionEntries, finalPlacings, fightingNow, liveDayItems, resultsFor, type DivisionEntry } from "@/lib/live-view";
+import { divisionEntries, finalPlacings, fightingNow, formatHasBracket, formatHasFinalPool, liveDayItems, resultsFor, type DivisionEntry } from "@/lib/live-view";
 import { divisionOnDay, publicDays, resultOnDay, runningDayId } from "@/lib/public-days";
 import type { PublicState } from "@/lib/public-types";
 import { BracketParts } from "../division/Bracket";
@@ -222,6 +222,18 @@ function DivisionView({ entry, busy }: { entry: DivisionEntry; busy: ReadonlySet
           </div>
         </Panel>
       )}
+      {division?.finalPool && (
+        <Panel data-live-final-pool>
+          <h3 className="text-lg font-bold">{division.finalPool.name}</h3>
+          <p className="text-sm text-soft">
+            Ring {division.finalPool.ringNumber}. {poolProgress(division.finalPool)}. Its table decides 1st, 2nd and 3rd.
+            {division.finalPool.rows.some((row) => busy.has(row.fighter.id)) ? " Highlighted: fighting now." : ""}
+          </p>
+          <div className="mt-1 text-[15px]">
+            <PoolTable rows={division.finalPool.rows} columns={division.columns} highlight={busy} withdrawn={withdrawn} showClub={false} caption={`${division.name}, ${division.finalPool.name}`} />
+          </div>
+        </Panel>
+      )}
       {division && (division.withdrawn ?? []).length > 0 && (
         <p className="text-base text-soft" data-withdrawn>
           Withdrawn: {(division.withdrawn ?? []).map((fighter) => fighter.name).join(", ")}
@@ -243,9 +255,10 @@ function DivisionView({ entry, busy }: { entry: DivisionEntry; busy: ReadonlySet
           ))}
         </div>
       )}
-      {division && !division.bracket && division.pools.length > 0 && !/^pools only/i.test(entry.format) && (
+      {division && !division.bracket && !division.finalPool && division.pools.length > 0 && formatHasBracket(entry.format) && (
         <Quiet>The bracket is drawn once the pools are finished.</Quiet>
       )}
+      {division && !division.finalPool && division.pools.length > 0 && formatHasFinalPool(entry.format) && <Quiet>The final pool is drawn once the pools are finished.</Quiet>}
     </section>
   );
 }

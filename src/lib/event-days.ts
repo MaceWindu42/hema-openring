@@ -298,7 +298,13 @@ export function divisionDays(division: { dayId: string | null; bracketDayId: str
 // or bronze match, its division's day for everything else (pool and
 // tie-break matches, and matches added by hand).
 export function matchDayId(stage: string | null, days: DivisionDays): string {
-  return stage === "bracket" || stage === "bronze" ? days.bracketDayId : days.dayId;
+  return isBracketDayStage(stage) ? days.bracketDayId : days.dayId;
+}
+
+// A match fought on the bracket's day: a bracket match, or a match of the
+// final pool (which takes the bracket's place in "Pools, then a final pool").
+export function isBracketDayStage(stage: string | null): boolean {
+  return stage === "bracket" || stage === "bronze" || stage === "finalPool" || stage === "finalTiebreak";
 }
 
 // Whether a division is fought at all on a day: its pools or its bracket.

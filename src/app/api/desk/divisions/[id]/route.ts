@@ -37,6 +37,7 @@ import { forgetPublicBody } from "@/lib/server/public-state";
 import { jsonOrNotModified } from "@/lib/server/etag";
 import { ENTER_AT_ONCE, enterPeople } from "@/lib/server/people";
 import { POOL_SIZE } from "@/lib/tournament/pools";
+import { formatOf, hasFinalPool } from "@/lib/tournament/formats";
 
 const id = z.string().min(1).max(64);
 const ringNumber = z.number("Choose a ring.").int().min(1).max(MAX_RINGS);
@@ -154,6 +155,8 @@ export const POST = route(async (request, context: Context) => {
 
   let message: string | null = null;
   let preview: DrawPreview | null = null;
+  // "Pools, then a final pool" has a final pool where others have a bracket.
+  const hasFinalPoolFormat = async (id: string) => hasFinalPool(formatOf((await db.event.findUnique({ where: { id }, select: { format: true } }))?.format ?? ""));
   switch (input.action) {
     case "setFormat":
       await setDivisionFormat(db, eventId, input);
@@ -204,18 +207,25 @@ export const POST = route(async (request, context: Context) => {
     case "redrawSeeding":
       await redrawSeeding(db, eventId, input.drawNumber);
       break;
-    case "confirmAdvance":
+    case "confirmAdvance": {
       const practiceRemoved = await confirmAdvancement(db, eventId, input);
-      message = `The bracket is made and its first matches are on the rings. Each winner moves on by themselves when the result is confirmed.${practiceRemoved > 0 ? ` This division's made-up practice matches were taken off the rings so they do not hold the bracket up.` : ""}`;
+      const finalPool = await hasFinalPoolFormat(eventId);
+      const practice = practiceRemoved > 0 ? ` This division's made-up practice matches were taken off the rings so they do not hold the ${finalPool ? "final pool" : "bracket"} up.` : "";
+      message = finalPool
+        ? `The final pool is drawn and its matches are on the ring. Its table decides the placings once every match has a result.${practice}`
+        : `The bracket is made and its first matches are on the rings. Each winner moves on by themselves when the result is confirmed.${practice}`;
       break;
+    }
     case "undoAdvance":
       await undoAdvancement(db, eventId);
-      message = "The bracket was taken back. Nobody has advanced.";
+      message = (await hasFinalPoolFormat(eventId)) ? "The final pool was taken back. Nobody has gone through." : "The bracket was taken back. Nobody has advanced.";
       break;
     case "setBracketRings": {
       const plan = await setBracketRings(db, eventId, input);
       const made = (await db.event.findUnique({ where: { id: eventId }, select: { advancedAt: true } }))?.advancedAt;
-      message = `${describeRingPlan(plan)}${made ? " Matches already listed stay where they are." : ""}`;
+      message = (await hasFinalPoolFormat(eventId))
+        ? `The final pool is fought on ring ${plan.closingRing}.${made ? " Matches already listed stay where they are." : ""}`
+        : `${describeRingPlan(plan)}${made ? " Matches already listed stay where they are." : ""}`;
       break;
     }
     case "setBracketRing":

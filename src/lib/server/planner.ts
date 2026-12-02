@@ -9,7 +9,7 @@
 // the hall closes.
 import { clashTable, dayFit, matchLength, planDay, plannedMatches, type ClashPerson, type DayFit, type PlanMatch, type PlannedMatch } from "@/lib/planner";
 import { dayName, dayTitle, divisionDays, matchDayId, momentOf, ringsOfDay, sortDays } from "@/lib/event-days";
-import { formatOf, hasPools } from "@/lib/tournament/formats";
+import { formatOf, hasFinalPool, hasPools, hasSecondStage, isRoundRobin } from "@/lib/tournament/formats";
 import { loadDayContext } from "./days";
 import { gearWaitText } from "@/lib/gear-at-ring";
 import { waitingForText } from "@/lib/queue";
@@ -222,14 +222,18 @@ export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string |
   let extraMs = 0;
   for (const event of events) {
     const own = ownDays.get(event.id) ?? { dayId, bracketDayId: dayId };
-    const pooled = hasPools(formatOf(event.format));
-    const bracketed = event.format !== "poolsOnly";
+    const format = formatOf(event.format);
+    const pooled = hasPools(format);
+    // "bracket" stands for whatever comes after the pools: a bracket, or a
+    // final pool.
+    const bracketed = hasSecondStage(format);
+    const finalPool = hasFinalPool(format);
     const parts: ("pools" | "bracket")[] = [];
     if (!multi || own.dayId === dayId) parts.push(pooled ? "pools" : "bracket");
     if (pooled && bracketed && (!multi || own.bracketDayId === dayId) && !parts.includes("bracket")) parts.push("bracket");
     if (!multi) parts.splice(0, parts.length, ...(pooled ? ["pools" as const] : []), ...(bracketed ? ["bracket" as const] : []));
     const shown = divisions.find((item) => item.id === event.id);
-    const made = { pools: (shown?.pools.length ?? 0) > 0, bracket: shown?.bracket !== null && shown?.bracket !== undefined };
+    const made = { pools: (shown?.pools.length ?? 0) > 0, bracket: (shown?.bracket !== null && shown?.bracket !== undefined) || Boolean(shown?.finalPool) };
     let toMake = 0;
     for (const part of parts) {
       if (made[part]) continue;
@@ -239,6 +243,8 @@ export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string |
         pooled,
         bracketType: event.bracketType === "double" ? "double" : "single",
         bronzeMatch: event.bronzeMatch,
+        onePool: isRoundRobin(format),
+        finalPool,
       });
     }
     extraMs += toMake * lengthOf(event.id);
@@ -248,7 +254,7 @@ export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string |
     timeline.push({
       id: event.id,
       name: event.name,
-      part: parts.length === 2 ? "Pools and bracket" : parts[0] === "pools" ? "Pools" : pooled ? "Bracket" : "Bracket",
+      part: parts.length === 2 ? (finalPool ? "Pools and final pool" : "Pools and bracket") : parts[0] === "pools" ? "Pools" : finalPool ? "Final pool" : "Bracket",
       startTime: event.startTime,
       plannedStart: startOf(event.id),
       // A match of it under way, or fought within half a day of its start.

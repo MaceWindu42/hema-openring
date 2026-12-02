@@ -7,6 +7,15 @@
 // plain text so it can be added here later as a further id without changing
 // the data file's layout.
 //
+// Two formats are pools with no bracket after them:
+//   "roundRobin"          the whole division is one pool: everyone fights
+//                         everyone, and its table decides the placings.
+//   "poolsThenFinalPool"  pools first, then the best go on to one more pool,
+//                         the final pool, whose table decides 1st, 2nd, 3rd
+//                         and onwards. Who goes on is chosen exactly as for
+//                         a bracket (advancement.ts).
+// An older version of the app reads either as the usual format (formatOf).
+//
 // Pure data: no imports.
 
 export const FORMATS = [
@@ -24,6 +33,16 @@ export const FORMATS = [
     id: "eliminationOnly",
     label: "Elimination only",
     description: "A knockout bracket from the start: lose once and you are out.",
+  },
+  {
+    id: "roundRobin",
+    label: "Round robin",
+    description: "Everyone fights everyone, in one big pool. Its table decides the placings.",
+  },
+  {
+    id: "poolsThenFinalPool",
+    label: "Pools, then a final pool",
+    description: "Everyone fights in a pool first. The best go on to a final pool, where they all fight each other. Its table decides 1st, 2nd and 3rd.",
   },
 ] as const;
 
@@ -50,6 +69,13 @@ export function formatLabel(value: string, bracketType: string = "single"): stri
   return FORMATS.find((item) => item.id === format)?.label ?? "";
 }
 
+// What a division has, read from its format's label as formatLabel writes
+// it ("Round robin", "Pools, then a final pool"). The public picture only
+// carries the label, and one from an older server still reads right.
+export const labelHasPools = (label: string) => /^(pools|round robin)/i.test(label.trim());
+export const labelHasFinalPool = (label: string) => /final pool/i.test(label.trim());
+export const labelHasBracket = (label: string) => !/^(pools only|round robin)/i.test(label.trim()) && !labelHasFinalPool(label);
+
 // The kinds of bracket a format with a bracket can have.
 export const BRACKET_TYPES = [
   { id: "single", label: "Single elimination", description: "Lose once and you are out." },
@@ -61,7 +87,17 @@ export const BRACKET_TYPES = [
 ] as const;
 
 export const hasPools = (format: FormatId) => format !== "eliminationOnly";
-export const hasBracket = (format: FormatId) => format !== "poolsOnly";
+export const hasBracket = (format: FormatId) => format === "poolsThenElimination" || format === "eliminationOnly";
+// The whole division in one pool.
+export const isRoundRobin = (format: FormatId) => format === "roundRobin";
+// A final pool after the pools.
+export const hasFinalPool = (format: FormatId) => format === "poolsThenFinalPool";
+// The best from the pools go on to a second stage: a bracket or a final
+// pool, chosen by the same rules (advancement.ts).
+export const advancesFromPools = (format: FormatId) => format === "poolsThenElimination" || format === "poolsThenFinalPool";
+// A stage after the first: a bracket (with or without pools before it) or
+// a final pool. Seeding or "who goes through" is confirmed before it.
+export const hasSecondStage = (format: FormatId) => hasBracket(format) || hasFinalPool(format);
 
 // How many go from the pools to the bracket: a number overall, or a number
 // from each pool.
@@ -76,7 +112,9 @@ export function advanceModeOf(value: string): AdvanceMode {
   return value === "perPool" ? "perPool" : "overall";
 }
 
-// "The best 8 overall go on" or "The best 2 from each pool go on".
-export function describeAdvance(mode: AdvanceMode, count: number): string {
-  return mode === "perPool" ? `The best ${count} from each pool go on to the bracket` : `The best ${count} overall go on to the bracket`;
+// "The best 8 overall go on to the bracket" or "The best 2 from each pool
+// go on". With a final pool: "The best 6 overall go on to the final pool".
+export function describeAdvance(mode: AdvanceMode, count: number, format: FormatId = "poolsThenElimination"): string {
+  const where = hasFinalPool(format) ? "the final pool" : "the bracket";
+  return mode === "perPool" ? `The best ${count} from each pool go on to ${where}` : `The best ${count} overall go on to ${where}`;
 }

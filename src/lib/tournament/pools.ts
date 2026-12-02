@@ -85,6 +85,57 @@ export function poolSizeWords(size: number): { text: string; warn: boolean } {
   return size > BIG_POOL ? { text: `${text} Most events use 5 to 7.`, warn: true } : { text, warn: false };
 }
 
+// A round robin: the whole division in one pool, so everyone fights
+// everyone. All of a pool's matches are fought on one ring (a pool has one
+// ring, see Pool.ringNumber), so its size is what one ring can fight in a
+// day: 16 people make 120 matches, about 8 hours at the usual 4 minutes a
+// match, before any rest between fights. 20 would be 190 matches, more
+// than a day on one ring. Above "long" (10 people, 45 matches, about 3
+// hours) the organiser is warned. A final pool has the same limits.
+export const ROUND_ROBIN = { max: 16, long: 10 };
+
+// "4 hours and 24 minutes" from a number of minutes.
+function hoursText(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = Math.round(minutes % 60);
+  if (hours === 0) return `${rest} minutes`;
+  const hourText = `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  return rest === 0 ? hourText : `${hourText} and ${rest} ${rest === 1 ? "minute" : "minutes"}`;
+}
+
+// What a round robin of this many people means, while the organiser
+// chooses and on the division's page: "8 people fight 28 matches, everyone
+// against everyone, all on one ring." Above ROUND_ROBIN.long it warns that
+// the day is long, and above ROUND_ROBIN.max that it cannot be drawn.
+// "what" names the pool: "a round robin" or "the final pool".
+export function roundRobinWords(people: number, options: { minutes?: number; what?: string } = {}): { text: string; warn: boolean; tooMany: boolean } {
+  const minutes = options.minutes ?? 4;
+  const what = options.what ?? "a round robin";
+  const matches = matchesInPool(people);
+  const matchWord = matches === 1 ? "match" : "matches";
+  if (people < MIN_POOL_SIZE) return { text: `${capitalFirst(what)} needs at least 2 people.`, warn: false, tooMany: false };
+  if (people > ROUND_ROBIN.max) {
+    return {
+      text: `${people} people would fight ${matches} matches, all on one ring. ${capitalFirst(what)} takes at most ${ROUND_ROBIN.max} people (${matchesInPool(ROUND_ROBIN.max)} matches). For more, use pools, then a final pool.`,
+      warn: true,
+      tooMany: true,
+    };
+  }
+  const text = `${people} people fight ${matches} ${matchWord}, everyone against everyone, all on one ring.`;
+  if (people > ROUND_ROBIN.long) {
+    return {
+      text: `${text} That is a long day: about ${hoursText(matches * minutes)} at ${minutes} minutes a match, before any rest between fights. Pools, then a final pool, is quicker.`,
+      warn: true,
+      tooMany: false,
+    };
+  }
+  return { text, warn: false, tooMany: false };
+}
+
+function capitalFirst(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 // A plain reason the draw cannot be made, or null when it can.
 export function drawProblem(entrants: number, poolCount: number): string | null {
   if (entrants < MIN_POOL_SIZE) return "A pool needs at least two people. Enter more people in this division first.";
