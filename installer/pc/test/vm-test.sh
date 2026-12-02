@@ -22,7 +22,11 @@
 #   vm-test.sh update     using the stick from "stick": sign in over SSH with
 #                         the first-time password (a wrong one first, then
 #                         changing it), check the first start loaded
-#                         nothing, then openring-update from a second USB
+#                         nothing, a reset code for the organiser
+#                         password on the screen (asked for by the sign-in
+#                         page, used once, in no log) and from
+#                         sudo openring-reset-password, then
+#                         openring-update from a second USB
 #                         stick and back (the secure address keeps its
 #                         certificate authority), and what the screen says while
 #                         setting up, starting, running and failing, and
@@ -439,6 +443,56 @@ with open(sys.argv[1], "rb") as disk:
 EOF
 }
 
+# The code on the server's screen shown in it, or nothing.
+screen_reset_code() {
+  ssh_as "$new" "cat /etc/issue" | tr -d '\r' | sed -n 's/.*Organiser password reset code: \([A-Z0-9]\{4\}-[A-Z0-9]\{4\}\).*/\1/p' | head -n 1
+}
+
+# A forgotten organiser password, in the update test (signed in as the
+# admin user with $new): the sign-in page asks the server's own screen for a
+# reset code, which resets the stick test's organiser once, is in no log,
+# and leaves the screen once used; sudo openring-reset-password makes one in
+# the terminal.
+reset_check() {
+  local asked reset_code="" status logs
+  asked=$(curl -s --max-time 10 -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$port/api/auth/reset/screen")
+  if printf '%s' "$asked" | grep -q '"until":null'; then
+    pass "the sign-in page asks the server's screen for a reset code"
+  else
+    fail "asking the screen for a reset code answered: $asked"
+  fi
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    sleep 5
+    reset_code=$(screen_reset_code)
+    [ -n "$reset_code" ] && break
+  done
+  if [ -z "$reset_code" ]; then
+    fail "the server's screen showed no reset code within a minute"
+  else
+    pass "the server's screen shows a reset code"
+    shot update update-console-reset-code
+    logs=$(ssh_as "$new" "sudo journalctl -b --no-pager -o cat; sudo docker logs openring 2>&1")
+    if printf '%s' "$logs" | grep -qF "$reset_code"; then fail "the reset code is in a log"; else pass "the reset code is in no log (the journal and the app's own)"; fi
+    status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -H 'Content-Type: application/json' \
+      -d "{\"code\":\"$reset_code\",\"name\":\"organiser\",\"password\":\"vm-test-reset-password\"}" "http://127.0.0.1:$port/api/auth/reset")
+    [ "$status" = 200 ] && pass "the code resets the organiser's password" || fail "the reset answered $status"
+    status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -H 'Content-Type: application/json' \
+      -d "{\"code\":\"$reset_code\",\"name\":\"organiser\",\"password\":\"vm-test-other-password\"}" "http://127.0.0.1:$port/api/auth/reset")
+    [ "$status" = 400 ] && pass "the code works only once" || fail "the code used a second time answered $status"
+    status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -H 'Content-Type: application/json' \
+      -d '{"name":"organiser","password":"vm-test-reset-password"}' "http://127.0.0.1:$port/api/auth/sign-in")
+    [ "$status" = 200 ] && pass "the organiser signs in with the new password" || fail "signing in with the new password answered $status"
+    sleep 15
+    if [ -n "$(screen_reset_code)" ]; then fail "the screen still shows the used code"; else pass "the screen stops showing the code once it is used"; fi
+  fi
+  logs=$(ssh_as "$new" "sudo openring-reset-password")
+  if printf '%s' "$logs" | grep -q "Organiser password reset code: [A-Z0-9]\{4\}-[A-Z0-9]\{4\}"; then
+    pass "sudo openring-reset-password makes a code in the terminal"
+  else
+    fail "sudo openring-reset-password did not make a code: $logs"
+  fi
+}
+
 test_update() {
   [ -s /vm/stick-with-event.img ] || { fail "run the stick test first"; return; }
   # A password a club might choose.
@@ -494,6 +548,7 @@ test_update() {
   printf '%s' "$screen" | section running | expect "Secure address: https://10.0.2.15   (also https://openring.local)" "the screen shows the secure address"
   printf '%s' "$screen" | section running | expect "To trust it on a device, open http://10.0.2.15:3400/certificate" "the screen says where devices get the certificate"
   printf '%s' "$screen" | section running | expect "Certificate fingerprint begins: $(cut -d: -f1-8 /vm/ca-stick.txt 2>/dev/null)" "the screen shows the start of the certificate's fingerprint"
+  reset_check
   screen=$(screen_check storage)
   if printf '%s' "$screen" | section storage | grep -q '^overlay2 ' && ! printf '%s' "$screen" | section storage | grep -q 'containerd'; then
     pass "the stick's Docker uses overlay2, as set in /etc/docker/daemon.json"

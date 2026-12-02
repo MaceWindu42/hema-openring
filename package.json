@@ -16,6 +16,7 @@
     "lint": "eslint",
     "postinstall": "prisma generate",
     "smoke": "node scripts/smoke-test.mjs",
+    "reset-password": "node scripts/reset-password.mjs",
     "screenshots": "node scripts/screenshots.mjs"
   },
   "dependencies": {

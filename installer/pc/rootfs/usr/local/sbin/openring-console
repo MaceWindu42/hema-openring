@@ -96,6 +96,38 @@ if { [ "$state" = setup ] || [ "$state" = starting ]; } && [ $((now - since)) -g
   state=stuck
 fi
 
+# A reset code for a forgotten organiser password. The sign-in page's
+# "Forgot the password?" asks for one by leaving an empty file named
+# reset-code in /opt/openring/requests (it is never read, only removed). The
+# code is made in the app's container by openring-reset-password and kept
+# only in /run/openring (memory), to be shown below until it runs out or is
+# used (the app then removes reset-code.json from the data folder; a newer
+# code from a terminal replaces it). It never goes to a log.
+reset_request=$OPENRING_DIR/requests/reset-code
+reset_kept=$OPENRING_RUN/reset-code
+if [ -e "$reset_request" ] || [ -L "$reset_request" ]; then
+  rm -f "$reset_request"
+  if reset_made=$(timeout 30 docker exec openring openring-reset-password --screen 2>/dev/null); then
+    (umask 077 && printf '%s\n' "$reset_made" > "$reset_kept")
+  fi
+  reset_made=""
+fi
+reset_code=""
+reset_minutes=0
+if [ -s "$reset_kept" ]; then
+  reset_until=""
+  reset_id=""
+  read -r reset_code reset_until reset_id < "$reset_kept" || true
+  clock=$(date +%s)
+  if [ -n "$reset_id" ] && [ "${reset_until:-0}" -gt "$clock" ] 2>/dev/null \
+    && grep -qF "\"$reset_id\"" "$OPENRING_DIR/data/reset-code.json" 2>/dev/null; then
+    reset_minutes=$(( (reset_until - clock + 59) / 60 ))
+  else
+    reset_code=""
+    rm -f "$reset_kept"
+  fi
+fi
+
 # The state, for the status screen on the rack (openring-status-screen),
 # so both screens always say the same.
 printf '%s %s\n' "$state" "$first_time" > "$OPENRING_RUN/console-state.new" \
@@ -160,6 +192,15 @@ secure_lines() {
   address_lines
   secure_lines
   echo
+  if [ -n "$reset_code" ]; then
+    echo "  Organiser password reset code: $reset_code"
+    if [ "$reset_minutes" = 1 ]; then
+      echo "  Type it on the sign-in page, under Forgot the password? It works once, for 1 more minute."
+    else
+      echo "  Type it on the sign-in page, under Forgot the password? It works once, for $reset_minutes more minutes."
+    fi
+    echo
+  fi
   case $state in
     disk)
       if [ "$mode" = stick ]; then
