@@ -26,7 +26,7 @@ until curl -s -o /dev/null "$SERVER/start"; do sleep 3; done
   --user-data-dir="$HOME/.openring/overview" "$SERVER/start"
 ```
 
-The first time, plug in a mouse or keyboard to enter the event code and choose **Overview screen**. After that it starts by itself.
+The first time, plug in a mouse or keyboard to enter the event code and choose **Overview screen**. With only a mouse, click **Show the keypad** and click the code on the screen's keys. After that it starts by itself.
 
 ### Telling each screen what to show
 

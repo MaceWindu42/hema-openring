@@ -4,6 +4,7 @@ What changed in each release of HEMA OpenRing, in plain words. The newest is fir
 
 ## Not released yet
 
+- **No keyboard needed at a ring station.** The start-up page shows keys on the touchscreen for the event code, with Delete and Continue, so a station gets going by touch alone. They show by themselves on a touchscreen and stay hidden on a laptop; Show the keypad and Hide the keypad change that, and the screen remembers. A keyboard still works. The station's own Server address page has keys too (with Clear, Delete and Save), and a Close button. Only Ctrl+Alt+S, for a station that found the wrong server, and trusting a changed certificate still need a keyboard.
 - **Send a report to the developers**, if you choose to: Settings, Send a report, and the last, optional step of the Next step guide once every division is final. It shows the whole report first: counts, settings and timings, never names, scores, codes, addresses or the date. Download it as a file, or open the project's GitHub form with it filled in. Only your browser sends it, never the server. See [Privacy](docs/PRIVACY.md).
 
 ## 0.3.0
