@@ -9,17 +9,20 @@
 #   sh installer/pi/test/run-tests.sh
 #
 # OPENRING_PI_TESTS=unit,update runs only those (unit, update, placement).
+# OPENRING_PI_TEST_IMAGE names the test image (openring-kiosk-test), for
+# keeping a second one, say with another Chromium, beside it.
 set -eu
+image=${OPENRING_PI_TEST_IMAGE:-openring-kiosk-test}
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 export MSYS_NO_PATHCONV=1
 if pwd -W >/dev/null 2>&1; then repo_for_docker=$(cd "$repo" && pwd -W); else repo_for_docker=$repo; fi
 mkdir -p "$repo/installer/out"
 
-docker build -q -t openring-kiosk-test "$repo_for_docker/installer/pi/test" >/dev/null
-docker run --rm --name openring-kiosk-test --shm-size=1g -v "$repo_for_docker:/work" \
+docker build -q -t "$image" "$repo_for_docker/installer/pi/test" >/dev/null
+docker run --rm --name "$image" --shm-size=1g -v "$repo_for_docker:/work" \
   -e OPENRING_PI_TESTS="${OPENRING_PI_TESTS:-unit,update,placement}" \
-  openring-kiosk-test sh -c '
+  "$image" sh -c '
     cd /work/installer
     status=0
     echo "== shellcheck"

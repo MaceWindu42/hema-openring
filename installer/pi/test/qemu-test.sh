@@ -105,6 +105,13 @@ exec chromium --enable-logging=stderr --disable-gpu --single-process --no-zygote
 EOF
 chmod 755 /vm/root/usr/local/bin/chromium-test-logged
 sed -i '1i export OPENRING_KIOSK_BROWSER=/usr/local/bin/chromium-test-logged' /vm/root/var/lib/openring-kiosk/.profile
+# OPENRING_QEMU_KIOSK=tree: this copy runs the working tree's kiosk script
+# instead of the image's, to try a change to it with the image's own
+# Chromium without building the image again.
+if [ "${OPENRING_QEMU_KIOSK:-image}" = tree ]; then
+  install -m 755 /work/installer/pi/stage-openring/00-kiosk/files/openring-kiosk /vm/root/usr/local/bin/openring-kiosk
+  note "Using the working tree's openring-kiosk"
+fi
 detach
 
 rm -f /vm/requests.log
@@ -170,6 +177,9 @@ else
 fi
 grep -q "Opened http://10.0.2.2:18432/start for Virtual-1 (window [0-9]" "$kiosk_log" 2>/dev/null \
   && pass "the kiosk log shows /start opened on the touchscreen" || fail "the kiosk log does not show /start opened"
+grep -q "does not name its windows by page" "$kiosk_log" 2>/dev/null \
+  && fail "the image's Chromium does not name its windows by page, so the kiosk fell back to taking any new window" \
+  || pass "the kiosk did not need to fall back to taking any new window"
 [ "$(cat /vm/root/etc/hostname)" = ring1 ] && pass "cloud-init set the name ring1" || fail "the name is $(cat /vm/root/etc/hostname)"
 grep -q '^tester:' /vm/root/etc/passwd && pass "cloud-init made the user" || fail "cloud-init did not make the user"
 grep -q '^wifi_password=(saved)' /vm/boot/openring.txt && pass "the Wi-Fi password was taken out of openring.txt" || fail "the Wi-Fi password is still in openring.txt"
