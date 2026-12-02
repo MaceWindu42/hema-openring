@@ -50,7 +50,7 @@ import {
 import { POOL_SIZE, ROUND_ROBIN, clubmateNotes, describeSizes, drawPools, drawProblem, matchesInPool, poolCountForSize, poolName, roundRobinWords, type DrawEntrant } from "@/lib/tournament/pools";
 import { criterionInfo, describeRanking, type LastResort } from "@/lib/tournament/ranking";
 import { buildResultsCsv, resultsFileName, type ResultsFile } from "@/lib/tournament/results-csv";
-import { dateText, dayName, matchDayId } from "@/lib/event-days";
+import { dateText, dayName, matchDayId, readRings } from "@/lib/event-days";
 import { roundRobin } from "@/lib/tournament/round-robin";
 import { FINAL_POOL_NAME } from "@/lib/tournament/stage";
 import { formatValue, type StandingRow } from "@/lib/tournament/standings";
@@ -359,9 +359,12 @@ export async function acceptDraw(db: Db, eventId: string, input: { poolCount: nu
     await tx.match.deleteMany({ where: { eventId, stage: { in: ["pool", "tiebreak"] } } });
     await tx.entry.updateMany({ where: { eventId }, data: { poolId: null, poolPosition: null, lots: null } });
     await tx.pool.deleteMany({ where: { eventId } });
+    // The rings chosen for the division on the Schedule page, or every ring.
+    const chosen = readRings(row.scheduleRings).filter((number) => number <= tournament.ringCount);
     for (const pool of draw.pools) {
       // A pool keeps the ring it had. A new pool takes the rings in turn.
-      const ringNumber = Math.min(oldRings.get(pool.number) ?? ((pool.number - 1) % tournament.ringCount) + 1, tournament.ringCount);
+      const turn = chosen.length > 0 ? chosen[(pool.number - 1) % chosen.length] : ((pool.number - 1) % tournament.ringCount) + 1;
+      const ringNumber = Math.min(oldRings.get(pool.number) ?? turn, tournament.ringCount);
       const created = await tx.pool.create({ data: { eventId, number: pool.number, ringNumber } });
       for (const [index, member] of pool.members.entries()) {
         await tx.entry.update({ where: { eventId_personId: { eventId, personId: member.id } }, data: { poolId: created.id, poolPosition: index + 1 } });

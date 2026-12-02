@@ -256,6 +256,15 @@ model Event {
   dayId          String?
   startTime      String    @default("")
   bracketDayId   String?
+  // The tentative schedule (see src/lib/schedule.ts): the rings the
+  // division uses, as ring numbers with commas between (empty: every ring
+  // of its day), the bracket's or final pool's own planned start ("13:00",
+  // empty: straight after the pools, or the start of its day), and about
+  // how many people the organiser expects before entries close (null: go
+  // by who is entered). A new pool draw puts its pools on these rings.
+  scheduleRings    String  @default("")
+  bracketStartTime String  @default("")
+  expectedEntrants Int?
   isDemo         Boolean   @default(false)
   createdAt      DateTime  @default(now())
 

@@ -6,8 +6,10 @@
 // ring, their pool standing and bracket path, and the people starred on
 // this phone).
 //
-// No times are promised anywhere here. A waiting match says how many matches
-// are ahead of it on its ring, never when it will start.
+// A waiting match says how many matches are ahead of it on its ring, and,
+// once the server has worked one out, about when it may start ("about
+// 11:40"). Never for the match on deck, and always with PUBLIC_TIMES_NOTE
+// beside it: times can run early.
 //
 // No server-only imports: this runs in the browser.
 import { nextDayLine, publicDays, runningDayId } from "./public-days";
@@ -17,6 +19,7 @@ import { partMatchName } from "./tournament/double-elimination";
 import { ordinal } from "./tournament/standings";
 import { labelHasBracket, labelHasFinalPool, labelHasPools } from "./tournament/formats";
 import { stillToComeLine } from "./to-come";
+import { slotLabel } from "./schedule";
 
 // Lower case, without accents, with single spaces: "Zoë  Brontë" and
 // "zoe bronte" compare equal.
@@ -714,10 +717,62 @@ export function refreshStars(state: PublicState, stars: readonly PublicFighter[]
 }
 
 export interface NextFor {
-  // "On now on ring 2", "Ring 3, 2 matches before theirs", "Withdrawn".
+  // "On now on ring 2", "Ring 3, 2 matches before theirs, about 11:40",
+  // "Withdrawn".
   text: string;
   tone: "on" | "call" | "soon" | "later" | "none" | "withdrawn";
   ringNumber: number | null;
+  // The rough time in the text, when there is one.
+  about?: string;
+}
+
+// A waiting match's rough start ("11:40"), or undefined: none is sent for
+// the match on deck, nor for the match a ring is about to start.
+export function aboutOf(match: PublicCurrent | PublicWaiting): string | undefined {
+  return "about" in match && typeof match.about === "string" && match.about ? match.about : undefined;
+}
+
+export interface TodayWindow {
+  division: string;
+  // "Pool A", "Bracket", "Final pool".
+  label: string;
+  rings: number[];
+  count: number;
+  // The rough start of the first and the last of these matches, or null
+  // when not known (the first is on deck, for example).
+  first: string | null;
+  last: string | null;
+}
+
+// A person's matches still to come today, gathered by division and pool
+// (or bracket), in the order they come up: for "My fighters".
+export function todayWindows(matches: Pick<FighterMatches, "waiting">): TodayWindow[] {
+  const out: TodayWindow[] = [];
+  for (const item of matches.waiting) {
+    const label = slotLabel(item.match.stage);
+    let window = out.find((entry) => entry.division === item.match.division && entry.label === label);
+    if (!window) {
+      window = { division: item.match.division, label, rings: [], count: 0, first: null, last: null };
+      out.push(window);
+    }
+    if (!window.rings.includes(item.ringNumber)) window.rings = [...window.rings, item.ringNumber].sort((a, b) => a - b);
+    const about = aboutOf(item.match);
+    if (window.count === 0) window.first = about ?? null;
+    window.count += 1;
+    window.last = about ?? window.last;
+  }
+  return out;
+}
+
+// "Longsword, Pool A: 4 matches on ring 2, about 10:30 to 11:15".
+export function todayWindowText(window: TodayWindow): string {
+  const rings = window.rings.length === 1 ? `ring ${window.rings[0]}` : `rings ${window.rings.slice(0, -1).join(", ")} and ${window.rings[window.rings.length - 1]}`;
+  const head = `${window.division}, ${window.label}: ${window.count === 1 ? "1 match" : `${window.count} matches`} on ${rings}`;
+  if (window.count === 1) return window.first ? `${head}, about ${window.first}` : head;
+  if (window.first && window.last && window.first !== window.last) return `${head}, about ${window.first} to ${window.last}`;
+  if (window.first) return `${head}, from about ${window.first}`;
+  if (window.last) return `${head}, the first soon, the last about ${window.last}`;
+  return head;
 }
 
 // "1 match before theirs", "3 matches before theirs".
@@ -734,7 +789,8 @@ export function nextFor(state: PublicState, fighterId: string): NextFor {
   const next = matches.waiting[0];
   if (next) {
     if (next.ahead <= 0) return { text: `Next on ring ${next.ringNumber}`, tone: "soon", ringNumber: next.ringNumber };
-    return { text: `Ring ${next.ringNumber}, ${beforeTheirs(next.ahead)}`, tone: next.ahead === 1 ? "soon" : "later", ringNumber: next.ringNumber };
+    const about = aboutOf(next.match);
+    return { text: `Ring ${next.ringNumber}, ${beforeTheirs(next.ahead)}${about ? `, about ${about}` : ""}`, tone: next.ahead === 1 ? "soon" : "later", ringNumber: next.ringNumber, about };
   }
   // Nothing on the rings today: on an event of several days, the day and
   // division they fight in next.

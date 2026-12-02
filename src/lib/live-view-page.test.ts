@@ -10,6 +10,7 @@ import {
   STARS_KEY,
   divisionEntries,
   fighterDivisions,
+  fighterMatches,
   finalCalls,
   finishShort,
   fightingNow,
@@ -25,6 +26,8 @@ import {
   startTab,
   tabFromUrl,
   tabHash,
+  todayWindowText,
+  todayWindows,
   toggleStar,
   type StoreLike,
 } from "./live-view";
@@ -320,5 +323,37 @@ describe("the live page's day picker", () => {
 
   it("shows nothing on a one-day event", () => {
     expect(liveDayItems({ days: [days[0]], currentDayId: "day-1" })).toEqual([]);
+  });
+});
+
+describe("rough times", () => {
+  // Ring 3: Venn and Solberg on now, then Pike and Darzi (on deck, so no
+  // time), then two more with times.
+  const timed = publicState([
+    ring(3, {
+      current: current("c", VENN, SOLBERG),
+      waiting: [waiting("a", PIKE, DARZI), { ...waiting("b", ACHTERBERG, CARVALHO), stage: "Pool A", about: "11:40" }, { ...waiting("d", CARVALHO, PIKE), stage: "Pool A", about: "11:55" }],
+    }),
+  ]);
+
+  it("adds the rough time to where a person fights next, never for the match on deck", () => {
+    expect(nextFor(timed, CARVALHO.id)).toEqual({ text: "Ring 3, 2 matches before theirs, about 11:40", tone: "later", ringNumber: 3, about: "11:40" });
+    expect(nextFor(timed, DARZI.id).text).toBe("Ring 3, 1 match before theirs");
+    // The Next tab puts "On deck" on Pike and Darzi's match, which has no time.
+    const list = ringsNext(timed, 0)[0].items;
+    expect(list.find((item) => item.onDeck)?.match.id).toBe("a");
+  });
+
+  it("gathers a person's matches still to come today by division and pool", () => {
+    const windows = todayWindows(fighterMatches(timed, CARVALHO.id));
+    expect(windows.map(todayWindowText)).toEqual(["Open longsword, Pool A: 2 matches on ring 3, about 11:40 to 11:55"]);
+    const pike = todayWindows(fighterMatches(timed, PIKE.id)).map(todayWindowText);
+    // His first is on deck: no time for it.
+    expect(pike).toEqual(["Open longsword, Matches: 1 match on ring 3", "Open longsword, Pool A: 1 match on ring 3, about 11:55"]);
+  });
+
+  it("words a window whose first match has no time", () => {
+    expect(todayWindowText({ division: "Rapier", label: "Pool B", rings: [1, 2], count: 3, first: null, last: "12:10" })).toBe("Rapier, Pool B: 3 matches on rings 1 and 2, the first soon, the last about 12:10");
+    expect(todayWindowText({ division: "Rapier", label: "Bracket", rings: [1], count: 2, first: "12:00", last: "12:00" })).toBe("Rapier, Bracket: 2 matches on ring 1, from about 12:00");
   });
 });

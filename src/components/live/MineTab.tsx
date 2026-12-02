@@ -5,7 +5,8 @@
 // when they fight next, their pool standing, their path through the
 // bracket and their results.
 import { useState } from "react";
-import { MOST_STARS, overText, searchFighters, starredView, type FighterDivision, type NextFor, type StarredView } from "@/lib/live-view";
+import { MOST_STARS, aboutOf, overText, searchFighters, starredView, todayWindowText, todayWindows, type FighterDivision, type NextFor, type StarredView } from "@/lib/live-view";
+import { PUBLIC_TIMES_NOTE } from "@/lib/schedule";
 import type { PublicFighter, PublicState } from "@/lib/public-types";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { placeText } from "../division/Placings";
@@ -164,8 +165,23 @@ function StarredCard({ view, unstar, serverNow, lost, open: openAtFirst }: { vie
 function NextDetail({ view, serverNow, lost }: { view: StarredView; serverNow: number; lost: boolean }) {
   const on = view.matches.onNow[0];
   const waiting = view.matches.waiting;
+  const windows = todayWindows(view.matches);
+  const timed = waiting.some((item) => aboutOf(item.match));
   return (
     <>
+      {timed && (
+        <div className="mt-2 rounded-lg border border-line px-3 py-2" data-today-windows={view.fighter.id}>
+          <p className="text-sm font-bold text-soft">Still to fight today</p>
+          <ul className="flex flex-col gap-0.5 text-base">
+            {windows.map((window) => (
+              <li key={`${window.division}-${window.label}`} className="break-words">
+                {todayWindowText(window)}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-sm font-semibold text-accent">{PUBLIC_TIMES_NOTE}</p>
+        </div>
+      )}
       {on && (
         <div className="mt-2">
           <p className="text-sm text-soft">{divisionAndStage(on.match.division, on.match.stage)}</p>
@@ -177,7 +193,12 @@ function NextDetail({ view, serverNow, lost }: { view: StarredView; serverNow: n
           {on && <li className="text-sm font-bold text-soft">Still to fight</li>}
           {waiting.map((item, index) => (
             <li key={item.match.id} className={index === 0 && !on ? "" : "border-t border-line pt-2"}>
-              {(index > 0 || on) && <p className="text-sm font-semibold text-soft">{item.place}</p>}
+              {(index > 0 || on) && (
+                <p className="text-sm font-semibold text-soft">
+                  {item.place}
+                  {aboutOf(item.match) ? <span className="digits text-accent">, about {aboutOf(item.match)}</span> : null}
+                </p>
+              )}
               <Pair match={item.match} />
               <p className="text-sm text-soft">{divisionAndStage(item.match.division, item.match.stage)}</p>
               {item.waitingFor && <p className="text-sm text-warn">{item.waitingFor}. This match keeps its place.</p>}
