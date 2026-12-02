@@ -537,8 +537,27 @@ watch_update() {
 
 # ---- Windows -------------------------------------------------------------
 
+# Every window of the browser, shown or not. With --onlyvisible, the shown
+# ones only.
 browser_windows() {
-  xdotool search --onlyvisible --class '^[Cc]hromium' 2>/dev/null | sort
+  xdotool search "$@" --class '^[Cc]hromium' 2>/dev/null | sort
+}
+
+# Each kind of window (main, board, settings, updating) opens the waiting
+# page under a name of its own: a link in $RUN, openring-KIND.html. The
+# browser names an app window after its page's path (WM_CLASS, for example
+# "tmp_openring-kiosk_openring-board.html") and keeps that name when the
+# page moves on to the server, so the kiosk can tell the scorekeeper
+# window from the scoreboard by name, not by which new window happened to
+# appear first while it waited.
+kind_windows() {
+  xdotool search --onlyvisible --classname "openring-$1[.]html\$" 2>/dev/null | sort
+}
+
+make_page_links() {
+  for kind in main board settings updating; do
+    ln -sf "$WAITING" "$RUN/openring-$kind.html" || log "Could not make $RUN/openring-$kind.html"
+  done
 }
 
 alive() {
@@ -549,10 +568,14 @@ is_fullscreen() {
   xprop -id "$1" _NET_WM_STATE 2>/dev/null | grep -q _NET_WM_STATE_FULLSCREEN
 }
 
+# waiting_url KIND NEXT: the waiting page for that kind of window, which
+# opens NEXT once the server answers. The settings and updating kinds show
+# the server address page and "Updating this station".
 waiting_url() {
+  case $1 in settings|updating) flag="&$1=1" ;; *) flag="" ;; esac
   # Only the characters a page address can carry need care here, and the
   # server address has been checked when it was saved.
-  echo "file://$WAITING?next=$1&station=$STATION_JS${2:+&$2=1}"
+  echo "file://$RUN/openring-$1.html?next=$2&station=$STATION_JS$flag"
 }
 
 # True while the browser runs with this station's profile.
@@ -574,12 +597,13 @@ clear_profile_lock() {
   done
 }
 
-# Opens a page in a new window of the one browser and prints the window's
-# number once it appears. A second argument, "settings" or "updating",
-# opens the waiting page that way instead (the server address page, or
-# "Updating this station").
+# open_window KIND URL: opens URL in a new window of the one browser, as
+# that kind of window (see kind_windows), and prints the window's number
+# once it appears.
 open_window() {
   before_file="${TMPDIR:-/tmp}/openring-kiosk-windows.$$"
+  # Every window there is now, shown or not, so one that was only hidden
+  # for a moment never counts as new.
   browser_windows > "$before_file"
   clear_profile_lock
   "$BROWSER" \
@@ -598,11 +622,19 @@ open_window() {
     --disable-pinch \
     --ozone-platform=x11 \
     --autoplay-policy=no-user-gesture-required \
-    --app="$(waiting_url "$1" "${2:-}")" >/dev/null 2>&1 &
+    --app="$(waiting_url "$1" "$2")" >/dev/null 2>&1 &
   tries=0
   while [ $tries -lt 120 ]; do
     sleep 0.5
-    new=$(browser_windows | comm -13 "$before_file" - | head -n 1)
+    # A new window of this kind. Only if after 10 seconds the browser
+    # has no window named for a page of ours at all (a browser that names
+    # its windows some other way) is any new window taken, as before.
+    new=$(kind_windows "$1" | comm -13 "$before_file" - | head -n 1)
+    if [ -z "$new" ] && [ $tries -ge 20 ] \
+        && [ -z "$(xdotool search --onlyvisible --classname 'openring-[a-z]*[.]html$' 2>/dev/null)" ]; then
+      new=$(browser_windows --onlyvisible | comm -13 "$before_file" - | head -n 1)
+      [ -n "$new" ] && log "The browser does not name its windows by page: took the new window $new for $1"
+    fi
     if [ -n "$new" ]; then
       echo "$new"
       return 0
@@ -675,6 +707,7 @@ main() {
   log "OpenRing kiosk $MY_VERSION starting. Server: $SERVER. Touchscreen model in openring.txt: $(setting screen)"
   calm_browser
   (umask 077 && mkdir -p "$RUN")
+  make_page_links
   TOKEN=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
   (umask 077 && printf '%s\n' "$TOKEN" > "$RUN/token")
   rm -f "${RUN:?}/settings-request" "${RUN:?}/ca-accept" "${RUN:?}/started"
@@ -745,7 +778,7 @@ main() {
     # typed into it is lost; entries waiting for the old server stay in the
     # browser profile.
     if [ -n "$main_screen" ] && ! alive "$MAIN_WIN"; then
-      MAIN_WIN=$(open_window "$BASE/start") || MAIN_WIN=""
+      MAIN_WIN=$(open_window main "$BASE/start") || MAIN_WIN=""
       log "Opened $BASE/start for ${main_screen} (window ${MAIN_WIN:-none})"
       replace=1
     fi
@@ -753,7 +786,7 @@ main() {
     # The scoreboard, only while there is both a touchscreen and a TV.
     if [ -n "$touch" ] && [ -n "$tv" ]; then
       if ! alive "$BOARD_WIN"; then
-        BOARD_WIN=$(open_window "$BASE/board") || BOARD_WIN=""
+        BOARD_WIN=$(open_window board "$BASE/board") || BOARD_WIN=""
         log "Opened $BASE/board for $tv (window ${BOARD_WIN:-none})"
         replace=1
       fi
@@ -772,7 +805,7 @@ main() {
         SETTINGS_WIN=""
         log "Closed the server address page"
       elif [ -n "$main_screen" ]; then
-        SETTINGS_WIN=$(open_window "$BASE/start" settings) || SETTINGS_WIN=""
+        SETTINGS_WIN=$(open_window settings "$BASE/start") || SETTINGS_WIN=""
         log "Opened the server address page (window ${SETTINGS_WIN:-none})"
         replace=1
       fi
@@ -782,7 +815,7 @@ main() {
     if [ "$CA_NOTICE" = 1 ] && [ -n "$main_screen" ] && alive "$MAIN_WIN"; then
       CA_NOTICE=0
       if [ -n "$CA_PENDING" ] && ! alive "$SETTINGS_WIN"; then
-        SETTINGS_WIN=$(open_window "$BASE/start" settings) || SETTINGS_WIN=""
+        SETTINGS_WIN=$(open_window settings "$BASE/start") || SETTINGS_WIN=""
         log "Showing the new certificate on the screen (window ${SETTINGS_WIN:-none})"
         replace=1
       fi
@@ -790,7 +823,7 @@ main() {
     if [ -n "$SETTINGS_WIN" ] && ! alive "$SETTINGS_WIN"; then SETTINGS_WIN=""; fi
     # An update being installed: "Updating this station" over everything.
     if [ "$UPDATING" = 1 ] && [ -n "$main_screen" ] && ! alive "$UPDATE_WIN"; then
-      UPDATE_WIN=$(open_window "$BASE/start" updating) || UPDATE_WIN=""
+      UPDATE_WIN=$(open_window updating "$BASE/start") || UPDATE_WIN=""
       log "Showing that this station is updating (window ${UPDATE_WIN:-none})"
       replace=1
     fi

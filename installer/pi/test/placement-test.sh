@@ -39,8 +39,21 @@ sleep 1
 # 5c only (while $T/debug exists) it also has a debugging port, so the test
 # can ask where the on-screen keys are (see key-places.py); the keys are
 # then pressed with real clicks.
+# In part 4b only (while $T/stray exists), just before the scoreboard opens,
+# another window of the same browser opens too, as a pop-up or a dialog
+# of the browser's own might.
 cat > "$T/chromium" <<EOF
 #!/bin/sh
+case "\$*" in
+  */board*)
+    if [ -e "$T/stray" ]; then
+      for arg in "\$@"; do case \$arg in --user-data-dir=*) profile=\$arg ;; esac; done
+      chromium --no-sandbox --disable-dev-shm-usage --disable-gpu "\$profile" --ozone-platform=x11 \\
+        --app="data:text/html,<title>stray window</title>A stray window" >/dev/null 2>&1 &
+      sleep 2
+    fi
+    ;;
+esac
 if [ -e "$T/debug" ]; then
   exec chromium --no-sandbox --disable-dev-shm-usage --disable-gpu --remote-debugging-port=9333 "\$@"
 fi
@@ -176,6 +189,35 @@ screens "DSI-1 connected primary 1280x800+0+0 right (normal left inverted right 
         "HDMI-A-1 connected 1920x1080+1280+0 (normal left inverted right x axis y axis) 510mm x 290mm"
 expect_at "fake board page" "1280 0 1920 1080" "the scoreboard is back on the TV"
 expect_at "fake start page" "0 0 1280 800" "the scorekeeper page did not move"
+board_win=$(xdotool search --onlyvisible --name "fake board page" | head -n 1)
+if xdotool search --onlyvisible --classname 'openring-board[.]html$' | grep -qx "$board_win"; then
+  pass "the scoreboard window is named for what it shows"
+else
+  fail "the scoreboard window is not named openring-board.html: $(xprop -id "$board_win" WM_CLASS 2>/dev/null)"
+fi
+
+echo "== 4b. Another browser window appears while the scoreboard opens: the kiosk still finds the scoreboard"
+# The kiosk used to take the first new browser window for the one it had
+# just opened, so a stray one could be taken for the scoreboard and put on
+# the TV, and the scoreboard itself left where the browser put it.
+monitors "DSI-1=1280/217x800/136+0+0" "SPARE=1920/510x1080/290+1280+0"
+screens "DSI-1 connected primary 1280x800+0+0 right (normal left inverted right x axis y axis) 217mm x 136mm" \
+        "HDMI-A-1 disconnected (normal left inverted right x axis y axis)"
+wait_for 30 sh -c "! xdotool search --onlyvisible --name 'fake board page'"
+touch "$T/stray"
+monitors "DSI-1=1280/217x800/136+0+0" "HDMI-A-1=1920/510x1080/290+1280+0"
+screens "DSI-1 connected primary 1280x800+0+0 right (normal left inverted right x axis y axis) 217mm x 136mm" \
+        "HDMI-A-1 connected 1920x1080+1280+0 (normal left inverted right x axis y axis) 510mm x 290mm"
+if wait_for 30 xdotool search --onlyvisible --name "stray window"; then
+  pass "a stray browser window opened just before the scoreboard"
+else
+  fail "the stray browser window did not open"
+fi
+expect_at "fake board page" "1280 0 1920 1080" "the scoreboard still fills the TV"
+expect_at "fake start page" "0 0 1280 800" "the scorekeeper page still fills the touchscreen"
+rm -f "$T/stray"
+stray=$(xdotool search --onlyvisible --name "stray window" | head -n 1)
+[ -n "$stray" ] && wmctrl -i -c "$stray"
 
 echo "== 5. Someone takes a window out of full screen: it is put back"
 win=$(xdotool search --onlyvisible --name "fake start page" | head -n 1)
