@@ -233,7 +233,7 @@ The Pi reads its screen settings only when it is switched on, so the station app
 1. Put the Pi together with its touchscreen as in [Ring stations, step 1](4-ring-stations.md#1-put-it-together). Plug the TV into the Pi's HDMI port nearest the power socket.
 2. Put the card in and switch on. The first start takes a few minutes and may restart once.
 3. The touchscreen shows the OpenRing start page. The TV shows "Waiting for this station to choose its ring".
-4. **The event code needs typing once.** Plug a small USB keyboard into the Pi, type the event code from the organiser desk, and unplug it. (There is no on-screen keyboard yet.)
+4. **The event code needs typing once.** The touchscreen shows keys for it: tap the event code from the organiser desk, then **Continue**. No keyboard is needed. (If the keys do not show, tap **Show the keypad**. A USB keyboard works too.)
 5. Tap the ring. The TV shows that ring's scoreboard by itself, and follows if you change the ring on the touchscreen later.
 
 After a restart, both screens go straight back to the same ring. If the TV is plugged in after the Pi has started, the scoreboard appears on it within a few seconds.
@@ -242,7 +242,7 @@ The first time the station reaches the server, it trusts the server's certificat
 
 ### An overview screen from the same card
 
-Write the card the same way (name it `overview1`). Use a Pi with only a TV, no touchscreen. The TV shows the start page: plug in a mouse and keyboard once, enter the event code, click **Overview screen**, and unplug them. After that it starts as an overview screen by itself.
+Write the card the same way (name it `overview1`). Use a Pi with only a TV, no touchscreen. The TV shows the start page: plug in a mouse once, click **Show the keypad**, click the event code and **Continue**, click **Overview screen**, and unplug it. A keyboard works too. After that it starts as an overview screen by itself.
 
 ### Changing a station's settings later
 
@@ -252,11 +252,11 @@ Put its SD card in any computer and open **openring.txt** on the **bootfs** driv
 
 ### Setting the server address on the station itself
 
-Plug a USB keyboard into the station.
+The page has keys of its own on the touchscreen, so no keyboard is needed to type the address. A USB keyboard works too.
 
 - **When the station cannot find the server**, its screen says "Looking for the OpenRing server" and shows the address it is trying. Below that it shows the station's own address and network, for example "This station: 192.168.20.14 (Wi-Fi Home) / 192.168.1.37 (cable)". If the server's number is on a different network from the station (the first three parts of the number differ), it says so in a yellow box: "The server is on a different network from this station". Then the station and the server are not on the same Wi-Fi or router: put both on the same network, or check the address.
-- **After 20 seconds** a box appears: **Server address**, filled in with the current one. Type the server's number as shown on the server's own screen, for example `192.168.1.10` (or `192.168.1.10:3400`, or the whole `http://` address), and press **Enter** or **Save**. The station tries the new address at once and opens the pages there.
-- **If the station found a server, but the wrong one**, press **Ctrl+Alt+S**. The same page opens on the touchscreen with the box ready. Press Ctrl+Alt+S again to close it without changing anything.
+- **After 20 seconds** a box appears, filled in with the current address, with keys below it. Tap **Clear**, tap the server's number as shown on the server's own screen, for example `192.168.1.10` (or `192.168.1.10:3400`, or the whole `http://` address), and tap **Save**. On a keyboard, type it and press **Enter**. The station tries the new address at once and opens the pages there.
+- **If the station found a server, but the wrong one**, plug in a USB keyboard and press **Ctrl+Alt+S**: this one still needs a keyboard. The same page opens on the touchscreen with the box and its keys ready. Tap **Close** (or press Ctrl+Alt+S again) to close it without changing anything.
 
 A secure address such as `https://192.168.1.10` is accepted too. Either way, the station uses the server's secure address by itself once it trusts the server's certificate.
 
@@ -285,9 +285,9 @@ Tapping the screen does not trust it, only a keyboard does, so a passer-by canno
 | Signing in says "Authentication token manipulation error" | The password was not changed. At `Current password:` type the first-time password again, then the new password twice, the same both times and at least 8 characters. See [Signing in the first time](#the-first-start). |
 | The server's screen says "Server address: none yet" | Check the network cable and that the router is on. |
 | `http://openring.local:3400` does not open | Use the address with numbers shown on the server's screen. Some Windows PCs and Android phones do not understand `.local` names. |
-| A ring station says "Looking for the OpenRing server" | Check the server is on, and the station is on the scoring Wi-Fi. If the name does not work on your network, type the server's number in the box that appears after 20 seconds (with a USB keyboard), or put it in `openring.txt`. See [Setting the server address on the station itself](#setting-the-server-address-on-the-station-itself). |
+| A ring station says "Looking for the OpenRing server" | Check the server is on, and the station is on the scoring Wi-Fi. If the name does not work on your network, type the server's number in the box that appears after 20 seconds (with the keys on the screen), or put it in `openring.txt`. See [Setting the server address on the station itself](#setting-the-server-address-on-the-station-itself). |
 | A ring station says "The server is on a different network from this station" | The station and the server have numbers on different networks, so they cannot reach each other. Its screen shows the station's own number and network. Put the station on the same Wi-Fi as the server (or the server on the same router), or check the server address. |
-| A ring station opened the wrong server, or an old address | Plug in a USB keyboard and press **Ctrl+Alt+S**. Type the right address and press Enter. |
+| A ring station opened the wrong server, or an old address | Plug in a USB keyboard and press **Ctrl+Alt+S**. Type the right address and press Enter (or tap it on the screen's keys and tap **Save**). |
 | Windows shows no **bootfs** drive for the SD card | Give it a drive letter in Disk Management: see [Changing a station's settings later](#changing-a-stations-settings-later). Or set the address on the station with Ctrl+Alt+S. |
 | Screens say "Slow connection", or the desk is slow, while the server runs from a USB stick | The stick is slow at small writes. The server already asks screens to check in less often. Fewer screens help; for real events, use a solid-state drive (the PC's own drive, or a USB SSD). See [A stick can make the server slow](#two-ways-to-use-the-stick). |
 | A browser says "Your connection is not private" or similar at the secure address (`https://...`) | That device does not trust the server's certificate yet. Open the address the server's screen shows after "To trust it on a device" and follow the steps there, or use the plain server address instead. See [The secure address](#the-secure-address-https). |

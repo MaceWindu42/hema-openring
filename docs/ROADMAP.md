@@ -21,7 +21,7 @@
 - **Judged solo events** such as cutting.
 - **Trying the ready-made images on real hardware.** The server stick has run only in virtual PCs, and the ring station image has never run on a real Raspberry Pi 5 or the real touchscreen (see [Ready-made images](setup/0-easy-install.md)).
 - **A flasher page on the server** for the [status screen](setup/status-screen.md): putting the program on the board from the server's own secure address (browsers allow Web Serial only on https or localhost), with no internet. For now it is Espressif's flasher page or esptool, from the release page's file. The status screen has also never run on a real board.
-- **An on-screen keyboard** on the ring station, so the event code can be typed on the touchscreen without plugging in a keyboard.
+- **Opening a ring station's Server address page without a keyboard** once it has found a server, but the wrong one (Ctrl+Alt+S). The event code and, when no server answers, the server address have keys on the touchscreen. Trusting a changed certificate needs a keyboard on purpose.
 - **A package registry** for the app image, so a server with internet can update itself without a file from the release page.
 - Opening the scorekeeper page with **no connection at all** (see above). The secure address (https, see [The network](setup/3-network.md#the-secure-address-https)) is what browsers require for the service worker that would do it.
 - **The check-in page using a phone's camera**, for example to read a code. Browsers only allow the camera on a secure address, which the server now has.

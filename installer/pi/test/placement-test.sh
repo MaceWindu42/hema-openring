@@ -3,7 +3,9 @@
 # screen split into two pretend monitors: a 1280x800 touchscreen on the
 # left and a 1920x1080 TV on the right (and, in part 7b, a 1280x720 one,
 # like the Raspberry Pi Touch Display 2 turned to landscape). Uses the same window manager and
-# browser as the Pi, and a stand-in server. Part 8 checks the secure
+# browser as the Pi, and a stand-in server. Part 5c types the server
+# address with no keyboard, by clicking the waiting page's own keys. Part
+# 8 checks the secure
 # address in the real browser: a stand-in server with a throwaway
 # certificate authority, trusted on first contact, then a new one accepted
 # with the keyboard, with no certificate warning at any point. Part 9
@@ -33,10 +35,16 @@ sleep 2
 openbox --config-file "$FILES/openbox-rc.xml" >/dev/null 2>&1 &
 sleep 1
 
-# The browser, as on the Pi, but able to run inside a container.
-cat > "$T/chromium" <<'EOF'
+# The browser, as on the Pi, but able to run inside a container. In part
+# 5c only (while $T/debug exists) it also has a debugging port, so the test
+# can ask where the on-screen keys are (see key-places.py); the keys are
+# then pressed with real clicks.
+cat > "$T/chromium" <<EOF
 #!/bin/sh
-exec chromium --no-sandbox --disable-dev-shm-usage --disable-gpu "$@"
+if [ -e "$T/debug" ]; then
+  exec chromium --no-sandbox --disable-dev-shm-usage --disable-gpu --remote-debugging-port=9333 "\$@"
+fi
+exec chromium --no-sandbox --disable-dev-shm-usage --disable-gpu "\$@"
 EOF
 chmod +x "$T/chromium"
 
@@ -202,6 +210,59 @@ wait_for 20 grep -qx /start "$T/second.log" && pass "and it comes from the new a
 stop_kiosk
 kill "$second_pid" 2>/dev/null
 rm -f "$T/home/server-address"
+
+echo "== 5c. No keyboard: the server address typed on the screen's own keys"
+# The station starts with an address where nothing answers. After 20
+# seconds the box shows with its keys; the right address is typed by
+# clicking the keys only, as a finger would, and saved with the Save key.
+monitors "DSI-1=1280/217x800/136+0+0" "SPARE=1920/510x1080/290+1280+0"
+screens "DSI-1 connected primary 1280x800+0+0 right (normal left inverted right x axis y axis) 217mm x 136mm" \
+        "HDMI-A-1 disconnected (normal left inverted right x axis y axis)"
+touch "$T/debug"
+start_kiosk 7 "http://$address:18433"
+expect_at "looking for the server" "0 0 1280 800" "the waiting page fills the touchscreen"
+# tap KEY: one click in the middle of that key.
+tap() {
+  local place
+  place=$(grep -m 1 "^$(printf '%s' "$1" | sed 's/[.]/[.]/g') " "$T/keys") || return 1
+  # shellcheck disable=SC2086
+  xdotool mousemove ${place#* } click 1
+  sleep 0.2
+}
+if wait_for 40 sh -c "python3 /work/installer/pi/test/key-places.py 9333 'looking for the server' > '$T/keys' && grep -q '^save ' '$T/keys'"; then
+  pass "after 20 seconds the address box shows with keys to tap"
+else
+  fail "no keys on the waiting page: $(head -n 3 "$T/keys" 2>/dev/null)"
+fi
+sleep 1
+typed=ok
+tap clear || typed=no
+for key in $(printf '%s' "$address:$port" | sed 's/./& /g'); do tap "$key" || typed=no; done
+import -window root "$T/server-keys.png" 2>/dev/null && cp "$T/server-keys.png" /work/installer/out/test-server-keys.png
+tap save || typed=no
+[ "$typed" = ok ] && pass "the address was typed and saved with clicks only" || fail "a key to tap was missing: $(tr '\n' ' ' < "$T/keys")"
+if wait_for 20 grep -qx "http://$address:$port" "$T/home/server-address"; then
+  pass "the address typed on the keys is saved, with http:// added"
+else
+  fail "the address typed on the keys was not saved: $(cat "$T/home/server-address" 2>/dev/null)"
+fi
+expect_at "fake start page" "0 0 1280 800" "the start page opens at that address on the touchscreen"
+# Close, also by a click: the server address page goes away unchanged.
+xdotool key ctrl+alt+s
+expect_at "OpenRing: server address" "0 0 1280 800" "the server address page is open again"
+if wait_for 20 sh -c "python3 /work/installer/pi/test/key-places.py 9333 'OpenRing: server address' > '$T/keys' && grep -q '^close ' '$T/keys'" && tap close; then
+  pass "Close is tapped"
+else
+  fail "no Close button to tap on the server address page"
+fi
+if wait_for 30 sh -c "! xdotool search --onlyvisible --name 'OpenRing: server address'"; then
+  pass "Close shuts the server address page"
+else
+  fail "the server address page is still open after Close"
+fi
+grep -qx "http://$address:$port" "$T/home/server-address" && pass "and the address is as it was" || fail "Close changed the address"
+stop_kiosk
+rm -f "$T/home/server-address" "$T/debug"
 
 echo "== 6. A TV and no touchscreen (an overview screen)"
 monitors "HDMI-A-1=1920/510x1080/290+0+0" "SPARE=1280/217x1080/290+1920+0"

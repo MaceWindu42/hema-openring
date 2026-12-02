@@ -10,4 +10,9 @@ RUN apt-get update \
     chromium fonts-dejavu-core python3 shellcheck procps imagemagick ca-certificates curl \
     libnss3-tools openssl \
   && rm -rf /var/lib/apt/lists/*
+# For asking the test's browser where the on-screen keys are
+# (key-places.py). A step of its own, so the browser above stays the same.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3-websocket \
+  && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home tester

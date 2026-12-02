@@ -1,9 +1,10 @@
 "use client";
 
-// What a ring device shows when it starts: a box for the event code, then one
-// large button per ring plus "Overview screen". The choice is remembered on
-// the device (in a signed cookie and on the server), so a restart goes
-// straight back to the same ring.
+// What a ring device shows when it starts: a box for the event code (with an
+// on-screen keypad on a touchscreen, so a ring station needs no keyboard),
+// then one large button per ring plus "Overview screen". The choice is
+// remembered on the device (in a signed cookie and on the server), so a
+// restart goes straight back to the same ring.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -13,6 +14,7 @@ import type { DeviceInfo } from "@/lib/ring-types";
 import { BrandLine } from "../OpenRingMark";
 import { Icon } from "../ui/icons";
 import { Skeleton } from "../ui/parts";
+import { CodeKeypad, useKeypad } from "./CodeKeypad";
 
 export function StartScreen({ change, wantedRing }: { change: boolean; wantedRing: number | null }) {
   const router = useRouter();
@@ -21,6 +23,15 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [keypad, chooseKeypad] = useKeypad();
+  const codeBox = useRef<HTMLInputElement>(null);
+  // Showing or hiding the keypad puts the cursor back in the box, so a
+  // keyboard types there straight away. After the change is drawn, so the
+  // box already says whether a tablet should bring up its own keyboard.
+  const toggleKeypad = (open: boolean) => {
+    chooseKeypad(open);
+    requestAnimationFrame(() => codeBox.current?.focus());
+  };
   const choosing = change;
   const handledWanted = useRef(false);
 
@@ -146,51 +157,75 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
   }
 
   if (!info.admitted) {
+    const canContinue = !busy && code.trim().length > 0;
     return frame(
       <form
-        className="flex flex-col gap-5"
+        className={`flex flex-col ${keypad === "open" ? "gap-4" : "gap-5"}`}
         onSubmit={(event) => {
           event.preventDefault();
-          void register(code);
+          if (canContinue) void register(code);
         }}
       >
-        <h1 className="text-3xl font-bold tracking-tight sm:text-5xl">Enter the event code</h1>
+        <h1 className={`font-bold tracking-tight ${keypad === "open" ? "text-3xl sm:text-4xl" : "text-3xl sm:text-5xl"}`}>Enter the event code</h1>
         <p className="text-xl text-soft">
           The code is at the tournament desk for {info.tournamentName}. It lets this screen record scores.
         </p>
         <label htmlFor="code" className="sr-only">
           Event code
         </label>
-        <input
-          id="code"
-          className="field digits min-h-20 max-w-md text-center text-4xl font-bold uppercase tracking-widest"
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
-          autoComplete="off"
-          autoCapitalize="characters"
-          autoCorrect="off"
-          spellCheck={false}
-          inputMode="text"
-          maxLength={14}
-          autoFocus
-        />
-        {error && (
-          <p className="notice notice-danger flex max-w-md items-center gap-3" role="alert">
-            <Icon name="error" className="h-5 w-5 shrink-0 text-danger" />
-            {error}
-          </p>
-        )}
-        <div>
-          <button type="submit" className="btn btn-primary min-h-20 w-full max-w-md px-12 text-2xl sm:w-auto" disabled={busy || code.trim().length === 0}>
-            <Icon name="key" className="h-6 w-6" />
-            Continue
-          </button>
+        {/* With the keypad open, a wrong code's message goes beside the box,
+            so the keys still fit on a 7 inch screen. */}
+        <div className={keypad === "open" ? "flex items-center gap-4" : "contents"}>
+          <input
+            id="code"
+            ref={codeBox}
+            className={`field digits max-w-md shrink-0 text-center text-4xl font-bold uppercase tracking-widest ${keypad === "open" ? "min-h-16" : "min-h-20"}`}
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            autoComplete="off"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            // With the keypad open, a tablet's own keyboard stays away; a
+            // keyboard plugged in still types here.
+            inputMode={keypad === "open" ? "none" : "text"}
+            maxLength={14}
+            autoFocus
+          />
+          {error && (
+            <p className="notice notice-danger flex max-w-md flex-1 items-center gap-3" role="alert">
+              <Icon name="error" className="h-5 w-5 shrink-0 text-danger" />
+              {error}
+            </p>
+          )}
         </div>
+        {keypad === "open" ? (
+          <CodeKeypad code={code} onChange={setCode} canContinue={canContinue} />
+        ) : (
+          <div className="flex flex-wrap gap-3">
+            <button type="submit" className="btn btn-primary min-h-20 w-full max-w-md px-12 text-2xl sm:w-auto" disabled={!canContinue}>
+              <Icon name="key" className="h-6 w-6" />
+              Continue
+            </button>
+            {keypad === "closed" && (
+              <button type="button" className="btn min-h-20 px-8 text-xl" onClick={() => toggleKeypad(true)}>
+                <Icon name="keypad" className="h-6 w-6" />
+                Show the keypad
+              </button>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <p className="text-base text-soft">Only here to watch? Scoreboards need no code.</p>
           <Link className="btn btn-small" href="/">
             See the list of screens
           </Link>
+          {keypad === "open" && (
+            <button type="button" className="btn btn-small btn-quiet ml-auto" onClick={() => toggleKeypad(false)}>
+              <Icon name="keypadOff" className="h-4 w-4" />
+              Hide the keypad
+            </button>
+          )}
         </div>
       </form>,
     );

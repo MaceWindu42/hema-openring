@@ -175,6 +175,8 @@ A ring is always two separate pages on two separate screens.
 
 The **event code** is on the desk's **Rings and screens** page. A screen cannot record scores until it has entered the code, so a spectator who finds the address cannot change a score. Scoreboards need no code: they only show.
 
+On a touchscreen, such as a ring station, the start-up page shows its own keys for the code, with **Delete** and **Continue**, so no keyboard is needed. A keyboard still types in the box. **Hide the keypad** puts them away and **Show the keypad** brings them back (a laptop starts with them hidden); the screen remembers. Phones use their own keyboard.
+
 The desk's **Rings and screens** page lists every screen that has entered the code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring, and so does Today.
 
 ## Several rings at once
