@@ -4,6 +4,7 @@ What changed in each release of HEMA OpenRing, in plain words. The newest is fir
 
 ## Not released yet
 
+- **Ring stations find the scorekeeper page and the scoreboard by name**, so another browser window appearing as they open can no longer put them on the wrong screens.
 - **More than one organiser, and changing your password**: Settings, Organisers. Any organiser can add another (a sign-in name and a starting password) or remove one, but not themself and not the last one. Changing a password, or removing someone, signs that person out on every computer at once.
 - **Forgot the password?** on the sign-in page: someone at the server itself makes a one-time reset code, which works once, for 15 minutes. On the server stick it shows on the server's own screen at the press of a button (or `sudo openring-reset-password`); with Docker it is `docker compose exec openring openring-reset-password`. Wrong codes are slowed down. A data file from 0.3.0 upgrades by itself and keeps everyone signed in.
 - **Round robin: everyone fights everyone**, a new format in the Add a division wizard. The whole division is one pool and its table decides the placings. The wizard and the division's page say how many matches it means (8 people, 28 matches) and warn above 10 people; at most 16, because all of it is fought on one ring.
