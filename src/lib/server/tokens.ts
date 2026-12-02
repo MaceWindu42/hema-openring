@@ -8,6 +8,9 @@ export interface TokenData {
   id: string;
   // When the token stops working, in milliseconds since 1970.
   exp: number;
+  // An organiser's sign-in count (Staff.signInEpoch) when the token was
+  // made. Left out by tokens from before it existed, which count as 0.
+  e?: number;
 }
 
 function signature(body: string, secret: Buffer): Buffer {
@@ -35,6 +38,9 @@ export function verifyToken(token: string | null | undefined, secret: Buffer, no
   try {
     const data = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as TokenData;
     if ((data.t !== "org" && data.t !== "dev") || typeof data.id !== "string" || typeof data.exp !== "number") {
+      return null;
+    }
+    if (data.e !== undefined && !Number.isInteger(data.e)) {
       return null;
     }
     if (data.exp < now) return null;

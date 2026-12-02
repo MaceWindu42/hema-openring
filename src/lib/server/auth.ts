@@ -34,8 +34,10 @@ function cookieHeader(name: string, value: string, maxAgeSeconds: number): strin
   return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
 }
 
-export function organiserCookie(staffId: string, now = Date.now()): string {
-  const token = signToken({ t: "org", id: staffId, exp: now + ORGANISER_DAYS * DAY_MS }, getSecret());
+// "epoch" is the organiser's signInEpoch: the cookie stops working once the
+// password is changed or reset, or the organiser is removed.
+export function organiserCookie(staffId: string, epoch = 0, now = Date.now()): string {
+  const token = signToken({ t: "org", id: staffId, exp: now + ORGANISER_DAYS * DAY_MS, e: epoch }, getSecret());
   return cookieHeader(ORGANISER_COOKIE, token, ORGANISER_DAYS * 24 * 60 * 60);
 }
 
@@ -58,7 +60,8 @@ export async function organiserFromToken(token: string | null | undefined): Prom
   if (!data || data.t !== "org") return null;
   const db = await getDb();
   const staff = await db.staff.findUnique({ where: { id: data.id } });
-  return staff ? { id: staff.id, name: staff.name } : null;
+  if (!staff || staff.signInEpoch !== (data.e ?? 0)) return null;
+  return { id: staff.id, name: staff.name };
 }
 
 // The ring device for a cookie value, or null. A device stops counting when

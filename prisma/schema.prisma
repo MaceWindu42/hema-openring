@@ -107,12 +107,16 @@ model DayCheckIn {
   @@index([dayId])
 }
 
-// People who may use the organiser desk.
+// People who may use the organiser desk. Every organiser can do everything.
+// "signInEpoch" goes up when the password is changed or reset: a sign-in
+// cookie carries the number it was made with and stops working once they
+// differ, so the person is signed out on every computer.
 model Staff {
   id           String   @id @default(cuid())
   name         String   @unique
   passwordHash String
   role         String   @default("organiser")
+  signInEpoch  Int      @default(0)
   createdAt    DateTime @default(now())
 }
 
