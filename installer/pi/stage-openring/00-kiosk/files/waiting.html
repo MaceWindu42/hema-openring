@@ -24,6 +24,33 @@
   input { font: inherit; font-size: clamp(20px, 3vw, 40px); padding: 10px 16px; min-height: 48px; width: min(80vw, 18em); border-radius: 10px; border: 2px solid #b8c0cc; background: #f2f4f7; color: #0b0f14; }
   button { font: inherit; font-size: clamp(20px, 3vw, 40px); font-weight: bold; padding: 10px 28px; min-height: 48px; border-radius: 10px; border: 0; background: #3d8bf5; color: #fff; }
   #said { min-height: 1.5em; color: #f2f4f7; }
+  #close { background: #3a4452; display: none; }
+  body.settings #close { display: inline-block; }
+  /* The on-screen keys, so the address can be typed by touch alone. Shown
+     with the box (body.typing), when the rest of the page is made smaller
+     to leave room, but not with a changed certificate, which needs a
+     keyboard anyway. */
+  #keys { display: none; grid-template-columns: repeat(10, 1fr); gap: 8px; width: min(94vw, 1000px); margin: 1.5vh auto 0; }
+  body.typing #keys { display: grid; }
+  body.typing #save { display: none; }
+  body.certificate #keys { display: none; }
+  body.certificate #save { display: inline-block; }
+  #keys button { font-size: clamp(20px, 2.6vw, 34px); padding: 0; height: clamp(48px, 8vh, 80px); background: #3a4452; touch-action: manipulation; }
+  #keys button:active { background: #5b6880; }
+  #keys .two { grid-column: span 2; }
+  #keys .three { grid-column: span 3; }
+  #keys .five { grid-column: span 5; }
+  #keys .save { background: #3d8bf5; }
+  body.typing main { padding: 2vh 3vw; }
+  body.typing h1 { font-size: clamp(24px, 3.4vw, 44px); margin-bottom: 1vh; }
+  body.typing p, body.typing label { font-size: clamp(16px, 1.9vw, 26px); margin: 0.4vh 0; }
+  body.typing form { margin-top: 1vh; }
+  body.typing input { font-size: clamp(20px, 2.6vw, 34px); }
+  /* The page's title and the help above say what the box is for, and
+     Close is on the screen. */
+  body.typing label, body.typing:not(.certificate) #again { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  body.typing #said:empty { min-height: 0; margin: 0; }
+  body.typing #other { font-size: clamp(14px, 1.7vw, 22px); padding: 0.5vh 1.5vw; }
 </style>
 </head>
 <body>
@@ -35,7 +62,6 @@
   <p id="other">The server is on a different network from this station. Put both on the same network, or check the address.</p>
   <div id="help">
     <p>Taking a while? Check that the server is switched on, and that this station is on the scoring Wi-Fi.</p>
-    <p>If the server has no name on this network, type its number in the box below.</p>
   </div>
   <div id="ca">
     <h2>The server's certificate has changed</h2>
@@ -54,11 +80,13 @@
     <form id="form" autocomplete="off">
       <label for="address">Server address</label>
       <input id="address" name="address" inputmode="url" spellcheck="false" autocapitalize="off">
-      <button type="submit">Save</button>
+      <button id="save" type="submit">Save</button>
+      <button id="close" type="button" data-key="close">Close</button>
+      <div id="keys" role="group" aria-label="Keys for the server address"></div>
     </form>
-    <p>For example 192.168.1.10. The http:// and :3400 are added for you. Leave it empty to use the address in openring.txt.</p>
+    <p>If the server has no name on this network, type its number, for example 192.168.1.10. The http:// and :3400 are added for you. Leave it empty to use the address in openring.txt.</p>
     <p id="said" role="status"></p>
-    <p id="again">Press Ctrl+Alt+S again to close this without changing anything.</p>
+    <p id="again">Close, or Ctrl+Alt+S on a keyboard, leaves the address as it is.</p>
   </div>
 </main>
 <script>
@@ -106,6 +134,7 @@
     $("opens").textContent = "The station starts again by itself when it is done.";
     $("again").style.display = "none";
   } else if (settings) {
+    document.body.classList.add("settings");
     document.title = "OpenRing: server address";
     $("title").textContent = "Server address for this station";
     $("opens").style.display = "none";
@@ -118,6 +147,7 @@
   function showBox() {
     if (boxShown) return;
     boxShown = true;
+    document.body.classList.add("typing");
     $("box").style.display = "block";
     $("address").value = origin;
     $("address").focus();
@@ -141,7 +171,7 @@
     if (!settings || !certificate.offered) {
       if (caShown) {
         $("ca").style.display = "none";
-        document.body.className = "";
+        document.body.classList.remove("certificate");
       }
       caShown = false;
       return;
@@ -153,7 +183,7 @@
     document.title = "OpenRing: new certificate";
     // Room for the certificate on the touchscreen: the rest of the page
     // (the server address box) is below it.
-    document.body.className = "certificate";
+    document.body.classList.add("certificate");
     $("ca").style.display = "block";
     $("ca-trust").focus();
   }
@@ -215,13 +245,67 @@
       if (tried !== origin) return;
       var waited = Date.now() - started;
       if (settings) sayWhere("Now: ", ", which does not answer.");
+      // The help comes with the box, not later, so nothing above the keys
+      // moves while someone is tapping them.
+      if (waited > 20000 && !boxShown && !settings) $("help").style.display = "block";
       if (waited > 20000) showBox();
-      if (waited > 30000) $("help").style.display = "block";
       setTimeout(check, 3000);
     };
     probe.src = origin + "/favicon.ico?openring-kiosk=" + Date.now();
   }
   check();
+
+  // The on-screen keys: what a server address can hold. Each key types at
+  // the cursor in the box (replacing the old address while it is still
+  // selected) and leaves the cursor there, so a keyboard plugged in later
+  // types in the same place.
+  var KEY_ROWS = [
+    "1234567890".split(""),
+    "qwertyuiop".split(""),
+    "asdfghjkl.".split(""),
+    "zxcvbnm:-/".split("")
+  ];
+  function typeKey(key) {
+    var box = $("address");
+    var start = box.selectionStart;
+    var end = box.selectionEnd;
+    if (start === null || end === null) { start = end = box.value.length; }
+    if (key === "clear") {
+      box.value = "";
+    } else if (key === "delete") {
+      if (start === end && start > 0) start -= 1;
+      box.setRangeText("", start, end, "end");
+    } else {
+      box.setRangeText(key, start, end, "end");
+    }
+    box.focus();
+  }
+  function addKey(row, label, key, wide, type) {
+    var button = document.createElement("button");
+    button.type = type || "button";
+    button.textContent = label;
+    button.setAttribute("data-key", key);
+    if (wide) button.className = wide;
+    // Pressing a key does not take the cursor out of the box.
+    button.addEventListener("mousedown", function (event) { event.preventDefault(); });
+    if (button.type === "button") button.addEventListener("click", function () { typeKey(key); });
+    row.appendChild(button);
+  }
+  KEY_ROWS.forEach(function (row) {
+    row.forEach(function (key) { addKey($("keys"), key, key); });
+  });
+  addKey($("keys"), "Clear", "clear", "two");
+  addKey($("keys"), "Delete", "delete", "three");
+  addKey($("keys"), "Save", "save", "five save", "submit");
+
+  $("close").addEventListener("click", function () {
+    var station = window.openringStation;
+    if (!station || !helperAt("/close")) {
+      $("said").textContent = "This station cannot close this page just now. Wait a moment and try again.";
+      return;
+    }
+    fetch(helperAt("/close"), { method: "POST", body: station.token + "\n" }).catch(function () {});
+  });
 
   // Saving: Enter in the box, or the Save button.
   $("form").addEventListener("submit", function (event) {
