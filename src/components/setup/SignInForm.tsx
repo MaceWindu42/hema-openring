@@ -82,6 +82,9 @@ export function SignInForm({ notice = null }: { notice?: string | null }) {
           <Icon name={busy ? "loading" : "signIn"} className="h-5 w-5" />
           {busy ? "Signing in" : "Sign in"}
         </button>
+        <Link className="inline-flex min-h-12 items-center self-start text-base text-soft underline underline-offset-4 hover:text-white" href="/sign-in/reset">
+          Forgot the password?
+        </Link>
       </form>
       <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="text-base text-soft">Setting up a ring screen instead?</p>

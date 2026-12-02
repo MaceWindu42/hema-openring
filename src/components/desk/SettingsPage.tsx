@@ -2,9 +2,9 @@
 
 // Settings: the event (name, code, rest, the overview's timings and the
 // days),
-// colours and logos, rule sets, the website link, backups and the made-up
-// tournament, updates and the optional report to the developers, each on a
-// tab of its own so the page stays short.
+// colours and logos, rule sets, the website link, the organisers and their
+// passwords, backups and the made-up tournament, updates and the optional
+// report to the developers, each on a tab of its own so the page stays short.
 import { useRef, useState } from "react";
 import { deskBadges } from "@/lib/desk-today";
 import type { DeskData } from "@/lib/server/desk";
@@ -16,6 +16,7 @@ import { EventDays } from "./EventDays";
 import { EventReport } from "./EventReport";
 import { TimeZoneSetting } from "./TimeZoneSetting";
 import { Looks } from "./Looks";
+import { Organisers } from "./Organisers";
 import { TryIt } from "./TryIt";
 import { Updates } from "./Updates";
 import { DeskNotice, useDesk, type DeskSection } from "./use-desk";
@@ -26,6 +27,7 @@ const TABS = [
   { id: "looks", label: "Colours and logos" },
   { id: "rules", label: "Rule sets" },
   { id: "website", label: "Website link" },
+  { id: "organisers", label: "Organisers" },
   { id: "backup", label: "Backup" },
   { id: "try", label: "Try it" },
   { id: "updates", label: "Updates" },
@@ -47,7 +49,7 @@ export function SettingsPage({ initial, tab: firstTab }: { initial: DeskData; ta
 
   return (
     <DeskShell dayTitle={deskDayTitle(data)} page="settings" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
-      <PageHeader title="Settings" description="The event's name and code, its look, its rules, the website link, backups, updates and a report to the developers." />
+      <PageHeader title="Settings" description="The event's name and code, its look, its rules, the website link, the organisers, backups, updates and a report to the developers." />
       <DeskNotice message={message} onClose={() => setMessage(null)} busy={busy} />
       <Tabs label="Settings" value={tab} onChange={choose} items={TABS.map((item) => ({ id: item.id, label: item.label }))} />
 
@@ -61,6 +63,7 @@ export function SettingsPage({ initial, tab: firstTab }: { initial: DeskData; ta
       {tab === "looks" && <Looks data={data} act={act} busy={busy} />}
       {tab === "rules" && <RuleSets data={data} act={act} busy={busy} />}
       {tab === "website" && <WebsiteLink />}
+      {tab === "organisers" && <Organisers />}
       {tab === "backup" && (
         <Card title="Backup" description="Everything is kept in one data file. Download a copy to a USB stick during the event and again at the end.">
           <ButtonLink variant="primary" href="/api/desk/backup">

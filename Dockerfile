@@ -33,7 +33,11 @@ COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 COPY --from=build /app/prisma/migrations ./prisma/migrations
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data && chown node:node /data
+# A reset code for a forgotten organiser password, made at the server:
+#   docker compose exec openring openring-reset-password
+COPY scripts/reset-password.mjs ./reset-password.mjs
+COPY docker/openring-reset-password /usr/local/bin/openring-reset-password
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh /usr/local/bin/openring-reset-password && mkdir -p /data && chown node:node /data
 VOLUME /data
 EXPOSE 3400
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

@@ -9,6 +9,7 @@ import { loadDemo } from "@/lib/server/demo";
 import { earlierSetup, setUpTournament } from "@/lib/server/desk";
 import { assertSameOrigin, ok, readJson, route } from "@/lib/server/http";
 import { MAX_DAYS } from "@/lib/event-days";
+import { NAME_MAX, PASSWORD_MAX, PASSWORD_MIN } from "@/lib/organisers";
 
 const schema = z.object({
   eventName: z
@@ -20,11 +21,11 @@ const schema = z.object({
     .string("Choose a sign-in name.")
     .trim()
     .min(1, "Choose a sign-in name.")
-    .max(60, "The sign-in name is too long."),
+    .max(NAME_MAX, "The sign-in name is too long."),
   password: z
     .string("Choose a password.")
-    .min(8, "The password needs at least 8 characters.")
-    .max(200, "The password is too long."),
+    .min(PASSWORD_MIN, `The password needs at least ${PASSWORD_MIN} characters.`)
+    .max(PASSWORD_MAX, "The password is too long."),
   eventCode: z.string("Choose an event code.").trim().min(1, "Choose an event code.").max(40),
   loadDemo: z.boolean().optional(),
   firstDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date of the first day.").optional(),

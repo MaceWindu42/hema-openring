@@ -23,6 +23,9 @@ Useful commands (sign in as openring first):
   sudo openring-update --install     install it (needs internet)
   sudo openring-update               update from a USB stick
   sudo openring-update --back        go back to the version before the last update
+  sudo openring-reset-password       a one-time code to reset a forgotten organiser
+                                     password (also on this screen from the sign-in
+                                     page: Forgot the password?)
   sudo poweroff                      shut down safely
 
 Update at home before an event, not in the hall. See openring-update --help.

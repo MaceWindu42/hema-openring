@@ -144,7 +144,7 @@ export function SetupForm({ suggestedCode, today }: { suggestedCode: string; tod
             autoComplete="new-password"
             required
           />
-          <p className="hint">At least 8 characters. You need it to open the organiser desk. There is no way to recover it, so write it down.</p>
+          <p className="hint">At least 8 characters. You need it to open the organiser desk, so write it down. If it is lost, someone at the server can make a reset code.</p>
           <label className="mt-2 flex min-h-12 cursor-pointer items-center gap-3 text-base">
             <input type="checkbox" className="h-6 w-6" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} />
             Show the password
