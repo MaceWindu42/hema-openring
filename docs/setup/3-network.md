@@ -32,6 +32,18 @@ Follow UniFi's own instructions to set up the Cloud Gateway Ultra with the UniFi
 
 Write the address on the setup card in the rack lid. The name `openring.local` should also work for the ring stations and laptops; the address is the fallback, and it is what the spectator posters use.
 
+### A name that works on every network (recommended)
+
+`openring.local` is found by asking around the local network, which only works within one network: a ring station or phone on another network (another VLAN, or the guest Wi-Fi) cannot find it. The gateway can hold a name for the server instead, and every network it looks after can then use it.
+
+1. In UniFi Network, add a DNS record: a **Host (A)** record named `openring.internal` pointing at the fixed address from step 2. In recent versions it is under **Settings, Policy Table** (some versions call it Policy Engine), **Create New Policy, DNS**. The menu has moved between versions, so look for "DNS" if it is not there.
+2. Check it from a laptop on each network: `http://openring.internal:3400` opens the desk's front page.
+3. On each ring station's SD card, set `server=openring.internal` in **openring.txt** (see [Changing a station's settings later](0-easy-install.md#changing-a-stations-settings-later)).
+
+`.internal` is set aside for private networks, so it never clashes with a real website. The secure address works with it straight away (`https://openring.internal`): the server makes a certificate for any name ending in `.internal`, `.lan` or `.home.arpa`, and devices that trust the server's certificate trust it for this name too.
+
+The name is kept by the gateway, so it only works on a network the gateway runs. At a venue where you use the venue's own router, use the address instead. Spectator posters keep using the address, which works everywhere.
+
 ## 3. The scoring Wi-Fi
 
 In **Settings, WiFi**, create a network:

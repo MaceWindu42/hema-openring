@@ -1,0 +1,54 @@
+# The everyday checks, on every push to main and every pull request:
+#   app      the type check, lint, unit tests and a production build
+#   scripts  shellcheck on every installer script, and the ring station's
+#            unit and update tests (installer/pi/test/run-tests.sh)
+#
+# The ready-made images are not built here: that takes hours and happens in
+# installers.yml when a version is tagged. The server stick's VM tests and the
+# ring station's placement and qemu tests are run by hand before a release
+# (see docs/DEVELOPING.md, "Making a release").
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npx vitest run --maxWorkers=2
+      - name: Production build
+        run: npm run build
+
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shellcheck and the ring station's unit and update tests
+        env:
+          OPENRING_PI_TESTS: unit,update
+        run: sh installer/pi/test/run-tests.sh
