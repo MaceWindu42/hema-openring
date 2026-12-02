@@ -22,7 +22,8 @@ function partsLine(item: ScheduleItem): string {
 
 export function SchedulePrint({ data }: { data: ScheduleData }) {
   const [saving, setSaving] = useState<string | null>(null);
-  const days = data.schedule.days.filter((day) => day.items.length > 0);
+  // Divisions with nobody entered or expected yet have no times to show.
+  const days = data.schedule.days.map((day) => ({ ...day, items: day.items.filter((item) => item.matches > 0) })).filter((day) => day.items.length > 0);
   const multi = data.days.length > 1;
   const dayHeading = (dayId: string, date: string) => {
     const name = data.days.find((day) => day.id === dayId)?.name ?? "";
@@ -106,7 +107,7 @@ async function drawSchedule(data: ScheduleData, days: ScheduleData["schedule"]["
   const family = getComputedStyle(document.body).fontFamily || "sans-serif";
   const width = 1200;
   const pad = 64;
-  const rowHeight = 56;
+  const rowHeight = 64;
   const rows = days.reduce((sum, day) => sum + day.items.length, 0);
   const height = pad + 164 + days.length * 70 + rows * rowHeight + 40 + 40;
   const scale = 2;

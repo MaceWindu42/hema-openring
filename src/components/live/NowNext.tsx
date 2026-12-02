@@ -74,7 +74,11 @@ export function NextTab({ state }: { state: PublicState }) {
   const timed = full.some((ring) => ring.items.some((item) => !item.onDeck && aboutOf(item.match)));
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-base text-soft">Matches go in this order on each ring. When each starts depends on the matches before it.</p>
+      <p className="text-base text-soft">
+        {timed
+          ? "Matches go in this order on each ring, but one is passed over while a fighter is busy elsewhere, so a later match can start first."
+          : "Matches go in this order on each ring. When each starts depends on the matches before it."}
+      </p>
       {timed && (
         <p className="rounded-lg border border-accent px-3 py-2 text-base font-semibold" data-times-note>
           {PUBLIC_TIMES_NOTE}

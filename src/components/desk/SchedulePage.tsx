@@ -202,12 +202,11 @@ function ItemRow({ item, division, open, onEdit }: { item: ScheduleItem; divisio
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
       <div className="min-w-0 flex-1 basis-64">
         <p className="flex flex-wrap items-baseline gap-x-3">
-          <span className="digits text-xl font-bold">
-            {clockTime(item.start)} to {clockTime(item.end)}
-          </span>
+          <span className="digits text-xl font-bold">{item.matches > 0 ? `${clockTime(item.start)} to ${clockTime(item.end)}` : "No times yet"}</span>
           <span className="break-words text-lg font-semibold">{itemTitle(item)}</span>
           {!item.startSet && <Badge tone="warn">No start set</Badge>}
         </p>
+        {item.matches === 0 && <p className="text-base text-warn">Nobody is entered yet. Enter people, or type the number you expect with Edit.</p>}
         <p className="mt-0.5 text-base text-soft">
           {division?.format}. {ringsText(item.rings)}. {people}, about {item.matches === 1 ? "1 match" : `${item.matches} matches`}
           {item.parts.length > 1 ? ` (${itemParts(item)})` : ""}.
@@ -418,7 +417,7 @@ function Share({ data }: { data: ScheduleData }) {
       <label className="label" htmlFor="scheduleText">
         The schedule as text
       </label>
-      <textarea id="scheduleText" ref={area} className="field digits min-h-40 text-base" readOnly value={data.text} rows={Math.min(12, data.text.split("\n").length + 1)} />
+      <textarea id="scheduleText" ref={area} className="field min-h-40 text-base" readOnly value={data.text} rows={Math.min(12, data.text.split("\n").length + 1)} />
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button icon="copy" variant="primary" onClick={() => void copy()} data-copy-schedule>
           Copy the text

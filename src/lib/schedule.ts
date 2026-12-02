@@ -350,6 +350,7 @@ export function buildSchedule(input: { days: readonly ScheduleDayInput[]; divisi
     const { people, from } = plannedPeople(division.entered, division.expected);
     const kinds = partsOf(division.format);
     const parts: SchedulePart[] = [];
+    // The end of the pools, when they have any matches.
     let previousEnd: number | null = null;
     kinds.forEach((kind, index) => {
       const second = index > 0;
@@ -374,7 +375,7 @@ export function buildSchedule(input: { days: readonly ScheduleDayInput[]; divisi
       else start = ownAt ?? dayStart(dayId);
       const usedRings = kind === "roundRobin" || kind === "finalPool" ? rings.slice(0, 1) : rings;
       parts.push({ kind, dayId, start, end: start + estimate.durationMs, matches: estimate.matches, rings: usedRings, startSet: ownAt !== null || (second && dayId === division.dayId) });
-      previousEnd = start + estimate.durationMs;
+      previousEnd = estimate.matches > 0 ? start + estimate.durationMs : null;
     });
     // One item for each day the division is fought on.
     for (const dayId of [...new Set(parts.map((part) => part.dayId))]) {
@@ -400,10 +401,12 @@ export function buildSchedule(input: { days: readonly ScheduleDayInput[]; divisi
   const entrants = new Map(input.divisions.map((division) => [division.id, new Set(division.entrants)]));
   const out: ScheduleDay[] = days.map((day) => {
     const own = items.filter((item) => item.dayId === day.id).sort((a, b) => a.start - b.start || a.name.localeCompare(b.name));
-    for (let first = 0; first < own.length; first++) {
-      for (let second = first + 1; second < own.length; second++) {
-        const a = own[first];
-        const b = own[second];
+    // A division with nobody in it yet has no times to compare.
+    const timed = own.filter((item) => item.matches > 0);
+    for (let first = 0; first < timed.length; first++) {
+      for (let second = first + 1; second < timed.length; second++) {
+        const a = timed[first];
+        const b = timed[second];
         const shared = a.rings.filter((ring) => b.rings.includes(ring));
         const both = [...(entrants.get(a.divisionId) ?? [])].filter((id) => entrants.get(b.divisionId)?.has(id)).length;
         // The times each part is on its rings, compared part by part.
@@ -435,10 +438,10 @@ export function buildSchedule(input: { days: readonly ScheduleDayInput[]; divisi
         }
       }
     }
-    const endsAt = own.length > 0 ? Math.max(...own.map((item) => item.end)) : null;
+    const endsAt = timed.length > 0 ? Math.max(...timed.map((item) => item.end)) : null;
     const closes = day.hallCloses ? momentOf(day.date, day.hallCloses, zone) : null;
     if (endsAt !== null && closes !== null && endsAt > closes) {
-      const late = own.filter((item) => item.end > closes).map((item) => item.name);
+      const late = timed.filter((item) => item.end > closes).map((item) => item.name);
       warnings.push({
         dayId: day.id,
         kind: "hall",
@@ -468,9 +471,11 @@ export function itemParts(item: Pick<ScheduleItem, "parts">): string {
 export function scheduleText(schedule: Schedule, eventName: string, clock: (at: number) => string): string {
   const lines: string[] = [`${eventName}: schedule`, "Times are a guess and may change. Final times are on the day."];
   for (const day of schedule.days) {
-    if (day.items.length === 0) continue;
+    if (!day.items.some((item) => item.matches > 0)) continue;
     lines.push("", dayDateText(day.date));
     for (const item of day.items) {
+      // Nobody entered or expected yet: nothing to say about its times.
+      if (item.matches === 0) continue;
       lines.push(`${clock(item.start)} ${itemTitle(item)}, ${ringsText(item.rings)}, about ${clock(item.start)} to ${clock(item.end)}`);
     }
   }

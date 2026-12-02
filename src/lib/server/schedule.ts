@@ -9,7 +9,9 @@ import {
   fighterSheet,
   fighterSlotText,
   partsOf,
+  STAGE_BREAK_MS,
   scheduleText,
+  slotLabel,
   slotsFromMatches,
   type FighterSlot,
   type PartKind,
@@ -256,6 +258,12 @@ export async function loadFighterSchedule(db: Db, now = Date.now()): Promise<Fig
     }
   }
   const slots: FighterSlot[] = slotsFromMatches(planned);
+  // When each division's pools are planned to end, from the day planner.
+  const poolsEndOf = new Map<string, number>();
+  for (const match of planned) {
+    if (match.end === null || !match.stage || slotLabel(match.stage) === "Bracket" || slotLabel(match.stage) === "Final pool") continue;
+    poolsEndOf.set(match.divisionId, Math.max(poolsEndOf.get(match.divisionId) ?? 0, match.end));
+  }
 
   // A part not drawn yet, from the tentative schedule: everyone entered is
   // in the first part, and in the bracket or final pool if they go through.
@@ -272,7 +280,10 @@ export async function loadFighterSchedule(db: Db, now = Date.now()): Promise<Fig
         slots.push({ personId: person.id, dayId: first.dayId, divisionId: event.id, division: event.name, label: partLabel[first.kind], rings: first.rings, start: first.start, end: first.end, how: "estimate" });
       }
       if (second && event.advancedAt === null) {
-        slots.push({ personId: person.id, dayId: second.dayId, divisionId: event.id, division: event.name, label: partLabel[second.kind], rings: second.rings, start: second.start, end: second.end, how: "ifThrough" });
+        // Not before the pools are planned to end on the day planner.
+        const poolsEnd = poolsEndOf.get(event.id);
+        const start = poolsEnd !== undefined && second.dayId === first?.dayId ? Math.max(second.start, poolsEnd + STAGE_BREAK_MS) : second.start;
+        slots.push({ personId: person.id, dayId: second.dayId, divisionId: event.id, division: event.name, label: partLabel[second.kind], rings: second.rings, start, end: Math.max(start, second.end), how: "ifThrough" });
       }
     }
   }

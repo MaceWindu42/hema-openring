@@ -227,6 +227,20 @@ describe("the tentative schedule", () => {
     );
   });
 
+  it("leaves a division with nobody in it out of the warnings and the text", () => {
+    const schedule = buildSchedule({
+      days,
+      divisions: [division({ id: "ls", name: "Longsword", format: "poolsOnly" }), division({ id: "op", name: "Open", entered: 0 })],
+      zone: ZONE,
+      clock,
+    });
+    const open = schedule.days[0].items.find((item) => item.divisionId === "op");
+    expect(open).toMatchObject({ matches: 0 });
+    expect(open?.end).toBe(open?.start);
+    expect(schedule.warnings).toEqual([]);
+    expect(scheduleText(schedule, "Made-up Open", clock)).not.toContain("Open,");
+  });
+
   it("works across a change of the clocks in the event's own zone", () => {
     // The clocks go forward in London on 29 March 2026.
     const schedule = buildSchedule({
