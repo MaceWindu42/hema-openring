@@ -114,7 +114,7 @@ const action = z.discriminatedUnion("action", [
     dayId: id.nullable().default(null),
     ruleSetId: id,
     recordingLevel: z.enum(["points", "priority", "detail"]).nullable().default(null),
-    format: z.enum(["poolsOnly", "poolsThenElimination", "eliminationOnly"], "Choose one of the formats listed."),
+    format: z.enum(["poolsOnly", "poolsThenElimination", "eliminationOnly", "roundRobin", "poolsThenFinalPool"], "Choose one of the formats listed."),
     bracketType: z.enum(["single", "double"], "Choose single or double elimination."),
     bronzeMatch: z.boolean(),
     bracketReset: z.boolean(),

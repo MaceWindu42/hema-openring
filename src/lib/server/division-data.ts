@@ -148,7 +148,7 @@ export function factsOf(match: DivisionMatchRow, tally: ExchangeTally | undefine
     doubles: tally?.doubles ?? 0,
     clean: tally?.clean ?? { red: 0, blue: 0 },
     dirty: tally?.dirty ?? 0,
-    tieBreak: match.stage === "tiebreak",
+    tieBreak: match.stage === "tiebreak" || match.stage === "finalTiebreak",
   };
 }
 

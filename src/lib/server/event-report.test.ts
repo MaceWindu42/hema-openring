@@ -291,6 +291,7 @@ describe("what the report must never contain", () => {
         "longest",
         "poolMinutes",
         "bracketMinutes",
+        "finalPoolMinutes",
         "final",
         // Timing, as lengths of time.
         "timing",

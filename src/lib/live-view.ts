@@ -15,6 +15,7 @@ import type { PublicBracket, PublicBracketMatch, PublicCurrent, PublicDivision, 
 import { BRONZE_NAME, roundName } from "./tournament/bracket";
 import { partMatchName } from "./tournament/double-elimination";
 import { ordinal } from "./tournament/standings";
+import { labelHasBracket, labelHasFinalPool, labelHasPools } from "./tournament/formats";
 import { stillToComeLine } from "./to-come";
 
 // Lower case, without accents, with single spaces: "Zoë  Brontë" and
@@ -270,7 +271,8 @@ export function fighterDivisions(state: PublicState, fighterId: string): Fighter
   const found: FighterDivision[] = [];
   for (const division of state.divisions ?? []) {
     let inPool: FighterDivision["pool"] = null;
-    for (const table of division.pools) {
+    // The final pool comes last, so a person in it is shown there.
+    for (const table of [...division.pools, ...(division.finalPool ? [division.finalPool] : [])]) {
       const row = table.rows.find((item) => item.fighter.id === fighterId);
       if (!row) continue;
       // Before any match in the pool, everyone is level: no place yet.
@@ -597,11 +599,16 @@ export interface DivisionEntry {
   status: string;
 }
 
-const formatHasPools = (format: string) => /^pools/i.test(format.trim());
-const formatHasBracket = (format: string) => !/^pools only/i.test(format.trim());
+// What a division has, read from its format's label (see formatLabel), so
+// that a picture from an older server still reads right.
+export const formatHasPools = labelHasPools;
+export const formatHasFinalPool = labelHasFinalPool;
+export const formatHasBracket = labelHasBracket;
 
 export function divisionStatus(format: string, division: PublicDivision | null): string {
   if (division?.placings) return division.final ? "Final placings" : "Placings, provisional";
+  const finalPool = division?.finalPool ?? null;
+  if (finalPool) return finalPool.done > 0 ? "Final pool under way" : "Final pool drawn, not started";
   const bracket = division?.bracket ?? null;
   if (bracket) {
     const begun = bracketMatches(bracket).some((match) => match.status === "on" || (match.status === "finished" && match.matchId !== null));
@@ -610,7 +617,7 @@ export function divisionStatus(format: string, division: PublicDivision | null):
   const pools = division?.pools ?? [];
   if (pools.length > 0) {
     const done = pools.every((pool) => pool.total > 0 && pool.done >= pool.total);
-    if (done) return formatHasBracket(format) ? "Pools finished, bracket not drawn yet" : "Pools finished";
+    if (done) return formatHasBracket(format) ? "Pools finished, bracket not drawn yet" : formatHasFinalPool(format) ? "Pools finished, final pool not drawn yet" : "Pools finished";
     return pools.some((pool) => pool.done > 0) ? "Pools under way" : "Pools drawn, not started";
   }
   return formatHasPools(format) ? "Pools not drawn yet" : "Bracket not drawn yet";

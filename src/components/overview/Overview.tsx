@@ -593,7 +593,7 @@ function PageTitle({ division, what, part, children }: { division: string; what:
 function PoolsPage({ page }: { page: Extract<OverviewPage, { kind: "pools" }> }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={{ gap: px(12) }}>
-      <PageTitle division={page.division} what={page.part ? `pools ${page.part}` : "pools"} part={null} />
+      <PageTitle division={page.division} what={page.final ? "final pool" : page.part ? `pools ${page.part}` : "pools"} part={null} />
       <div className="flex min-h-0 flex-1" style={{ gap: px(16) }}>
         {page.stacks.map((stack) => (
           <PoolStack key={stack.map((pool) => pool.number).join("-")}>

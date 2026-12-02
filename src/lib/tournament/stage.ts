@@ -7,7 +7,12 @@ import { BRONZE_NAME, roundName } from "./bracket";
 import { isBracketPart, losersRoundCount, partMatchName } from "./double-elimination";
 import { poolName } from "./pools";
 
-export const MATCH_STAGES = ["pool", "tiebreak", "bracket", "bronze"] as const;
+// "finalPool" is a match of the final pool (the format "Pools, then a final
+// pool"), and "finalTiebreak" a tie-break match between people level in its
+// table.
+export const MATCH_STAGES = ["pool", "tiebreak", "bracket", "bronze", "finalPool", "finalTiebreak"] as const;
+
+export const FINAL_POOL_NAME = "Final pool";
 export type MatchStage = (typeof MATCH_STAGES)[number];
 
 export function isStage(value: string | null | undefined): value is MatchStage {
@@ -39,6 +44,10 @@ export function stageLabel(match: {
       return match.round === null ? "Bracket" : roundName(match.round);
     case "bronze":
       return BRONZE_NAME;
+    case "finalPool":
+      return FINAL_POOL_NAME;
+    case "finalTiebreak":
+      return `${FINAL_POOL_NAME} tie-break`;
     default:
       return null;
   }
@@ -51,7 +60,7 @@ export function stageLabel(match: {
 // grand final and its second match all send somebody on or out.
 export function needsWinner(stage: string | null | undefined, part?: string | null): boolean {
   if (stage === "bracket" && isBracketPart(part)) return true;
-  return stage === "bracket" || stage === "bronze" || stage === "tiebreak";
+  return stage === "bracket" || stage === "bronze" || stage === "tiebreak" || stage === "finalTiebreak";
 }
 
 // "Open longsword, Pool B", or just the division when there is no stage.

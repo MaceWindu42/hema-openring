@@ -16,7 +16,7 @@ import { describeFinish } from "@/lib/scoring/describe";
 import { computeMatchState, type FinishReason, type MatchState, type Side, type Winner } from "@/lib/scoring/score";
 import { resultWords } from "@/lib/live-view";
 import { matchStateOf, type MatchStateKey } from "@/lib/match-state-tone";
-import { DEFAULT_FORMAT, formatLabel, isFormat } from "@/lib/tournament/formats";
+import { DEFAULT_FORMAT, formatLabel, formatOf, hasBracket, hasFinalPool, hasPools, isFormat, type FormatId } from "@/lib/tournament/formats";
 import { bracketSections } from "@/lib/overview";
 import { describeOverviewView, readOverviewView, writeOverviewView, type OverviewView } from "@/lib/overview-view";
 import { loadGearHolds } from "./check-in";
@@ -443,6 +443,9 @@ export async function removeMatch(db: Db, matchId: string): Promise<void> {
   if (match.stage === "pool" || match.stage === "tiebreak") {
     throw new HttpError(409, "This match belongs to a pool, where everyone fights everyone else, so it cannot be removed by itself. Change the pools on the division's page.");
   }
+  if (match.stage === "finalPool" || match.stage === "finalTiebreak") {
+    throw new HttpError(409, "This match belongs to the final pool, where everyone fights everyone else, so it cannot be removed by itself. The final pool can be taken back on the division's page.");
+  }
   if (match.stage === "bracket" || match.stage === "bronze") {
     throw new HttpError(409, "This match belongs to a bracket, so it cannot be removed by itself. The bracket can be taken back on the division's page.");
   }
@@ -571,7 +574,9 @@ export async function reopenMatchIn(tx: DbOrTx, matchId: string): Promise<string
     if ((match.stage === "pool" || match.stage === "tiebreak") && match.event.advancedAt) {
       throw new HttpError(
         409,
-        "The bracket has been made from the pool tables, so a pool match cannot be reopened. Take the bracket back on the division's page first, which is possible until a bracket match starts.",
+        hasFinalPool(formatOf(match.event.format))
+          ? "The final pool has been drawn from the pool tables, so a pool match cannot be reopened. Take the final pool back on the division's page first, which is possible until a final pool match starts."
+          : "The bracket has been made from the pool tables, so a pool match cannot be reopened. Take the bracket back on the division's page first, which is possible until a bracket match starts.",
       );
     }
     if (match.stage === "pool" || match.stage === "tiebreak") {
@@ -828,8 +833,12 @@ export interface DeskData {
     started: boolean;
     // How far the division has got, step by step, for the guide.
     run: {
+      // The division's format, and what it has: pools, a bracket, a final
+      // pool after the pools.
+      format: FormatId;
       pooled: boolean;
       bracketed: boolean;
+      finalPool: boolean;
       started: boolean;
       poolsDrawn: boolean;
       poolMatchesMade: boolean;
@@ -1268,6 +1277,7 @@ function divisionRun(
   const own = matches.filter((match) => match.eventId === event.id);
   const pools = own.filter((match) => match.stage === "pool" || match.stage === "tiebreak");
   const poolMatchesMade = own.some((match) => match.stage === "pool");
+  const format = formatOf(event.format);
   const mode = gearAtRingOf(event.gearAtRing);
   const toCheck = new Set<string>();
   if (mode !== "none") {
@@ -1280,8 +1290,10 @@ function divisionRun(
     }
   }
   return {
-    pooled: event.format !== "eliminationOnly",
-    bracketed: event.format !== "poolsOnly",
+    format,
+    pooled: hasPools(format),
+    bracketed: hasBracket(format),
+    finalPool: hasFinalPool(format),
     started: event._count.pools > 0 || event.advancedAt !== null,
     poolsDrawn: event._count.pools > 0,
     poolMatchesMade,

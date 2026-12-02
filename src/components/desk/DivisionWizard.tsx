@@ -16,12 +16,12 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, api } from "@/lib/client/api";
-import { BRACKET_CHOICES, FORMAT_CHOICES, GEAR_CHOICES, SETUP_DEFAULTS, WORDS, formatSentence, setupSentences, type DivisionSetup } from "@/lib/division-setup";
+import { BRACKET_CHOICES, FINAL_POOL_USUAL, FORMAT_CHOICES, GEAR_CHOICES, SETUP_DEFAULTS, WORDS, formatSentence, setupSentences, type DivisionSetup } from "@/lib/division-setup";
 import type { RecordingChoice } from "@/lib/scoring/recording-words";
 import type { RecordingLevel } from "@/lib/scoring/ruleset-schema";
 import type { DeskData } from "@/lib/server/desk";
-import { hasBracket, hasPools, type FormatId } from "@/lib/tournament/formats";
-import { POOL_SIZE, describeSizes, poolCountForSize, poolSizeWords, poolSizes } from "@/lib/tournament/pools";
+import { advancesFromPools, hasBracket, hasFinalPool, hasPools, isRoundRobin, type FormatId } from "@/lib/tournament/formats";
+import { POOL_SIZE, ROUND_ROBIN, describeSizes, matchesInPool, poolCountForSize, poolSizeWords, poolSizes, roundRobinWords } from "@/lib/tournament/pools";
 import { Button, ButtonLink, PageHeader } from "../ui/parts";
 import { AddPeople, NO_PEOPLE, choiceCount, type PeopleChoice } from "./AddPeople";
 import { DeskShell } from "./DeskShell";
@@ -73,8 +73,10 @@ export function DivisionWizard({ initial, ruleSets, usualRuleSetId }: { initial:
     if (at === 0 && tidyName === "") return "Give the division a name first.";
     if (at === 0 && taken) return "There is already a division with that name. Choose another.";
     if (at === 1 && !rules) return "Add a rule set under Settings first.";
-    if (at === 2 && hasPools(setup.format) && (!Number.isInteger(setup.poolSize) || setup.poolSize < POOL_SIZE.min || setup.poolSize > POOL_SIZE.max))
+    if (at === 2 && hasPools(setup.format) && !isRoundRobin(setup.format) && (!Number.isInteger(setup.poolSize) || setup.poolSize < POOL_SIZE.min || setup.poolSize > POOL_SIZE.max))
       return `Choose from ${POOL_SIZE.min} to ${POOL_SIZE.max} people in each pool.`;
+    if (at === 2 && hasFinalPool(setup.format) && (!Number.isInteger(setup.advanceCount) || setup.advanceCount < 2 || setup.advanceCount > ROUND_ROBIN.max))
+      return `Choose from 2 to ${ROUND_ROBIN.max} people to go through to the final pool.`;
     if (at === 2 && hasPools(setup.format) && hasBracket(setup.format) && (!Number.isInteger(setup.advanceCount) || setup.advanceCount < 1 || setup.advanceCount > 128))
       return "Choose from 1 to 128 people to go through.";
     return null;
@@ -251,7 +253,7 @@ export function DivisionWizard({ initial, ruleSets, usualRuleSetId }: { initial:
           </>
         )}
 
-        {step === 2 && <FormatStep setup={setup} change={change} people={Math.max(people.personIds.length, 0)} />}
+        {step === 2 && <FormatStep setup={setup} change={change} people={choiceCount(people)} />}
 
         {step === 3 && (
           <fieldset className="flex flex-col gap-3" data-wizard-gear>
@@ -306,6 +308,7 @@ export function DivisionWizard({ initial, ruleSets, usualRuleSetId }: { initial:
                 </li>
               ))}
             </ul>
+            {isRoundRobin(setup.format) && choiceCount(people) >= 2 && <RoundRobinCount people={choiceCount(people)} />}
             <p className="text-base text-soft">Everything here can be changed later on the division&apos;s page, until its pools are drawn.</p>
           </div>
         )}
@@ -384,9 +387,30 @@ function Choice({
   );
 }
 
+// What a round robin of this many people means, with a warning when it is
+// long or too big.
+function RoundRobinCount({ people }: { people: number }) {
+  const words = roundRobinWords(people);
+  return (
+    <p className={`text-base ${words.warn ? "notice notice-warn" : "rounded-xl border border-line p-3"}`} role="status" data-round-robin-count>
+      {words.text}
+    </p>
+  );
+}
+
+// Picking a format: a final pool usually takes 4 to 6, a bracket 8, so the
+// number that go through follows the format while it is still the usual one.
+function formatChange(setup: DivisionSetup, format: FormatId): Partial<DivisionSetup> {
+  if (format === "poolsThenFinalPool" && setup.advanceCount === SETUP_DEFAULTS.advanceCount) return { format, advanceCount: FINAL_POOL_USUAL };
+  if (format !== "poolsThenFinalPool" && setup.format === "poolsThenFinalPool" && setup.advanceCount === FINAL_POOL_USUAL) return { format, advanceCount: SETUP_DEFAULTS.advanceCount };
+  return { format };
+}
+
 function FormatStep({ setup, change, people }: { setup: DivisionSetup; change: (part: Partial<DivisionSetup>) => void; people: number }) {
-  const pooled = hasPools(setup.format);
+  const oneBig = isRoundRobin(setup.format);
+  const pooled = hasPools(setup.format) && !oneBig;
   const bracketed = hasBracket(setup.format);
+  const finalPool = hasFinalPool(setup.format);
   const size = poolSizeWords(setup.poolSize);
   // An example to make the pool size concrete.
   const example = Math.max(people, 30);
@@ -400,7 +424,7 @@ function FormatStep({ setup, change, people }: { setup: DivisionSetup; change: (
             key={choice.id}
             name="wizardFormat"
             checked={setup.format === choice.id}
-            onChange={() => change({ format: choice.id })}
+            onChange={() => change(formatChange(setup, choice.id))}
             title={
               <>
                 {choice.label}
@@ -445,6 +469,27 @@ function FormatStep({ setup, change, people }: { setup: DivisionSetup; change: (
           <p className="hint">
             {WORDS.pool} With {example} people that makes {exampleCount > 0 ? describeSizes(poolSizes(example, exampleCount)) : "no pools"}. You see the draw, and can change the number, before anything is saved.
           </p>
+        </div>
+      )}
+
+      {oneBig && (
+        <div className="flex flex-col gap-2" data-wizard-round-robin>
+          <p className="label">How many matches a round robin means</p>
+          <ul className="grid gap-1 text-base sm:grid-cols-2">
+            {[4, 6, 8, 10, 12, ROUND_ROBIN.max].map((size) => (
+              <li key={size} className={size > ROUND_ROBIN.long ? "text-warn" : ""}>
+                {size} people: {matchesInPool(size)} matches{size > ROUND_ROBIN.long ? ", a long day" : ""}
+                {size === ROUND_ROBIN.max ? " (the most)" : ""}
+              </li>
+            ))}
+          </ul>
+          {people >= 2 ? (
+            <RoundRobinCount people={people} />
+          ) : (
+            <p className="hint">
+              Everyone against everyone means people x (people - 1) / 2 matches, all on one ring. Above {ROUND_ROBIN.long} people the day gets long; above {ROUND_ROBIN.max}, choose pools, then a final pool.
+            </p>
+          )}
         </div>
       )}
 
@@ -494,9 +539,9 @@ function FormatStep({ setup, change, people }: { setup: DivisionSetup; change: (
         </fieldset>
       )}
 
-      {pooled && bracketed && (
+      {pooled && advancesFromPools(setup.format) && (
         <fieldset data-wizard-advance>
-          <legend className="label">How many go from the pools to the bracket</legend>
+          <legend className="label">How many go from the pools to the {finalPool ? "final pool" : "bracket"}</legend>
           <div className="flex flex-wrap items-end gap-3">
             <div>
               <label className="sr-only" htmlFor="wizardAdvanceCount">
@@ -507,8 +552,8 @@ function FormatStep({ setup, change, people }: { setup: DivisionSetup; change: (
                 className="field digits w-24"
                 type="number"
                 inputMode="numeric"
-                min={1}
-                max={128}
+                min={finalPool ? 2 : 1}
+                max={finalPool ? ROUND_ROBIN.max : 128}
                 value={Number.isFinite(setup.advanceCount) ? setup.advanceCount : ""}
                 onChange={(event) => change({ advanceCount: Number(event.target.value) })}
               />
@@ -523,9 +568,15 @@ function FormatStep({ setup, change, people }: { setup: DivisionSetup; change: (
               </select>
             </div>
           </div>
-          <p className="hint">
-            8 overall is the usual choice: a bracket of 8 has quarter-finals, semi-finals and a final. With a number that is not 4, 8, 16 and so on, the top seeds get a bye: a free pass to the next round.
-          </p>
+          {finalPool ? (
+            <p className="hint">
+              4 to 6 overall is the usual choice. Everyone in the final pool fights everyone else, all on one ring: 4 people make {matchesInPool(4)} matches, 5 make {matchesInPool(5)}, 6 make {matchesInPool(6)}. At most {ROUND_ROBIN.max}.
+            </p>
+          ) : (
+            <p className="hint">
+              8 overall is the usual choice: a bracket of 8 has quarter-finals, semi-finals and a final. With a number that is not 4, 8, 16 and so on, the top seeds get a bye: a free pass to the next round.
+            </p>
+          )}
         </fieldset>
       )}
 
@@ -551,12 +602,16 @@ export function FormatPicture({ format }: { format: FormatId }) {
       <path d={`M${x} 10 h10 v10 h10 M${x} 30 h10 v-10 M${x} 40 h10 v10 h10 M${x} 60 h10 v-10 M${x + 20} 20 h8 v15 h10 M${x + 20} 50 h8 v-15`} />
     </g>
   );
+  const arrow = <path d="M36 35 h14 m-5 -5 l5 5 l-5 5" fill="none" stroke="currentColor" strokeWidth="2" />;
   return (
     <svg viewBox="0 0 110 70" className="h-14 w-24 shrink-0 text-soft" aria-hidden="true">
-      {format !== "eliminationOnly" && pools(format === "poolsOnly" ? 40 : 4)}
-      {format === "poolsThenElimination" && <path d="M36 35 h14 m-5 -5 l5 5 l-5 5" fill="none" stroke="currentColor" strokeWidth="2" />}
+      {(format === "poolsOnly" || format === "poolsThenElimination" || format === "poolsThenFinalPool") && pools(format === "poolsOnly" ? 40 : 4)}
+      {format === "poolsThenElimination" && arrow}
       {format === "poolsThenElimination" && tree(56)}
       {format === "eliminationOnly" && tree(34)}
+      {format === "roundRobin" && <rect x="30" y="8" width="50" height="54" rx="4" fill="none" stroke="currentColor" strokeWidth="2" />}
+      {format === "poolsThenFinalPool" && arrow}
+      {format === "poolsThenFinalPool" && <rect x="58" y="20" width="34" height="30" rx="4" fill="none" stroke="currentColor" strokeWidth="3" />}
     </svg>
   );
 }

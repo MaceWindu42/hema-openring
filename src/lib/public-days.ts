@@ -8,6 +8,7 @@
 // No server-only imports: the overview and the live page use these.
 import { weekdayOf } from "./event-days";
 import type { PublicDivision, PublicResult, PublicState } from "./public-types";
+import { labelHasBracket, labelHasFinalPool, labelHasPools } from "./tournament/formats";
 
 export type PublicDay = NonNullable<PublicState["days"]>[number];
 
@@ -73,6 +74,7 @@ export function nextDayLine(state: PublicState, fighterId: string): string | nul
       if (!own) continue;
       const division = drawn.get(item.id) ?? null;
       const pool = division?.pools.find((table) => table.rows.some((row) => row.fighter.id === fighterId)) ?? null;
+      const inFinalPool = (division?.finalPool?.rows ?? []).some((row) => row.fighter.id === fighterId);
       const inBracket = (division?.bracket?.rounds ?? []).some((round) => round.matches.some((match) => match.red.fighter?.id === fighterId || match.blue.fighter?.id === fighterId));
       const entered = (item.entrants ?? []).includes(fighterId) || pool !== null || inBracket;
       if (!entered) continue;
@@ -80,12 +82,16 @@ export function nextDayLine(state: PublicState, fighterId: string): string | nul
       if (division?.placings && division.final) continue;
       const when = day.id === today ? "Today" : dayWord(day);
       const poolDone = pool !== null && pool.total > 0 && pool.done >= pool.total;
-      if (own.dayId === day.id && !division?.bracket && !poolDone) {
+      if (own.dayId === day.id && !division?.bracket && !division?.finalPool && !poolDone) {
         if (pool) return `${when}: ${item.name}, pools on ring ${pool.ringNumber}`;
-        if (!/^pools/i.test(item.format)) return `${when}: ${item.name}, bracket not drawn yet`;
+        if (!labelHasPools(item.format)) return `${when}: ${item.name}, bracket not drawn yet`;
         return `${when}: ${item.name}, pools not drawn yet`;
       }
-      if (own.bracketDayId === day.id && !/^pools only/i.test(item.format)) {
+      if (own.bracketDayId === day.id && labelHasFinalPool(item.format)) {
+        if (inFinalPool) return `${when}: ${item.name}, final pool on ring ${division?.finalPool?.ringNumber ?? 1}`;
+        if (!division?.finalPool) return `${when}: ${item.name}, final pool, if they go through`;
+      }
+      if (own.bracketDayId === day.id && labelHasBracket(item.format)) {
         if (inBracket) return `${when}: ${item.name}, bracket`;
         if (!division?.bracket) return `${when}: ${item.name}, bracket, if they go through`;
       }

@@ -64,7 +64,7 @@ export const STAGES: Stage[] = [
   {
     id: "bracket",
     title: "Bracket",
-    what: "The best from the pools go through to a knockout bracket once the organiser confirms them. Winners move on by themselves.",
+    what: "The best from the pools go through to a knockout bracket once the organiser confirms them. Winners move on by themselves. A division can instead end with a final pool, where the best fight everyone else once more, or be one round robin with no bracket at all.",
     who: ["desk", "ring"],
     where: [{ label: "Pools and brackets", href: "/desk/brackets" }],
   },

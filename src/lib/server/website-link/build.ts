@@ -55,6 +55,8 @@ interface MatchLike {
 
 export const ringObjectId = (number: number) => `ring-${number}`;
 export const TOURNAMENT_STATE_ID = "tournament";
+// The final pool is listed after every pool (pools are sorted by number).
+export const FINAL_POOL_SORT = 1000;
 
 // A bracket place is called the same whether or not its match has been
 // made yet, so the website keeps one object for it: the placeholder with
@@ -237,6 +239,36 @@ export async function buildObjects(db: Db, now = Date.now()): Promise<BuiltObjec
         },
       });
     }
+    // The final pool of "Pools, then a final pool" is sent as one more pool
+    // table, named "Final pool" and listed after the pools. Version 1 of the
+    // agreement has no way to say that its table decides the placings: the
+    // placings themselves say so (see ROADMAP, version 1.1).
+    if (shown.finalPool) {
+      const final = shown.finalPool;
+      out.push({
+        kind: "pool",
+        id: `${event.id}.final-pool`,
+        divisionId: websiteId,
+        data: {
+          name: final.name,
+          columns: columns.map((column) => ({ key: column.key, label: column.label.slice(0, 30) })),
+          rows: final.rows.slice(0, 100).flatMap((row) => {
+            const person = people.get(row.fighter.id);
+            if (!person) return [];
+            const values: Record<string, string | number> = { fought: row.fought, wins: row.wins, losses: row.losses, draws: row.draws };
+            criteria.forEach((column, index) => {
+              if (columns.some((item) => item.key === column.key) && !(column.key in values)) values[column.key] = (row.values[index] ?? "").slice(0, 20);
+            });
+            return [{ rank: row.tied ? `${row.rank}=` : row.rank, entrant: ref(person), values }];
+          }),
+          matchIds: rows
+            .filter((match) => match.stage === "finalPool" || match.stage === "finalTiebreak")
+            .slice(0, 500)
+            .map((match) => matchObjectId(match)),
+          sortOrder: FINAL_POOL_SORT,
+        },
+      });
+    }
 
     out.push(...brackets);
 
@@ -347,10 +379,11 @@ function matchObject(
     b.score = score.blue;
   }
   let label = labelOf(row, loaded.row.bracketSize) ?? "Match";
-  if (row.stage === "pool" && row.slot !== null) label = `${label}, bout ${row.slot + 1}`;
+  if ((row.stage === "pool" || row.stage === "finalPool") && row.slot !== null) label = `${label}, bout ${row.slot + 1}`;
   const data: Record<string, unknown> = { label: label.slice(0, 80) };
   if (round) data.round = round.slice(0, 80);
   if (row.poolId && (row.stage === "pool" || row.stage === "tiebreak")) data.poolId = row.poolId;
+  if (row.stage === "finalPool" || row.stage === "finalTiebreak") data.poolId = `${row.eventId}.final-pool`;
   data.ringId = ringObjectId(row.ring.number);
   data.a = a;
   data.b = b;

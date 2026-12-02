@@ -250,8 +250,8 @@ describe("a division in its bracket", () => {
 });
 
 describe("formats", () => {
-  it("are the three offered, in plain words", () => {
-    expect(FORMATS.map((format) => format.label)).toEqual(["Pools only", "Pools, then elimination", "Elimination only"]);
+  it("are the five offered, in plain words", () => {
+    expect(FORMATS.map((format) => format.label)).toEqual(["Pools only", "Pools, then elimination", "Elimination only", "Round robin", "Pools, then a final pool"]);
     expect(isFormat("poolsOnly")).toBe(true);
     expect(isFormat("doubleElimination")).toBe(false);
     expect([hasPools("poolsOnly"), hasBracket("poolsOnly")]).toEqual([true, false]);

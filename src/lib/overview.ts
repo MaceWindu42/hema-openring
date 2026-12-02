@@ -291,6 +291,8 @@ export type OverviewPage =
       division: string;
       divisionId: string;
       part: string | null;
+      // True for the final pool of "Pools, then a final pool".
+      final?: boolean;
       columns: PublicDivision["columns"];
       pools: PoolCard[];
       // The cards in columns, left to right, each column top to bottom.
@@ -448,11 +450,20 @@ export function poolsPart(first: string, last: string): string {
 export const SECTION_FIRST_ROUND = 4;
 
 // What a division shows on the overview just now: its bracket once that is
-// made, its pool tables before, and nothing once it has been final a while.
+// made, its final pool once that is drawn, its pool tables before, and
+// nothing once it has been final a while.
 export function divisionShowing(division: PublicDivision, now: number): "pools" | "bracket" | null {
   if (division.final && division.finalAt !== null && now - division.finalAt >= FINAL_LINGER_MS) return null;
   if (division.bracket) return "bracket";
+  if (division.finalPool) return "pools";
   return division.pools.length > 0 ? "pools" : null;
+}
+
+// The tables a division's pools pages show: the final pool alone once it
+// is drawn (nobody goes on from it), otherwise every pool.
+function shownTables(division: PublicDivision): { tables: PublicPool[]; advancePerPool: number | null } {
+  if (division.finalPool) return { tables: [division.finalPool], advancePerPool: null };
+  return { tables: division.pools, advancePerPool: division.advancePerPool ?? null };
 }
 
 // A pool's card: who is fighting in it now, whether it is finished, and
@@ -478,9 +489,10 @@ const poolPages: PageMaker = (state, now) =>
   state.divisions
     .filter((division) => divisionShowing(division, now) === "pools")
     .flatMap((division) => {
-      const { pages, clubs } = poolLayout(division.pools.map((pool) => pool.rows.length));
+      const { tables, advancePerPool } = shownTables(division);
+      const { pages, clubs } = poolLayout(tables.map((pool) => pool.rows.length));
       return pages.map((columns, index): OverviewPage => {
-        const stacks = columns.map((column) => column.map((at) => poolCard(division.pools[at], division, state.rings)));
+        const stacks = columns.map((column) => column.map((at) => poolCard(tables[at], { id: division.id, advancePerPool }, state.rings)));
         const pools = stacks.flat();
         return {
           kind: "pools",
@@ -488,6 +500,7 @@ const poolPages: PageMaker = (state, now) =>
           division: division.name,
           divisionId: division.id,
           part: pages.length > 1 ? poolsPart(pools[0].name, pools[pools.length - 1].name) : null,
+          final: division.finalPool ? true : undefined,
           columns: division.columns,
           pools,
           stacks,
@@ -740,7 +753,12 @@ export function buildPages(all: PublicState, now: number, view: OverviewView = E
       const narrowed: PublicState = {
         ...state,
         rings: state.rings.filter((ring) => chosen.has(ring.number)),
-        divisions: state.divisions.map((division) => ({ ...division, pools: division.pools.filter((pool) => chosen.has(pool.ringNumber)) })),
+        divisions: state.divisions.map((division) => {
+          // Once a final pool is drawn the division shows only it, and only
+          // on a screen that follows its ring.
+          if (division.finalPool) return { ...division, pools: [], finalPool: chosen.has(division.finalPool.ringNumber) ? division.finalPool : null };
+          return { ...division, pools: division.pools.filter((pool) => chosen.has(pool.ringNumber)) };
+        }),
       };
       return ringsBetween(PAGE_MAKERS.flatMap((make) => make(narrowed, now)).filter((page) => {
         if (page.kind !== "bracket") return true;

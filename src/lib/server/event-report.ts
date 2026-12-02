@@ -15,7 +15,7 @@ import { dayNumber, divisionDays, matchDayId } from "@/lib/event-days";
 import { gearAtRingOf } from "@/lib/gear-at-ring";
 import { readGuideState } from "@/lib/guide";
 import { BUNDLED_RULESETS } from "@/lib/scoring/bundled";
-import { formatOf } from "@/lib/tournament/formats";
+import { formatOf, hasBracket } from "@/lib/tournament/formats";
 import type { Db } from "./db";
 import { loadDays } from "./days";
 import { TOURNAMENT_ID } from "./desk";
@@ -116,7 +116,7 @@ export async function loadEventReport(db: Db, now = Date.now()): Promise<EventRe
     const pools = new Map<string, number>();
     for (const entry of ownEntries) if (entry.poolId && entry.status === "entered") pools.set(entry.poolId, (pools.get(entry.poolId) ?? 0) + 1);
     const format = formatOf(event.format);
-    const bracket = format === "poolsOnly" ? "none" : event.bracketType === "double" ? "double" : "single";
+    const bracket = !hasBracket(format) ? "none" : event.bracketType === "double" ? "double" : "single";
     const gear = gearAtRingOf(event.gearAtRing);
     return {
       number: index + 1,
@@ -136,6 +136,7 @@ export async function loadEventReport(db: Db, now = Date.now()): Promise<EventRe
       matchMinutes: minutesSpread(timed(own.filter((match) => match.status === "finished"))),
       poolMinutes: span(own.filter((match) => match.stage === "pool" || match.stage === "tiebreak")),
       bracketMinutes: span(own.filter((match) => match.stage === "bracket" || match.stage === "bronze")),
+      finalPoolMinutes: span(own.filter((match) => match.stage === "finalPool" || match.stage === "finalTiebreak")),
       final: event.finalAt !== null,
     };
   });

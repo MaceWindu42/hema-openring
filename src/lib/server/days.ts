@@ -14,6 +14,7 @@ import {
   dayName,
   divisionDays,
   eventZone,
+  isBracketDayStage,
   isDate,
   isTime,
   localDate,
@@ -267,8 +268,8 @@ export async function setDivisionDay(
     // either the old day or the new one for that part.
     if (after.dayId !== before.dayId || after.bracketDayId !== before.bracketDayId) {
       const fought = await tx.match.findMany({ where: { eventId, OR: [{ startedAt: { not: null } }, { status: "finished" }] }, select: { stage: true } });
-      const bracketFought = fought.some((match) => match.stage === "bracket" || match.stage === "bronze");
-      const poolsFought = fought.some((match) => match.stage !== "bracket" && match.stage !== "bronze");
+      const bracketFought = fought.some((match) => isBracketDayStage(match.stage));
+      const poolsFought = fought.some((match) => !isBracketDayStage(match.stage));
       if (after.dayId !== before.dayId && poolsFought) throw new HttpError(409, `${event.name} has matches fought on ${dayName(sorted[place(before.dayId)], sorted)}, so it stays on that day.`);
       if (after.bracketDayId !== before.bracketDayId && bracketFought) throw new HttpError(409, `${event.name}'s bracket has started, so it stays on ${dayName(sorted[place(before.bracketDayId)], sorted)}.`);
     }

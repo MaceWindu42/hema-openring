@@ -23,7 +23,7 @@ import {
   type Placing,
 } from "./bracket";
 import { doubleCells, doublePlacings, isBracketPart, partKey, viewDouble, type BracketPart, type DoubleView } from "./double-elimination";
-import { hasBracket, hasPools, type AdvanceMode, type FormatId } from "./formats";
+import { advancesFromPools, hasBracket, hasFinalPool, hasPools, type AdvanceMode, type FormatId } from "./formats";
 import type { RankingRules } from "./ranking";
 import { poolMatchCount } from "./round-robin";
 import type { MatchStage } from "./stage";
@@ -36,7 +36,8 @@ export interface DivisionEntrant {
   poolPosition: number | null;
   // The lot they drew, if the organiser drew lots for a tie they were in.
   lots: number | null;
-  // Set once the organiser has confirmed who advances.
+  // Set once the organiser has confirmed who advances. A person in a final
+  // pool has a seed (their place in its drawn order, 1 first) and no slot.
   bracketSeed: number | null;
   bracketSlot: number | null;
   // Set when the person withdrew after the draw. "setAside" is true when
@@ -103,6 +104,26 @@ export interface PoolComputed {
   matchesWanted: number;
 }
 
+// The final pool of "Pools, then a final pool": the people who went
+// through, everyone against everyone, and its table, which decides the top
+// placings.
+export interface FinalPoolComputed {
+  // In their drawn order (their seed from the pools, best first).
+  members: string[];
+  rows: StandingRow[];
+  matchesMade: number;
+  matchesDone: number;
+  matchesWanted: number;
+  // Its tie-break matches that have no result yet.
+  tieBreaksOpen: number;
+  // Every final pool match and tie-break match has a confirmed result.
+  complete: boolean;
+  // Groups of people its table cannot separate, once every final pool
+  // match has a result: a tie-break match can be added for them before the
+  // placings are final. Unsettled, they share the place.
+  levelGroups: string[][];
+}
+
 export interface DivisionComputed {
   pools: PoolComputed[];
   poolsDrawn: boolean;
@@ -123,8 +144,11 @@ export interface DivisionComputed {
   // Groups of people the pool tables cannot separate, when the division
   // has pools only: lots can be drawn for them before the placings are final.
   levelGroups: string[][];
-  // True once the organiser has confirmed who advances.
+  // True once the organiser has confirmed who advances (to a bracket or to
+  // a final pool).
   advanced: boolean;
+  // The final pool, once it has been drawn. Null for every other format.
+  finalPool: FinalPoolComputed | null;
   // A single elimination bracket as it stands. Null until it has been made,
   // and for double elimination.
   bracket: BracketView | null;
@@ -144,6 +168,7 @@ export interface DivisionComputed {
 }
 
 const isPoolStage = (match: DivisionMatch) => match.stage === "pool" || match.stage === "tiebreak";
+const isFinalPoolStage = (match: DivisionMatch) => match.stage === "finalPool" || match.stage === "finalTiebreak";
 
 // How a bracket match is found in its bracket: "8:0" for the winners
 // bracket (and a single elimination bracket), "bronze", "losers:2:1",
@@ -186,6 +211,8 @@ export function withoutRows(rows: readonly StandingRow[], out: ReadonlySet<strin
 export function computeDivision(input: DivisionInput): DivisionComputed {
   const pooled = hasPools(input.format);
   const knockout = hasBracket(input.format);
+  const advances = advancesFromPools(input.format);
+  const finalFormat = hasFinalPool(input.format);
   const lots = new Map<string, number>();
   for (const entrant of input.entrants) if (entrant.lots !== null) lots.set(entrant.id, entrant.lots);
   const withdrawn = input.entrants.filter((entrant) => entrant.withdrawn).map((entrant) => entrant.id);
@@ -235,7 +262,7 @@ export function computeDivision(input: DivisionInput): DivisionComputed {
   // moves up in their place.
   const out = new Set(withdrawn);
   const plan =
-    pooled && knockout && overall
+    pooled && advances && overall
       ? planAdvancement({
           pools: pools.map((pool) => ({ number: pool.number, rows: withoutRows(pool.rows, out) })),
           overall: withoutRows(overall, out),
@@ -243,17 +270,57 @@ export function computeDivision(input: DivisionInput): DivisionComputed {
           count: input.advanceCount,
         })
       : null;
-  const levelGroups = pooled && !knockout && overall ? tiedGroups(overall) : [];
+  // Everyone in a final pool fights everyone else, so the order they go in
+  // decides nothing: only a tie across the cut has to be settled.
+  if (plan && finalFormat) plan.openTies = plan.openTies.filter((tie) => tie.where === "cut");
+  const levelGroups = pooled && !advances && overall ? tiedGroups(overall) : [];
+
+  // ---- Final pool ----------------------------------------------------------
+  // Ranked on its own matches only, by the same recipe as the pools. Its
+  // last resort is tie-break matches: lots drawn in the pools never carry
+  // over into it.
+  let finalPool: FinalPoolComputed | null = null;
+  const finalists = finalFormat
+    ? input.entrants
+        .filter((entrant) => entrant.bracketSeed !== null && entrant.bracketSlot === null)
+        .sort((a, b) => (a.bracketSeed as number) - (b.bracketSeed as number) || (a.id < b.id ? -1 : 1))
+    : [];
+  if (finalists.length > 0) {
+    const members = finalists.map((entrant) => entrant.id);
+    const inFinal = new Set(members);
+    const own = input.matches.filter(isFinalPoolStage);
+    const ownFacts = own
+      .filter((match) => match.status === "finished" && match.facts && inFinal.has(match.red) && inFinal.has(match.blue))
+      .map((match) => match.facts as MatchFacts);
+    const ranked = rankFighters(members, ownFacts, input.ranking);
+    const rows = ownFacts.length > 0 ? ranked : members.map((id) => ranked.find((row) => row.id === id) as StandingRow);
+    const poolOwn = own.filter((match) => match.stage === "finalPool");
+    const matchesMade = poolOwn.length;
+    const matchesDone = poolOwn.filter((match) => match.status === "finished").length;
+    const matchesWanted = poolMatchCount(members.length);
+    const tieBreaksOpenHere = own.filter((match) => match.stage === "finalTiebreak" && match.status !== "finished").length;
+    const fought = matchesMade >= matchesWanted && matchesDone === matchesMade;
+    finalPool = {
+      members,
+      rows,
+      matchesMade,
+      matchesDone,
+      matchesWanted,
+      tieBreaksOpen: tieBreaksOpenHere,
+      complete: fought && tieBreaksOpenHere === 0,
+      levelGroups: fought ? tiedGroups(rows) : [],
+    };
+  }
 
   // ---- Bracket -------------------------------------------------------------
   const seeded = input.entrants.filter((entrant) => entrant.bracketSlot !== null);
-  const advanced = seeded.length > 0;
+  const advanced = seeded.length > 0 || finalists.length > 0;
   const double = (input.bracketType ?? "single") === "double";
   let bracket: BracketView | null = null;
   let doubleView: DoubleView | null = null;
   let cells: DivisionComputed["cells"] = [];
   const stalled: DivisionComputed["stalled"] = [];
-  if (advanced) {
+  if (seeded.length > 0) {
     const size = Math.max(bracketSize(seeded.length), ...seeded.map((entrant) => bracketSize((entrant.bracketSlot as number) + 1)));
     const slots: (string | null)[] = new Array(size).fill(null);
     for (const entrant of seeded) slots[entrant.bracketSlot as number] = entrant.id;
@@ -283,6 +350,14 @@ export function computeDivision(input: DivisionInput): DivisionComputed {
       const rest = overall ? standingsGroups(overall.filter((row) => !inBracket.has(row.id))) : [];
       placings = placeTheRest(top, rest);
     }
+  } else if (finalFormat) {
+    // The final pool's table decides the top places. Everyone else follows
+    // by the overall standings from the pools.
+    if (finalPool?.complete) {
+      const inFinal = new Set(finalPool.members);
+      const rest = overall ? standingsGroups(overall.filter((row) => !inFinal.has(row.id))) : [];
+      placings = placeTheRest(standingsPlacings(finalPool.rows), rest);
+    }
   } else if (overall && poolsComplete) {
     placings = standingsPlacings(overall);
   }
@@ -299,6 +374,7 @@ export function computeDivision(input: DivisionInput): DivisionComputed {
     plan,
     levelGroups,
     advanced,
+    finalPool,
     bracket,
     double: doubleView,
     cells,

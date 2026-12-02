@@ -308,6 +308,8 @@ describe("private fields", () => {
         "label",
         "hint",
         "pools",
+        // The final pool of "Pools, then a final pool": a pool table like the others.
+        "finalPool",
         "done",
         "total",
         "rows",
