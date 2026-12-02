@@ -8,7 +8,7 @@ How to run an event with OpenRing, screen by screen. To build the kit for an eve
 - **Try it with a made-up tournament.** One button loads invented fighters and matches on three rings, so you can score a match within a minute, with no ring hardware. **Add made-up fighters** puts up to 200 more invented people into any division, to try big pools and brackets. One button clears it all again. See [More made-up fighters](#more-made-up-fighters).
 - **Scorekeeper screen.** Tap the fighter, tap what the referee called, check the points, confirm. Clock with start, stop and adjust. Afterblow, double, no exchange, ring-out, penalty, undo, medical hold, "not here" (the final call), and confirming the result, after which the next match loads. Two lines name who is "On deck" and who is "After that", so the table can call fighters up, and say plainly when a pair is waiting for a fighter who is on another ring or when there are no more matches on the ring.
 - **Scoreboard screen.** Names, clubs, colours, score, clock, the last exchange in plain words, penalties and doubles, which pool or bracket round the match belongs to, a small "On deck" line naming the next pair while a match is on, and the winner for a few seconds when a result is confirmed.
-- **Pools and brackets.** Each division is "Pools only", "Pools, then elimination" or "Elimination only". The pool draw keeps clubmates apart (a switch the organiser can turn off), the pool matches go on the rings in a fair order, the tables rank by the rule set's own recipe, and a bracket follows with byes, an optional bronze match and final placings. The bracket can be **single or double elimination** (a losers bracket and a grand final, with an optional second grand final). A big bracket can be shared by several rings. See [Running a division](#running-a-division-pools-and-a-bracket).
+- **Pools and brackets.** Each division is "Pools only", "Pools, then elimination", "Elimination only", a "Round robin" (everyone fights everyone) or "Pools, then a final pool". The pool draw keeps clubmates apart (a switch the organiser can turn off), the pool matches go on the rings in a fair order, the tables rank by the rule set's own recipe, and a bracket follows with byes, an optional bronze match and final placings. The bracket can be **single or double elimination** (a losers bracket and a grand final, with an optional second grand final). A big bracket can be shared by several rings. See [Running a division](#running-a-division-pools-and-a-bracket).
 - **Sudden death.** A bracket match or a tie-break match that is level when time runs out goes to sudden death: the first clean exchange wins. See [Sudden death](#sudden-death).
 - **Several rings at once.** Each ring has its own list of matches, its own scorekeeper and its own scoreboard. Nobody can be in a match on two rings at the same time: a ring passes over a match whose fighter is busy elsewhere and offers the next one that can start.
 - **Rest between fights.** A ring also passes over a match whose fighter has just finished another one, until the event's rest time is up (5 minutes unless you change it). The organiser can put a match on now anyway. See [Rest between fights](#rest-between-fights).
@@ -282,7 +282,7 @@ Every division has a page of its own: on the desk's **Divisions** page, press **
 
 1. **Name and day.** The day only on an event of several days.
 2. **Rules.** The rule set, each with a paragraph about it and **Read the full rule set**, and what the scorekeeper taps for a hit, with a picture of their buttons.
-3. **Format.** Pools then a bracket, pools only, or a bracket only, each with a small picture; about how many people in each pool, with what it means ("Pools of 6 mean 15 matches each", and a warning above 8); single or double elimination; the bronze match or the bracket reset; how many go through.
+3. **Format.** Pools then a bracket, pools only, a round robin (everyone fights everyone), pools then a final pool, or a bracket only, each with a small picture; about how many people in each pool, with what it means ("Pools of 6 mean 15 matches each", and a warning above 8); for a round robin, how many matches it means; single or double elimination; the bronze match or the bracket reset; how many go through.
 4. **Gear checks.** At the check-in table, at the ring with a sticker, a full check at the ring, or no gear check in OpenRing. Each says what the volunteers will do. "No gear check" also means the draw takes everyone entered, checked in or not.
 5. **People.** Tick people already in the event (find them by name or club) or type new ones. Optional: **Skip for now**.
 6. **Summary.** The division in plain sentences, each with **Change**, and **Create the division**, which opens its page.
@@ -292,10 +292,31 @@ Nothing is saved until **Create the division**. With the same name, rule set and
 ### Format
 
 - **Pools only:** everyone in a pool fights everyone else in it. The pool tables decide the placings.
-- **Pools, then elimination:** the pools first, then the best go on to a knockout bracket.
+- **Pools, then elimination:** the pools first, then the best go on to a knockout bracket. The usual choice.
 - **Elimination only:** a knockout bracket from the start.
+- **Round robin: everyone fights everyone.** The whole division is one pool, and its table decides the placings. See [Round robin](#round-robin).
+- **Pools, then a final pool:** the pools first, then the best few (usually 4 to 6) fight a final pool, everyone against everyone, whose table decides 1st, 2nd, 3rd and onwards. See [Final pool](#final-pool).
 
 Choose the format when you add a division, or on its page until the pools are drawn. With a bracket you also choose the **kind of bracket**, single or double elimination (see [Double elimination](#double-elimination)), whether a single elimination bracket has a **bronze match** (the two beaten semi-finalists fight for third; without it they are both third) and **how many advance**: a number overall (the best across every pool) or a number from each pool. The kind of bracket can change until the bracket is made. Swiss is not built yet. The division's format is stored as plain text so it can be added later without changing the data file.
+
+### Round robin
+
+Everyone in the division fights everyone else once, in one pool called Pool A, and its table decides the placings, exactly as a pool table does (the same ranking, the same ties, the same lots or tie-break matches). People x (people - 1) / 2 matches: 6 people fight 15 matches, 8 fight 28, 12 fight 66.
+
+- **All its matches are on one ring**, because a pool has one ring. That is what limits it: a round robin takes **at most 16 people** (120 matches, about 8 hours at 4 minutes a match before any rest). The draw says how many matches it means, and above 10 people it warns that the day is long and suggests pools, then a final pool. With more than 16 people ready, the draw step says why it cannot be made and links to the format.
+- **The draw** has nothing to choose: everyone goes into the one pool, in an order drawn at random (the order only decides who fights whom first). Seeds and clubs make no difference.
+- The steps are those of pools only: round robin drawn, matches on the ring, round robin finished, placings and marked final. There is never a bracket step.
+
+### Final pool
+
+"Pools, then a final pool" runs the pools as usual. Who goes on is chosen exactly as for a bracket: a number overall or from each pool, the cut shown and explained, a tie across the cut settled by lots or a tie-break match, and nothing made until you confirm. Unlike a bracket, the order the finalists go in decides nothing (everyone fights everyone), so only a tie **across the cut** has to be settled. 4 to 6 is usual (4 make 6 matches, 6 make 15); at most 16.
+
+- **Confirm who goes through and draw the final pool** puts every final pool match on one ring, chosen in the step (the ring with the shortest queue until you choose). Until one of its matches starts, the final pool can be taken back on the division's page, so a pool result can be corrected.
+- **The final pool is shown like any pool**, named "Final pool": on the division's page, on Pools and brackets, on the overview's pool pages (once it is drawn the overview shows it instead of the pools) and on the live page. The scorekeeper and scoreboard say "Final pool". The results file has its table after the pools, and its matches named "Final pool".
+- **Placings:** the final pool's table decides 1st, 2nd, 3rd and onwards. Everyone else is placed after them by the overall pool standings.
+- **A tie in the final pool**, for 1st or any place, follows the same ranking as every pool table. People still level on everything **share the place** ("1=") unless you settle it: **Add tie-break matches** (sudden death unless you untick it) puts a tie-break match for every pair on the final pool's ring, and the table says "Placed by a tie-break match". Lots are not drawn in the final pool, and lots drawn in the pools never carry over into it.
+- **A finalist who withdraws:** before any final pool match starts you can take the final pool back, so the next person in the standings moves up. After that their matches go to their opponents as forfeits, and they keep the place their results earn, marked withdrawn.
+- **Over the website link** the final pool is sent as one more pool table, named "Final pool", after the pools; the placings say who won.
 
 ### Drawing pools
 
@@ -365,7 +386,7 @@ Choose **Double elimination** under "Kind of bracket" on the division's page, be
 
 ### Placings
 
-Once the division's last match is confirmed: first, second, third and fourth (two thirds when there is no bronze match), then everyone else who was in the bracket by the round they went out in, then everyone who did not reach the bracket in the order of the overall pool standings. A division with pools only takes its placings straight from the pool tables. The placings are shown as **provisional** until the organiser presses **Mark this division final** (which can be taken back). A final division's results cannot be reopened until "final" is taken back.
+Once the division's last match is confirmed: first, second, third and fourth (two thirds when there is no bronze match), then everyone else who was in the bracket by the round they went out in, then everyone who did not reach the bracket in the order of the overall pool standings. A division with pools only, or a round robin, takes its placings straight from the pool tables. A division with a final pool takes its top placings from the final pool's table, then everyone else from the overall pool standings. The placings are shown as **provisional** until the organiser presses **Mark this division final** (which can be taken back). A final division's results cannot be reopened until "final" is taken back.
 
 ### Results as a file
 

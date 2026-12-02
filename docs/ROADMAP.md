@@ -4,6 +4,9 @@
 - **Gear at the ring checked again each day.** "Check gear again each day" applies to the gear table at the door; a division that checks gear at the ring checks each fighter once, whatever the day.
 - **Time zones.** "Today" is the server's own date and time; an event whose server keeps another time zone than the hall would need its clock set to the hall's.
 - **Swiss.** The format is stored as plain text so it can be added as a further choice.
+- **A round robin or a final pool over several rings.** Each pool has one ring, so a round robin (at most 16 people) and a final pool are fought on one ring; matches can only be moved by hand on Matches.
+- **Drawing lots in the final pool.** A tie in the final pool is settled by a tie-break match or shared. Lots would need a place of their own in the data file, apart from the lots drawn in the pools.
+- **The final pool over the website link.** Version 1 of the agreement has no way to say that a pool is a final pool whose table decides the placings: it is sent as one more pool named "Final pool", listed after the pools. Listed for version 1.1 of the agreement (a stage or kind on a pool).
 - **Seeding the losers bracket by hand** or choosing another drop order. Double elimination uses one standard order.
 - **Tiers within a division**, and team scoring.
 - **A suggested running order.** The day planner shows where and when people are due and warns about clashes, but it does not reorder the rings by itself. Moving matches is the organiser's choice.

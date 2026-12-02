@@ -4,6 +4,8 @@ What changed in each release of HEMA OpenRing, in plain words. The newest is fir
 
 ## Not released yet
 
+- **Round robin: everyone fights everyone**, a new format in the Add a division wizard. The whole division is one pool and its table decides the placings. The wizard and the division's page say how many matches it means (8 people, 28 matches) and warn above 10 people; at most 16, because all of it is fought on one ring.
+- **Pools, then a final pool**, a new format. The best from the pools (usually 4 to 6, chosen and confirmed like the cut for a bracket) fight a final pool, everyone against everyone, whose table decides 1st, 2nd and 3rd; everyone else follows by the pool standings. The final pool is on one ring and shows on the desk, the overview, the live page and in the results file like any pool, named "Final pool". A tie in it is settled by a sudden death tie-break match, or the place is shared.
 - **Send a report to the developers**, if you choose to: Settings, Send a report, and the last, optional step of the Next step guide once every division is final. It shows the whole report first: counts, settings and timings, never names, scores, codes, addresses or the date. Download it as a file, or open the project's GitHub form with it filled in. Only your browser sends it, never the server. See [Privacy](docs/PRIVACY.md).
 
 ## 0.3.0
