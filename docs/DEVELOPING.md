@@ -96,5 +96,20 @@ docker compose down                 # then delete the data folder
 
 It takes about half an hour. The pictures go in `docs/screenshots/review` on your own computer (that folder is kept out of git, because a full set is about 40 MB), named `<area>-<page>-<state>-<size>.png`, with `index.md` listing them and `checks.json` holding automatic checks for each one: sideways scrolling, text under the sizes in [DESIGN.md](DESIGN.md), touch targets under 48px (56px on the ring table), text below WCAG AA contrast, text cut off with no way to read it, em or en dashes, and console errors.
 
+## Checks on every push
+
+`.github/workflows/checks.yml` runs on every push to main and every pull request: the type check, lint, the unit tests and a production build, then shellcheck on every installer script with the ring station's unit and update tests. A pull request should be green before it is merged.
+
+## Making a release
+
+The images take hours to build and a failed tag is awkward to fix (the tag has to be moved), so a release is rehearsed first.
+
+1. **Words.** In `CHANGELOG.md`, rename "Not released yet" to the new version and give it a first line saying how a server from the last release gets it. Check `installer/release-notes.md` still lists every file the workflow uploads.
+2. **Version.** `npm version X.Y.Z --no-git-tag-version`, which changes `package.json` and `package-lock.json`. Commit and push.
+3. **Checks.** The Checks workflow is green on that commit. On your own computer, with Docker: `sh installer/build.sh all`, then `sh installer/pc/test/run-vm-tests.sh` (all of them), `sh installer/pi/test/run-tests.sh` and `sh installer/pi/test/run-qemu-test.sh`. Write what ran in `docs/TESTING.md`.
+4. **Rehearse the release build.** Run the Installers workflow by hand on main (`gh workflow run installers.yml --ref main`, or the Actions tab). It builds everything and uploads it to a draft named "Test build ...", which is exactly what a tag does, minus publishing. When it is green and the draft holds every file, delete the draft and its tag: `gh release delete test-build-X.Y.Z-run-N --cleanup-tag --yes`.
+5. **Tag.** `git tag -a vX.Y.Z -m "HEMA OpenRing X.Y.Z"` on that same commit and `git push origin vX.Y.Z`. The workflow publishes the release when the images and `SHA256SUMS` are uploaded.
+6. **After.** Check the release page lists every file, and that a server from the last release finds the update (Settings, Updates, Check for updates).
+
 The folder this project lives in may have a different name from the project. That is fine.
 

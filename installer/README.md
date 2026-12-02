@@ -301,7 +301,7 @@ Before the placement test, `installer/pi/test/unit-test.sh` checks the plain and
 
 ## Releases
 
-`.github/workflows/installers.yml` builds both images when a tag like `v0.2.0` is pushed (it must match `package.json`), and attaches them to a GitHub Release, along with both signed update files, the app image alone for servers made before update files, the Imager manifest, a `.sha256` for each, and one `SHA256SUMS` made from those. It needs the signing key secret (see [Signing the updates](#signing-the-updates)) and checks it first. It can also be run by hand from the Actions tab, which leaves a draft release named "Test build ..." to inspect and then delete.
+`.github/workflows/installers.yml` builds both images when a tag like `v0.2.0` is pushed (it must match `package.json`), and attaches them to a GitHub Release, along with both signed update files, the app image alone for servers made before update files, the Imager manifest, a `.sha256` for each, and one `SHA256SUMS` made from those. It needs the signing key secret (see [Signing the updates](#signing-the-updates)) and checks it first. It can also be run by hand from the Actions tab, which leaves a draft release named "Test build ..." to inspect and then delete. Do that before every tag: see "Making a release" in [DEVELOPING](../docs/DEVELOPING.md#making-a-release).
 
 ## Sizes and build times
 

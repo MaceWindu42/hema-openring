@@ -8,6 +8,7 @@ Ready-made images and update files for HEMA OpenRing. What is new: [the changelo
 | `openring-server-update-VERSION.tar.gz` | **The update** for a server you already have, at home before an event. With internet, the organiser desk finds and installs it by itself (Settings, Updates). With no internet, put this file on a USB stick, plug it into the server and choose Update from a USB stick. The ring stations then update themselves from the server. Signed with the OpenRing release key. |
 | `openring-ring-station-update-VERSION.tar.gz` | The ring station update alone. It is already inside the server update: ring stations fetch it from the server, never from the internet. |
 | `openring-server-VERSION-amd64.tar.gz` | The app alone, for servers from before the update files: put it on a USB stick and run `sudo openring-update`. |
+| `openring-status-screen-VERSION.bin` | The program for the optional status screen on the front of the server rack, written to the board at address 0. See [the status screen guide](https://github.com/MaceWindu42/hema-openring/blob/main/docs/setup/status-screen.md). |
 | `SHA256SUMS`, `*.sha256` | Checksums, to check a download is complete. |
 
 The ring station image has never run on a real Raspberry Pi 5 or on the real touchscreen yet. Try it at a club night before an event depends on it.
