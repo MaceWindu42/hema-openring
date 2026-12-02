@@ -146,7 +146,7 @@ export function SchedulePage({ initial }: { initial: ScheduleData }) {
           the number entered once that is more. Its matches are laid out the way the rings will run them: pools of about the division&apos;s pool size
           shared over its rings, a round robin or final pool on one ring, a bracket round by round with the bronze match and the final on one ring.
           {data.restSeconds > 0 ? ` Fighters rest ${minutes(data.restSeconds * 1000)} between fights.` : ""} The bracket starts 10 minutes after the pools
-          end, or at its own start if that is later.
+          end, or at its own start if that is later. A finish is rounded up to the quarter hour, because weeks ahead it is a guess.
         </p>
         <p>
           A match takes the division&apos;s minutes a match until some are finished; then the times learn from how long they really took. Once the

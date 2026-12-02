@@ -118,10 +118,11 @@ describe("the tentative schedule", () => {
   it("works each division out from its start, its parts one after the other", () => {
     const schedule = buildSchedule({ days, divisions: [division({ id: "ls", name: "Longsword" })], zone: ZONE, clock });
     const item = schedule.days[0].items[0];
-    // Pools 75 minutes, a 10 minute break, then the bracket of 8.
+    // Pools 75 minutes, a 10 minute break, then the bracket of 8 (25
+    // minutes, said as 30: a finish is rounded up to the quarter hour).
     expect(item.parts.map((part) => [part.kind, clock(part.start), clock(part.end)])).toEqual([
       ["pools", "09:30", "10:45"],
-      ["bracket", "10:55", "11:20"],
+      ["bracket", "10:55", "11:25"],
     ]);
     expect(item.start).toBe(at(SAT, "09:30"));
     expect(item.matches).toBe(38);

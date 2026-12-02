@@ -229,6 +229,9 @@ export function estimatePart(input: PartInput): PartEstimate {
 // A whole event's tentative schedule
 // ---------------------------------------------------------------------------
 
+// A planned finish is rounded up to this.
+export const FINISH_STEP_MS = 15 * 60_000;
+
 export interface ScheduleDayInput {
   id: string;
   date: string;
@@ -374,8 +377,11 @@ export function buildSchedule(input: { days: readonly ScheduleDayInput[]; divisi
       if (second && dayId === division.dayId && previousEnd !== null) start = Math.max(previousEnd + STAGE_BREAK_MS, ownAt ?? 0);
       else start = ownAt ?? dayStart(dayId);
       const usedRings = kind === "roundRobin" || kind === "finalPool" ? rings.slice(0, 1) : rings;
-      parts.push({ kind, dayId, start, end: start + estimate.durationMs, matches: estimate.matches, rings: usedRings, startSet: ownAt !== null || (second && dayId === division.dayId) });
-      previousEnd = estimate.matches > 0 ? start + estimate.durationMs : null;
+      // Weeks ahead a finish is a guess, so it is said to the quarter hour
+      // (rounded up): "09:30 to 12:00", never "09:30 to 11:53".
+      const length = Math.ceil(estimate.durationMs / FINISH_STEP_MS) * FINISH_STEP_MS;
+      parts.push({ kind, dayId, start, end: start + length, matches: estimate.matches, rings: usedRings, startSet: ownAt !== null || (second && dayId === division.dayId) });
+      previousEnd = estimate.matches > 0 ? start + length : null;
     });
     // One item for each day the division is fought on.
     for (const dayId of [...new Set(parts.map((part) => part.dayId))]) {
