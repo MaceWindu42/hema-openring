@@ -150,6 +150,10 @@ export const ROLE_CARDS: RoleCard[] = [
       { when: "A result is wrong", then: "Open the division, find the match under Matches and press Reopen. It goes back to its ring." },
       { when: "A screen has dropped off", then: "Rings and screens shows which are connected. Open the start-up address on it again." },
       { when: "You are not sure what to do next", then: "Look at the Next step card on Today, or the current step on the division's page." },
+      {
+        when: "Nobody can sign in",
+        then: "On the sign-in page, choose Forgot the password? Someone at the server makes a one-time code there. More organisers are added under Settings, Organisers.",
+      },
     ],
   },
 ];

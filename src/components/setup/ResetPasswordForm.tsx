@@ -96,7 +96,7 @@ export function ResetPasswordForm({ onStick }: { onStick: boolean }) {
           </>
         ) : (
           <>
-            <p className="text-base">On the computer that runs {APP_NAME}, open a terminal in the {APP_NAME} folder and type:</p>
+            <p className="text-base">On the computer that runs {APP_NAME}, open a terminal in the folder you started it from, and type:</p>
             <Command>docker compose exec openring openring-reset-password</Command>
             <p className="text-base text-soft">Running it without Docker? Type this in the same folder instead:</p>
             <Command>npm run reset-password</Command>

@@ -23,7 +23,7 @@
 - Opening the scorekeeper page with **no connection at all** (see above). The secure address (https, see [The network](setup/3-network.md#the-secure-address-https)) is what browsers require for the service worker that would do it.
 - **The check-in page using a phone's camera**, for example to read a code. Browsers only allow the camera on a secure address, which the server now has.
 - **A real certificate for a domain the club owns**, so no device warns about the secure address at all. Written up in [The network](setup/3-network.md#2-a-real-certificate-for-a-domain-you-own-not-built), not built.
-- Changing or resetting the organiser password, and more than one organiser.
+- **Organiser roles.** Every organiser can do everything; there is no organiser with fewer rights, such as one for check-in only.
 - Dragging matches into order within a ring. There are up and down buttons; dragging works between rings on the planner.
 - **More in the event report.** The screens do not yet tell the server how often they showed "slow" or "offline", how long the server took to answer them, or which help panels were opened, so the report cannot say. The counts kept since the server started (Help, the Add a division wizard, server errors) are not kept across a restart.
 - A guest Wi-Fi network for spectators. The live page is ready for one, but setting the network up is outside the app.

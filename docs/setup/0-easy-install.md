@@ -119,7 +119,7 @@ When it is ready, the server's screen shows something like:
 
 1. On a laptop on the same network, open the server address shown at the top of the server's screen (the one with numbers, or `http://openring.local:3400`). The address is shown from the moment the PC has one, even while OpenRing is still starting, so you can already note it for the ring stations.
 2. You see the OpenRing setup page. Fill it in when you set up a real event. See [Try it in a few minutes](../../README.md#try-it-in-a-few-minutes) to have a look first.
-3. The sign-in on the server's own screen is only for looking after the server (for example updating it). You do not need it to run events. Each server has its own first-time password; once someone has signed in and chosen a new one, the screen stops showing it.
+3. The sign-in on the server's own screen is only for looking after the server (for example updating it). You do not need it to run events. If the organiser password is ever forgotten, the sign-in page's **Forgot the password?** can show a one-time reset code on this screen, under the server address (see [Organisers and passwords](../USER-GUIDE.md#organisers-and-passwords)). Each server has its own first-time password; once someone has signed in and chosen a new one, the screen stops showing it.
 
 **Signing in the first time** (on the server's own keyboard, or from a laptop with `ssh openring@openring.local`):
 
