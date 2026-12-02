@@ -10,7 +10,7 @@ import { LogoOrMark } from "../OpenRingMark";
 import { AppShell, type NavGroup } from "../ui/AppShell";
 import { Button, ButtonLink } from "../ui/parts";
 
-export type DeskPage = "today" | "rings" | "matches" | "checkIn" | "planner" | "brackets" | "divisions" | "fighters" | "settings" | "help";
+export type DeskPage = "today" | "rings" | "matches" | "checkIn" | "planner" | "brackets" | "divisions" | "schedule" | "fighters" | "settings" | "help";
 
 export const DESK_PAGES: Record<DeskPage, { href: string; label: string }> = {
   today: { href: "/desk", label: "Today" },
@@ -20,6 +20,7 @@ export const DESK_PAGES: Record<DeskPage, { href: string; label: string }> = {
   planner: { href: "/desk/planner", label: "Day planner" },
   brackets: { href: "/desk/brackets", label: "Pools and brackets" },
   divisions: { href: "/desk/divisions", label: "Divisions" },
+  schedule: { href: "/desk/schedule", label: "Schedule" },
   fighters: { href: "/desk/fighters", label: "Fighters" },
   settings: { href: "/desk/settings", label: "Settings" },
   help: { href: "/desk/help", label: "How a tournament runs" },
@@ -64,7 +65,7 @@ export function DeskShell({
   });
   const groups: NavGroup[] = [
     { label: "During the event", items: [item("today", "home"), item("rings", "rings"), item("matches", "matches"), item("checkIn", "checkIn"), item("planner", "planner"), item("brackets", "bracket")] },
-    { label: "Set up", items: [item("divisions", "divisions"), item("fighters", "fighters"), item("settings", "settings")] },
+    { label: "Set up", items: [item("divisions", "divisions"), item("schedule", "schedule"), item("fighters", "fighters"), item("settings", "settings")] },
   ];
   const breadcrumb = page === "today" && !crumb ? ["Desk", "Today"] : ["Desk", ...(crumb ? [DESK_PAGES[page].label, crumb] : [DESK_PAGES[page].label])];
 

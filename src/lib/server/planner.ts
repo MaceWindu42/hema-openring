@@ -322,3 +322,18 @@ export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string |
     ),
   };
 }
+
+// When each waiting match of the running day is planned to start, by match
+// id: the planner's times for the public live page (see public-state.ts,
+// which keeps the answer, as this is the slow part). Matches under way and
+// predicted bracket matches are left out.
+export async function plannedStarts(db: Db, now = Date.now()): Promise<Map<string, number>> {
+  const plan = await loadPlanner(db, now);
+  const starts = new Map<string, number>();
+  for (const ring of plan.rings) {
+    for (const match of ring.matches) {
+      if (match.matchId && match.startedAt === null && match.start !== null) starts.set(match.matchId, match.start);
+    }
+  }
+  return starts;
+}

@@ -45,6 +45,16 @@ export const STAGES: Stage[] = [
     ],
   },
   {
+    id: "schedule",
+    title: "Schedule",
+    what: "Weeks ahead, give each division its day, start and rings, and share the rough timetable. Once the pools are drawn, print each fighter's own times. On the day the live page shows rough times from the real pace.",
+    who: ["desk"],
+    where: [
+      { label: "Schedule", href: "/desk/schedule" },
+      { label: "Day planner", href: "/desk/planner" },
+    ],
+  },
+  {
     id: "checkIn",
     title: "Check-in",
     what: "On the day, each person is ticked in as they arrive, and their gear is checked at the table or later at the ring.",

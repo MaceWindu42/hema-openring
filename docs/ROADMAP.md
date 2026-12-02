@@ -10,7 +10,9 @@
 - **Seeding the losers bracket by hand** or choosing another drop order. Double elimination uses one standard order.
 - **Tiers within a division**, and team scoring.
 - **A suggested running order.** The day planner shows where and when people are due and warns about clashes, but it does not reorder the rings by itself. Moving matches is the organiser's choice.
-- **Rough times for the public.** The planner has rough times for the organiser. The live page still says how many matches are ahead, never when.
+- **Rough times for the next day on the live page.** The live page gives rough times for the running day's matches only. A later day's times are on the printed fighter schedule, not on the live page.
+- **The schedule over the website link.** Version 1 of the agreement has no place for days or times, so the schedule is shared as text, a printed page or a picture. A proposal for version 1.1 is in [`PROPOSAL-v1.1-schedule.md`](website-link/PROPOSAL-v1.1-schedule.md).
+- **The public picture with over about 1,000 waiting matches.** Reading the rings for the live page and the overview stops at SQLite's limit on query values somewhere above 1,000 matches waiting at once (seen while timing a big made-up event). Matches are usually put on the rings a division at a time, well under that.
 - **A page time per overview screen.** Each screen chooses what it shows, but the page time and the scorecard time are one setting for the whole event.
 - **Withdrawing a person from the whole event in one step.** A withdrawal is per division; someone in two divisions is withdrawn from each.
 - **Gear checks in the people file**, and a gear checklist inside the rule set file.

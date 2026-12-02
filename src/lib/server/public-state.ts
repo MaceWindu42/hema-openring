@@ -31,12 +31,14 @@ import type { RuleSet } from "@/lib/scoring/ruleset-schema";
 import { formatLabel } from "@/lib/tournament/formats";
 import { computeMatchState, type FinishReason, type Side, type Winner } from "@/lib/scoring/score";
 import { getTournament } from "./auth";
-import { dayName, divisionDays } from "@/lib/event-days";
+import { clockAt, dayName, divisionDays, eventZone } from "@/lib/event-days";
+import { publicMoment } from "@/lib/schedule";
 import { dayOfMatch } from "./days";
 import type { Db } from "./db";
 import { loadPublicDivisions } from "./divisions";
 import { divisionLook, eventLook, namesOf } from "./looks";
 import { dbFile } from "./paths";
+import { plannedStarts } from "./planner";
 import {
   arrangeQueue,
   loadDayFilter,
@@ -194,6 +196,17 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     };
   };
 
+  // About when each waiting match may start, from the day planner (kept
+  // between pictures: see plannedTimes).
+  const starts = await plannedTimes(db, now, timesKey(queued, finished, dayFilter.currentDayId));
+  const zone = eventZone(tournament.timeZone);
+  const aboutOf = (matchId: string): string | undefined => {
+    const at = starts.get(matchId);
+    if (at === undefined) return undefined;
+    const shown = publicMoment(at);
+    return shown > now ? clockAt(shown, zone) : undefined;
+  };
+
   // Bracket matches still to be made on each ring, of today's brackets.
   const toCome = bracketMatchesToCome(divisions, tournament.ringCount, (divisionId) => {
     if (!multi) return true;
@@ -211,9 +224,13 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       dayFilter,
     );
     queues.push(queue);
+    // The match on deck never gets a time: the ring's next match, or, while
+    // the ring is fighting (or held), the first waiting match free to start.
+    const onDeck = queue.current && queue.current.startedAt === null ? queue.current.id : (queue.waiting.find((row) => !queue.busy.has(row.id) && !queue.gear.get(row.id) && !queue.rest.has(row.id))?.id ?? null);
     const waiting: PublicWaiting[] = queue.waiting.map((row) => {
       const busy = queue.busy.get(row.id);
       const resting = queue.rest.get(row.id);
+      const about = row.id === onDeck ? undefined : aboutOf(row.id);
       return {
         id: row.id,
         division: row.event.name,
@@ -222,6 +239,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
         red: publicFighter(row.red),
         blue: publicFighter(row.blue),
         waitingFor: busy ? waitingForText(busy) : queue.gear.get(row.id) ? gearWaitPublicText(queue.gear.get(row.id)!) : resting ? restWaitText(resting) : null,
+        ...(about ? { about } : {}),
       };
     });
     rings.push({
@@ -254,6 +272,58 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       ? { days: dayFilter.days.map((day) => ({ id: day.id, name: dayName(day, dayFilter.days), date: day.date })), currentDayId: dayFilter.currentDayId }
       : {}),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Rough times, kept between pictures
+// ---------------------------------------------------------------------------
+
+// The planner reads the whole day and lays every match out, which is far
+// more work than the rest of the picture. Its answer is kept and only
+// worked out again when the rings' lists change (a match starts, ends, is
+// moved or added: see timesKey) or after this long, as the day moves on.
+// A score being entered changes nothing here. On a busy day with many
+// rings a match starts or ends every few seconds, so it is never worked out
+// more often than TIMES_MIN_MS: a time a few seconds old is still "about".
+// Which match is on deck (and so has no time) is always read afresh.
+export const TIMES_CACHE_MS = 60_000;
+export const TIMES_MIN_MS = 15_000;
+
+interface KeptTimes {
+  file: string;
+  key: string;
+  at: number;
+  starts: Map<string, number>;
+}
+
+const timesHolder = globalThis as unknown as { __publicTimes?: KeptTimes | null; __publicTimesRuns?: number };
+
+// How many times the planner has been run for the public picture, for the
+// tests.
+export function publicTimesRuns(): number {
+  return timesHolder.__publicTimesRuns ?? 0;
+}
+
+// What the planned times depend on: every waiting match's ring, place and
+// start, the newest result, and the running day.
+function timesKey(queued: readonly QueuedRow[], finished: readonly { id: string }[], dayId: string): string {
+  const rows = queued.map((row) => `${row.id}:${row.ring.number}:${row.position}:${row.startedAt?.getTime() ?? 0}:${row.restWaived ? 1 : 0}`).join(",");
+  return crypto.createHash("sha1").update(`${dayId}|${finished[0]?.id ?? ""}|${finished.length}|${rows}`).digest("hex");
+}
+
+async function plannedTimes(db: Db, now: number, key: string): Promise<Map<string, number>> {
+  const kept = timesHolder.__publicTimes;
+  if (kept && kept.file === dbFile() && now >= kept.at && now - kept.at < (kept.key === key ? TIMES_CACHE_MS : TIMES_MIN_MS)) return kept.starts;
+  let starts: Map<string, number>;
+  try {
+    starts = await plannedStarts(db, now);
+  } catch {
+    // No times is better than no picture.
+    starts = new Map();
+  }
+  timesHolder.__publicTimes = { file: dbFile(), key, at: now, starts };
+  timesHolder.__publicTimesRuns = publicTimesRuns() + 1;
+  return starts;
 }
 
 // ---------------------------------------------------------------------------

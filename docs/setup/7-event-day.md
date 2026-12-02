@@ -2,6 +2,10 @@
 
 Aim to have the whole hall running 30 minutes after the doors open.
 
+## Weeks before
+
+- [ ] Put each division on its day with a planned start, its rings and the number of people you expect, under **Schedule** on the desk. Fix any warning it gives, then share the schedule: copy the text, print it, or save it as a PDF or a picture (see [The schedule](../USER-GUIDE.md#the-schedule)).
+
 ## The week before
 
 - [ ] Update the server if a new version is out (see [Updates and backups](8-updates-and-backups.md)), and do it at home, not at the venue.
@@ -9,6 +13,7 @@ Aim to have the whole hall running 30 minutes after the doors open.
 - [ ] Add the divisions, choose each one's rule set, format and gear checklist, and set the corner colours and logos.
 - [ ] Bring in the entrants: from a spreadsheet (the people file) or from the club website if the link is set up.
 - [ ] Set the rest time and the minutes per match on the desk.
+- [ ] Once the pools are drawn, print the **Fighter schedule** by club (Schedule, Fighter schedule) and send each club its page.
 - [ ] Download a backup and put it on a USB stick.
 - [ ] Rehearse: switch everything on at home, enter the event code on every ring station and overview screen, score a test match on each ring, then take the test matches off.
 - [ ] Print the posters and the paper score sheets. Charge anything with a battery.
@@ -40,6 +45,7 @@ Open the check-in page (`/desk/check-in`) on a phone or laptop. Find each person
 
 - Draw each division's pools from its page on the desk when its people are checked in, and put the pool matches on the rings.
 - Watch the day planner for clashes between people in several divisions.
+- The live page gives fighters a rough time for their next match ("about 11:40") from the real pace, always saying times can run early. Tell people at the start to be at the ring 30 minutes before.
 - **Download a backup at each break** and copy it to a USB stick.
 - If a ring station misbehaves, unplug it and plug it back in: it comes back on the same ring, and nothing it entered is lost. If it will not come back, swap in the spare ring kit and enter the event code on it.
 - If the Wi-Fi drops, keep scoring. The scorekeeper pages hold the entries and send them when it returns. Keep the paper sheets going as well.

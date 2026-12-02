@@ -5,6 +5,7 @@ import { requireOrganiser } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
 import { addMadeUpFighters, clearDemo, loadDemo, loadTwoDayDemo, MADE_UP_FIGHTERS } from "@/lib/server/demo";
 import { DAY_LABEL_MAX, addDay, removeDay, setCurrentDay, setDivisionDay, setGearEachDay, updateDay } from "@/lib/server/days";
+import { EXPECTED_MAX, saveDivisionSchedule } from "@/lib/server/schedule";
 import {
   MAX_RINGS,
   addDivision,
@@ -147,6 +148,17 @@ const action = z.discriminatedUnion("action", [
     dayId: id.optional(),
     bracketDayId: id.nullable().optional(),
     startTime: z.string().max(10).optional(),
+  }),
+  z.object({
+    action: z.literal("setDivisionSchedule"),
+    eventId: id,
+    dayId: id.optional(),
+    bracketDayId: id.nullable().optional(),
+    startTime: z.string().max(10).optional(),
+    bracketStartTime: z.string().max(10).optional(),
+    rings: z.array(z.number().int().min(1).max(MAX_RINGS)).max(MAX_RINGS).optional(),
+    expected: z.number("Enter the number of people expected.").int("Enter a whole number of people.").min(1, "Expect at least 1 person, or leave it empty.").max(EXPECTED_MAX).nullable().optional(),
+    matchMinutes: z.number("Enter the minutes a match.").int("Enter a whole number of minutes.").min(1).max(30).optional(),
   }),
   z.object({ action: z.literal("loadTwoDayDemo") }),
   z.object({ action: z.literal("setDivisionRuleSet"), eventId: id, ruleSetId: id }),
@@ -294,6 +306,9 @@ export const POST = route(async (request) => {
       break;
     case "setDivisionDay":
       message = await setDivisionDay(db, input.eventId, input);
+      break;
+    case "setDivisionSchedule":
+      message = await saveDivisionSchedule(db, input.eventId, input);
       break;
     case "loadTwoDayDemo":
       message = await loadTwoDayDemo(db);

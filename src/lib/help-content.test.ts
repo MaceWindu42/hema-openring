@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { ROLE_CARDS, STAGES } from "./help-content";
 
 describe("how a tournament runs", () => {
-  it("has the six stages in order, each with who and where", () => {
-    expect(STAGES.map((stage) => stage.title)).toEqual(["Set up", "People", "Check-in", "Pools", "Bracket", "Results"]);
+  it("has the seven stages in order, each with who and where", () => {
+    expect(STAGES.map((stage) => stage.title)).toEqual(["Set up", "People", "Schedule", "Check-in", "Pools", "Bracket", "Results"]);
     for (const stage of STAGES) {
       expect(stage.who.length).toBeGreaterThan(0);
       expect(stage.where.every((place) => place.href.startsWith("/desk"))).toBe(true);

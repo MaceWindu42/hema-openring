@@ -1,7 +1,7 @@
 "use client";
 
 // Help: how a tournament runs, on one screen. A simple picture of the flow
-// (set up, people, check-in, pools, bracket, results), and for each stage
+// (set up, people, schedule, check-in, pools, bracket, results), and for each stage
 // who does it and where in OpenRing. Links to the printable role cards and
 // the longer guides.
 import { STAGES, WHO, type Who } from "@/lib/help-content";
@@ -14,6 +14,7 @@ import { deskDayTitle } from "./days";
 const STAGE_ICON: Record<string, IconName> = {
   setup: "divisions",
   people: "fighters",
+  schedule: "schedule",
   checkIn: "checkIn",
   pools: "matches",
   bracket: "bracket",

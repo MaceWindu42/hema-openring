@@ -4,7 +4,8 @@
 // each ring once, in ring order. "Next" is each ring's list of matches still
 // to start, on deck first.
 import { useState } from "react";
-import { ringsNext, ringsNow, type RingNow } from "@/lib/live-view";
+import { aboutOf, ringsNext, ringsNow, type RingNow } from "@/lib/live-view";
+import { PUBLIC_TIMES_NOTE } from "@/lib/schedule";
 import type { PublicState } from "@/lib/public-types";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { LiveMatch, Pair, Panel, Quiet, useLookStyle } from "./parts";
@@ -70,9 +71,19 @@ export function NextTab({ state }: { state: PublicState }) {
   const short = ringsNext(state, 3);
   const full = ringsNext(state, 0);
   if (short.length === 0) return <Quiet>No rings are set up yet.</Quiet>;
+  const timed = full.some((ring) => ring.items.some((item) => !item.onDeck && aboutOf(item.match)));
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-base text-soft">Matches go in this order on each ring. When each starts depends on the matches before it.</p>
+      <p className="text-base text-soft">
+        {timed
+          ? "Matches go in this order on each ring, but one is passed over while a fighter is busy elsewhere, so a later match can start first."
+          : "Matches go in this order on each ring. When each starts depends on the matches before it."}
+      </p>
+      {timed && (
+        <p className="rounded-lg border border-accent px-3 py-2 text-base font-semibold" data-times-note>
+          {PUBLIC_TIMES_NOTE}
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         {short.map((ring, index) => {
           const open = openRing === ring.ringNumber;
@@ -89,6 +100,11 @@ export function NextTab({ state }: { state: PublicState }) {
                       <span className="digits w-6 shrink-0 pt-0.5 text-soft">{place + 1}.</span>
                       <span className="min-w-0 flex-1">
                         {item.onDeck && <span className="mb-0.5 inline-block rounded-md bg-accent px-2 text-sm font-bold text-black">On deck</span>}
+                        {!item.onDeck && aboutOf(item.match) && (
+                          <span className="digits mb-0.5 block text-sm font-bold text-accent" data-about={item.match.id}>
+                            About {aboutOf(item.match)}
+                          </span>
+                        )}
                         <Pair match={item.match} />
                         <span className="block text-sm text-soft">{divisionAndStage(item.match.division, item.match.stage)}</span>
                         {item.held && <span className="block text-sm text-warn">{item.held}.</span>}

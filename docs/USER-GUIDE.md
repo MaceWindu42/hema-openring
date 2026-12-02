@@ -12,11 +12,12 @@ How to run an event with OpenRing, screen by screen. To build the kit for an eve
 - **Sudden death.** A bracket match or a tie-break match that is level when time runs out goes to sudden death: the first clean exchange wins. See [Sudden death](#sudden-death).
 - **Several rings at once.** Each ring has its own list of matches, its own scorekeeper and its own scoreboard. Nobody can be in a match on two rings at the same time: a ring passes over a match whose fighter is busy elsewhere and offers the next one that can start.
 - **Rest between fights.** A ring also passes over a match whose fighter has just finished another one, until the event's rest time is up (5 minutes unless you change it). The organiser can put a match on now anyway. See [Rest between fights](#rest-between-fights).
-- **An organiser desk in pages.** Today (the next step, every ring at a glance and what needs attention), Rings and screens, Matches, Check-in, Day planner, Pools and brackets, Divisions, Fighters and Settings, in a side menu, or behind a Menu button on a phone. See [The organiser desk](#the-organiser-desk).
+- **An organiser desk in pages.** Today (the next step, every ring at a glance and what needs attention), Rings and screens, Matches, Check-in, Day planner, Pools and brackets, Divisions, Schedule, Fighters and Settings, in a side menu, or behind a Menu button on a phone. See [The organiser desk](#the-organiser-desk).
 - **Check-in and gear check.** A check-in page for a phone or a laptop at the door: find a person, filter by division, check them in with one tap, then check their gear for each division they are entered in, against that division's checklist. The draw only takes people who are ready, and says who it left out and why. See [Check-in and gear](#check-in-and-gear).
 - **Gear checked again at the ring.** A division can have the scorekeeper confirm each fighter's gear sticker, or run the whole gear checklist, once per fighter, in a gear check round before the ring's matches begin. A match starts as soon as both of its fighters are checked. A fighter with no sticker is sent to the gear table and the desk is told. See [Gear at the ring](#gear-at-the-ring).
 - **Withdrawals.** Injury, leaving, disqualification: the organiser withdraws a person with a private reason, and the app does the right thing for how far the division has got, in the pools and in a single or double elimination bracket. It can be taken back. See [Withdrawals](#withdrawals).
 - **Day planner.** Every ring's list as a timeline with rough start times, the bracket matches still to come marked "predicted", and a clash table of the people entered in several divisions. Matches can be moved from it. See [The day planner](#the-day-planner).
+- **Schedule.** A rough timetable for each division, made weeks ahead from the number entered (or expected), the format and the rings, with warnings when two divisions share a ring or people at the same time. Share it as text, a printed page, a PDF or a picture; a few days before, print each fighter's own times by name or by club. On the day the live page gives "about 11:40" beside each fighter's next match. See [The schedule](#the-schedule).
 - **Overview screen.** Every ring on one TV, laid out to fit however many rings are busy, turning its own pages to pool tables and brackets in sections big enough to read across a hall, announcing final calls and winners, and popping up each result as a scorecard. Each overview screen can be told from the desk what to show, so two or three TVs around the hall can show different parts.
 - **Live page for phones.** Scores, what is up next, results (tap one for its scorecard, exchange by exchange), pool tables and brackets, with "Find a fighter" to follow one person through their pool and their path through the bracket. Read only, no sign-in.
 - **Colours and logos.** Name the two corners and choose their colours (red and blue until you change them), from ready-made pairs that read on a TV and for people who are colour blind, or your own. Upload a logo for the event, and give a division its own corners or logo. Save a look under a name to use again. See [Colours and logos](#colours-and-logos).
@@ -85,8 +86,9 @@ The overview screen and the live page follow along: pool tables while the pools 
 | **Matches** | One ring at a time from the tabs, or **All rings** as a short list. Each match has one **More** menu: Put on now, Move up, Move down, Move to ring, Remove (or Reopen once finished). **Add a match** is at the top. |
 | **Check-in** | See [Check-in and gear](#check-in-and-gear). |
 | **Day planner** | See [The day planner](#the-day-planner). |
+| **Schedule** | See [The schedule](#the-schedule). |
 | **Divisions** | Each division with its status and progress, a button to open its page, its check-in, and **Add a division**, which opens a short wizard (see [Adding a division](#adding-a-division)). On an event of several days each card says its day in one line ("Day 1, from 09:30.") with **Edit day**. A division's page is a step tracker (see [Running a division](#running-a-division-pools-and-a-bracket)): its steps at the top with the current one open, then the parts it has reached, and **All settings** folded at the end. |
-| **How a tournament runs** | Under Help. The whole event on one page: set up, people, check-in, pools, bracket, results, with who does each (organiser at the desk, volunteer at the door, scorekeeper at the ring) and where. **Print the role cards** gives one printed page each for the door and check-in volunteer, a ring scorekeeper and the desk organiser. |
+| **How a tournament runs** | Under Help. The whole event on one page: set up, people, schedule, check-in, pools, bracket, results, with who does each (organiser at the desk, volunteer at the door, scorekeeper at the ring) and where. **Print the role cards** gives one printed page each for the door and check-in volunteer, a ring scorekeeper and the desk organiser. |
 | **Fighters** | Find a person, show one division, the list, **Add a person** and **Import from a spreadsheet**. **Edit** on a person's row corrects their name, club, HEMA Ratings id and the divisions they are entered in. A division they are already drawn into stays ticked: leaving it is a withdrawal, on the division's page. Someone with matches cannot be removed. |
 | **Settings** | Tabs for the event (name, rest time and the overview's timings with one **Save the event settings**, the event code, the time zone, the days), colours and logos, rule sets, the website link, the organisers and your password (see [Organisers and passwords](#organisers-and-passwords)), backups, the made-up tournament, updates, and **Send a report** (see [Sending a report to the developers](#sending-a-report-to-the-developers)). |
 
@@ -237,10 +239,10 @@ The screen picks the change up within about four seconds. A screen opened straig
 The page has five tabs, which stay at the top while you scroll:
 
 - **Now:** one card per ring, every ring once, in ring order. A ring with a match on shows both fighters with their corner colours, the score in large figures, and the clock or how the match stands ("Sudden death", "Medical hold"). A match the rules have ended but the table has not confirmed says so: "Match over: Rowan Pike wins by 8. Waiting for the table to confirm." A ring between matches names the next pair ("Next: Kaveh Darzi against Oscar Whitlow"), with a final call or the reason a pair is held back (a fighter on another ring, resting, or waiting for a gear check). A ring with nothing at all says "No matches waiting".
-- **Next:** each ring's next few pairs, on deck first, with a button for the whole list. Matches go in this order; when each starts depends on the matches before it, so no clock times are given.
+- **Next:** each ring's next few pairs, on deck first, with a button for the whole list. Matches go in this order. Each match after the one on deck says about when it may start ("About 11:40"), with the note "Times are a guess and can run early. Be at the ring 30 minutes before." (see [On the day: rough times on the live page](#on-the-day-rough-times-on-the-live-page)).
 - **Results:** final placings for each division the organiser has marked final, then every confirmed result, newest first, worded shortly ("Freya Lindqvist beat Marit Solberg 12 to 4", with "Sudden death" or "Forfeit" when that is how it ended). A division filter narrows the list. Tap a result to open its scorecard: how it ended and every exchange that counted, in order, with the clock reading for each, in the division's corner names. An exchange that was taken back is left out, and nothing private is shown.
 - **Brackets:** every division, including those not drawn yet, each with a plain status ("Pools under way", "Bracket not drawn yet", "Final placings"). Pick one to see its placings, its bracket (slide it sideways inside its box) and its pool tables, with the people fighting now picked out.
-- **My fighters:** search by name or club and star up to five people. For each, the page says when and where they fight next ("On now on ring 2", "Next on ring 3", "Ring 3, 2 matches before theirs", or "Final call: go to ring 3 now"), and under **Pool, bracket and results** their place in their pool with the table, their path through the bracket in plain words ("Semi-final: beat Rowan Pike 7 to 3"), their placing and their results. A person who has withdrawn shows only "Withdrawn". The stars are kept on the phone.
+- **My fighters:** search by name or club and star up to five people. For each, the page says when and where they fight next ("On now on ring 2", "Next on ring 3", "Ring 3, 2 matches before theirs, about 11:40", or "Final call: go to ring 3 now"), what they still fight today by division and pool ("Longsword, Pool A: 4 matches on ring 2, about 10:30 to 11:15") with the same note about times, and under **Pool, bracket and results** their place in their pool with the table, their path through the bracket in plain words ("Semi-final: beat Rowan Pike 7 to 3"), their placing and their results. A person who has withdrawn shows only "Withdrawn". The stars are kept on the phone.
 - **Corner colours:** every name has a small square in its corner's colour, outlined so a black or a white corner still shows. Screen readers hear the corner's name.
 - **Several days:** Results and Brackets start on **Today**, with a button for each day, and **My fighters** says which day someone fights next (see [Events over several days](#events-over-several-days)).
 - **Final calls** show under the tabs on every tab.
@@ -584,7 +586,54 @@ In the desk's menu, choose **Day planner** (`/desk/planner`).
 - **Predicted bracket matches.** A bracket match only exists once both fighters are known. The ones still to come are shown, dashed and marked "Predicted", on the ring the bracket will put them on, after the matches they wait for, with "Winner of semi-final 1" in place of a name. In double elimination this includes the losers bracket drop-ins, the grand final and its second match ("If needed").
 - **People in more than one division:** each with where and when every match of theirs is due, and a warning when one person is due on two rings less than 10 minutes apart. A ring never starts a match while one of its fighters is on another ring, so a warning means a wait, not a clash.
 - **Several days:** the planner plans one day, with each division's planned start and a warning when the day will not fit before the hall closes (see [Events over several days](#events-over-several-days)).
-- **Moving matches:** each match's **More** menu has **Put on now**, **Move up**, **Move down** and **Move to ring**, the same as the Matches page. On a computer a waiting match can also be dragged onto another ring. The live page still never shows times.
+- **Moving matches:** each match's **More** menu has **Put on now**, **Move up**, **Move down** and **Move to ring**, the same as the Matches page. On a computer a waiting match can also be dragged onto another ring. The live page shows the planner's rough times for the running day (see [On the day: rough times on the live page](#on-the-day-rough-times-on-the-live-page)).
+
+## The schedule
+
+In the desk's menu, under Set up, choose **Schedule** (`/desk/schedule`). It is for the weeks before the event, so people can plan, and for the few days before, when each fighter wants to know when they fight.
+
+### Weeks ahead: a tentative schedule
+
+Each division (usually one weapon, such as longsword or rapier) has one line for each day it is fought on: about when it starts and ends, its rings, how many people it is planned for and about how many matches that makes. **Edit** on a line opens its settings:
+
+- **Day** (on an event of several days), **Planned start** ("09:30") and, for pools then a bracket, **Bracket on** a later day.
+- **People expected.** Before entries close, type how many you expect. The schedule uses that number until more than that are entered. Leave it empty to go by who is entered. Clear it once entries close if fewer came.
+- **Minutes a match**, including getting the next pair on. The same setting as on the division's page. Once matches are finished, the times learn from how long they really took.
+- **Rings.** Tick the rings the division uses. None ticked means every ring of its day. **The pool draw puts the pools on these rings in turn**, so the plan and the draw agree. Once the pools are drawn they keep their rings: move a pool on the division's page.
+- **Bracket from** (or **Final pool from**): optional. Empty, the bracket starts 10 minutes after the pools end; with a time, at that time or after the pools, whichever is later. A bracket on a later day starts at this time, or when that day starts.
+
+**How the times are worked out.** Each division is worked out on its own, as if it had its rings to itself, by the day planner itself: pools of about the division's pool size shared over its rings, a round robin or final pool on one ring, a bracket round by round with the bronze match and the final on one ring, and fighters resting between fights as the event's rest time says. A division with no planned start starts when its day's first division starts, or at 09:00, and says **No start set**.
+
+**Warnings** at the top of the page, in plain words:
+
+- two divisions on the same day **using the same ring at the same time** ("Longsword and Rapier both use ring 2 from about 10:30 to 11:15. Give one of them other rings or a later start.");
+- two divisions on their own rings **at the same time with people in both** ("... and 4 people are in both. They will wait for each other, so both may run late."). This needs entries: before anyone is entered, only rings are compared;
+- a day expected to end **after the hall closes** (set under Settings, Event).
+
+### Sharing it
+
+- **Copy the text.** The schedule as plain text, ready to paste into a message, a post or the club website:
+
+  ```
+  Made-up Open: schedule
+  Times are a guess and may change. Final times are on the day.
+
+  Saturday 14 June
+  09:30 Longsword, Rings 1 and 2, about 09:30 to 13:00
+  13:30 Rapier, Ring 3, about 13:30 to 15:15
+  ```
+
+  On a plain `http://` address some browsers will not copy by themselves: the text is then selected, so copy it with the keyboard.
+- **Printable schedule.** One clean white sheet with the event's name and each day's divisions, times and rings. **Print or save as PDF** opens the browser's print window (choose "Save as PDF" there for a file). **Save as a picture** draws the same sheet as `schedule.png` in the browser, with no internet, for Discord, a social post or the club website. A screenshot of the sheet works too.
+- **The website link** does not send the schedule: version 1 of the link's agreement has no place for days or times. A proposal for the website side is in [`docs/website-link/PROPOSAL-v1.1-schedule.md`](website-link/PROPOSAL-v1.1-schedule.md). Until then, paste the text on the website.
+
+### A few days before: the fighter schedule
+
+Once the pools are drawn and their matches are on the rings, **Fighter schedule** lists everyone entered with a line for each of their divisions: their pool, its ring and a rough window from the day planner ("Longsword: Pool A about 10:30 to 11:15, Ring 2"), the bracket "from about 13:00 if they go through", and for a division not drawn yet its tentative times "(not drawn yet)". On an event of several days each line starts with the day. **By name** is alphabetical, two columns on paper; **By club** puts each club on a page of its own, to hand to whoever brings that club. Print it or save it as a PDF.
+
+### On the day: rough times on the live page
+
+The live page gives "about 11:40" beside each waiting match on the **Next** tab and beside each starred person's next match on **My fighters**, with what they still fight today by division and pool. The times come from the day planner, worked out again from the real pace whenever a match starts or ends (at most every 15 seconds, and at least every minute), rounded down to five minutes so people come early, and always with the note **"Times are a guess and can run early. Be at the ring 30 minutes before."** The match on deck, the one on now and a final call never get a time: they keep "Next on ring 2", "On now" and "Final call" as before. Only the running day has times.
 
 ## Connecting to a club website
 

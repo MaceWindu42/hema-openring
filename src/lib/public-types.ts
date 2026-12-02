@@ -60,6 +60,12 @@ export interface PublicWaiting extends PublicMatchBase {
   // Set while the match is being passed over because a fighter is in a
   // match on another ring, as in "Waiting for Rowan Pike, fighting on ring 2".
   waitingFor: string | null;
+  // About when it may start, as "11:40" in the event's time zone, rounded
+  // down to five minutes, from the day planner's pace. Left out for the
+  // match on deck (the next to start) and when no time is known. The page
+  // always says times can run early. Missing from a picture sent by an
+  // older version.
+  about?: string;
 }
 
 export interface PublicResult extends PublicMatchBase {
