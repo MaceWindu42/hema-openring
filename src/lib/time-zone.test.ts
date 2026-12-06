@@ -30,18 +30,20 @@ describe("clock times", () => {
   const AT = Date.UTC(2026, 10, 25, 18, 30);
 
   it("are the hall's whatever zone this computer is in", () => {
-    expect(clockAt(AT, "UTC")).toBe("18:30");
-    expect(clockAt(AT, "America/Los_Angeles")).toBe("10:30");
-    expect(clockAt(AT, "Pacific/Auckland")).toBe("07:30");
-    expect(clockAt(Date.UTC(2026, 10, 25, 0, 5), "UTC")).toBe("00:05");
+    expect(clockAt(AT, "UTC", true)).toBe("18:30");
+    expect(clockAt(AT, "America/Los_Angeles", true)).toBe("10:30");
+    expect(clockAt(AT, "Pacific/Auckland", true)).toBe("07:30");
+    expect(clockAt(Date.UTC(2026, 10, 25, 0, 5), "UTC", true)).toBe("00:05");
+    expect(clockAt(AT, "UTC")).toBe("6:30 pm");
+    expect(clockAt(AT, "America/Los_Angeles")).toBe("10:30 am");
   });
 
   it("follow the zone the desk was told, so the server and the browser draw the same", () => {
     setShownTimeZone("America/Los_Angeles");
     expect(shownTimeZone()).toBe("America/Los_Angeles");
-    expect(clockTime(AT)).toBe("10:30");
+    expect(clockTime(AT)).toBe("10:30 am");
     setShownTimeZone("Europe/London");
-    expect(clockTime(AT)).toBe("18:30");
+    expect(clockTime(AT)).toBe("6:30 pm");
     // An unknown zone is not taken: the device's own time is used instead.
     setShownTimeZone("Nowhere/At_All");
     expect(shownTimeZone()).toBeUndefined();

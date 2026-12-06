@@ -82,6 +82,9 @@ export function useRing(ringNumber: number) {
 
   const queueRef = useRef<OfflineQueue | null>(null);
   const kickRef = useRef<() => void>(() => {});
+  // Takes a picture of the ring the server sent in answer to something
+  // other than the usual requests (Start anyway).
+  const applyRef = useRef<(snapshot: RingSnapshot, sentAt: number, receivedAt: number) => void>(() => {});
   const viewRef = useRef<RingView>({ current: null, upcoming: [], skipped: [], resting: [], onDeck: null, afterThat: null, finishedHere: 0 });
   // This device's time, moved on every few seconds while a fighter is
   // resting, so that a match comes back by itself when the rest is over,
@@ -251,6 +254,10 @@ export function useRing(ringNumber: number) {
       timer = setTimeout(run, soon ? 0 : idleMs);
     };
     kickRef.current = () => void run();
+    applyRef.current = (snapshot, sentAt, receivedAt) => {
+      applySnapshot(snapshot, sentAt, receivedAt);
+      markOnline();
+    };
 
     // Pick up where the page left off before a reload. This reads the
     // device's own storage, which only exists once the page is in a browser.
@@ -331,6 +338,35 @@ export function useRing(ringNumber: number) {
 
   const dismissRejected = useCallback(() => setRejected([]), []);
 
+  // Start anyway: asks the server to let a match start before a fighter's
+  // rest is over (see src/app/api/rings/[ring]/start-anyway/route.ts). It
+  // needs the server, which decides for every screen. Gives back null when
+  // it was done, else what to tell the person at the table.
+  const startAnyway = useCallback(
+    async (matchId: string): Promise<string | null> => {
+      const sentAt = Date.now();
+      let response: Response;
+      try {
+        response = await request(`/api/rings/${ringNumber}/start-anyway`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ matchId }),
+        });
+      } catch {
+        return "This screen cannot reach the server just now, so the match was not started. Try again in a moment.";
+      }
+      if (!response.ok) return errorMessage(response);
+      try {
+        const body = (await response.json()) as { snapshot: RingSnapshot };
+        applyRef.current(body.snapshot, sentAt, Date.now());
+        return null;
+      } catch {
+        return "The server's answer did not arrive in full. The match shows here as soon as this screen next hears from the server.";
+      }
+    },
+    [ringNumber],
+  );
+
   return {
     ready,
     view,
@@ -349,5 +385,6 @@ export function useRing(ringNumber: number) {
     saveFailed,
     record,
     recordFor,
+    startAnyway,
   };
 }

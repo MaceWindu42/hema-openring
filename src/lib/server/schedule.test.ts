@@ -14,6 +14,9 @@ let db: Db;
 
 beforeEach(async () => {
   db = await freshThreeRings();
+  // The times below are on the 24-hour clock, which is easier to compare.
+  // The 12-hour clock, the default, has a test of its own at the end.
+  await db.tournament.update({ where: { id: "main" }, data: { hour24: true } });
 });
 
 afterAll(async () => {
@@ -53,10 +56,10 @@ describe("the tentative schedule", () => {
 
   it("refuses what cannot be saved, in plain words", async () => {
     const id = await newDivision("Made-up dagger", 4);
-    await expect(saveDivisionSchedule(db, id, { bracketStartTime: "1pm" })).rejects.toThrow("Write the bracket's start as hours and minutes, such as 13:00.");
+    await expect(saveDivisionSchedule(db, id, { bracketStartTime: "after lunch" })).rejects.toThrow("Write the bracket's start as hours and minutes, such as 1:00 pm or 13:00.");
     await expect(saveDivisionSchedule(db, id, { rings: [4] })).rejects.toThrow("Choose rings from 1 to 3.");
     await expect(saveDivisionSchedule(db, id, { expected: 0 })).rejects.toThrow("Enter a whole number of people from 1 to 999, or leave it empty.");
-    await expect(saveDivisionSchedule(db, id, { startTime: "25:00" })).rejects.toThrow("Write the start time as hours and minutes, such as 09:30.");
+    await expect(saveDivisionSchedule(db, id, { startTime: "25:00" })).rejects.toThrow("Write the start time as hours and minutes, such as 9:30 am or 14:00.");
     await expect(saveDivisionSchedule(db, "no-such-division", {})).rejects.toThrow("That division no longer exists.");
   });
 
@@ -133,5 +136,19 @@ describe("the fighter schedule", () => {
     expect(data.multi).toBe(true);
     const person = (await db.entry.findFirstOrThrow({ where: { eventId: id } })).personId;
     expect(data.people.find((item) => item.id === person)?.lines[0]).toMatch(/^Day 1: Made-up sabre: pools about 09:00 to /);
+  });
+});
+
+describe("the schedule on the 12-hour clock, the event's default", () => {
+  it("writes its times with am and pm, in the text to paste as on the fighter schedule", async () => {
+    await db.tournament.update({ where: { id: "main" }, data: { hour24: false } });
+    const id = await newDivision("Made-up rapier", 10, { format: "poolsOnly" });
+    await saveDivisionSchedule(db, id, { startTime: "1:30 pm", rings: [1, 2], expected: 12, matchMinutes: 5 });
+    const data = await loadSchedule(db);
+    expect(data.hour24).toBe(false);
+    expect(data.divisions.find((item) => item.id === id)?.startTime).toBe("13:30");
+    expect(data.text).toMatch(/\n1:30 pm Made-up rapier, Rings 1 and 2, about 1:30 pm to \d{1,2}:\d\d [ap]m$/m);
+    const people = await loadFighterSchedule(db);
+    expect(people.people[0].lines[0]).toMatch(/about 1:30 pm to \d{1,2}:\d\d [ap]m/);
   });
 });

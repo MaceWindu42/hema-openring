@@ -7,7 +7,7 @@
 // says its day, its planned start and, for pools then a bracket, the day
 // of its bracket.
 import { useState } from "react";
-import { shortDateText } from "@/lib/event-days";
+import { clockText, shortDateText } from "@/lib/event-days";
 import { deskBadges } from "@/lib/desk-today";
 import { gearAtRingLabel } from "@/lib/gear-at-ring";
 import type { DeskData } from "@/lib/server/desk";
@@ -156,7 +156,7 @@ function DivisionDay({ division, data, act, busy }: DeskSection & { division: De
   const bracket = later.some((day) => day.id === bracketDayId) ? bracketDayId : dayId;
   const changed = dayId !== division.dayId || startTime !== division.startTime || (splits && bracket !== division.bracketDayId);
   const nameOf = (id: string) => days.find((day) => day.id === id)?.name ?? "No day";
-  const summary = `${splits ? "Pools on " : ""}${nameOf(division.dayId)}${division.startTime ? `, from ${division.startTime}` : ""}.${
+  const summary = `${splits ? "Pools on " : ""}${nameOf(division.dayId)}${division.startTime ? `, from ${clockText(division.startTime)}` : ""}.${
     splits && division.bracketDayId !== division.dayId ? ` Bracket on ${nameOf(division.bracketDayId)}.` : ""
   }`;
   if (!editing) {
@@ -198,7 +198,7 @@ function DivisionDay({ division, data, act, busy }: DeskSection & { division: De
           <TimeField id={`start-${division.id}`} value={startTime} onChange={setStartTime} />
         </div>
       </div>
-      <p className="hint -mt-1">The planned start is optional, on the 24-hour clock, such as 09:30.</p>
+      <p className="hint -mt-1">The planned start is optional, such as {clockText("09:30")}.</p>
       {splits && (
         <div>
           <label className="label" htmlFor={`bracketDay-${division.id}`}>

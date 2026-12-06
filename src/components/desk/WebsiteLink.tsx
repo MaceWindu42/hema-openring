@@ -26,8 +26,8 @@ interface Answer {
 
 const ADDRESS = "/api/desk/website-link";
 
-// "today at 14:05", on the 24-hour clock in the event's zone, like every
-// other time on the desk.
+// "today at 2:05 pm" (or 14:05), in the event's zone and on its clock,
+// like every other time on the desk.
 function when(at: number | null): string {
   if (at === null) return "never";
   return whenText(new Date(at).toISOString());

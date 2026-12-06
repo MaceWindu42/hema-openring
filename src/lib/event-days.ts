@@ -63,11 +63,13 @@ export function eventZone(saved: string | null | undefined, fallback: string = o
   return saved && isTimeZone(saved) ? saved : fallback;
 }
 
-// The zone a page shows clock times in when it is not told one: set once by
-// the desk's frame (see src/components/EventTimeZone.tsx) from the server,
-// so the server's first drawing and the browser's agree. Undefined: this
-// device's own zone.
+// The zone a page shows clock times in when it is not told one, and whether
+// it writes them on the 24-hour clock: set once by the desk's frame (see
+// src/components/EventClock.tsx) from the server, so the server's first
+// drawing and the browser's agree. Undefined: this device's own zone.
+// Not set: the 12-hour clock, the event setting's default.
 let shownZone: string | undefined;
+let shownHour24 = false;
 
 export function setShownTimeZone(zone: string | undefined): void {
   shownZone = zone && isTimeZone(zone) ? zone : undefined;
@@ -75,6 +77,23 @@ export function setShownTimeZone(zone: string | undefined): void {
 
 export function shownTimeZone(): string | undefined {
   return shownZone;
+}
+
+export function setShownHour24(hour24: boolean): void {
+  shownHour24 = hour24;
+}
+
+export function shownClockHour24(): boolean {
+  return shownHour24;
+}
+
+// How an event writes its clock times: in its time zone, and on the 12-hour
+// clock ("3:01 pm", the default) or the 24-hour clock ("15:01"). Kept on
+// the event (see prisma/schema.prisma) and sent to every screen that shows
+// a time.
+export interface EventClock {
+  zone: string;
+  hour24: boolean;
 }
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
@@ -98,11 +117,28 @@ export function wallClock(ms: number, zone?: string): { year: number; month: num
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
-// "10:42": a moment's time of day, in the zone given, else the zone the
-// page was told (see setShownTimeZone), else this device's own.
-export function clockAt(ms: number, zone: string | undefined = shownZone): string {
+// A time of day as the event writes it: "3:01 pm" on the 12-hour clock,
+// "15:01" on the 24-hour clock. A plain space before "am" and "pm", in
+// lower case. Noon is "12:00 pm" and midnight "12:00 am".
+export function timeOfDayText(hour: number, minute: number, hour24: boolean = shownHour24): string {
+  if (hour24) return `${pad(hour)}:${pad(minute)}`;
+  return `${hour % 12 || 12}:${pad(minute)} ${hour < 12 ? "am" : "pm"}`;
+}
+
+// "3:01 pm" (or "15:01"): a moment's time of day, in the zone given, else
+// the zone the page was told (see setShownTimeZone), else this device's
+// own; on the clock given, else the one the page was told.
+export function clockAt(ms: number, zone: string | undefined = shownZone, hour24: boolean = shownHour24): string {
   const wall = wallClock(ms, zone);
-  return `${pad(wall.hour)}:${pad(wall.minute)}`;
+  return timeOfDayText(wall.hour, wall.minute, hour24);
+}
+
+// A time of day kept as "18:30" (when the hall closes, when a division
+// starts), written the way the event writes times: "6:30 pm" or "18:30".
+// Anything that is not such a time is given back as it is.
+export function clockText(time: string, hour24: boolean = shownHour24): string {
+  const found = TIME.exec(time);
+  return found ? timeOfDayText(Number(found[1]), Number(found[2]), hour24) : time;
 }
 
 export function isDate(text: string): boolean {

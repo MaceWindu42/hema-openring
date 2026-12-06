@@ -11,6 +11,7 @@ import {
   noteStation,
   plainAddress,
   readCheck,
+  readServerInfo,
   readStationBundle,
   readUpdatesView,
   readUsb,
@@ -50,14 +51,26 @@ describe("requests to the server's updater", () => {
   });
 
   it("passes only the number of a file found on a USB stick", () => {
-    requestUpdate("usb-install", 2);
+    requestUpdate("usb-install", { file: 2 });
     expect(request()).toMatch(/^action=usb-install\nid=[0-9a-f]+\nfile=2\n$/);
   });
 
   it("refuses a USB install without a proper file number", () => {
     expect(() => requestUpdate("usb-install")).toThrow(/Choose one of the files/);
-    expect(() => requestUpdate("usb-install", 0)).toThrow(/Choose one of the files/);
-    expect(() => requestUpdate("usb-install", 1.5)).toThrow(/Choose one of the files/);
+    expect(() => requestUpdate("usb-install", { file: 0 })).toThrow(/Choose one of the files/);
+    expect(() => requestUpdate("usb-install", { file: 1.5 })).toThrow(/Choose one of the files/);
+    expect(fs.existsSync(path.join(requests, "request"))).toBe(false);
+  });
+
+  it("passes the choice of releases only or test versions too, and nothing else", () => {
+    requestUpdate("channel", { channel: "test" });
+    expect(request()).toMatch(/^action=channel\nid=[0-9a-f]+\nchannel=test\n$/);
+    fs.rmSync(path.join(requests, "request"));
+    requestUpdate("channel", { channel: "releases" });
+    expect(request()).toMatch(/\nchannel=releases\n$/);
+    fs.rmSync(path.join(requests, "request"));
+    expect(() => requestUpdate("channel")).toThrow(/releases only or test versions/);
+    expect(() => requestUpdate("channel", { channel: "nightly" as never })).toThrow(/releases only or test versions/);
     expect(fs.existsSync(path.join(requests, "request"))).toBe(false);
   });
 
@@ -73,9 +86,9 @@ describe("requests to the server's updater", () => {
   it("waits while the server is working, unless it has been silent for hours", () => {
     const now = Date.parse("2026-11-25T12:00:00Z");
     write(status, "status.json", JSON.stringify({ state: "working", step: "Loading", updated: "2026-11-25T11:59:00Z" }));
-    expect(() => requestUpdate("install", undefined, now)).toThrow(/still busy/);
+    expect(() => requestUpdate("install", {}, now)).toThrow(/still busy/);
     write(status, "status.json", JSON.stringify({ state: "working", step: "Loading", updated: "2026-11-25T08:00:00Z" }));
-    expect(() => requestUpdate("install", undefined, now)).not.toThrow();
+    expect(() => requestUpdate("install", {}, now)).not.toThrow();
   });
 
   it("says updates need the server stick when the folders are not there", () => {
@@ -96,6 +109,19 @@ describe("what the updater reports", () => {
     const check = readCheck();
     expect(check).toMatchObject({ online: true, latest: "0.2.0", available: true, notes: "Updates from the desk.", releaseName: "HEMA OpenRing 0.2.0" });
     expect(check?.releaseUrl).toBe("https://github.com/x/y/releases/tag/v0.2.0");
+  });
+
+  it("reads the server's version and its choice of updates", () => {
+    const server = { version: "0.4.0-test.12", previous: "0.3.0", appImage: "openring-server:0.4.0-test.12", caddyImage: "caddy:2", stationVersion: "0.4.0-test.12" };
+    write(status, "server.json", JSON.stringify({ ...server, channel: "test" }));
+    expect(readServerInfo()).toEqual({ ...server, channel: "test" });
+    write(status, "server.json", JSON.stringify({ ...server, channel: "releases" }));
+    expect(readServerInfo()?.channel).toBe("releases");
+    // An updater from before the choice says nothing about it.
+    write(status, "server.json", JSON.stringify(server));
+    expect(readServerInfo()?.channel).toBe("");
+    write(status, "server.json", JSON.stringify({ ...server, channel: "nightly" }));
+    expect(readServerInfo()?.channel).toBe("");
   });
 
   it("only links to the release page on GitHub", () => {
@@ -202,7 +228,8 @@ describe("what the Updates tab says", () => {
   it("compares versions as the server and the stations do", () => {
     expect(compareVersions("0.10.0", "0.9.2")).toBe(1);
     expect(compareVersions("0.2.0", "0.2.0")).toBe(0);
-    expect(compareVersions("0.1.1", "0.1.1-update-test")).toBe(-1);
+    expect(compareVersions("0.1.1", "0.1.1-update-test")).toBe(1);
+    expect(compareVersions("0.4.0-test.3", "0.4.0")).toBe(-1);
     expect(compareVersions("0.1.1", "0.2.0")).toBe(-1);
   });
 

@@ -199,12 +199,14 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
   // About when each waiting match may start, from the day planner (kept
   // between pictures: see plannedTimes).
   const starts = await plannedTimes(db, now, timesKey(queued, finished, dayFilter.currentDayId));
+  // Written in the event's time zone and on its clock ("11:40 am"), the
+  // same on every screen whatever its own settings.
   const zone = eventZone(tournament.timeZone);
   const aboutOf = (matchId: string): string | undefined => {
     const at = starts.get(matchId);
     if (at === undefined) return undefined;
     const shown = publicMoment(at);
-    return shown > now ? clockAt(shown, zone) : undefined;
+    return shown > now ? clockAt(shown, zone, tournament.hour24) : undefined;
   };
 
   // Bracket matches still to be made on each ring, of today's brackets.

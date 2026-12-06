@@ -29,7 +29,11 @@
 #                               passes it from its secret
 #   OPENRING_SIGNING_KEY_FILE   a file holding it
 #   a test key in installer/out/signing/test-release.key, made the first
-#                               time; refused when GITHUB_ACTIONS is set
+#                               time; refused when GITHUB_ACTIONS is set,
+#                               unless OPENRING_TEST_KEY_OK=1 (the test
+#                               versions workflow on a fork with no secret:
+#                               the files are built to check they can be,
+#                               and never published)
 #
 # The public keys the images trust go to installer/out/signing/trusted/:
 # release-key.pub is installer/release-key.pub when it is there (the real
@@ -83,7 +87,7 @@ if [ -n "${OPENRING_SIGNING_KEY:-}" ]; then
 elif [ -n "${OPENRING_SIGNING_KEY_FILE:-}" ]; then
   cp "$OPENRING_SIGNING_KEY_FILE" "$key"
   key_kind=release
-elif [ -n "${GITHUB_ACTIONS:-}" ]; then
+elif [ -n "${GITHUB_ACTIONS:-}" ] && [ "${OPENRING_TEST_KEY_OK:-0}" != 1 ]; then
   die "the signing key is missing. Add the repository secret OPENRING_RELEASE_SIGNING_KEY (see installer/README.md, \"Signing the updates\")."
 else
   if [ ! -s "$signing/test-release.key" ]; then

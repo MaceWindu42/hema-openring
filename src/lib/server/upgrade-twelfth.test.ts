@@ -57,7 +57,7 @@ describe("the twelfth-version data file", () => {
 describe("upgrading it", () => {
   it("applies the new layout once, and keeps a copy of the file from before", () => {
     const report = runMigrations(dbFile(), migrationsDir());
-    expect(report.applied).toEqual([THIS_LAYOUT, "20261203100000_organiser_sign_in", "20261204100000_division_schedule", "20261205100000_ring_stations"]);
+    expect(report.applied).toEqual([THIS_LAYOUT, "20261203100000_organiser_sign_in", "20261204100000_division_schedule", "20261205100000_ring_stations", "20261206100000_clock_and_rest_at_ring"]);
     expect(report.backupFile).toBe(path.join(path.dirname(dbFile()), "backups", `before-upgrade-from-${TWELFTH_SLICE_LAYOUT}.db`));
     expect(runMigrations(dbFile(), migrationsDir())).toEqual({ applied: [], backupFile: null });
   });

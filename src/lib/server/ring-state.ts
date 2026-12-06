@@ -4,7 +4,7 @@ import type { Exchange, Prisma } from "@/generated/prisma/client";
 import { readGearChecklist } from "@/lib/check-in";
 import { gearAtRingOf, gearReady, gearSideState, gearWaitPublicText, sideNeedsCheck, type GearHold, type GearRoundDivision, type SnapshotGear } from "@/lib/gear-at-ring";
 import { busyFighter, offeredToday, pickCurrent, pickOnDeck, restingFighter, waitingForText, type Busy, type Rest } from "@/lib/queue";
-import type { EventDay } from "@/lib/event-days";
+import { eventZone, type EventDay } from "@/lib/event-days";
 import { dayOfMatch, loadDayContext } from "./days";
 import {
   CLOCK_NOTICE_MS,
@@ -549,6 +549,8 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
     lastResult,
     gearRound: gearRoundOf(queue.rows),
     toCome: unstarted <= 2 ? await toComeOnRing(db, ringNumber, now) : [],
+    clock: { zone: eventZone(tournament.timeZone), hour24: tournament.hour24 },
+    restSeconds: tournament.restSeconds,
   };
 }
 

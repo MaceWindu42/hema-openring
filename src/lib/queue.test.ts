@@ -166,9 +166,10 @@ describe("rest between fights", () => {
     expect(restingFighter(match, last, 20_000, T)).toBeNull();
   });
 
-  it("says so in plain words, in the device's own time", () => {
+  it("says so in plain words, in the device's own time when not told the event's", () => {
     const at = new Date(2026, 10, 21, 10, 42, 0).getTime();
-    expect(restingText({ name: "Rowan Pike", until: at })).toBe("Rowan Pike is resting until 10:42");
-    expect(clockTime(new Date(2026, 10, 21, 9, 5).getTime())).toBe("09:05");
+    expect(restingText({ name: "Rowan Pike", until: at })).toBe("Rowan Pike is resting until 10:42 am");
+    expect(clockTime(new Date(2026, 10, 21, 9, 5).getTime())).toBe("9:05 am");
+    expect(clockTime(new Date(2026, 10, 21, 9, 5).getTime(), { hour24: true })).toBe("09:05");
   });
 });

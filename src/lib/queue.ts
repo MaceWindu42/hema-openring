@@ -15,7 +15,8 @@
 // table (see src/lib/gear-at-ring.ts), until their gear is passed again.
 //
 // Rest never stops a match that has started, and never holds up a match the
-// organiser put on now from the desk (the server leaves "rest" off it).
+// organiser put on now from the desk, or a ring's scorekeeper started with
+// Start anyway (the server leaves "rest" off it).
 //
 // On an event of several days, a ring only offers the matches of the day
 // that is running. A match of another day (tomorrow's pools put on the
@@ -26,7 +27,7 @@
 // The server uses this to decide what the scoreboards, the overview and the
 // desk show, and the scorekeeper page uses the very same code so that it
 // agrees with them, with or without a connection. No server-only imports.
-import { clockAt, shownTimeZone } from "./event-days";
+import { clockAt, shownClockHour24, shownTimeZone, type EventClock } from "./event-days";
 import type { GearHold } from "./gear-at-ring";
 import type { Side } from "./scoring/score";
 
@@ -166,18 +167,41 @@ export function restingFighter(
   return found;
 }
 
-// "10:42". On the desk, in the event's time zone (the desk's frame tells
-// the page which, so the server's first drawing and the browser's agree:
-// see setShownTimeZone in event-days.ts). Elsewhere, in the time of the
-// device showing it.
-export function clockTime(at: number, zone?: string): string {
-  return clockAt(at, zone ?? shownTimeZone());
+// "3:01 pm", or "15:01" on the 24-hour clock. On the desk, in the event's
+// time zone and on its clock (the desk's frame tells the page, so the
+// server's first drawing and the browser's agree: see setShownTimeZone in
+// event-days.ts). A page outside the desk passes the event's own (see
+// EventClock), as the scorekeeper does from the ring's picture.
+export function clockTime(at: number, clock?: Partial<EventClock>): string {
+  return clockAt(at, clock?.zone ?? shownTimeZone(), clock?.hour24 ?? shownClockHour24());
 }
 
-// "Rowan Pike is resting until 10:42". "offsetMs" is the server's clock
-// minus this device's clock.
-export function restingText(rest: Pick<Rest, "name" | "until">, offsetMs = 0): string {
-  return `${rest.name} is resting until ${clockTime(rest.until - offsetMs)}`;
+// "Rowan Pike is resting until 3:01 pm". "offsetMs" is the server's clock
+// minus this device's clock. "clock" is how the event writes times.
+export function restingText(rest: Pick<Rest, "name" | "until">, offsetMs = 0, clock?: Partial<EventClock>): string {
+  return `${rest.name} is resting until ${clockTime(rest.until - offsetMs, clock)}`;
+}
+
+// "5 minutes", "1 minute", "4 minutes 30 seconds", "less than a minute": a
+// length of rest, in whole seconds rounded down.
+export function restLengthText(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  if (minutes === 0) return seconds === 0 ? "no time" : "less than a minute";
+  const whole = minutes === 1 ? "1 minute" : `${minutes} minutes`;
+  return seconds === 0 ? whole : `${whole} ${seconds === 1 ? "1 second" : `${seconds} seconds`}`;
+}
+
+// "Rowan Pike has rested 3 minutes of the 5 minutes the event gives between
+// fights", for Start anyway at the ring. "now" is on the server's clock,
+// like "until". The time rested is in whole minutes: seconds tick by too
+// fast to read at a ring.
+export function restSoFarText(rest: Pick<Rest, "name" | "until">, restSeconds: number, now: number): string {
+  const restMs = restSeconds * 1000;
+  const rested = Math.min(restMs, Math.max(0, restMs - (rest.until - now)));
+  const restedText = rested < 60_000 ? "less than a minute" : restLengthText(Math.floor(rested / 60_000) * 60_000);
+  return `${rest.name} has rested ${restedText} of the ${restLengthText(restMs)} the event gives between fights`;
 }
 
 // "Waiting for Rowan Pike, fighting on ring 2".

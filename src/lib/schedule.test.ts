@@ -17,7 +17,7 @@ import {
 } from "./schedule";
 
 const ZONE = "Europe/London";
-const clock = (at: number) => clockAt(at, ZONE);
+const clock = (at: number) => clockAt(at, ZONE, true);
 const at = (date: string, time: string) => momentOf(date, time, ZONE) as number;
 const base = { poolSize: 6, bracketType: "single" as const, bronzeMatch: true, lengthMs: 5 * MINUTE_MS, restMs: 0 };
 

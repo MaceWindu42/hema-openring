@@ -5,6 +5,7 @@
 // progress and what happened lately.
 import { deskAlerts, deskBadges, type Alert } from "@/lib/desk-today";
 import { useServerHealth } from "@/lib/client/server-health";
+import { clockText } from "@/lib/event-days";
 import { clockTime } from "@/lib/queue";
 import type { DeskData } from "@/lib/server/desk";
 import { gearChecksText } from "@/lib/check-in-filter";
@@ -146,7 +147,7 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
                     <span className="flex flex-col items-center" aria-hidden="true">
                       <span
                         className={`mt-1.5 h-3 w-3 rounded-full ${
-                          item.kind === "gearProblem" ? "bg-warn" : item.kind === "result" ? "bg-info" : item.kind === "call" ? "bg-warn" : "bg-good"
+                          item.kind === "gearProblem" || item.kind === "call" || item.kind === "restWaived" ? "bg-warn" : item.kind === "result" ? "bg-info" : "bg-good"
                         }`}
                       />
                       {index < activity.shown.length - 1 && <span className="mt-1 w-px flex-1 bg-line" />}
@@ -200,7 +201,7 @@ function DivisionProgress({ data, divisions, dayId }: { data: DeskData; division
       {divisions.map((division) => {
         const counts = dayId ? (division.checkInDays[dayId] ?? division.checkIn) : division.checkIn;
         const part = dayId && division.dayId !== division.bracketDayId ? (division.dayId === dayId ? "Pools on this day. " : "Bracket on this day. ") : "";
-        const start = dayId && division.startTime && division.dayId === dayId ? `From ${division.startTime}. ` : "";
+        const start = dayId && division.startTime && division.dayId === dayId ? `From ${clockText(division.startTime)}. ` : "";
         return (
         <li key={division.id} className="py-3 first:pt-0 last:pb-0">
           <a href={`/desk/division/${division.id}`} className="block min-h-12 rounded-lg hover:bg-raised/40">

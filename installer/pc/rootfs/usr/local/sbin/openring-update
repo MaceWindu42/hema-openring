@@ -11,6 +11,20 @@
 #   sudo openring-update URL             download that file first (needs internet)
 #   sudo openring-update --back          go back to the version used before the
 #                                        last update (the app and the server's files)
+#   sudo openring-update --channel       which versions --check and --install look for
+#   sudo openring-update --channel test  releases and test versions (to try new
+#                                        features and send feedback; not for events)
+#   sudo openring-update --channel releases
+#                                        releases only, as at first (never goes back
+#                                        to an older version by itself)
+#
+# Releases only: --check asks GitHub for the latest release, which never
+# includes a pre-release. With test versions too: it lists the releases,
+# pre-releases (test versions, such as 0.4.0-test.12) included, and takes
+# the highest by the version order (common.sh) that carries a server
+# update file; --install tries them newest first, and installs the first
+# whose download checks out. The choice is kept in
+# /var/lib/openring/update-channel.
 #
 # An update file (openring-server-update-VERSION.tar.gz, on each release
 # page) holds a manifest signed with the OpenRing release key, the app
@@ -34,28 +48,44 @@
 #
 # The organiser desk asks for the same things through a request file in
 # /opt/openring/requests (see request below): only check, install, look on
-# USB sticks, install one of the files found there, and go back.
+# USB sticks, install one of the files found there, go back, and choose
+# releases only or test versions too.
+#
+# For the tests (installer/pc/test/update-unit-test.sh) only:
+# OPENRING_UPDATE_SOURCE_ONLY=1 with OPENRING_UPDATE_COMMON (common.sh's
+# path) defines the functions and does nothing else.
 set -u
+if [ "${OPENRING_UPDATE_SOURCE_ONLY:-0}" = 1 ]; then
+  common=${OPENRING_UPDATE_COMMON:?set OPENRING_UPDATE_COMMON}
+else
+  common=/usr/local/lib/openring/common.sh
+fi
 # shellcheck source=SCRIPTDIR/../lib/openring/common.sh
-. /usr/local/lib/openring/common.sh
+. "$common"
 
 say() { printf '%s\n' "$*"; [ -n "${LOG_FILE:-}" ] && printf '%s\n' "$*" >> "$LOG_FILE"; return 0; }
 
-[ "$(id -u)" = 0 ] || { say "Run this with sudo: sudo openring-update" >&2; exit 1; }
+if [ "${OPENRING_UPDATE_SOURCE_ONLY:-0}" != 1 ]; then
+  [ "$(id -u)" = 0 ] || { say "Run this with sudo: sudo openring-update" >&2; exit 1; }
 
-# This script replaces itself during an update, and a shell reads its
-# script as it goes. So it runs from a copy of its own, removed at the end.
-if [ -z "${OPENRING_UPDATE_COPY:-}" ]; then
-  mkdir -p "$OPENRING_RUN"
-  copy=$OPENRING_RUN/openring-update.$$.running
-  cp "$0" "$copy" || exit 1
-  OPENRING_UPDATE_COPY=$copy exec sh "$copy" "$@"
+  # This script replaces itself during an update, and a shell reads its
+  # script as it goes. So it runs from a copy of its own, removed at the end.
+  if [ -z "${OPENRING_UPDATE_COPY:-}" ]; then
+    mkdir -p "$OPENRING_RUN"
+    copy=$OPENRING_RUN/openring-update.$$.running
+    cp "$0" "$copy" || exit 1
+    OPENRING_UPDATE_COPY=$copy exec sh "$copy" "$@"
+  fi
+  trap 'rm -f "$OPENRING_UPDATE_COPY"' EXIT
 fi
-trap 'rm -f "$OPENRING_UPDATE_COPY"' EXIT
 
 RELEASES=MaceWindu42/hema-openring
 API=https://api.github.com/repos/$RELEASES/releases/latest
 REPO_API=https://api.github.com/repos/$RELEASES
+# Every release, pre-releases (test versions) included, newest first: for
+# a server that takes test versions too. Drafts are never listed.
+LIST_API="$REPO_API/releases?per_page=30"
+CHANNEL_FILE=$OPENRING_STATE/update-channel
 DOWNLOADS=https://github.com/$RELEASES/releases/download
 KEYS=/usr/local/lib/openring
 WORK=/var/tmp/openring-update
@@ -106,7 +136,31 @@ server_status() {
   s_previous=$(cat "$VERSIONS/previous/VERSION" 2>/dev/null || true)
   s_station=$(awk '$1 == "version" { print $2; exit }' "$STATIONS/manifest" 2>/dev/null || true)
   s_caddy=$(sed -n 's/^OPENRING_CADDY_IMAGE=//p' "$OPENRING_DIR/https/.env" 2>/dev/null | head -n 1)
-  write_status server.json "{\"version\": \"$(json "$(openring_version)")\", \"previous\": \"$(json "$s_previous")\", \"appImage\": \"$(json "$(openring_image)")\", \"caddyImage\": \"$(json "$s_caddy")\", \"stationVersion\": \"$(json "$s_station")\"}"
+  write_status server.json "{\"version\": \"$(json "$(openring_version)")\", \"previous\": \"$(json "$s_previous")\", \"appImage\": \"$(json "$(openring_image)")\", \"caddyImage\": \"$(json "$s_caddy")\", \"stationVersion\": \"$(json "$s_station")\", \"channel\": \"$(update_channel)\"}"
+}
+
+# Which versions this server looks for: "releases" (releases only, the
+# first choice) or "test" (releases and test versions).
+update_channel() {
+  if [ "$(head -c 20 "$CHANNEL_FILE" 2>/dev/null)" = test ]; then echo test; else echo releases; fi
+}
+
+# set_channel releases|test: keeps the choice, and forgets the last look
+# for a newer version, which was made with the other choice.
+set_channel() {
+  case $1 in
+    releases|test) ;;
+    *) stop "Choose releases (releases only) or test (releases and test versions)." ;;
+  esac
+  mkdir -p "$OPENRING_STATE"
+  { printf '%s\n' "$1" > "$CHANNEL_FILE.new" && mv -f "$CHANNEL_FILE.new" "$CHANNEL_FILE"; } \
+    || stop "The choice could not be saved, so nothing was changed."
+  rm -f "$CHECK/result" "$CHECK/candidates" "$STATUS/check.json" "$STATUS/release.json"
+  if [ "$1" = test ]; then
+    say "Updates: releases and test versions. Test versions are for trying new features and sending feedback, not for event days."
+  else
+    say "Updates: releases only. A test version this server has stays until a newer release comes out: it never goes back by itself."
+  fi
 }
 
 # done_ok TEXT, or stop TEXT: the end of an action, said plainly.
@@ -115,10 +169,9 @@ stop() { say "$*" >&2; status failed "$*"; server_status; exit 1; }
 
 # ---- Versions and signatures ------------------------------------------------------
 
-# True when version A is newer than version B.
-newer() {
-  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
-}
+# True when version A is newer than version B (the version order is in
+# common.sh).
+newer() { version_newer "$1" "$2"; }
 
 good_version() {
   case $1 in ""|*[!A-Za-z0-9.+-]*) return 1 ;; esac
@@ -426,54 +479,75 @@ undo() {
 
 # ---- Update files -------------------------------------------------------------------------
 
-# apply_bundle FILE: checks and installs an update file.
-apply_bundle() {
+# refuse TEXT: why an update file cannot be used, for verify_bundle.
+refuse() { reason=$1; return 1; }
+
+# verify_bundle FILE: checks an update file and unpacks its parts into
+# $WORK/bundle. Answers 0 when it is a server update signed with a key
+# built into this server, complete, and one this server can take (then it
+# sets version, app, caddy, parts and current), else 1 with the reason in
+# $reason. Nothing is changed either way.
+verify_bundle() {
   file=$1
+  reason=""
   rm -rf "$WORK/bundle"
   mkdir -p "$WORK/bundle"
   progress "Checking the update file $(basename "$file")"
   tar -xzf "$file" -C "$WORK/bundle" manifest manifest.sig 2>/dev/null \
-    || stop "That is not an OpenRing update file, so nothing was changed."
+    || { refuse "That is not an OpenRing update file, so nothing was changed."; return 1; }
   signed "$WORK/bundle" \
-    || stop "This update file is not signed with the OpenRing release key, so it was not used and nothing was changed. Download it again from the release page."
+    || { refuse "This update file is not signed with the OpenRing release key, so it was not used and nothing was changed. Download it again from the release page."; return 1; }
   manifest=$WORK/bundle/manifest
   if [ "$(head -n 1 "$manifest")" != "openring-update 1" ] || [ "$(field kind "$manifest")" != server ]; then
-    stop "That is not a server update file (it may be a ring station update), so nothing was changed."
+    refuse "That is not a server update file (it may be a ring station update), so nothing was changed."; return 1
   fi
   version=$(field version "$manifest")
   min_from=$(field min-from "$manifest")
   app=$(field app-image "$manifest")
   caddy=$(field caddy-image "$manifest")
   current=$(openring_version)
-  good_version "$version" || stop "The update file has no proper version, so nothing was changed."
-  case $app in openring-server:*) ;; *) stop "The update file names no OpenRing app image, so nothing was changed." ;; esac
-  case $caddy in caddy:*) ;; *) stop "The update file names no Caddy image, so nothing was changed." ;; esac
-  case $app$caddy in *[!A-Za-z0-9.:_+-]*) stop "The update file names its images oddly, so nothing was changed." ;; esac
+  good_version "$version" || { refuse "The update file has no proper version, so nothing was changed."; return 1; }
+  case $app in openring-server:*) ;; *) refuse "The update file names no OpenRing app image, so nothing was changed."; return 1 ;; esac
+  case $caddy in caddy:*) ;; *) refuse "The update file names no Caddy image, so nothing was changed."; return 1 ;; esac
+  case $app$caddy in *[!A-Za-z0-9.:_+-]*) refuse "The update file names its images oddly, so nothing was changed."; return 1 ;; esac
   if newer "$current" "$version"; then
-    stop "This update is OpenRing $version, older than the $current this server has, so nothing was changed. To go back to the version before the last update: sudo openring-update --back"
+    refuse "This update is OpenRing $version, older than the $current this server has, so nothing was changed. To go back to the version before the last update: sudo openring-update --back"
+    return 1
   fi
   if [ -n "$min_from" ] && newer "$min_from" "$current"; then
-    stop "OpenRing $version cannot update a server as old as $current. Write the server stick again with the new version instead (download a backup copy of the event first)."
+    refuse "OpenRing $version cannot update a server as old as $current. Write the server stick again with the new version instead (download a backup copy of the event first)."
+    return 1
   fi
   # Exactly the parts the manifest names, each matching its SHA-256.
   parts=$(awk '$1 == "part" { print $3 }' "$manifest")
   for part in app-image.tar.gz caddy-image.tar.gz system.tar.gz station-update.tar.gz; do
-    printf '%s\n' "$parts" | grep -qx "$part" || stop "The update file is missing its $part, so nothing was changed."
+    printf '%s\n' "$parts" | grep -qx "$part" || { refuse "The update file is missing its $part, so nothing was changed."; return 1; }
   done
-  [ "$(printf '%s\n' "$parts" | wc -l)" = 4 ] || stop "The update file holds parts this server does not know, so nothing was changed."
+  [ "$(printf '%s\n' "$parts" | wc -l)" = 4 ] || { refuse "The update file holds parts this server does not know, so nothing was changed."; return 1; }
   if tar -tzf "$file" | grep -qvxE 'manifest|manifest\.sig|app-image\.tar\.gz|caddy-image\.tar\.gz|system\.tar\.gz|station-update\.tar\.gz'; then
-    stop "The update file holds more than it should, so nothing was changed."
+    refuse "The update file holds more than it should, so nothing was changed."; return 1
   fi
   progress "Unpacking the update ($(du -h "$file" | cut -f1))"
   tar -xzf "$file" -C "$WORK/bundle" app-image.tar.gz caddy-image.tar.gz system.tar.gz station-update.tar.gz \
-    || stop "The update file could not be unpacked (is the disk full?), so nothing was changed."
+    || { refuse "The update file could not be unpacked (is the disk full?), so nothing was changed."; return 1; }
   for part in $parts; do
     want=$(awk -v part="$part" '$1 == "part" && $3 == part { print $2; exit }' "$manifest")
     [ "$(sha256sum "$WORK/bundle/$part" | cut -d' ' -f1)" = "$want" ] \
-      || stop "The update file is damaged ($part does not match), so nothing was changed. Copy or download it again."
+      || { refuse "The update file is damaged ($part does not match), so nothing was changed. Copy or download it again."; return 1; }
   done
   say "The update file is OpenRing $version, signed and complete."
+  return 0
+}
 
+# apply_bundle FILE: checks and installs an update file.
+apply_bundle() {
+  verify_bundle "$1" || { rm -rf "$WORK/bundle"; stop "$reason"; }
+  apply_verified
+}
+
+# apply_verified: installs the update file verify_bundle just checked and
+# unpacked.
+apply_verified() {
   # 1. The event data, copied.
   mkdir -p "$VERSIONS"
   snapshot "$VERSIONS/rollback" || stop "The files in use could not be kept for going back, so nothing was changed."
@@ -575,19 +649,18 @@ sums_check() {
 
 # check_json ONLINE LATEST AVAILABLE MESSAGE: the last look, for the desk.
 check_json() {
-  write_status check.json "{\"checked\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"online\": $1, \"current\": \"$(json "$(openring_version)")\", \"latest\": \"$(json "$2")\", \"available\": $3, \"message\": \"$(json "$4")\"}"
+  write_status check.json "{\"checked\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"online\": $1, \"current\": \"$(json "$(openring_version)")\", \"latest\": \"$(json "$2")\", \"available\": $3, \"message\": \"$(json "$4")\", \"channel\": \"$(update_channel)\"}"
 }
 
-# Asks GitHub for the latest release. Sets latest; answers 0 when it
-# could ask, 1 when there is no internet or no proper answer.
-check_latest() {
-  mkdir -p "$CHECK"
-  rm -f "$CHECK/release.json.new"
-  latest=""
-  code=$(curl -sS --connect-timeout 8 --max-time 30 --max-filesize 2000000 -o "$CHECK/release.json.new" -w '%{http_code}' \
-    -H 'Accept: application/vnd.github+json' -A "HEMA-OpenRing-server/$(openring_version)" "$API" 2>/dev/null)
+# github_get URL FILE: asks GitHub's API for URL into FILE. Answers 0 for
+# a proper answer; otherwise says why in plain words (for the desk too)
+# and answers 1.
+github_get() {
+  rm -f "$2"
+  code=$(curl -sS --connect-timeout 8 --max-time 30 --max-filesize 2000000 -o "$2" -w '%{http_code}' \
+    -H 'Accept: application/vnd.github+json' -A "HEMA-OpenRing-server/$(openring_version)" "$1" 2>/dev/null)
   case $code in
-    200) ;;
+    200) return 0 ;;
     000|"")
       check_json false "" false "There is no internet just now, or GitHub could not be reached."
       say "There is no internet just now (or GitHub could not be reached), so OpenRing could not look for updates. That is fine at an event: update at home before the next one."
@@ -596,7 +669,8 @@ check_latest() {
       # GitHub answers 404 both when the project has no release yet and
       # when its page cannot be read without signing in (a private
       # repository). Asking for the project itself tells the two apart.
-      repo_code=$(curl -sS --connect-timeout 8 --max-time 30 --max-filesize 2000000 -o /dev/null -w '%{http_code}'         -H 'Accept: application/vnd.github+json' -A "HEMA-OpenRing-server/$(openring_version)" "$REPO_API" 2>/dev/null)
+      repo_code=$(curl -sS --connect-timeout 8 --max-time 30 --max-filesize 2000000 -o /dev/null -w '%{http_code}' \
+        -H 'Accept: application/vnd.github+json' -A "HEMA-OpenRing-server/$(openring_version)" "$REPO_API" 2>/dev/null)
       if [ "$repo_code" = 200 ]; then
         check_json true "" false "No version has been released yet."
         say "No version of OpenRing has been released yet, so there is nothing newer to install."
@@ -610,16 +684,69 @@ check_latest() {
       say "The release page could not be read (GitHub answered HTTP $code). Try again later, or use an update file on a USB stick."
       return 1 ;;
   esac
-  tag=$(tr -d '\n' < "$CHECK/release.json.new" | grep -o '"tag_name": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
-  case $tag in
-    v[0-9]*) latest=${tag#v} ;;
-  esac
+}
+
+# Versions, one a line, newest first by the version order (common.sh).
+newest_first() {
+  LC_ALL=C awk "$VERSION_ORDER_AWK"'
+    NF { v[++n] = $0 }
+    END {
+      for (i = 2; i <= n; i++)
+        for (j = i; j > 1 && vcmp(v[j - 1], v[j]) < 0; j--) { t = v[j]; v[j] = v[j - 1]; v[j - 1] = t }
+      for (i = 1; i <= n; i++) print v[i]
+    }'
+}
+
+# release_versions FILE: from GitHub's list of releases (pre-releases
+# included), the version of each that carries a server update file,
+# newest first. A key's name followed straight by its quote ("tag_name":)
+# only happens at a real key: inside a JSON string every quote has a
+# backslash before it, so release notes cannot make up a release.
+release_versions() {
+  flat=$(tr -d '\r\n' < "$1")
+  printf '%s' "$flat" | grep -o '"tag_name": *"v[0-9][^"]*"' | sed 's/.*"v\([^"]*\)"$/\1/' | while read -r v; do
+    good_version "$v" || continue
+    case $flat in
+      *"\"name\": \"openring-server-update-$v.tar.gz\""*|*"\"name\":\"openring-server-update-$v.tar.gz\""*) printf '%s\n' "$v" ;;
+    esac
+  done | newest_first
+}
+
+# Looks for the newest version this server may take: the latest release,
+# or with test versions on, the highest release or test version. Sets
+# latest, and writes the versions worth trying, newest first, into
+# $CHECK/candidates. Answers 0 when it could ask, 1 when there is no
+# internet or no proper answer.
+check_latest() {
+  mkdir -p "$CHECK"
+  latest=""
+  if [ "$(update_channel)" = test ]; then
+    github_get "$LIST_API" "$CHECK/releases.json.new" || return 1
+    release_versions "$CHECK/releases.json.new" > "$CHECK/candidates.new"
+    rm -f "$CHECK/releases.json.new"
+    latest=$(head -n 1 "$CHECK/candidates.new")
+    if [ -z "$latest" ]; then
+      check_json true "" false "No version has been released yet."
+      say "No version of OpenRing has been released yet, so there is nothing newer to install."
+      return 1
+    fi
+    # That release's own page, for its name and notes on the desk.
+    github_get "$REPO_API/releases/tags/v$latest" "$CHECK/release.json.new" || { latest=""; return 1; }
+  else
+    github_get "$API" "$CHECK/release.json.new" || return 1
+    tag=$(tr -d '\n' < "$CHECK/release.json.new" | grep -o '"tag_name": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
+    case $tag in
+      v[0-9]*) latest=${tag#v} ;;
+    esac
+    printf '%s\n' "$latest" > "$CHECK/candidates.new"
+  fi
   if ! good_version "$latest"; then
     latest=""
     check_json true "" false "GitHub's answer did not name a version. Try again later."
     say "GitHub's answer did not name a version. Try again later."
     return 1
   fi
+  mv -f "$CHECK/candidates.new" "$CHECK/candidates"
   mv -f "$CHECK/release.json.new" "$CHECK/release.json"
   mkdir -p "$STATUS"
   cp "$CHECK/release.json" "$STATUS/.release.json.new" && chmod 644 "$STATUS/.release.json.new" && mv -f "$STATUS/.release.json.new" "$STATUS/release.json"
@@ -630,37 +757,90 @@ check_latest() {
   return 0
 }
 
+# What to say when nothing newer was found.
+up_to_date_text() {
+  have=$(openring_version)
+  case $have in
+    *-*)
+      if [ "$(update_channel)" = releases ]; then
+        echo "This server runs test version $have, and no release is newer than it yet. With releases only, it never goes back by itself: it is offered the next release when that comes out."
+      else
+        echo "OpenRing $have is the newest version, test versions included."
+      fi ;;
+    *) echo "OpenRing $have is the newest version." ;;
+  esac
+}
+
+# check [TEXT]: looks, and says what it found, after TEXT if given.
 check() {
+  before=${1:+$1 }
   if check_latest; then
     if newer "$latest" "$(openring_version)"; then
-      done_ok "Update available: OpenRing $latest (this server has $(openring_version)). To install it: sudo openring-update --install"
+      done_ok "${before}Update available: OpenRing $latest (this server has $(openring_version)). To install it: sudo openring-update --install"
     else
-      done_ok "OpenRing $(openring_version) is the newest version."
+      done_ok "${before}$(up_to_date_text)"
     fi
   else
     # No internet is not a failure: the desk says so in plain words.
-    done_ok "$(tail -n 1 "$LOG_FILE" 2>/dev/null)"
+    done_ok "${before}$(tail -n 1 "$LOG_FILE" 2>/dev/null)"
   fi
 }
 
-install_latest() {
-  check_latest || stop "$(tail -n 1 "$LOG_FILE" 2>/dev/null)"
-  if ! newer "$latest" "$(openring_version)"; then
-    done_ok "OpenRing $(openring_version) is the newest version. Nothing to install."
-    return 0
-  fi
-  name=openring-server-update-$latest.tar.gz
+# fetch_update VERSION: downloads that version's update file and the
+# release's SHA256SUMS into $WORK and checks both (verify_bundle). Answers
+# 0 with the file in $WORK/$name, ready to install, else 1 with the reason
+# in $reason.
+fetch_update() {
+  name=openring-server-update-$1.tar.gz
   mkdir -p "$WORK"
   rm -f "$WORK/$name" "$WORK/SHA256SUMS"
-  progress "Downloading OpenRing $latest"
-  curl -fsSL --connect-timeout 10 --retry 3 -o "$WORK/SHA256SUMS" "$DOWNLOADS/v$latest/SHA256SUMS" 2>>"$LOG_FILE" \
-    || stop "The download did not work (SHA256SUMS). Check the internet connection and try again."
-  curl -fsSL --connect-timeout 10 --retry 3 -o "$WORK/$name" "$DOWNLOADS/v$latest/$name" 2>>"$LOG_FILE" \
-    || { rm -f "$WORK/$name"; stop "The download did not work. Check the internet connection and try again."; }
-  sums_check "$WORK/$name" "$WORK/SHA256SUMS" \
-    || { rm -f "$WORK/$name"; stop "The download does not match the release's SHA256SUMS, so it was not used. Try again."; }
-  apply_bundle "$WORK/$name"
-  rm -f "$WORK/$name" "$WORK/SHA256SUMS"
+  progress "Downloading OpenRing $1"
+  if ! curl -fsSL --connect-timeout 10 --retry 3 -o "$WORK/SHA256SUMS" "$DOWNLOADS/v$1/SHA256SUMS" 2>>"$LOG_FILE"; then
+    refuse "The download did not work (SHA256SUMS). Check the internet connection and try again."
+    return 1
+  fi
+  if ! curl -fsSL --connect-timeout 10 --retry 3 -o "$WORK/$name" "$DOWNLOADS/v$1/$name" 2>>"$LOG_FILE"; then
+    rm -f "$WORK/$name"
+    refuse "The download did not work. Check the internet connection and try again."
+    return 1
+  fi
+  if ! sums_check "$WORK/$name" "$WORK/SHA256SUMS"; then
+    rm -f "$WORK/$name"
+    refuse "The download does not match the release's SHA256SUMS, so it was not used. Try again."
+    return 1
+  fi
+  if ! verify_bundle "$WORK/$name"; then
+    rm -rf "${WORK:?}/$name" "${WORK:?}/bundle"
+    return 1
+  fi
+  return 0
+}
+
+# Installs the newest version found: with test versions on, the newest
+# one whose download checks out, trying the next newest when one does not.
+install_latest() {
+  check_latest || stop "$(tail -n 1 "$LOG_FILE" 2>/dev/null)"
+  have=$(openring_version)
+  if ! newer "$latest" "$have"; then
+    done_ok "$(up_to_date_text) Nothing to install."
+    return 0
+  fi
+  reason=""
+  # Read first: the loop must not hand the list to the commands it runs.
+  candidates=$(cat "$CHECK/candidates" 2>/dev/null)
+  for candidate in $candidates; do
+    newer "$candidate" "$have" || continue
+    if fetch_update "$candidate"; then
+      apply_verified
+      rm -f "$WORK/$name" "$WORK/SHA256SUMS"
+      return 0
+    fi
+    if [ "$(update_channel)" = test ]; then
+      say "$reason"
+      say "Trying the next newest version, if there is one."
+    fi
+  done
+  stop "${reason:-Nothing newer could be downloaded. Try again later.}"
 }
 
 # Once a day at most, from openring-update-check.timer: quietly, and never
@@ -676,6 +856,20 @@ auto_check() {
 }
 
 # ---- USB sticks -----------------------------------------------------------------------------
+
+# sort_found: "PARTITION|PATH ON IT|NAME|VERSION|SIZE" lines, update files
+# before app image files and the newest first by the version order
+# (common.sh), each numbered: "ID|PARTITION|...".
+sort_found() {
+  LC_ALL=C awk -F'|' "$VERSION_ORDER_AWK"'
+    function later(x, y) { return (g[x] != g[y]) ? (g[x] > g[y]) : (vcmp(v[x], v[y]) < 0) }
+    NF { n++; g[n] = ($3 ~ /^openring-server-update-/) ? 0 : 1; v[n] = $4; line[n] = $0; o[n] = n }
+    END {
+      for (i = 2; i <= n; i++)
+        for (j = i; j > 1 && later(o[j - 1], o[j]); j--) { t = o[j]; o[j] = o[j - 1]; o[j - 1] = t }
+      for (i = 1; i <= n; i++) print i "|" line[o[i]]
+    }'
+}
 
 # Every update file on USB sticks plugged in, update files first and the
 # newest first: "ID|PARTITION|PATH ON IT|NAME|VERSION|SIZE" in
@@ -703,8 +897,7 @@ find_on_usb() {
       done >> "$OPENRING_RUN/usb-found.new"
     umount "$mountpoint"
   done
-  awk -F'|' '{ print ($3 ~ /^openring-server-update-/ ? 0 : 1) "|" $0 }' "$OPENRING_RUN/usb-found.new" \
-    | sort -t'|' -k1,1n -k5,5Vr | cut -d'|' -f2- | awk '{ print NR "|" $0 }' > "$OPENRING_RUN/usb-found"
+  sort_found < "$OPENRING_RUN/usb-found.new" > "$OPENRING_RUN/usb-found"
   rm -f "$OPENRING_RUN/usb-found.new"
   items=""
   while IFS='|' read -r id _ _ name version size; do
@@ -794,9 +987,10 @@ back() {
 # /opt/openring/requests. The app is not trusted: the request must be a
 # plain file, only its first few hundred bytes are read, and only these
 # lines count:
-#   action=check|install|usb-list|usb-install|back
+#   action=check|install|usb-list|usb-install|back|channel
 #   id=a word the desk chose, to match the answer
 #   file=NUMBER   for usb-install: one of the files the last usb-list found
+#   channel=releases|test   for channel: releases only, or test versions too
 request() {
   req=$REQUESTS/request
   [ -e "$req" ] || [ -L "$req" ] || exit 0
@@ -830,44 +1024,63 @@ request() {
         *) stop "Choose one of the files found on the USB stick." ;;
       esac ;;
     back) back ;;
+    channel)
+      # Releases only, or test versions too; then a look with that choice.
+      set_channel "$(printf '%s\n' "$text" | sed -n 's/^channel=//p' | head -n 1)"
+      server_status
+      check "$(tail -n 1 "$LOG_FILE")" ;;
     *) ACTION=unknown; stop "The desk asked for something the server does not do." ;;
   esac
 }
 
 # ---- Start -------------------------------------------------------------------------------------
 
-case ${1:-} in
-  -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
-  --auto-check) auto_check ;;
-  --write-status) shared_folders; server_status; exit 0 ;;
-esac
+channel_words() {
+  if [ "$(update_channel)" = test ]; then
+    echo "Updates: releases and test versions. For releases only: sudo openring-update --channel releases"
+  else
+    echo "Updates: releases only. To try test versions too (not for events): sudo openring-update --channel test"
+  fi
+}
 
-mkdir -p "$OPENRING_RUN" "$WORK"
-# One update at a time, from the desk or here.
-exec 9> "$OPENRING_RUN/update.lock"
-if ! flock -n 9; then
-  say "Another update is running. Wait for it to finish." >&2
-  exit 1
-fi
-: > "$LOG_FILE"
-shared_folders
+main() {
+  case ${1:-} in
+    -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0"; exit 0 ;;
+    --auto-check) auto_check ;;
+    --write-status) shared_folders; server_status; exit 0 ;;
+    --channel) [ -n "${2:-}" ] || { channel_words; exit 0; } ;;
+  esac
 
-case ${1:-} in
-  "") ACTION=usb-install; from_usb ;;
-  --check) ACTION=check; check ;;
-  --install) ACTION=install; install_latest ;;
-  --back) ACTION=back; back ;;
-  --request) request ;;
-  http://*|https://*)
-    ACTION=install
-    name=$(basename "$1")
-    case $name in *[!A-Za-z0-9._+-]*|"") stop "That address does not end in an update file name." ;; esac
-    progress "Downloading $1"
-    curl -fL --connect-timeout 10 --retry 3 -o "$WORK/$name" "$1" 2>>"$LOG_FILE" \
-      || { rm -f "$WORK/$name"; stop "The download did not work. Check the internet connection."; }
-    install_file "$WORK/$name"
-    rm -f "$WORK/$name"
-    ;;
-  -*) stop "Unknown choice $1. See: openring-update --help" ;;
-  *) install_file "$1" ;;
-esac
+  mkdir -p "$OPENRING_RUN" "$WORK"
+  # One update at a time, from the desk or here.
+  exec 9> "$OPENRING_RUN/update.lock"
+  if ! flock -n 9; then
+    say "Another update is running. Wait for it to finish." >&2
+    exit 1
+  fi
+  : > "$LOG_FILE"
+  shared_folders
+
+  case ${1:-} in
+    "") ACTION=usb-install; from_usb ;;
+    --check) ACTION=check; check ;;
+    --install) ACTION=install; install_latest ;;
+    --back) ACTION=back; back ;;
+    --channel) ACTION=channel; set_channel "$2"; server_status; check "$(tail -n 1 "$LOG_FILE")" ;;
+    --request) request ;;
+    http://*|https://*)
+      ACTION=install
+      name=$(basename "$1")
+      case $name in *[!A-Za-z0-9._+-]*|"") stop "That address does not end in an update file name." ;; esac
+      progress "Downloading $1"
+      curl -fL --connect-timeout 10 --retry 3 -o "$WORK/$name" "$1" 2>>"$LOG_FILE" \
+        || { rm -f "$WORK/$name"; stop "The download did not work. Check the internet connection."; }
+      install_file "$WORK/$name"
+      rm -f "$WORK/$name"
+      ;;
+    -*) stop "Unknown choice $1. See: openring-update --help" ;;
+    *) install_file "$1" ;;
+  esac
+}
+
+[ "${OPENRING_UPDATE_SOURCE_ONLY:-0}" = 1 ] || main "$@"

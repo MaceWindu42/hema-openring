@@ -22,6 +22,7 @@ import { ApiError, api } from "@/lib/client/api";
 import { StillWorking } from "@/lib/client/still-working";
 import { blockCount, planBlocks } from "@/lib/desk-lists";
 import { MINUTE_MS, clashWarningText, dayFitWarning, timelineLine } from "@/lib/planner";
+import { clockText } from "@/lib/event-days";
 import { clockTime } from "@/lib/queue";
 import type { PlannerData, PlannerMatch } from "@/lib/server/planner";
 import { MenuItem, MoreMenu } from "../ui/menus";
@@ -148,7 +149,7 @@ export function Planner({ initial }: { initial: PlannerData }) {
             <ul className="mt-3 flex flex-col divide-y divide-line">
               {data.timeline.map((item) => (
                 <li key={item.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2" data-timeline-division={item.id}>
-                  <span className="digits w-28 shrink-0 font-semibold">{item.startTime ? `From ${item.startTime}` : "No start set"}</span>
+                  <span className="digits w-32 shrink-0 font-semibold">{item.startTime ? `From ${clockText(item.startTime)}` : "No start set"}</span>
                   <span className="min-w-0 flex-1 basis-48">
                     <a className="inline-flex min-h-12 items-center font-semibold underline" href={`/desk/division/${item.id}`}>
                       {item.name}

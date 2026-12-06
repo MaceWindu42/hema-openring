@@ -14,6 +14,7 @@ import { DeskShell } from "./DeskShell";
 import { deskDayTitle } from "./days";
 import { EventDays } from "./EventDays";
 import { EventReport } from "./EventReport";
+import { ClockSetting } from "./ClockSetting";
 import { TimeZoneSetting } from "./TimeZoneSetting";
 import { Looks } from "./Looks";
 import { Organisers } from "./Organisers";
@@ -57,6 +58,7 @@ export function SettingsPage({ initial, tab: firstTab }: { initial: DeskData; ta
         <>
           <EventSettings data={data} act={act} busy={busy} />
           <TimeZoneSetting data={data} act={act} busy={busy} />
+          <ClockSetting data={data} act={act} busy={busy} />
           <EventDays data={data} act={act} busy={busy} />
         </>
       )}
@@ -161,7 +163,7 @@ function EventSettings({ data, act, busy }: DeskSection) {
             <input id="settingRest" className="field" type="number" inputMode="decimal" min={0} max={60} step={0.5} value={restMinutes} onChange={(event) => setRestMinutes(event.target.value)} required />
             <p className="hint">
               A ring passes over a match whose fighter finished another match less than this long ago. 0 turns rest off. Put on now, on the
-              Matches page, starts a match anyway.
+              Matches page, or Start anyway at the ring starts a match before the rest is over.
             </p>
           </div>
           <div>

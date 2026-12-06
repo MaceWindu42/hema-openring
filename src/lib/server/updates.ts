@@ -40,8 +40,15 @@ export function stationUpdatesDir(): string {
 }
 
 // What the desk may ask for. Nothing else ever reaches the server.
-export const UPDATE_ACTIONS = ["check", "install", "usb-list", "usb-install", "back"] as const;
+export const UPDATE_ACTIONS = ["check", "install", "usb-list", "usb-install", "back", "channel"] as const;
 export type UpdateAction = (typeof UPDATE_ACTIONS)[number];
+
+// Which versions the server's updater looks for: releases only (the first
+// choice, for events), or test versions too (to try new features and send
+// feedback). The updater keeps the choice on the server itself, so it and
+// the desk both go by it.
+export const UPDATE_CHANNELS = ["releases", "test"] as const;
+export type UpdateChannel = (typeof UPDATE_CHANNELS)[number];
 
 const VERSION = /^[A-Za-z0-9.+-]{1,40}$/;
 const STATION_NAME = /^[A-Za-z0-9-]{1,63}$/;
@@ -79,6 +86,8 @@ export interface ServerInfo {
   appImage: string;
   caddyImage: string;
   stationVersion: string;
+  // "releases" or "test"; "" from an updater too old to offer the choice.
+  channel: UpdateChannel | "";
 }
 
 export interface CheckInfo {
@@ -156,6 +165,7 @@ export function readServerInfo(): ServerInfo | null {
     appImage: str(data.appImage, 120),
     caddyImage: str(data.caddyImage, 120),
     stationVersion: str(data.stationVersion, 40),
+    channel: data.channel === "releases" || data.channel === "test" ? data.channel : "",
   };
 }
 
@@ -244,8 +254,10 @@ export function requestWaiting(): boolean {
 }
 
 // Leaves a request for the server's updater, and answers its id. Refused
-// while the updater is busy with another.
-export function requestUpdate(action: UpdateAction, file?: number, now = Date.now()): string {
+// while the updater is busy with another. A USB install names one of the
+// files the server found (file); a channel request names the choice.
+export function requestUpdate(action: UpdateAction, extra: { file?: number; channel?: UpdateChannel } = {}, now = Date.now()): string {
+  const { file, channel } = extra;
   if (!UPDATE_ACTIONS.includes(action)) throw new HttpError(400, "The server does not do that.");
   if (!updatesAvailable()) {
     throw new HttpError(409, "Updates from the desk only work on the OpenRing server stick.");
@@ -264,6 +276,10 @@ export function requestUpdate(action: UpdateAction, file?: number, now = Date.no
       throw new HttpError(400, "Choose one of the files found on the USB stick.");
     }
     line = `file=${file}\n`;
+  }
+  if (action === "channel") {
+    if (!channel || !UPDATE_CHANNELS.includes(channel)) throw new HttpError(400, "Choose releases only or test versions too.");
+    line = `channel=${channel}\n`;
   }
   const id = crypto.randomBytes(8).toString("hex");
   const temporary = path.join(requestsDir(), `.request-${id}`);

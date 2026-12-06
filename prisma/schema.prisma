@@ -58,6 +58,10 @@ model Tournament {
   // Empty for an event from an earlier version: the server's own zone is
   // used until the organiser chooses one under Settings, Event.
   timeZone            String   @default("")
+  // Clock times on the 24-hour clock ("15:01") instead of the 12-hour
+  // clock with am and pm ("3:01 pm"). Off for a new event and for an event
+  // from an earlier version: the 12-hour clock.
+  hour24              Boolean  @default(false)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -493,6 +497,11 @@ model Match {
   // True when the organiser put this match on now from the desk: a fighter
   // who is still resting does not hold it up.
   restWaived    Boolean   @default(false)
+  // Set when a ring's scorekeeper started this match before a fighter's
+  // rest was over (Start anyway): the ring it was on and when, for the
+  // desk's Recent activity. Null when the ring never did.
+  restWaivedRing Int?
+  restWaivedAt   DateTime?
   isDemo        Boolean   @default(false)
   createdAt     DateTime  @default(now())
 
