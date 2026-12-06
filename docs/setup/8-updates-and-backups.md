@@ -81,9 +81,9 @@ Between releases there are test versions of the next one (such as 0.4.0-test.12)
 
 ### How the ring stations follow
 
-Ring stations never use the internet. Each server update carries the ring station update for the same version, and the server keeps it for the stations. Each station asks the server for it when it starts, and once an hour after that, but never while a match is running on it. A newer one is fetched, checked against the OpenRing release key built into the station, and installed while the screen says "Updating this station". Then the station starts its screen again by itself, in about a minute.
+Ring stations never use the internet. Each server update carries the ring station update for the same version, and the server keeps it for the stations. Each station asks the server for it when it starts, and once an hour after that, but never while a match is running on it. From 0.4.0 on, a station also hears within a few seconds that the server holds a newer one and asks for it straight away (never more than once a minute); while a match is running on its ring it waits, and updates within a minute of the match ending. A newer one is fetched, checked against the OpenRing release key built into the station, and installed while the screen says "Updating this station". Then the station starts its screen again by itself, in about a minute.
 
-So after updating the server, switch each station on once (or off and on again) at home, with the server running. The Updates tab lists each station that has asked, with its version, and says which are still older.
+So after updating the server, leave the stations switched on with the server running: stations from 0.4.0 on follow within a minute or two. Switch a station on 0.3.0 or older off and on again once (or wait up to an hour). The desk's **Ring stations** page shows each station's progress and has **Update now**, **Update all stations** and **Restart** (see [Updating, restarting and checking a ring station from the desk](../USER-GUIDE.md#updating-restarting-and-checking-a-ring-station-from-the-desk)); the Updates tab lists each station that has asked, with its version, and says which are still older.
 
 If an updated station's screen fails to start twice in a row, the station goes back to the version it had by itself.
 

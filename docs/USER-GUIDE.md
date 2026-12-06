@@ -297,6 +297,21 @@ Either way the change is written into `openring.txt` on the station's SD card, w
 
 **A new Wi-Fi never cuts a station off.** It is added beside the network the station is on, never in place of it. If it is in range, the station tries it: with a wrong password, the station goes back to the network it was on and says so. From the desk, the station also goes back if this server does not answer on the new network. If it is not in range (the next venue's, say), the station keeps it and joins it by itself when it is. The network before is kept too, to go back to; only an older one is removed, and only once the new one has connected.
 
+### Updating, restarting and checking a ring station from the desk
+
+After you update the server (Settings, **Updates**), its ring stations follow by themselves: each one hears within a few seconds that the server holds a newer ring station update, and updates within a minute or two. **Stations update when no match is running on their ring. A station in the middle of a match updates as soon as the match ends.** The station's screen says "Updating this station" for about a minute.
+
+On the **Ring stations** page each station's version shows with how its update is going: **Up to date**, **Behind** (with the version the server offers), **Waiting for its match to end**, **Updating**, or **Update failed** with the reason (it tries again by itself, waiting longer each time).
+
+- **Update now**, on a station that is behind, asks it to look for its update straight away instead of in a minute or two (or after a failed try). It still waits for a match on its ring.
+- **Update all stations**, at the top of the page, shows only while some station is behind, and asks all of them at once.
+- **Restart** restarts a station after asking you to confirm. It is refused while a match is running on the station's ring, with **Restart anyway** for when you must (the match cannot be scored for about a minute; entries waiting on its scorekeeper page are kept). The page then says **Restarting** and **Restarted**.
+- **Diagnostics** asks a station for a report on how it is: its version, Raspberry Pi model, system, how long it has been running, its addresses and Wi-Fi signal, the screens and touch devices it found, its last 200 log lines, its last update and change of settings, its `openring.txt` and `config.txt` lines, and its disk space. It arrives within a few seconds; **Show the report**, then **Copy** or **Download as a text file** to send to whoever helps you. Passwords are never in it, and it is kept on the server only until the server restarts.
+
+Every one of these needs the organiser sign-in.
+
+**Stations from before 0.4.0** (such as 0.3.0) do not report to this page, so these buttons cannot reach them. The page still lists them, under **Other ring stations and screens**, with their address, version, ring and when they were last heard from: restart such a station (switch it off and on) when no match is running on its ring, and it updates itself from the server; then its settings appear on the page. Without a restart it updates within the hour. The same list shows a scorekeeper screen at an address where no ring station reports, such as a laptop or tablet used as a ring.
+
 ### When the connection drops
 
 The scorekeeper screen keeps working. It shows **Offline** and how many entries are waiting, keeps the clock running, lets you finish a match and start the next, and sends everything in order when the connection returns. Entries are saved on the device as they are made, so they survive the page being reloaded or the browser being restarted.
