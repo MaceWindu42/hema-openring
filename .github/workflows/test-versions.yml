@@ -177,6 +177,8 @@ jobs:
             echo
             echo "**How to get it:** on a server set to \"Also test versions\" (desk, Settings, Updates), press Check for updates. Or put openring-server-update-$VERSION.tar.gz (and SHA256SUMS) on a USB stick and use Update from a USB stick. Ring stations update from their server as usual."
             echo
+            echo "**These are update files, not disk images.** They update a server or ring station that is already set up; they cannot be written to an SD card or a USB stick to set one up. To set one up, use the images of the newest release, then update it to this test version."
+            echo
             if [ -n "$last" ]; then
               echo "**Changes since ${last#v}:**"
               git log --no-merges --format='- %s' "$last..HEAD" | head -n 80
