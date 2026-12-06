@@ -102,7 +102,53 @@ openring_https_answers() {
   curl -fs -o /dev/null --max-time 5 --cacert "$OPENRING_CERTIFICATE" "https://127.0.0.1/api/device/me"
 }
 
-# True when version A is newer than version B (0.2.0 is newer than 0.1.10).
-openring_newer() {
-  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+# ---- The version order ---------------------------------------------------
+# The same block, word for word, is in the server's common.sh, the ring
+# station's openring-kiosk and openring-kiosk-update (they cannot share a
+# file). installer/pi/test/unit-test.sh checks they match and runs the
+# cases in installer/version-order-cases.txt on each, as the app's own
+# compareVersions (src/lib/updates-view.ts) does.
+#
+# Numbers compare as numbers (0.10.0 is after 0.9.2). A version with a
+# pre-release part after "-" comes before the same version without one,
+# as in semver: 0.4.0-test.3, 0.4.0-test.10, 0.4.0, 0.4.1. In that part,
+# numbers come before words, and fewer parts first. Anything after "+" is
+# only looked at when all else is equal.
+VERSION_ORDER_AWK='
+function vnum(s) { return s ~ /^[0-9]+$/ }
+function vpart(x, y, words_first) {
+  if (vnum(x) && vnum(y)) return (x + 0 < y + 0) ? -1 : (x + 0 > y + 0)
+  if (vnum(x) != vnum(y)) return (vnum(x) == words_first) ? 1 : -1
+  return ((x "") < (y "")) ? -1 : ((x "") > (y ""))
 }
+function vcmp(a, b,   a0, b0, pa, pb, xa, xb, na, nb, i, r) {
+  a0 = a ""; b0 = b ""
+  sub(/\+.*/, "", a); sub(/\+.*/, "", b)
+  pa = ""; pb = ""
+  i = index(a, "-"); if (i > 0) { pa = substr(a, i + 1); a = substr(a, 1, i - 1) }
+  i = index(b, "-"); if (i > 0) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
+  na = split(a, xa, "."); nb = split(b, xb, ".")
+  for (i = 1; i <= na || i <= nb; i++) {
+    r = vpart((i <= na) ? xa[i] : "0", (i <= nb) ? xb[i] : "0", 1)
+    if (r != 0) return r
+  }
+  if (pa != pb) {
+    if (pa == "") return 1
+    if (pb == "") return -1
+    na = split(pa, xa, "."); nb = split(pb, xb, ".")
+    for (i = 1; i <= na && i <= nb; i++) { r = vpart(xa[i], xb[i], 0); if (r != 0) return r }
+    if (na != nb) return (na < nb) ? -1 : 1
+  }
+  return (a0 < b0) ? -1 : (a0 > b0)
+}'
+
+# True when version A is newer than version B.
+version_newer() {
+  LC_ALL=C awk -v a="$1" -v b="$2" "$VERSION_ORDER_AWK"'
+BEGIN { exit !(vcmp(a, b) > 0) }'
+}
+# ---- End of the version order --------------------------------------------
+
+# True when version A is newer than version B (0.2.0 is newer than 0.1.10,
+# and 0.4.0 than 0.4.0-test.12).
+openring_newer() { version_newer "$1" "$2"; }

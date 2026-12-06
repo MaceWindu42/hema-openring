@@ -4,11 +4,14 @@
 # on the station, the different network hint, the browser profile's in-use
 # marks, the secure address and the clock), its update tests (updates from
 # the server, installing them, going back) and its window placement test,
-# in a throwaway container. From the repository folder:
+# and the server updater's own tests (installer/pc/test/update-unit-test.sh:
+# the version order, releases only or test versions too), in a throwaway
+# container. From the repository folder:
 #
 #   sh installer/pi/test/run-tests.sh
 #
-# OPENRING_PI_TESTS=unit,update runs only those (unit, update, placement).
+# OPENRING_PI_TESTS=unit,update runs only those (unit, update, placement,
+# server).
 # OPENRING_PI_TEST_IMAGE names the test image (openring-kiosk-test), for
 # keeping a second one, say with another Chromium, beside it.
 set -eu
@@ -21,7 +24,7 @@ mkdir -p "$repo/installer/out"
 
 docker build -q -t "$image" "$repo_for_docker/installer/pi/test" >/dev/null
 docker run --rm --name "$image" --shm-size=1g -v "$repo_for_docker:/work" \
-  -e OPENRING_PI_TESTS="${OPENRING_PI_TESTS:-unit,update,placement}" \
+  -e OPENRING_PI_TESTS="${OPENRING_PI_TESTS:-unit,update,placement,server}" \
   "$image" sh -c '
     cd /work/installer
     status=0
@@ -45,9 +48,12 @@ docker run --rm --name "$image" --shm-size=1g -v "$repo_for_docker:/work" \
     for script in pi/stage-openring/00-kiosk/files/openring-kiosk-helper pi/test/settings-fit.py pi/test/key-places.py pi/test/fake-server.py; do
       python3 -c "import ast, sys; ast.parse(open(sys.argv[1]).read())" "$script" || status=1
     done && echo "python: no problems"
-    for test in unit update placement; do
+    for test in unit update placement server; do
       case ",$OPENRING_PI_TESTS," in *",$test,"*) ;; *) continue ;; esac
-      cp "/work/installer/pi/test/$test-test.sh" "/tmp/$test-test.sh"
+      case $test in
+        server) cp /work/installer/pc/test/update-unit-test.sh "/tmp/$test-test.sh"; echo "== the server updater (openring-update)" ;;
+        *) cp "/work/installer/pi/test/$test-test.sh" "/tmp/$test-test.sh" ;;
+      esac
       su tester -c "bash /tmp/$test-test.sh" || status=1
     done
     exit $status

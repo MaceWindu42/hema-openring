@@ -1,28 +1,76 @@
 // What the desk's Updates tab says, worked out from what the server's
 // updater reports (see src/lib/server/updates.ts). Kept apart from the page
 // so it can be tested.
+import { PROJECT_URL } from "./app";
 import { clockAt, localDate, shortDateText, shownTimeZone } from "./event-days";
 import type { StationReport, UpdateStatus, UpdatesView } from "./server/updates";
 
 export type StationState = "current" | "older" | "newer" | "unknown";
 
-// Compares two versions part by part, numbers as numbers: 0.10.0 is newer
-// than 0.9.2. A version with more parts is newer (0.2.0-test after 0.2.0),
-// as the server's and the stations' own scripts (sort -V) see it.
+// The version order, the same as the server's and the ring stations' own
+// scripts (the version order block in common.sh, openring-kiosk and
+// openring-kiosk-update): numbers compare as numbers (0.10.0 is after
+// 0.9.2), and a version with a pre-release part after "-" comes before the
+// same version without one, as in semver: 0.4.0-test.3, 0.4.0-test.10,
+// 0.4.0, 0.4.1. In that part, numbers come before words, and fewer parts
+// first. Anything after "+" only counts when all else is equal. The cases
+// in installer/version-order-cases.txt are checked against both.
+const isNumber = (part: string) => /^[0-9]+$/.test(part);
+
+function comparePart(x: string, y: string, wordsFirst: boolean): number {
+  if (isNumber(x) && isNumber(y)) return Math.sign(Number(x) - Number(y));
+  if (isNumber(x) !== isNumber(y)) return isNumber(x) === wordsFirst ? 1 : -1;
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
 export function compareVersions(a: string, b: string): number {
-  const parts = (value: string) => value.split(/[.+-]/).map((part) => (/^\d+$/.test(part) ? Number(part) : part));
-  const left = parts(a);
-  const right = parts(b);
-  for (let index = 0; index < Math.max(left.length, right.length); index++) {
-    const x = left[index];
-    const y = right[index];
-    if (x === undefined) return -1;
-    if (y === undefined) return 1;
-    if (x === y) continue;
-    if (typeof x === "number" && typeof y === "number") return x < y ? -1 : 1;
-    return String(x) < String(y) ? -1 : 1;
+  const split = (value: string) => {
+    const plain = value.replace(/\+.*/, "");
+    const dash = plain.indexOf("-");
+    return dash < 0 ? { core: plain, pre: "" } : { core: plain.slice(0, dash), pre: plain.slice(dash + 1) };
+  };
+  const left = split(a);
+  const right = split(b);
+  const coreLeft = left.core === "" ? [] : left.core.split(".");
+  const coreRight = right.core === "" ? [] : right.core.split(".");
+  for (let index = 0; index < Math.max(coreLeft.length, coreRight.length); index++) {
+    const order = comparePart(coreLeft[index] ?? "0", coreRight[index] ?? "0", true);
+    if (order !== 0) return order;
   }
-  return 0;
+  if (left.pre !== right.pre) {
+    if (left.pre === "") return 1;
+    if (right.pre === "") return -1;
+    const preLeft = left.pre.split(".");
+    const preRight = right.pre.split(".");
+    for (let index = 0; index < Math.min(preLeft.length, preRight.length); index++) {
+      const order = comparePart(preLeft[index], preRight[index], false);
+      if (order !== 0) return order;
+    }
+    if (preLeft.length !== preRight.length) return preLeft.length < preRight.length ? -1 : 1;
+  }
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// True for a test version, such as 0.4.0-test.12: one with a pre-release
+// part. Test versions are built from main for trying new features, never
+// for events.
+export function isTestVersion(version: string): boolean {
+  return /^[0-9]+\.[0-9]+\.[0-9]+-./.test(version);
+}
+
+// The address of the "Test version feedback" form on GitHub, with the
+// version filled in (an issue form takes a field's id as a query
+// parameter). Nothing else about the server goes in the address.
+export function feedbackUrl(version: string): string {
+  const clean = version.replace(/[^A-Za-z0-9.+-]/g, "").slice(0, 40);
+  const query = [
+    ["template", "test-feedback.yml"],
+    ["title", `Test version ${clean}: `],
+    ["version", clean],
+  ]
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join("&");
+  return `${PROJECT_URL}/issues/new?${query}`;
 }
 
 // A station against the ring station update the server holds.

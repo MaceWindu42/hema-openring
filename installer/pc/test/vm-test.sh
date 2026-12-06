@@ -75,6 +75,10 @@ set -u
 shopt -s lastpipe
 
 version=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' /work/package.json | head -n 1)
+# The version the update and bundle tests update to: the next patch,
+# marked update-test (0.4.0 to 0.4.1-update-test), which the version order
+# puts after this one, as a real update would be.
+update_version=$(printf '%s\n' "${version%%-*}" | awk -F. '{ printf "%d.%d.%d-update-test", $1, $2, $3 + 1 }')
 # OPENRING_VM_IMAGE tries another image, for example an older build kept
 # to compare the slow stick test before and after a change.
 image=${OPENRING_VM_IMAGE:-/work/installer/out/openring-server-$version.img.xz}
@@ -497,7 +501,7 @@ test_update() {
   [ -s /vm/stick-with-event.img ] || { fail "run the stick test first"; return; }
   # A password a club might choose.
   local update first new=Longsword2026 out_log screen
-  update=/work/installer/out/cache/openring-server-$version-update-test-amd64.tar.gz
+  update=/work/installer/out/cache/openring-server-$update_version-amd64.tar.gz
   [ -s "$update" ] || { fail "no update file at $update (run-vm-tests.sh makes it)"; return; }
   cp --sparse=always /vm/stick-with-event.img /vm/stick.img
   # The first-time password, as the server's screen shows it.
@@ -674,7 +678,7 @@ for item in json.load(sys.stdin)["updates"]["usb"]["files"]:
 test_bundle() {
   [ -s /vm/stick-with-event.img ] || { fail "run the stick test first"; return; }
   local dir=/work/installer/out/test-bundles new=Longsword2026 first out_log json state id manifest
-  local good=$version-update-test
+  local good=$update_version
   local file=/mnt/updates/openring-server-update
   [ -s "$dir/SHA256SUMS" ] || { fail "no test update files (run-vm-tests.sh makes them)"; return; }
   cp --sparse=always /vm/stick-with-event.img /vm/stick.img
@@ -795,7 +799,7 @@ test_bundle() {
     || fail "bundle: the ring station update was not kept: $manifest"
 
   note "A signed update that does not start: the server goes back by itself"
-  out_log=$(as_root "sudo env OPENRING_UPDATE_WAIT=60 openring-update $file-$version-update-test2.tar.gz")
+  out_log=$(as_root "sudo env OPENRING_UPDATE_WAIT=60 openring-update $file-${update_version}2.tar.gz")
   printf '%s\n' "$out_log" | tail -n 4
   printf '%s' "$out_log" | grep -q "did not work, so OpenRing went back to $good" && printf '%s' "$out_log" | grep -q "exit=1" \
     && pass "bundle: an update that does not answer is undone by itself, and says so" || fail "bundle: no automatic rollback: $out_log"

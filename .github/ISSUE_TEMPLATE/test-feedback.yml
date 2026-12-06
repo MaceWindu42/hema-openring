@@ -1,0 +1,55 @@
+name: Test version feedback
+description: You tried a test version (such as 0.4.0-test.12). Tell us what worked and what did not.
+title: "Test version "
+labels: ["test version"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying a test version. Plain words are fine, and "it worked" is useful too.
+
+        Test versions are built from the newest work for trying new features. They are not for event days and may have bugs. If something went wrong at a real event, use "Something is not working" instead.
+
+        **Before you send it:** leave out passwords, event codes, people's names and anything else private. If a screenshot shows fighters' names, cover them up. Only what you write here is sent.
+  - type: input
+    id: version
+    attributes:
+      label: Test version
+      description: Filled in when you came from the desk's Updates tab. Otherwise it is at the bottom of the desk's side menu, for example "version 0.4.0-test.12".
+      placeholder: "0.4.0-test.12"
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What did you try?
+      description: The feature or the steps, one per line, as far as you remember them.
+      placeholder: |
+        1. Opened the desk, Settings, then Updates
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead. Or that it worked well.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      description: Pick every one that played a part.
+      multiple: true
+      options:
+        - The server (organiser desk, updates, the server stick)
+        - A ring station (Raspberry Pi)
+        - Scorekeeper or scoreboard on another device
+        - Overview screens or the live page
+        - Not sure
+  - type: textarea
+    id: screens
+    attributes:
+      label: Screens
+      description: Which screens or devices (for example "7 inch Touch Display 2", "Windows laptop, Chrome"), and any screenshots or messages. Drag pictures in here. Cover up private details first.

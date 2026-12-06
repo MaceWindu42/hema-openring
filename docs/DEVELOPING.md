@@ -101,18 +101,35 @@ It takes about half an hour. The pictures go in `docs/screenshots/review` on you
 
 ## Checks on every push
 
-`.github/workflows/checks.yml` runs on every push to main and every pull request: the type check, lint, the unit tests and a production build, then shellcheck on every installer script with the ring station's unit and update tests. A pull request should be green before it is merged.
+`.github/workflows/checks.yml` runs on every push to main and every pull request: the type check, lint, the unit tests and a production build, then shellcheck on every installer script with the ring station's unit and update tests and the server updater's own tests. A pull request should be green before it is merged.
+
+## Test versions
+
+Every push to main that changes more than the docs or `hardware/` makes a **test version**: `.github/workflows/test-versions.yml` builds only the two signed update files (no disk images) and publishes them as a GitHub pre-release named "Test version X.Y.Z-test.N (not for events)", tagged `vX.Y.Z-test.N`. X.Y.Z is the version in `package.json`, which on main is always the next release's; N is the workflow's run number. The notes list the commits since the last release and link to the "Test version feedback" form. Only the newest 5 are kept, and a newer push cancels a run still building. Run it by hand with `gh workflow run test-versions.yml --ref main` (or the Actions tab).
+
+It takes about 15 minutes, by the size of its steps (it has not been timed yet): about a minute to start, then the app image (`npm ci` and the Next.js build in Docker, 6 to 8 minutes, saved in about a minute) beside the status screen's program (PlatformIO downloading its compiler with no cache, 5 to 8 minutes), then about a minute to move the images between jobs, 1 to 2 minutes for the PC builder's container, about a minute to sign the update files and 1 to 2 minutes to upload them (about 200 MB). The full Installers workflow takes about an hour.
+
+**Testing a change fast:**
+
+1. Push to main (or merge the pull request).
+2. Wait for the Test versions run (`gh run watch`, or the Actions tab) and its pre-release.
+3. On the test server, with **Settings**, **Updates**, **Which versions to offer** set to **Also test versions**: **Check for updates**, then **Install the update**. Its ring stations follow when they next start, or within the hour.
+
+A server on 0.3.0 has no such choice and only ever sees releases. Give it its first test version by USB stick: put `openring-server-update-X.Y.Z-test.N.tar.gz` and `SHA256SUMS` from the pre-release on a USB stick (not the server's own), then **Settings**, **Updates**, **Look on the USB stick**, **Install this one**. After that it has the choice and can follow test versions by itself.
+
+Test versions use the same release key as releases. Servers on releases only never see them: GitHub's "latest release", which they read, never names a pre-release. The version order (`installer/version-order-cases.txt`) puts a test version after the release before it and before its own release, so a server or ring station on 0.4.0-test.N takes 0.4.0 when it comes.
 
 ## Making a release
 
-The images take hours to build and a failed tag is awkward to fix (the tag has to be moved), so a release is rehearsed first.
+The images take hours to build and a failed tag is awkward to fix (the tag has to be moved), so a release is rehearsed first. Main always carries the next release's version in `package.json` (the test versions are named after it), so the release is the version already there.
 
 1. **Words.** In `CHANGELOG.md`, rename "Not released yet" to the new version and give it a first line saying how a server from the last release gets it. Check `installer/release-notes.md` still lists every file the workflow uploads.
-2. **Version.** `npm version X.Y.Z --no-git-tag-version`, which changes `package.json` and `package-lock.json`. Commit and push.
+2. **Version.** `package.json` already holds X.Y.Z. Only if the release is to have another number: `npm version X.Y.Z --no-git-tag-version`, which changes `package.json` and `package-lock.json`. Commit and push.
 3. **Checks.** The Checks workflow is green on that commit. On your own computer, with Docker: `sh installer/build.sh all`, then `sh installer/pc/test/run-vm-tests.sh` (all of them), `sh installer/pi/test/run-tests.sh` and `sh installer/pi/test/run-qemu-test.sh`. Write what ran in `docs/TESTING.md`.
 4. **Rehearse the release build.** Run the Installers workflow by hand on main (`gh workflow run installers.yml --ref main`, or the Actions tab). It builds everything and uploads it to a draft named "Test build ...", which is exactly what a tag does, minus publishing. When it is green and the draft holds every file, delete the draft and its tag: `gh release delete test-build-X.Y.Z-run-N --cleanup-tag --yes`.
 5. **Tag.** `git tag -a vX.Y.Z -m "HEMA OpenRing X.Y.Z"` on that same commit and `git push origin vX.Y.Z`. The workflow publishes the release when the images and `SHA256SUMS` are uploaded.
-6. **After.** Check the release page lists every file, and that a server from the last release finds the update (Settings, Updates, Check for updates).
+6. **After.** Check the release page lists every file, and that a server from the last release finds the update (Settings, Updates, Check for updates), and that a server on the last test version finds it too.
+7. **The next version on main.** Straight after tagging, `npm version X.Y.(Z+1) --no-git-tag-version` (or the next minor version, if that is the plan), add an empty "## Not released yet" to `CHANGELOG.md`, commit and push. Until then, a push to main would make test versions named after the release just made (X.Y.Z-test.N), which the version order puts before it, so no server would take them.
 
 The folder this project lives in may have a different name from the project. That is fine.
 

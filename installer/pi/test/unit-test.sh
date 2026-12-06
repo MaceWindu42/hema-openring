@@ -5,7 +5,9 @@
 # station's addresses for the waiting page, clearing the browser profile's
 # in-use marks, and the secure address (trusting the server's certificate
 # on first contact, a changed certificate, accepting it, falling back to
-# the plain address) and the station's clock, with stand-in servers.
+# the plain address) and the station's clock, with stand-in servers. Also
+# the version order, the same in the server's and the station's scripts,
+# and what a 0.3.0 server or station makes of a test version.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
@@ -850,6 +852,60 @@ got=$(KIOSK_CONF=$T/conf-tv OPENRING_KIOSK_SCREENS_COMMAND="cat $T/xrandr" kiosk
 [ "$got" = HDMI-A-1 ] && pass "tv=off: a station with no touchscreen still uses its TV" || fail "tv=off with no touchscreen gave $got"
 got=$(KIOSK_CONF=$T/conf-tv kiosk 'echo "$TV_SETTING"; printf "tv=on\n" > "$OPENRING_KIOSK_CONF"; read_screen_settings; echo "$TV_SETTING"' | tr '\n' ' ')
 [ "$got" = "off on " ] && pass "the kiosk reads its settings again when they change" || fail "read again: $got"
+
+echo "== The version order (installer/version-order-cases.txt)"
+# The block is the same, word for word, in the three scripts that cannot
+# share a file; the app's compareVersions runs the same cases.
+COMMON=/work/installer/pc/rootfs/usr/local/lib/openring/common.sh
+block() { sed -n '/^# ---- The version order/,/^# ---- End of the version order/p' "$1"; }
+block "$COMMON" > "$T/order-common"
+block "$FILES/openring-kiosk" > "$T/order-kiosk"
+block "$FILES/openring-kiosk-update" > "$T/order-kiosk-update"
+[ -s "$T/order-common" ] && cmp -s "$T/order-common" "$T/order-kiosk" && cmp -s "$T/order-common" "$T/order-kiosk-update" \
+  && pass "the version order block is the same in common.sh, openring-kiosk and openring-kiosk-update" \
+  || fail "the version order blocks differ: $(diff "$T/order-common" "$T/order-kiosk"; diff "$T/order-common" "$T/order-kiosk-update")"
+# order SCRIPT A B: <, = or > by the "newer" function a script uses.
+order() {
+  if sh -c "$1" order "$2" "$3"; then echo ">"
+  elif sh -c "$1" order "$3" "$2"; then echo "<"
+  else echo "="
+  fi
+}
+# The function each script calls, as it calls it.
+uses_common='. "'"$COMMON"'"; openring_newer "$1" "$2"'
+uses_kiosk='OPENRING_KIOSK_SOURCE_ONLY=1 OPENRING_KIOSK_CONF='"$T"'/conf OPENRING_KIOSK_HOME='"$T"'/home OPENRING_KIOSK_RUN='"$T"'/run . "'"$FILES"'/openring-kiosk"; newer_version "$1" "$2"'
+uses_update='. "'"$T"'/order-kiosk-update"; eval "$(sed -n "/^newer() {/p" "'"$FILES"'/openring-kiosk-update")"; newer "$1" "$2"'
+cases=0
+wrong=""
+while read -r a want b; do
+  case $a in ""|"#"*) continue ;; esac
+  cases=$((cases + 1))
+  for name in common kiosk update; do
+    case $name in
+      common) script=$uses_common ;;
+      kiosk) script=$uses_kiosk ;;
+      *) script=$uses_update ;;
+    esac
+    got=$(order "$script" "$a" "$b")
+    [ "$got" = "$want" ] || wrong="$wrong [$name: $a $got $b, wanted $want]"
+  done
+done < /work/installer/version-order-cases.txt
+[ "$cases" -gt 20 ] && [ -z "$wrong" ] && pass "all $cases cases hold in the server's and the station's scripts" || fail "the version order:$wrong"
+
+# What a server or station from before the version order (0.3.0 and
+# older, sort -V) does with a test version: it must take 0.4.0-test.N as
+# newer than itself, so the first test version reaches it by USB stick.
+old_newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
+old_newer 0.4.0-test.1 0.3.0 && old_newer 0.4.0-test.12 0.3.0 && old_newer 0.4.0-test.100 0.3.0 && ! old_newer 0.3.0 0.4.0-test.12 \
+  && pass "0.3.0's own order (sort -V) takes 0.4.0-test.N as newer than 0.3.0" || fail "0.3.0 would refuse a test version"
+# Its USB search: the name filter, and the version taken from the name.
+name=openring-server-update-0.4.0-test.12.tar.gz
+version=${name#openring-server-update-}
+version=${version%.tar.gz}
+case $name in
+  *[!A-Za-z0-9._+-]*) fail "0.3.0's USB search would skip $name" ;;
+  openring-server-update-*.tar.gz) [ "$version" = 0.4.0-test.12 ] && pass "0.3.0's USB search lists $name as 0.4.0-test.12" || fail "0.3.0 reads $name as $version" ;;
+esac
 
 echo
 echo "$failures failure(s)"

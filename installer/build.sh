@@ -10,6 +10,15 @@
 #   sh installer/build.sh all       both
 #   sh installer/build.sh bundles   only the signed update files, from the
 #                                   app and Caddy files a pc build left
+#   sh installer/build.sh app       only the app image and Caddy's, saved
+#                                   for the update files (no stick image)
+#   sh installer/build.sh updates   the update files and nothing else: the
+#                                   app, Caddy, the status screen's program
+#                                   and the bundles, as for a test version
+#                                   (.github/workflows/test-versions.yml)
+#
+# Each uses the version in package.json; a test version's build sets it
+# there first (npm version 0.4.0-test.12 --no-git-tag-version).
 #
 # Results go to installer/out/. See installer/README.md.
 #
@@ -68,23 +77,33 @@ make_bundles() {
   docker build -q -t openring-pc-builder "$repo_for_docker/installer/pc" >/dev/null
   docker run --rm --name openring-bundles -v "$repo_for_docker:/work" \
     -e OPENRING_VERSION="$version" -e OPENRING_CADDY_IMAGE="$caddy_image" \
-    -e OPENRING_SIGNING_KEY -e GITHUB_ACTIONS \
+    -e OPENRING_SIGNING_KEY -e GITHUB_ACTIONS -e OPENRING_TEST_KEY_OK \
     -e OPENRING_BUNDLE_VERSION -e OPENRING_BUNDLE_APP_IMAGE -e OPENRING_BUNDLE_APP_IMAGE_FILE -e OPENRING_BUNDLE_OUT \
     openring-pc-builder sh /work/installer/make-bundles.sh "$1"
 }
 
-build_pc() {
+# The app image and Caddy's, saved where the stick and the bundles take
+# them from.
+build_app() {
   echo "== Building the OpenRing app image for PCs (linux/amd64), version $version"
   docker build --platform linux/amd64 -t "openring-server:$version" "$repo_for_docker"
-  echo "== Saving it for the stick"
+  echo "== Saving it for the stick and the update file"
   docker save "openring-server:$version" | gzip -1 > "$repo/installer/out/cache/openring-server-$version-amd64.tar.gz"
   echo "== Getting Caddy ($caddy_image, linux/amd64) for the secure address"
   docker pull --platform linux/amd64 "$caddy_image"
   docker save --platform linux/amd64 "$caddy_image" | gzip -1 > "$repo/installer/out/cache/openring-caddy-amd64.tar.gz"
+}
+
+build_updates() {
+  build_app
   echo "== Building the status screen's program (firmware/status-screen)"
   sh "$repo/firmware/status-screen/build.sh"
   echo "== Making the signed update files"
   make_bundles all
+}
+
+build_pc() {
+  build_updates
   echo "== Building the stick image (this takes a while)"
   docker build -t openring-pc-builder "$repo_for_docker/installer/pc"
   # The script is copied first, so editing it during a build is harmless.
@@ -106,6 +125,8 @@ case $what in
   pi) build_pi ;;
   all) build_pc; build_pi ;;
   bundles) make_bundles all ;;
-  *) echo "Usage: sh installer/build.sh pc|pi|all|bundles" >&2; exit 2 ;;
+  app) build_app ;;
+  updates) build_updates ;;
+  *) echo "Usage: sh installer/build.sh pc|pi|all|bundles|app|updates" >&2; exit 2 ;;
 esac
 echo "== Done. Look in installer/out/"

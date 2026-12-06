@@ -15,15 +15,19 @@ export MSYS_NO_PATHCONV=1
 if pwd -W >/dev/null 2>&1; then repo_for_docker=$(cd "$repo" && pwd -W); else repo_for_docker=$repo; fi
 tests=${*:-stick install copy update bundle interrupted nodisk bios secureboot slow}
 version=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "$repo/package.json" | head -n 1)
+# The version the update and bundle tests update to: the next patch,
+# marked update-test (0.4.0 to 0.4.1-update-test), which the version order
+# puts after this one, as a real update would be.
+update_version=$(printf '%s\n' "${version%%-*}" | awk -F. '{ printf "%d.%d.%d-update-test", $1, $2, $3 + 1 }')
 
 # The update and bundle tests need an "update": the same app under a new name.
 case " $tests " in
   *" update "*|*" bundle "*)
-    update="$repo/installer/out/cache/openring-server-$version-update-test-amd64.tar.gz"
+    update="$repo/installer/out/cache/openring-server-$update_version-amd64.tar.gz"
     if [ ! -s "$update" ]; then
-      docker tag "openring-server:$version" "openring-server:$version-update-test"
-      docker save "openring-server:$version-update-test" | gzip -1 > "$update"
-      docker rmi "openring-server:$version-update-test" >/dev/null
+      docker tag "openring-server:$version" "openring-server:$update_version"
+      docker save "openring-server:$update_version" | gzip -1 > "$update"
+      docker rmi "openring-server:$update_version" >/dev/null
     fi
     ;;
 esac
@@ -33,8 +37,8 @@ esac
 case " $tests " in
   *" bundle "*)
     rm -rf "$repo/installer/out/test-bundles"
-    OPENRING_BUNDLE_VERSION="$version-update-test" OPENRING_BUNDLE_APP_IMAGE="openring-server:$version-update-test" \
-    OPENRING_BUNDLE_APP_IMAGE_FILE="/work/installer/out/cache/openring-server-$version-update-test-amd64.tar.gz" \
+    OPENRING_BUNDLE_VERSION="$update_version" OPENRING_BUNDLE_APP_IMAGE="openring-server:$update_version" \
+    OPENRING_BUNDLE_APP_IMAGE_FILE="/work/installer/out/cache/openring-server-$update_version-amd64.tar.gz" \
     OPENRING_BUNDLE_OUT=/work/installer/out/test-bundles \
       sh "$repo/installer/build.sh" bundles
     docker run --rm --name openring-test-bundles -v "$repo_for_docker:/work" -e OPENRING_VERSION="$version" \

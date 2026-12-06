@@ -11,7 +11,9 @@
 #    unsigned or wrongly signed one, an older one, one whose files do not
 #    match, one with a file outside the kiosk's own places, and a link;
 #  - openring-kiosk-update --trial: a new kiosk that says it started stays;
-#    one that fails to start twice is replaced by the previous files.
+#    one that fails to start twice is replaced by the previous files;
+#  - test versions: 0.3.0 to 0.4.0-test.3 to 0.4.0-test.10 to the release
+#    0.4.0, and never back to an older test version.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
@@ -282,6 +284,53 @@ TRIAL=3 apply --trial
 echo "== Going back by hand"
 apply --back
 untouched && [ "$(result)" = "went back: from 0.2.0 to 0.1.0, by hand" ] && pass "openring-kiosk-update --back puts the previous version back" || fail "back: $(result)"
+
+echo "== Test versions, and the release after them"
+# station_at VERSION: the pretend station, at that version.
+station_at() { make_root; rm -rf "$T/state"; echo "$1" > "$R/usr/local/share/openring-kiosk/VERSION"; }
+# fetches: 1 when the kiosk fetched the update the server offers.
+fetches() { fresh_look; kiosk 'check_station_update; echo "$UPDATING"'; }
+
+make_update "$T/test3" 0.4.0-test.3 "$T/key.pem"
+make_update "$T/test10" 0.4.0-test.10 "$T/key.pem"
+make_update "$T/release" 0.4.0 "$T/key.pem"
+
+station_at 0.3.0
+serve "$T/test3"
+[ "$(fetches)" = 1 ] && pass "a station on 0.3.0 fetches the server's test version 0.4.0-test.3" || fail "0.3.0 to 0.4.0-test.3: $(cat "$T/home/kiosk.log")"
+leave "$T/test3"
+apply --apply
+[ "$(kiosk_version)" = 0.4.0-test.3 ] && [ "$(result)" = "installed: 0.4.0-test.3 (it had 0.3.0)" ] \
+  && pass "root installs test version 0.4.0-test.3 over 0.3.0" || fail "install 0.4.0-test.3: $(result)"
+
+serve "$T/test10"
+[ "$(fetches)" = 1 ] && pass "a station on 0.4.0-test.3 fetches 0.4.0-test.10 (numbers compare as numbers)" || fail "test.3 to test.10: $(cat "$T/home/kiosk.log")"
+leave "$T/test10"
+apply --apply
+[ "$(kiosk_version)" = 0.4.0-test.10 ] && [ "$(result)" = "installed: 0.4.0-test.10 (it had 0.4.0-test.3)" ] \
+  && pass "root installs 0.4.0-test.10 over 0.4.0-test.3" || fail "install 0.4.0-test.10: $(result)"
+
+serve "$T/test3"
+[ "$(fetches)" = 0 ] && pass "a station on 0.4.0-test.10 leaves 0.4.0-test.3 alone" || fail "test.10 took test.3"
+leave "$T/test3"
+apply --apply
+[ "$(kiosk_version)" = 0.4.0-test.10 ] && [ "$(result)" = "refused: 0.4.0-test.3 is not newer than 0.4.0-test.10" ] \
+  && pass "root refuses an older test version" || fail "older test version: $(result)"
+
+serve "$T/release"
+[ "$(fetches)" = 1 ] && pass "a station on 0.4.0-test.10 fetches the release 0.4.0" || fail "test.10 to 0.4.0: $(cat "$T/home/kiosk.log")"
+grep -q "Updating this station from 0.4.0-test.10 to 0.4.0" "$T/home/kiosk.log" && pass "and says so in its log" || fail "no log line for test.10 to 0.4.0"
+leave "$T/release"
+apply --apply
+[ "$(kiosk_version)" = 0.4.0 ] && [ "$(result)" = "installed: 0.4.0 (it had 0.4.0-test.10)" ] \
+  && pass "root installs the release 0.4.0 over test version 0.4.0-test.10" || fail "install 0.4.0 over a test version: $(result)"
+
+serve "$T/test10"
+[ "$(fetches)" = 0 ] && pass "a station on 0.4.0 leaves the test version 0.4.0-test.10 alone" || fail "0.4.0 took test.10"
+leave "$T/test10"
+apply --apply
+[ "$(kiosk_version)" = 0.4.0 ] && [ "$(result)" = "refused: 0.4.0-test.10 is not newer than 0.4.0" ] \
+  && pass "root refuses a test version older than the release it has" || fail "test version after its release: $(result)"
 
 [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null
 echo
