@@ -41,8 +41,10 @@ docker run --rm --name "$image" --shm-size=1g -v "$repo_for_docker:/work" \
     then echo "shellcheck: no problems"
     else echo "shellcheck: problems found, see above"; status=1
     fi
-    echo "== the ring station helper (python)"
-    python3 -c "import ast, sys; ast.parse(open(sys.argv[1]).read())" pi/stage-openring/00-kiosk/files/openring-kiosk-helper && echo "helper: no problems" || status=1
+    echo "== the ring station helper and the test scripts (python)"
+    for script in pi/stage-openring/00-kiosk/files/openring-kiosk-helper pi/test/settings-fit.py pi/test/key-places.py pi/test/fake-server.py; do
+      python3 -c "import ast, sys; ast.parse(open(sys.argv[1]).read())" "$script" || status=1
+    done && echo "python: no problems"
     for test in unit update placement; do
       case ",$OPENRING_PI_TESTS," in *",$test,"*) ;; *) continue ;; esac
       cp "/work/installer/pi/test/$test-test.sh" "/tmp/$test-test.sh"

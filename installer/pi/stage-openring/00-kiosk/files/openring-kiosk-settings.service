@@ -1,0 +1,6 @@
+[Unit]
+Description=Apply settings left for this OpenRing station, and write them into openring.txt
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/openring-kiosk-boot --apply-settings

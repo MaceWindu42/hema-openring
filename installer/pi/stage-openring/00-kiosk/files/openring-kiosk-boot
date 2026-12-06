@@ -24,6 +24,14 @@
 #   openring-kiosk-boot --clock
 #      Run every minute by openring-kiosk-clock.timer: sets the station's
 #      clock from the server's when there is no internet time (see below).
+#
+#   openring-kiosk-boot --apply-settings
+#      Run by openring-kiosk-settings.path whenever settings are left for
+#      it in the kiosk's folder (settings-wanted), from the organiser desk
+#      or the station's own settings screen (openring-kiosk-helper): checks
+#      them again by openring.txt's rules, applies them, writes them into
+#      openring.txt (the card stays the record) and says what came of it in
+#      settings-result. See "Settings from the desk or the screen" below.
 set -u
 
 file=${OPENRING_TXT:-/boot/firmware/openring.txt}
@@ -40,6 +48,15 @@ reboot_command=${OPENRING_KIOSK_REBOOT_COMMAND:-systemctl --no-block reboot}
 # The touchscreen setting the station last restarted for, so it never
 # restarts twice for the same one.
 restarted_for=$state/screen-restarted
+# Settings left by the kiosk's helper for root to apply, and root's answer.
+wanted=$state/settings-wanted
+result_file=$state/settings-result
+# NetworkManager's command line. The tests give a pretend one.
+NMCLI=${OPENRING_KIOSK_NMCLI:-nmcli}
+# Seconds to wait for a Wi-Fi network to connect, and then for the server
+# to answer there.
+WIFI_WAIT=${OPENRING_KIOSK_WIFI_WAIT:-45}
+SERVER_WAIT=${OPENRING_KIOSK_SERVER_WAIT:-40}
 
 # The value of a setting, without Windows line endings or spaces around it.
 get() {
@@ -215,6 +232,230 @@ apply_screen() {
   $reboot_command
 }
 
+# ---- openring.txt and the kiosk's settings -------------------------------------
+
+# set_txt KEY VALUE: sets KEY=VALUE in openring.txt (every line for KEY, or
+# a new line at the end), keeping the rest of the file, its notes and its
+# line endings as they are. The value is passed to awk unchanged (through
+# the environment), so a Wi-Fi name with any characters is safe.
+set_txt() {
+  [ -f "$file" ] || return 1
+  KEY=$1 VALUE=$2 awk '
+    BEGIN { key = ENVIRON["KEY"]; value = ENVIRON["VALUE"] }
+    {
+      line = $0
+      cr = ""
+      if (sub(/\r$/, "", line)) { cr = "\r"; windows = 1 }
+      probe = line
+      sub(/^[[:space:]]*/, "", probe)
+      if (index(probe, key) == 1) {
+        rest = substr(probe, length(key) + 1)
+        sub(/^[[:space:]]*/, "", rest)
+        if (substr(rest, 1, 1) == "=") { print key "=" value cr; done = 1; next }
+      }
+      print $0
+    }
+    END { if (!done) print key "=" value (windows ? "\r" : "") }
+  ' "$file" > "$file.openring-new" && mv "$file.openring-new" "$file"
+}
+
+# The kiosk's settings from openring.txt, in /run/openring-kiosk.conf, with
+# the server address $1. The kiosk reads this file again whenever it
+# changes, so a new rotation or TV setting needs no restart.
+write_conf() {
+  touchscreen=$(get touchscreen)
+  printf '%s' "$touchscreen" | grep -Eq '^[A-Za-z0-9-]+$' || touchscreen=auto
+  rotation=$(get touchscreen_rotation)
+  case $rotation in
+    normal|left|right|inverted) ;;
+    *) rotation=right ;;
+  esac
+  case $(get tv) in
+    off) tv=off ;;
+    *) tv=on ;;
+  esac
+  country=$(get wifi_country | tr '[:lower:]' '[:upper:]')
+  printf '%s' "$country" | grep -Eq '^[A-Z]{2}$' || country=""
+  # For the station's status only. Never the password.
+  network=$(get wifi_name | tr -d '[:cntrl:]')
+  umask 022
+  {
+    echo "server=$1"
+    echo "touchscreen=$touchscreen"
+    echo "touchscreen_rotation=$rotation"
+    echo "tv=$tv"
+    echo "screen=$(screen_setting)"
+    echo "screen_connector=$(screen_connector)"
+    echo "wifi_name=$network"
+    echo "wifi_country=$country"
+    echo "hostname=$(hostname 2>/dev/null)"
+  } > "$out.new"
+  mv "$out.new" "$out"
+}
+
+# The server's plain address, as the kiosk uses it: the one typed on the
+# station, or openring.txt's. A secure address gives the same host on 3400.
+plain_server() {
+  address=$(sed -n 's/^server=//p' "$out" 2>/dev/null | tail -n 1)
+  if [ -s "$typed" ] && head -n 1 "$typed" | grep -Eq '^https?://[][A-Za-z0-9.:-]+$'; then
+    address=$(head -n 1 "$typed")
+  fi
+  case $address in
+    https://*)
+      host=${address#https://}
+      case $host in
+        \[*) host="${host%%]*}]" ;;
+        *) host=${host%%:*} ;;
+      esac
+      address="http://$host:3400" ;;
+  esac
+  echo "$address"
+}
+
+# True when the OpenRing server answers at that address now.
+server_answers() {
+  if [ -n "${OPENRING_KIOSK_SERVER_CHECK:-}" ]; then
+    $OPENRING_KIOSK_SERVER_CHECK
+    return
+  fi
+  address=$(plain_server)
+  [ -n "$address" ] && curl -fs -o /dev/null --connect-timeout 3 --max-time 5 "$address/favicon.ico" 2>/dev/null
+}
+
+# ---- Wi-Fi ---------------------------------------------------------------------
+# OpenRing's own networks in NetworkManager: openring-wifi (the station's
+# own), openring-wifi-old (the one before it, kept to go back to) and
+# openring-wifi-new (one added and not connected yet). A network set up
+# some other way, such as Raspberry Pi Imager's "preconfigured", is never
+# touched. Nothing the station is connected to is ever removed until
+# another network has connected, so a mistyped password or a network out
+# of range never leaves a station with no Wi-Fi.
+
+has_profile() {
+  $NMCLI -g NAME connection show 2>/dev/null | grep -qxF -- "$1"
+}
+
+# The Wi-Fi connection in use, as UUID<tab>PROFILE NAME, or nothing.
+wifi_in_use() {
+  $NMCLI -g UUID,TYPE,NAME connection show --active 2>/dev/null | awk -F: '
+    $2 == "802-11-wireless" { uuid = $1; sub(/^[^:]*:[^:]*:/, ""); gsub(/\\:/, ":"); print uuid "\t" $0; exit }
+  '
+}
+
+# The network's name (SSID) of a connection, for the screen and the desk.
+network_of() {
+  $NMCLI -g 802-11-wireless.ssid connection show uuid "$1" 2>/dev/null | head -n 1
+}
+
+# True when a network of that name can be seen from here now.
+wifi_visible() {
+  $NMCLI -g SSID device wifi list --rescan yes 2>/dev/null | sed 's/\\:/:/g' | grep -qxF -- "$1"
+}
+
+# openring-wifi-new has connected: it becomes openring-wifi, openring-wifi
+# becomes openring-wifi-old, and the old one before it goes.
+promote_wifi() {
+  has_profile openring-wifi-new || return 0
+  [ "$(wifi_in_use | cut -f 2)" = openring-wifi-new ] || return 0
+  $NMCLI connection modify id openring-wifi-new connection.autoconnect yes >/dev/null 2>&1
+  if has_profile openring-wifi; then
+    if has_profile openring-wifi-old; then $NMCLI connection delete id openring-wifi-old >/dev/null 2>&1; fi
+    $NMCLI connection modify id openring-wifi connection.id openring-wifi-old connection.autoconnect-priority 0 >/dev/null 2>&1
+  fi
+  $NMCLI connection modify id openring-wifi-new connection.id openring-wifi >/dev/null 2>&1
+  echo "The Wi-Fi network added last has connected: it is now this station's own"
+}
+
+# Back to the network the station was on before (UUID $1), with the new
+# one removed.
+wifi_back() {
+  $NMCLI connection delete id openring-wifi-new >/dev/null 2>&1
+  [ -n "$1" ] && $NMCLI --wait "$WIFI_WAIT" connection up uuid "$1" >/dev/null 2>&1
+  return 0
+}
+
+# add_wifi NAME PASSWORD FROM (card, desk or station): adds a Wi-Fi
+# network. Sets WIFI_SAID to a sentence for the screen and the desk, and
+# answers 0 when the network was joined, or kept to join when in range.
+#  - On a station with none of OpenRing's own networks yet, from
+#    openring.txt, it is simply added and joined, as before.
+#  - Otherwise it is added as openring-wifi-new beside the network in use.
+#    Not in range: kept, and NetworkManager joins it by itself when it is
+#    (it is preferred over the others). In range: tried at once; if it does
+#    not connect (a wrong password), it is removed and the station goes
+#    back to the network it was on. From the desk, if the server answered
+#    before and does not answer on the new network, the station also goes
+#    back, so a change from the desk never cuts the station off.
+add_wifi() {
+  w_name=$1
+  w_password=$2
+  w_from=$3
+  if [ "$w_from" = card ] && ! has_profile openring-wifi; then
+    if ! $NMCLI connection add type wifi con-name openring-wifi ifname wlan0 ssid "$w_name" \
+        wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$w_password" connection.autoconnect yes connection.autoconnect-priority 20 >/dev/null 2>&1; then
+      WIFI_SAID="Could not save the Wi-Fi network \"$w_name\"."
+      return 1
+    fi
+    $NMCLI --wait "$WIFI_WAIT" connection up id openring-wifi >/dev/null 2>&1 || true
+    WIFI_SAID="Saved the Wi-Fi network \"$w_name\"."
+    return 0
+  fi
+  promote_wifi >/dev/null
+  w_before=$(wifi_in_use | cut -f 1)
+  w_was="no Wi-Fi"
+  [ -n "$w_before" ] && w_was="\"$(network_of "$w_before")\""
+  if has_profile openring-wifi-new; then
+    $NMCLI connection delete id openring-wifi-new >/dev/null 2>&1
+  fi
+  if ! $NMCLI connection add type wifi con-name openring-wifi-new ifname wlan0 ssid "$w_name" \
+      wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$w_password" connection.autoconnect no connection.autoconnect-priority 20 >/dev/null 2>&1; then
+    WIFI_SAID="Could not save the Wi-Fi network \"$w_name\"."
+    return 1
+  fi
+  if ! wifi_visible "$w_name"; then
+    $NMCLI connection modify id openring-wifi-new connection.autoconnect yes >/dev/null 2>&1
+    WIFI_SAID="Saved \"$w_name\". It is not in range here, so the station stays on $w_was and joins \"$w_name\" by itself when it is in range."
+    return 0
+  fi
+  w_check=no
+  if [ "$w_from" = desk ] && server_answers; then w_check=yes; fi
+  if ! $NMCLI --wait "$WIFI_WAIT" connection up id openring-wifi-new >/dev/null 2>&1; then
+    wifi_back "$w_before"
+    WIFI_SAID="Could not join \"$w_name\": check the password. The station stays on $w_was."
+    return 1
+  fi
+  if [ "$w_check" = yes ]; then
+    w_waited=0
+    until server_answers; do
+      if [ "$w_waited" -ge "$SERVER_WAIT" ]; then
+        wifi_back "$w_before"
+        WIFI_SAID="Joined \"$w_name\", but the OpenRing server did not answer there, so the station went back to $w_was."
+        return 1
+      fi
+      sleep 4
+      w_waited=$((w_waited + 4))
+    done
+  fi
+  promote_wifi >/dev/null
+  WIFI_SAID="Joined \"$w_name\"."
+  return 0
+}
+
+set_country() {
+  if command -v raspi-config >/dev/null 2>&1; then
+    raspi-config nonint do_wifi_country "$1" >/dev/null 2>&1 || true
+  fi
+}
+
+# ---- The station's name ---------------------------------------------------------
+apply_hostname() {
+  [ "$1" != "$(hostname)" ] || return 0
+  echo "Setting this station's name to $1"
+  ${OPENRING_KIOSK_SET_HOSTNAME:-hostnamectl set-hostname} "$1" 2>/dev/null || echo "$1" > /etc/hostname
+  sed -i "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1\t$1/" "${OPENRING_KIOSK_HOSTS:-/etc/hosts}" 2>/dev/null
+  return 0
+}
+
 if [ "${1:-}" = "--config-txt" ]; then
   apply_screen
   exit $?
@@ -246,23 +487,14 @@ fi
 # openring-kiosk-clock.timer: while the clock is not set from the
 # internet, it takes the time from the server's answers (the Date line of
 # any page, over the plain address) when it differs by more than a minute.
+# It also makes a Wi-Fi network added from the desk or the screen, which
+# has since connected by itself, the station's own (promote_wifi).
 if [ "${1:-}" = "--clock" ]; then
+  if command -v "$NMCLI" >/dev/null 2>&1; then promote_wifi; fi
   synced=$(${OPENRING_KIOSK_SYNCED_COMMAND:-timedatectl show -p NTPSynchronized --value} 2>/dev/null)
   [ "$synced" = yes ] && exit 0
-  address=$(sed -n 's/^server=//p' "$out" 2>/dev/null | tail -n 1)
-  if [ -s "$typed" ] && head -n 1 "$typed" | grep -Eq '^https?://[][A-Za-z0-9.:-]+$'; then
-    address=$(head -n 1 "$typed")
-  fi
+  address=$(plain_server)
   [ -n "$address" ] || exit 0
-  case $address in
-    https://*)
-      host=${address#https://}
-      case $host in
-        \[*) host="${host%%]*}]" ;;
-        *) host=${host%%:*} ;;
-      esac
-      address="http://$host:3400" ;;
-  esac
   stamp=$(curl -fsS -I --connect-timeout 3 --max-time 6 "$address/favicon.ico" 2>/dev/null \
     | tr -d '\r' | sed -n 's/^[Dd]ate:[[:space:]]*//p' | head -n 1)
   [ -n "$stamp" ] || exit 0
@@ -271,6 +503,127 @@ if [ "${1:-}" = "--clock" ]; then
   [ "${difference#-}" -gt 60 ] || exit 0
   echo "Setting this station's clock from the server at $address: $stamp (it was $(date -u '+%a, %d %b %Y %H:%M:%S GMT'))"
   ${OPENRING_KIOSK_SET_CLOCK:-date -u -s} "@$server_time" >/dev/null
+  exit 0
+fi
+
+# ---- Settings from the desk or the screen ---------------------------------
+# The kiosk's helper (openring-kiosk-helper, the kiosk's own user) leaves a
+# change in $state/settings-wanted: from the organiser desk, collected from
+# the server, or from the station's own settings screen, after the event
+# code. Root trusts none of it: the file is copied and removed (it may hold
+# a Wi-Fi password, which must not stay there), and every line must be a
+# setting openring.txt has, with a value openring.txt's own rules allow,
+# or nothing is changed. Then each setting is applied, written into
+# openring.txt (a Wi-Fi password only ever as "(saved)"), and the answer
+# left in $state/settings-result for the helper, the screen and the desk.
+# A new touchscreen model restarts the station last, once.
+
+say_result() {
+  printf 'id=%s\nok=%s\ntext=%s\n' "$1" "$2" "$(printf '%s' "$3" | tr -d '\r\n')" > "$result_file.new" \
+    && chmod 644 "$result_file.new" && mv -f "$result_file.new" "$result_file"
+  echo "Settings $1: $3"
+}
+
+# The reason a value is refused, or nothing when it is good.
+setting_problem() {
+  case $1 in
+    wifi_name)
+      [ -n "$2" ] || { echo "A Wi-Fi name cannot be empty."; return; }
+      [ "$(printf '%s' "$2" | wc -c)" -le 32 ] || { echo "A Wi-Fi name is at most 32 letters long."; return; }
+      if printf '%s' "$2" | LC_ALL=C grep -q '[[:cntrl:]]'; then echo "The Wi-Fi name has a character that cannot be used."; return; fi
+      case $2 in " "*|*" ") echo "The Wi-Fi name cannot start or end with a space." ;; esac ;;
+    wifi_password)
+      w_length=$(printf '%s' "$2" | wc -c)
+      { [ "$w_length" -ge 8 ] && [ "$w_length" -le 63 ]; } || { echo "A Wi-Fi password is 8 to 63 characters long."; return; }
+      if printf '%s' "$2" | LC_ALL=C grep -q '[^ -~]'; then echo "The Wi-Fi password has a character that cannot be used."; return; fi
+      case $2 in " "*|*" ") echo "The Wi-Fi password cannot start or end with a space." ;; esac ;;
+    wifi_country) printf '%s' "$2" | grep -Eq '^[A-Za-z]{2}$' || echo "The country is two letters." ;;
+    screen) case $2 in waveshare-10.1|rpi-touch-2-7|rpi-touch-7|auto) ;; *) echo "That is not a touchscreen this station knows." ;; esac ;;
+    screen_connector) case $2 in 0|1) ;; *) echo "The connector is 1 or 0." ;; esac ;;
+    touchscreen) printf '%s' "$2" | grep -Eq '^(auto|none|[A-Za-z0-9-]{1,32})$' || echo "The touchscreen is auto, none or a screen's name." ;;
+    touchscreen_rotation) case $2 in normal|left|right|inverted) ;; *) echo "That is not a way round this station knows." ;; esac ;;
+    tv) case $2 in on|off) ;; *) echo "The TV is on or off." ;; esac ;;
+    hostname) printf '%s' "$2" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$' || echo "The name can only hold letters, numbers and dashes." ;;
+    *) echo "$1 is not a setting this station knows." ;;
+  esac
+}
+
+if [ "${1:-}" = "--apply-settings" ]; then
+  [ -f "$wanted" ] && [ ! -L "$wanted" ] || exit 0
+  work=$(mktemp "${TMPDIR:-/tmp}/openring-settings.XXXXXX") || exit 1
+  chmod 600 "$work"
+  trap 'rm -f "$work"' EXIT
+  if [ "$(wc -c < "$wanted")" -gt 4096 ]; then
+    rm -f "$wanted"
+    say_result unknown no "The change was too long to be a change of settings, so nothing was changed."
+    exit 1
+  fi
+  tr -d '\r' < "$wanted" > "$work"
+  rm -f "$wanted"
+  value_of() { sed -n "s/^$1=//p" "$work" | head -n 1; }
+  has() { grep -q "^$1=" "$work"; }
+  id=$(value_of id)
+  printf '%s' "$id" | grep -Eq '^[A-Za-z0-9]{1,40}$' || { echo "A change of settings with no name was ignored" >&2; exit 1; }
+  from=$(value_of from)
+  case $from in desk|station) ;; *) from=station ;; esac
+  problem=""
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    key=${line%%=*}
+    case $key in id|from) continue ;; esac
+    if [ "$key" = "$line" ]; then problem="A line of the change could not be read."; break; fi
+    problem=$(setting_problem "$key" "${line#*=}")
+    [ -z "$problem" ] || break
+  done < "$work"
+  if [ -z "$problem" ] && { has wifi_name || has wifi_password; } && ! { has wifi_name && has wifi_password; }; then
+    problem="A new Wi-Fi needs both its name and its password."
+  fi
+  if [ -n "$problem" ]; then
+    say_result "$id" no "Nothing was changed: $problem"
+    exit 1
+  fi
+  said=""
+  ok=yes
+  if has wifi_country; then
+    country=$(value_of wifi_country | tr '[:lower:]' '[:upper:]')
+    set_country "$country"
+    set_txt wifi_country "$country"
+  fi
+  if has wifi_name; then
+    network=$(value_of wifi_name)
+    if add_wifi "$network" "$(value_of wifi_password)" "$from"; then
+      set_txt wifi_name "$network"
+      set_txt wifi_password "(saved)"
+    else
+      ok=no
+    fi
+    said=$WIFI_SAID
+  fi
+  for key in touchscreen touchscreen_rotation tv screen screen_connector; do
+    if has "$key"; then set_txt "$key" "$(value_of "$key")"; fi
+  done
+  if has touchscreen || has touchscreen_rotation || has tv; then
+    said="${said:+$said }The screens are set up again."
+  fi
+  if has hostname; then
+    set_txt hostname "$(value_of hostname)"
+    apply_hostname "$(value_of hostname)" >/dev/null
+    said="${said:+$said }The station is now called $(value_of hostname)."
+  fi
+  write_conf "$(sed -n 's/^server=//p' "$out" 2>/dev/null | tail -n 1)"
+  restart=no
+  if has screen || has screen_connector; then
+    model=$(screen_setting)
+    if [ -n "$model" ] && [ "$(config_block | overlays_here)" != "$(screen_block "$model" "$(screen_connector)" | overlays_here)" ]; then
+      restart=yes
+      said="${said:+$said }The station restarts once to load the new touchscreen, which takes about a minute."
+    else
+      said="${said:+$said }The touchscreen is saved."
+    fi
+  fi
+  sync
+  say_result "$id" "$ok" "${said:-Saved.}"
+  if [ "$restart" = yes ]; then apply_screen restart; fi
   exit 0
 fi
 
@@ -288,46 +641,26 @@ if [ -f "$typed" ] && [ -f "$written" ] && [ "$(head -n 1 "$written")" != "$serv
   rm -f "$typed" "$written"
 fi
 
-touchscreen=$(get touchscreen)
-printf '%s' "$touchscreen" | grep -Eq '^[A-Za-z0-9-]+$' || touchscreen=auto
-
-rotation=$(get touchscreen_rotation)
-case $rotation in
-  normal|left|right|inverted) ;;
-  *) rotation=right ;;
-esac
-
-umask 022
-{
-  echo "server=$server"
-  echo "touchscreen=$touchscreen"
-  echo "touchscreen_rotation=$rotation"
-  echo "screen=$(screen_setting)"
-} > "$out.new"
-mv "$out.new" "$out"
+write_conf "$server"
 
 # ---- Wi-Fi ---------------------------------------------------------------
 country=$(get wifi_country | tr '[:lower:]' '[:upper:]')
 if printf '%s' "$country" | grep -Eq '^[A-Z]{2}$'; then
-  if command -v raspi-config >/dev/null 2>&1; then
-    raspi-config nonint do_wifi_country "$country" >/dev/null 2>&1 || true
-  fi
+  set_country "$country"
 fi
 
-wifi_name=$(get wifi_name)
-wifi_password=$(get wifi_password)
-if [ -n "$wifi_name" ] && [ -n "$wifi_password" ] && [ "$wifi_password" != "(saved)" ]; then
-  if command -v nmcli >/dev/null 2>&1; then
-    nmcli connection delete openring-wifi >/dev/null 2>&1 || true
-    if nmcli connection add type wifi con-name openring-wifi ifname wlan0 ssid "$wifi_name" \
-         wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$wifi_password" connection.autoconnect yes >/dev/null; then
-      echo "Saved the Wi-Fi network \"$wifi_name\""
+if command -v "$NMCLI" >/dev/null 2>&1; then
+  promote_wifi
+  wifi_name=$(get wifi_name)
+  wifi_password=$(get wifi_password)
+  if [ -n "$wifi_name" ] && [ -n "$wifi_password" ] && [ "$wifi_password" != "(saved)" ]; then
+    if add_wifi "$wifi_name" "$wifi_password" card; then
+      echo "$WIFI_SAID"
       # Take the password out of the file anyone can read.
-      sed -i 's/^\([[:space:]]*wifi_password[[:space:]]*=\).*$/\1(saved)/' "$file"
+      set_txt wifi_password "(saved)"
       sync
-      nmcli connection up openring-wifi >/dev/null 2>&1 || true
     else
-      echo "Could not save the Wi-Fi network \"$wifi_name\"" >&2
+      echo "$WIFI_SAID The password stays in openring.txt until it works." >&2
     fi
   fi
 fi
@@ -335,11 +668,8 @@ fi
 # ---- Network name ----------------------------------------------------------
 name=$(get hostname)
 if printf '%s' "$name" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$'; then
-  if [ "$name" != "$(hostname)" ]; then
-    echo "Setting this station's name to $name"
-    hostnamectl set-hostname "$name" 2>/dev/null || echo "$name" > /etc/hostname
-    sed -i "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1\t$name/" /etc/hosts
-  fi
+  apply_hostname "$name"
+  write_conf "$server"
 fi
 
 # ---- The touchscreen ---------------------------------------------------------
