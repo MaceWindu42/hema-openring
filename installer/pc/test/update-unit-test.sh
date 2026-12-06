@@ -93,12 +93,28 @@ release() {
 latest() { cp "$G/repos/x/releases/tags/v$1" "$G/repos/x/releases/latest"; }
 
 # The list of releases, pre-releases included, as GitHub gives it: newest
-# first, pretty printed. 0.4.0-test.13 has no server update file (only the
-# ring station's), and the notes of 0.4.0-test.12 name a version and a
-# file that are not releases, inside the JSON string.
+# first, pretty printed. "print-files" is the 3D print files' pre-release
+# (.github/workflows/print-files.yml), not a version: no "v" tag and only
+# zips. 0.4.0-test.13 has no server update file (only the ring station's),
+# and the notes of 0.4.0-test.12 name a version and a file that are not
+# releases, inside the JSON string.
 list() {
   cat > "$G/repos/x/releases-list.json" <<'EOF'
 [
+  {
+    "tag_name": "print-files",
+    "name": "3D print files",
+    "prerelease": true,
+    "body": "**Not a version of OpenRing.** This page only holds the 3D print files.",
+    "assets": [
+      {
+        "name": "openring-print-hosyond-7in-pi4.zip"
+      },
+      {
+        "name": "openring-print-ring-numbers.zip"
+      }
+    ]
+  },
   {
     "tag_name": "v0.4.0-test.13",
     "name": "Test version 0.4.0-test.13 (not for events)",
@@ -194,7 +210,7 @@ server_at 0.3.0
 updater 'set_channel test' > /dev/null
 got=$(updater 'check_latest && echo "$latest"; cat "$CHECK/candidates"' | tr '\n' ' ')
 [ "$got" = "0.4.0-test.12 0.4.0-test.12 0.4.0-test.9 0.3.0 " ] \
-  && pass "the newest test version with a server update file (0.4.0-test.12), not 0.4.0-test.13 (no server file) nor 9.9.9 (in the notes)" \
+  && pass "the newest test version with a server update file (0.4.0-test.12), not 0.4.0-test.13 (no server file), 9.9.9 (in the notes) nor print-files (the print files' pre-release)" \
   || fail "test versions too: $got"
 grep -q '"Notes for 0.4.0-test.12"' "$S/opt/update-status/release.json" && grep -q '"available": true' "$S/opt/update-status/check.json" \
   && grep -q '"channel": "test"' "$S/opt/update-status/check.json" \

@@ -44,7 +44,7 @@ The Pi screws to the back of the Waveshare screen, so the case is really a back 
 
 Design or choose it with the real screen in hand, not from a drawing.
 
-An original printable case and stand is in [hardware/ring-station-stand](../../hardware/ring-station-stand/README.md): a two-piece case that clicks together round the screen and the Pi, and a one-piece stand it slides into and latches. For storage the case comes off, turns round and latches face down into the stand, so the glass is protected. It fits the Hosyond 7 inch DSI screen (800 x 480) or the official 7 inch Touch Display 2, with a Pi 4 or Pi 5; the only screws are the four that hold the Pi on the screen. The older screwed design for the Waveshare 10.1 inch is kept beside it. None of it has been printed yet, so print the fit test first.
+An original printable case and stand is in [hardware/ring-station-stand](../../hardware/ring-station-stand/README.md): a two-piece case that clicks together round the screen and the Pi, and a one-piece stand it slides into and latches. For storage the case comes off, turns round and latches face down into the stand, so the glass is protected. It fits the Hosyond 7 inch DSI screen (800 x 480) or the official 7 inch Touch Display 2, with a Pi 4 or Pi 5; the only screws are the four that hold the Pi on the screen. The older screwed design for the Waveshare 10.1 inch is kept beside it. None of it has been printed yet, so print the fit test first. [Things to 3D print](../../hardware/README.md#which-folder-do-i-need) says which folder of files to print for your screen and Pi, and has a one-click download for each.
 
 ## Packing list
 

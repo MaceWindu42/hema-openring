@@ -2,6 +2,8 @@
 
 Usage: python stl_report.py [--md] file.stl [file.stl ...]
 
+Each file is named with its folder, as the print folders reuse file names.
+
 The print time and filament figures are ESTIMATES from the part volume and
 surface area, not from a slicer. Assumptions (PETG on a Bambu Lab A1):
   - 0.2 mm layers, 3 walls, 4 top and 4 bottom layers, 15 % infill;
@@ -91,7 +93,9 @@ def main(argv):
         fits = all(size[i] <= BED[i] - 2 * MARGIN for i in range(2)) and size[2] <= BED[2] - MARGIN
         ok_all = ok_all and fits
         on_bed = abs(lo[2]) < 0.05
-        name = path.replace("\\", "/").split("/")[-1]
+        # The file and its folder (print/<kit>/1-fit-test.stl shows as
+        # <kit>/1-fit-test.stl): the kits use the same file names.
+        name = "/".join(path.replace("\\", "/").split("/")[-2:])
         h, m = divmod(int(round(minutes)), 60)
         t = f"{h} h {m:02d} min" if h else f"{m} min"
         if md:

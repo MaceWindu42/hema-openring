@@ -119,6 +119,12 @@ A server on 0.3.0 has no such choice and only ever sees releases. Give it its fi
 
 Test versions use the same release key as releases. Servers on releases only never see them: GitHub's "latest release", which they read, never names a pre-release. The version order (`installer/version-order-cases.txt`) puts a test version after the release before it and before its own release, so a server or ring station on 0.4.0-test.N takes 0.4.0 when it comes.
 
+## 3D print files
+
+The print files live in one folder per thing someone owns (for example `hardware/ring-station-stand/print/hosyond-7in-pi4/`), named in print order; [hardware/README.md](../hardware/README.md) is the chooser. Each stand's `build.sh` writes the STLs straight into its print folders. `.github/workflows/print-files.yml` runs on every push to main that changes `hardware/` (or by hand): `sh hardware/print-zips.sh` zips each folder in its list, and the zips replace the ones on a single fixed pre-release, tag `print-files`, titled "3D print files", never "latest", so a README can link `releases/download/print-files/openring-print-NAME.zip`. The Installers workflow adds the same zips to each release. A new print folder must be added to the list in `print-zips.sh`: the script, also run by Checks, stops on a print folder that is not in it.
+
+That release is never taken for a version: its tag does not start with `v` and it has no update file, so `openring-update` skips it (the server updater's test checks this); releases only reads `releases/latest`, which never names a pre-release; the test versions' clean-up only deletes tags shaped `vX.Y.Z-test.N`; and the Installers workflow only runs for `v` tags.
+
 ## Making a release
 
 The images take hours to build and a failed tag is awkward to fix (the tag has to be moved), so a release is rehearsed first. Main always carries the next release's version in `package.json` (the test versions are named after it), so the release is the version already there.

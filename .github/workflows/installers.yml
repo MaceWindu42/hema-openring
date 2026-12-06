@@ -11,6 +11,9 @@
 #   openring-status-screen-VERSION.bin              the status screen's program, written
 #                                                   to the board at address 0
 #   SHA256SUMS                                      every file's SHA-256
+#   openring-print-NAME.zip                         the 3D print files, one zip per
+#                                                   print folder (hardware/print-zips.sh),
+#                                                   not in SHA256SUMS
 #
 # The update files are signed with the repository secret
 # OPENRING_RELEASE_SIGNING_KEY, whose public half is installer/release-key.pub
@@ -158,6 +161,20 @@ jobs:
             "installer/out/openring-ring-station-$v.img.xz.sha256" \
             "installer/out/openring-ring-station-$v.rpi-imager-manifest"
 
+  # The 3D print files, one zip per print folder, as on the "print-files"
+  # pre-release (print-files.yml), so each release carries the print files
+  # of its own version.
+  print-files:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zip the print folders and add them to the release
+        run: |
+          sh hardware/print-zips.sh "$RUNNER_TEMP/zips"
+          gh release upload "${{ needs.prepare.outputs.tag }}" --clobber "$RUNNER_TEMP"/zips/*.zip
+
   # One SHA256SUMS for the whole release, from each file's .sha256, which
   # openring-update checks a download against.
   sums:
@@ -174,7 +191,7 @@ jobs:
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber SHA256SUMS
 
   publish:
-    needs: [prepare, sums]
+    needs: [prepare, sums, print-files]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     steps:

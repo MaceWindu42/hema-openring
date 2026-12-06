@@ -28,6 +28,8 @@ About 1.25 kg of PETG in all.
 | 1U shelf | 151 g | Print file link in the builder's parts list |
 | 1U status display panel | 40 g | Print file link in the builder's parts list |
 
+The access point mount and the status screen carrier are in this project: see [Things to 3D print](../README.md#which-folder-do-i-need).
+
 The frame parts were sliced for a 256 mm bed. Print the builder's small test piece first: the frame is a first draft its makers have not printed yet.
 
 ## Buy

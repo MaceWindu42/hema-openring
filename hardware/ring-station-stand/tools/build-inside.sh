@@ -3,12 +3,23 @@
 # Exports every STL and preview picture of the version 2 case and stand, and
 # runs the collision checks. The older screwed 10.1 inch design lives in
 # v1-waveshare-10.1/ with its own build.
+#
+# The STLs go straight into the print folders, one folder per screen and
+# board, named in the order to print them:
+#   print/<kit>/1-fit-test.stl 2-case-front.stl 3-case-back.stl 4-stand.stl
+#   print/ring-numbers/ring-number-01.stl ... ring-number-12.stl
+# where <kit> is hosyond-7in-pi4, hosyond-7in-pi5, touch-display-2-pi4 or
+# touch-display-2-pi5. The case back and the stand do not depend on the
+# board: they are built once and copied into both kits of a screen. Each
+# folder's README.md is written by hand and left alone.
 set -u
 cd /w
 OS="openscad --backend=Manifold"
 LOG=/w/build/build.log
-mkdir -p stl images build
-rm -f stl/*.stl images/*.png build/*.stl
+KITS="hosyond-7in-pi4 hosyond-7in-pi5 touch-display-2-pi4 touch-display-2-pi5 ring-numbers"
+for k in $KITS; do mkdir -p "print/$k"; rm -f "print/$k"/*.stl; done
+mkdir -p images build
+rm -f images/*.png build/*.stl
 : > "$LOG"
 fail=0
 
@@ -28,16 +39,23 @@ same() { # a.stl b.stl what
 }
 
 for sc in hosyond7 td2; do
-  # parts that do not depend on the board are built with pi4 and compared with pi5
-  run "stl/back-$sc.stl" "$sc" pi4 back
+  case $sc in
+    hosyond7) kit=hosyond-7in ;;
+    td2) kit=touch-display-2 ;;
+  esac
+  # parts that do not depend on the board are built with pi4, compared with
+  # pi5, and copied into the pi5 kit
+  run "print/$kit-pi4/3-case-back.stl" "$sc" pi4 back
   run "build/back-$sc-pi5.stl" "$sc" pi5 back
-  same "stl/back-$sc.stl" "build/back-$sc-pi5.stl" "back-$sc"
-  run "stl/stand-$sc.stl" "$sc" pi4 stand
+  same "print/$kit-pi4/3-case-back.stl" "build/back-$sc-pi5.stl" "back-$sc"
+  cp "print/$kit-pi4/3-case-back.stl" "print/$kit-pi5/3-case-back.stl"
+  run "print/$kit-pi4/4-stand.stl" "$sc" pi4 stand
   run "build/stand-$sc-pi5.stl" "$sc" pi5 stand
-  same "stl/stand-$sc.stl" "build/stand-$sc-pi5.stl" "stand-$sc"
+  same "print/$kit-pi4/4-stand.stl" "build/stand-$sc-pi5.stl" "stand-$sc"
+  cp "print/$kit-pi4/4-stand.stl" "print/$kit-pi5/4-stand.stl"
   for bd in pi4 pi5; do
-    run "stl/front-$sc-$bd.stl" "$sc" "$bd" front
-    run "stl/fit-test-$sc-$bd.stl" "$sc" "$bd" fit-test
+    run "print/$kit-$bd/2-case-front.stl" "$sc" "$bd" front
+    run "print/$kit-$bd/1-fit-test.stl" "$sc" "$bd" fit-test
     # collision and contact checks: every check must be empty or have zero volume
     for i in 0 1 2 3 4 5 6 7 8; do
       f="build/check-$sc-$bd-$i.stl"
@@ -51,7 +69,7 @@ for sc in hosyond7 td2; do
 done
 for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
   nn=$(printf %02d "$n")
-  run "stl/ring-number-$nn.stl" hosyond7 pi4 ring-number -D "ring_number=$n"
+  run "print/ring-numbers/ring-number-$nn.stl" hosyond7 pi4 ring-number -D "ring_number=$n"
 done
 
 # Pictures. Camera: translate x,y,z, rotate x,y,z, distance (A: = fit to view)

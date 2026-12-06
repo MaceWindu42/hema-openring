@@ -55,6 +55,7 @@ Then try [three rings and the overview](docs/USER-GUIDE.md#try-three-rings-and-t
 | Run it without Docker, or change the code | [Running and changing the code](docs/DEVELOPING.md) |
 | See every kind of screen before installing anything | [The tour](docs/TOUR.md) |
 | Make a screen look like the rest: colours, type, icons, words | [Design rules](docs/DESIGN.md) |
+| 3D print a ring station's case and stand, or parts for the server rack | [Things to 3D print](hardware/README.md) |
 | Build the ready-made images yourself | [Building the images](installer/README.md) |
 | Connect a club website | [The website link specification](docs/website-link/SCORING-LINK-v1.md) |
 | Know what leaves the hall, and what an event report holds | [Privacy](docs/PRIVACY.md) |

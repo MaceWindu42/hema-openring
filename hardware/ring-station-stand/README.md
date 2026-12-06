@@ -1,5 +1,26 @@
 # Ring station case and stand
 
+## Which folder do I need?
+
+Find the screen and the Raspberry Pi you have. Its folder holds exactly the files to print for one ring station, numbered in the order to print them, with a short README (times, filament, settings). Download the whole folder with the zip link.
+
+| You have | Folder | Download |
+|---|---|---|
+| Hosyond 7 inch screen and a Raspberry Pi 4 | [print/hosyond-7in-pi4](print/hosyond-7in-pi4/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-hosyond-7in-pi4.zip) |
+| Hosyond 7 inch screen and a Raspberry Pi 5 | [print/hosyond-7in-pi5](print/hosyond-7in-pi5/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-hosyond-7in-pi5.zip) |
+| Raspberry Pi Touch Display 2 (7 inch) and a Raspberry Pi 4 | [print/touch-display-2-pi4](print/touch-display-2-pi4/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-touch-display-2-pi4.zip) |
+| Raspberry Pi Touch Display 2 (7 inch) and a Raspberry Pi 5 | [print/touch-display-2-pi5](print/touch-display-2-pi5/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-touch-display-2-pi5.zip) |
+| **And for each of those stands:** one ring number plate (01 to 12) | [print/ring-numbers](print/ring-numbers/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-ring-numbers.zip) |
+| Waveshare 10.1 inch screen and a Raspberry Pi 4 (old screwed stand) | [waveshare-10.1in-pi4](v1-waveshare-10.1/print/waveshare-10.1in-pi4/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-waveshare-10.1in-pi4.zip) |
+| Waveshare 10.1 inch screen and a Raspberry Pi 5 (old screwed stand) | [waveshare-10.1in-pi5](v1-waveshare-10.1/print/waveshare-10.1in-pi5/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-waveshare-10.1in-pi5.zip) |
+| **And for each Waveshare stand:** one of its own ring number plates | [waveshare-10.1in-ring-numbers](v1-waveshare-10.1/print/waveshare-10.1in-ring-numbers/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-waveshare-10.1in-ring-numbers.zip) |
+
+Not bought a screen yet? Get the **Hosyond 7 inch**: this design was made for it first. The Waveshare 10.1 inch stand is older, held together with screws and heat-set inserts, and only worth printing if you already have that screen.
+
+To get just one file, open it on GitHub and use the download button. Everything else in this folder (`stand.scad`, `build.sh`, `tools/`, `images/`) is for changing the design, not for printing.
+
+## About the design
+
 A 3D-printable case and desk stand for a HEMA OpenRing ring station: a 7 inch touchscreen with a Raspberry Pi screwed to its back, on the scorekeeper's table at a ring.
 
 There are only **two things**:
@@ -40,30 +61,24 @@ The parts, pulled apart (case front, screen with the Pi on it, case back, stand 
 
 ## What to print
 
-For the **Hosyond 7 inch screen with a Pi 4**:
+For the **Hosyond 7 inch screen with a Pi 4**, the folder [print/hosyond-7in-pi4](print/hosyond-7in-pi4/) holds:
 
 | | Part | File | Time | Filament |
 |---|---|---|---|---|
-| 1st | Fit test (3 small pieces, one plate) | `stl/fit-test-hosyond7-pi4.stl` | 39 min | 14 g |
-| 2 | Case front | `stl/front-hosyond7-pi4.stl` | 2 h 29 min | 60 g |
-| 3 | Case back | `stl/back-hosyond7.stl` | 2 h 16 min | 54 g |
-| 4 | Stand | `stl/stand-hosyond7.stl` | 12 h 59 min | 324 g |
-| 5 | Ring number plate (pick your number, 01 to 12) | `stl/ring-number-01.stl` | 35 min | 12 g |
+| 1st | Fit test (3 small pieces, one plate) | `1-fit-test.stl` | 39 min | 14 g |
+| 2 | Case front | `2-case-front.stl` | 2 h 29 min | 60 g |
+| 3 | Case back | `3-case-back.stl` | 2 h 16 min | 54 g |
+| 4 | Stand | `4-stand.stl` | 12 h 59 min | 324 g |
+| 5 | Ring number plate (pick your number, 01 to 12) | `ring-number-01.stl` in [print/ring-numbers](print/ring-numbers/) | 35 min | 12 g |
 | | **Everything except the fit test** | | **about 18 h 20 min** | **about 450 g** |
 
 These are **estimates** from the size and surface of each part (`tools/stl_report.py`), not from a slicer: 0.2 mm layers, 3 walls, 15 % infill, PETG. Expect the slicer to differ by about 20 % either way.
 
-Other screens and boards use these files instead:
-
-| Screen and board | Case front | Case back | Stand | Fit test |
-|---|---|---|---|---|
-| Hosyond 7 inch, Pi 5 | `front-hosyond7-pi5.stl` | `back-hosyond7.stl` | `stand-hosyond7.stl` | `fit-test-hosyond7-pi5.stl` |
-| Touch Display 2, Pi 4 | `front-td2-pi4.stl` (3 h 20 min, 81 g) | `back-td2.stl` (2 h 57 min, 72 g) | `stand-td2.stl` (15 h 48 min, 395 g) | `fit-test-td2-pi4.stl` |
-| Touch Display 2, Pi 5 | `front-td2-pi5.stl` | `back-td2.stl` | `stand-td2.stl` | `fit-test-td2-pi5.stl` |
+The other folders hold the same four files, made for their screen and board (see [Which folder do I need?](#which-folder-do-i-need)). The case back and the stand are the same for a Pi 4 and a Pi 5 on one screen, so they are simply in both folders; the fit test and the case front differ. The Touch Display 2 parts are bigger: case front 3 h 20 min and 81 g, case back 2 h 57 min and 72 g, stand 15 h 48 min and 395 g.
 
 ![The Touch Display 2 version](images/front-td2.png)
 
-The number plates fit every stand.
+The number plates fit every stand in this design.
 
 ## Print settings (PETG on a Bambu Lab A1)
 
@@ -110,7 +125,7 @@ Most numbers come from the Hosyond manual's drawing, and the owner has already m
 
 ## Fit test first
 
-`stl/fit-test-hosyond7-pi4.stl` (39 minutes, no supports) has three pieces:
+`1-fit-test.stl` in your print folder (39 minutes, no supports; this picture is the Hosyond one with a Pi 4) has three pieces:
 
 ![Fit test](images/fit-test.png)
 
@@ -190,10 +205,10 @@ The case, from behind and below. Every hole and opening:
 |---|---|
 | `stand.scad` | The model. The main settings are at the top: `screen`, `board`, `tilt`, `clr` (0.3 mm sliding clearance per side), the wall thicknesses, the clip sizes, and the Hosyond measurements |
 | `DIMENSIONS.md` | Every dimension used, with its source, and which ones are unverified |
-| `build.sh` | Makes every STL and picture with OpenSCAD in Docker (`openscad/openscad:dev`), runs the collision checks and prints the size and estimate table. Run it from Git Bash on Windows: `sh build.sh` |
+| `build.sh` | Makes every STL (straight into the `print/` folders) and picture with OpenSCAD in Docker (`openscad/openscad:dev`), runs the collision checks and prints the size and estimate table. Run it from Git Bash on Windows: `sh build.sh` |
 | `tools/build-inside.sh` | The part of the build that runs inside the container |
 | `tools/stl_report.py` | Size, bed fit, volume and print estimates for STL files |
-| `stl/` | Every printable part, already the right way up |
+| `print/` | Every printable part, already the right way up: one folder per screen and board, and one for the ring number plates (see [Which folder do I need?](#which-folder-do-i-need)) |
 | `images/` | The pictures |
 | `v1-waveshare-10.1/` | The older screwed stand, kept for the Waveshare 10.1 inch screen |
 
