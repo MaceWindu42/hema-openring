@@ -142,6 +142,28 @@ What to check on a new station, whichever screen:
 3. With a TV plugged in, the scoreboard is on the TV and the scorekeeper page on the touchscreen, not the other way round.
 4. On the scorekeeper page with a match on, the two corner buttons, the clock button and the row of Double, No exchange, Ring-out and Undo are all on the screen, with nothing cut off at the bottom. On the 7 inch screen the "Less often" buttons and Adjust clock sit in one row at the bottom, beside the last entry.
 
+## Changing a station's settings
+
+A station made from the ready-made card keeps its settings in `openring.txt` on the card: the Wi-Fi, the server address, the touchscreen and how the screens are used. There are three ways to change them, and all three end up in that file:
+
+1. **From the organiser desk**, while the station reaches the server: **Ring stations**, under Set up. Every station that has reached the server is listed, with its ring, when it was last heard from, its version, its network, the screens and touch devices it found, and its settings. Change its Wi-Fi, its screens, its server address or its name there; the station collects the change within a few seconds and the page says what came of it. A Wi-Fi password typed there is sent once and never shown again.
+2. **On the station itself**, by touch: tap **Station settings** (top right of the "Looking for the OpenRing server" screen, or small at the bottom of the start page and of the scorekeeper page while no match is on). This is the way in when the station cannot reach the server, for example on the wrong Wi-Fi at a new venue. It asks for the **event code of the last event the station joined**; a station that has never joined an event asks for none. Showing the station's version, address, Wi-Fi, server address and screens needs no code.
+3. **On the card**, in any computer: see [Ready-made images: changing a station's settings later](0-easy-install.md#changing-a-stations-settings-later).
+
+What each setting means:
+
+| Setting | What it is |
+|---|---|
+| Wi-Fi name, password and country | The network the station joins to reach the server, exactly as phones list it; its password (8 to 63 characters); and your country as two letters (GB, US, DE, AU), so the Wi-Fi uses only the channels allowed there. |
+| Server address | Where the station finds the server: usually `http://openring.local:3400`, or the number on the server's own screen. |
+| Touchscreen | Which screen is fitted: the Waveshare 10.1 inch, the Touch Display 2, the original Raspberry Pi 7 inch display (or a copy), or "let the Pi find it". A change restarts the station once. |
+| Ribbon cable socket | On a Pi 5, which socket the screen's flat cable is in: 1 (CAM/DISP 1, the usual one) or 0. A Pi 4 has one: leave it at 1. |
+| Scorekeeper screen | Which screen shows the scorekeeper page and takes taps: found by itself, a screen by name (`DSI-1` is the ribbon cable, `HDMI-A-1` and `HDMI-A-2` the HDMI sockets), or none, so the TV shows it. |
+| Picture | Which way round the touchscreen picture is: turned right (the Waveshare and Touch Display 2), turned left, as it comes (the original 7 inch display), or upside down. |
+| TV | Whether a TV plugged in shows the scoreboard, or stays dark. |
+
+**A new Wi-Fi never leaves a station with none.** It is added beside the network the station is on. If it is in range, the station tries it at once; with a wrong password it goes back to the network it was on, and from the desk it also goes back if the server does not answer on the new network. If it is not in range, the station keeps it and joins it by itself when it is, for example at the next venue. The network before is kept to go back to.
+
 ## Checking a ring station
 
 - Tap a fighter on the scorekeeper page. The TV should follow within a second or two.
@@ -150,4 +172,4 @@ What to check on a new station, whichever screen:
 
 ## On the desk
 
-The organiser desk lists every screen that has entered the event code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring.
+The organiser desk lists every screen that has entered the event code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring. **Ring stations**, under Set up, lists the Raspberry Pi stations themselves, with their settings (see [Changing a station's settings](#changing-a-stations-settings)).
