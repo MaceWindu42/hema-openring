@@ -91,7 +91,7 @@ The overview screen and the live page follow along: pool tables while the pools 
 | **How a tournament runs** | Under Help. The whole event on one page: set up, people, schedule, check-in, pools, bracket, results, with who does each (organiser at the desk, volunteer at the door, scorekeeper at the ring) and where. **Print the role cards** gives one printed page each for the door and check-in volunteer, a ring scorekeeper and the desk organiser. |
 | **Fighters** | Find a person, show one division, the list, **Add a person** and **Import from a spreadsheet**. **Edit** on a person's row corrects their name, club, HEMA Ratings id and the divisions they are entered in. A division they are already drawn into stays ticked: leaving it is a withdrawal, on the division's page. Someone with matches cannot be removed. |
 | **Ring stations** | Under Set up. Every Raspberry Pi ring station that has reached this server: its name, its ring, when it was last heard from, its version, its network and the screens it found, and its settings. **Change the Wi-Fi**, **Change the screens**, **Change the server address** and **Rename** change them from here (see [Ring station settings](#ring-station-settings)). |
-| **Settings** | Tabs for the event (name, rest time and the overview's timings with one **Save the event settings**, the event code, the time zone, the days), colours and logos, rule sets, the website link, the organisers and your password (see [Organisers and passwords](#organisers-and-passwords)), backups, the made-up tournament, updates, and **Send a report** (see [Sending a report to the developers](#sending-a-report-to-the-developers)). |
+| **Settings** | Tabs for the event (name, rest time and the overview's timings with one **Save the event settings**, the event code, the time zone, the days), colours and logos, rule sets, the website link, the organisers and your password (see [Organisers and passwords](#organisers-and-passwords)), backups, the made-up tournament, updates (with the choice of releases only or test versions too: see [Trying test versions](#trying-test-versions)), and **Send a report** (see [Sending a report to the developers](#sending-a-report-to-the-developers)). |
 
 On an event of several days every page says at the top which day is running, and Today, Matches, Check-in, the planner and Pools and brackets show one day at a time (see [Events over several days](#events-over-several-days)).
 
@@ -684,6 +684,23 @@ After an event you can send the people who make OpenRing a short report on how i
 - **Open the report form on GitHub** opens the project's report form in a new tab with the report filled in. It needs the internet and a free GitHub account. Read it there, tick the box and press **Create**. A very long report does not fit in the link: the form then gets a short summary, and you drag the downloaded file into it.
 
 The server never sends the report itself: only your browser does, when you press one of the two buttons. A few of the counts (Help opened, Add a division opened and finished, server errors, the storage's worst times) are kept in memory and start again from nothing when the server restarts.
+
+## Trying test versions
+
+Between releases, OpenRing makes **test versions** from the newest work, often several a week, named after the next release: 0.4.0-test.12 is a test of what becomes 0.4.0. They are for trying new features early and telling the developers how they work. **They are not for event days and may have bugs.**
+
+On the server stick, **Settings**, **Updates**, **Which versions to offer**:
+
+- **Releases only (recommended for events)**, the first choice: only released versions.
+- **Also test versions (to try new features and send feedback)**: Check for updates then offers the newest release or test version, whichever is newer. Nothing is installed until you press **Install the update**, and a test version is checked against the OpenRing release key like a release. The server's daily look and its own screen go by the same choice.
+
+Choosing one makes the server look for updates straight away (with internet). Ring stations follow their server either way, test versions included.
+
+**Switching back to releases only never installs an older version by itself.** A server on a test version (0.4.0-test.12) stays on it and is offered the release (0.4.0) when it comes out, which updates it as usual. To leave a test version sooner, press **Go back to the previous version** on the same tab. Switch back in good time before an event, and download a backup copy of the event before trying a test version.
+
+While the server runs a test version, the Updates tab says so ("You are on test version 0.4.0-test.12") with **Send feedback about this test version**, which opens the project's "Test version feedback" form on GitHub with the version filled in: what you tried, what happened, on which screens, and on the server or a ring station. It needs the internet and a free GitHub account, and only what you write is sent. Please leave out people's names and the event code.
+
+With Docker on your own computer there is no choice on the desk: the Updates tab says how to build a test version from its tag in the source folder instead.
 
 ## Your data
 

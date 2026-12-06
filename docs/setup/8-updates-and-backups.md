@@ -72,6 +72,12 @@ Sign in on the server's screen (or over SSH) as `openring`:
 | `sudo openring-update` | Install the newest update file on a USB stick plugged in. |
 | `sudo openring-update FILE` | Install that update file. |
 | `sudo openring-update --back` | Go back to the version before the last update. |
+| `sudo openring-update --channel` | Say whether the server offers releases only or test versions too. |
+| `sudo openring-update --channel test` | Offer test versions too (not for events), then look. `--channel releases` goes back to releases only. |
+
+### Test versions
+
+Between releases there are test versions of the next one (such as 0.4.0-test.12), on the [releases page](https://github.com/MaceWindu42/hema-openring/releases) marked "Pre-release" and named "Test version ... (not for events)". They are for trying new features and sending feedback, never for event days. A server offers them only when **Settings**, **Updates**, **Which versions to offer** is set to **Also test versions**; then Check for updates and Install work as for a release. Any server also takes a test version's `openring-server-update-VERSION.tar.gz` from a USB stick, as above. Switching back to releases only never goes back to an older version by itself: the server stays on its test version until the next release comes out, or until you press **Go back to the previous version**. Only the newest five test versions are kept on the releases page. See [Trying test versions](../USER-GUIDE.md#trying-test-versions).
 
 ### How the ring stations follow
 
