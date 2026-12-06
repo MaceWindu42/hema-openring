@@ -106,7 +106,7 @@ describe("a change", () => {
   });
 
   it("explains every setting in plain words, with no long dashes", () => {
-    expect(JSON.stringify({ SETTING_HELP, SCREEN_MODELS })).not.toMatch(/[–—]/);
+    expect(JSON.stringify({ SETTING_HELP, SCREEN_MODELS })).not.toMatch(/[\u2013\u2014]/);
     for (const words of Object.values(SETTING_HELP)) expect(words.length).toBeGreaterThan(30);
   });
 
