@@ -1,7 +1,7 @@
 #!/bin/sh
-# Export every STL and preview of the ring station stand with OpenSCAD in Docker,
-# run the collision checks, then print a size, bed fit and estimate table.
-# Needs Docker. On Windows run it from Git Bash.
+# Export every STL and picture of the ring station case and stand with OpenSCAD
+# in Docker, run the collision checks, then print a size, bed fit and estimate
+# table. Needs Docker. On Windows run it from Git Bash.
 set -u
 cd "$(dirname "$0")"
 HERE=$(pwd -W 2>/dev/null || pwd)

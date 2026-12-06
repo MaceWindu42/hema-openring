@@ -1,6 +1,8 @@
 #!/bin/sh
 # Runs inside the openscad/openscad:dev container with this folder mounted at /w.
-# Exports every STL and preview image, and runs the collision checks.
+# Exports every STL and preview picture of the version 2 case and stand, and
+# runs the collision checks. The older screwed 10.1 inch design lives in
+# v1-waveshare-10.1/ with its own build.
 set -u
 cd /w
 OS="openscad --backend=Manifold"
@@ -20,54 +22,59 @@ run() { # out.stl screen board part [extra -D]
     echo "$out  FAILED" | tee -a "$LOG"; cat build/last.log >> "$LOG"; fail=1
   fi
 }
+same() { # a.stl b.stl what
+  if cmp -s "$1" "$2"; then echo "  $3: same for pi4 and pi5" | tee -a "$LOG"
+  else echo "  $3: DIFFERS between pi4 and pi5" | tee -a "$LOG"; fail=1; fi
+}
 
-for sc in waveshare-10.1 rpi-touch-2-7; do
-  if [ "$sc" = waveshare-10.1 ]; then S=""; else S="-7in"; fi
-  if [ "$sc" = waveshare-10.1 ]; then FR="bezel-left bezel-right deck-left deck-right"; else FR="bezel deck"; fi
-  # parts that are the same for both boards (built with pi5, compared with pi4 below)
-  for pt in $FR strut-left strut-right base weight-lid handle; do
-    run "stl/$pt$S.stl" "$sc" pi5 "$pt"
-    run "build/$pt$S-pi4-compare.stl" "$sc" pi4 "$pt"
-    if cmp -s "stl/$pt$S.stl" "build/$pt$S-pi4-compare.stl"; then
-      echo "  same for pi4: yes" | tee -a "$LOG"
-    else
-      echo "  same for pi4: NO, export per board" | tee -a "$LOG"; fail=1
-    fi
-  done
-  for bd in pi5 pi4; do
-    run "stl/pod$S-$bd.stl" "$sc" "$bd" pod
-    run "stl/fit-test$S-$bd.stl" "$sc" "$bd" fit-test
-  done
-  for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    nn=$(printf %02d "$n")
-    run "stl/ring-number$S-$nn.stl" "$sc" pi5 ring-number -D "ring_number=$n"
-  done
-  # collision and contact checks: every check must be empty or have zero volume
-  for bd in pi5 pi4; do
+for sc in hosyond7 td2; do
+  # parts that do not depend on the board are built with pi4 and compared with pi5
+  run "stl/back-$sc.stl" "$sc" pi4 back
+  run "build/back-$sc-pi5.stl" "$sc" pi5 back
+  same "stl/back-$sc.stl" "build/back-$sc-pi5.stl" "back-$sc"
+  run "stl/stand-$sc.stl" "$sc" pi4 stand
+  run "build/stand-$sc-pi5.stl" "$sc" pi5 stand
+  same "stl/stand-$sc.stl" "build/stand-$sc-pi5.stl" "stand-$sc"
+  for bd in pi4 pi5; do
+    run "stl/front-$sc-$bd.stl" "$sc" "$bd" front
+    run "stl/fit-test-$sc-$bd.stl" "$sc" "$bd" fit-test
+    # collision and contact checks: every check must be empty or have zero volume
     for i in 0 1 2 3 4 5 6 7 8; do
-      rm -f "build/check$S-$bd-$i.stl"
+      f="build/check-$sc-$bd-$i.stl"
+      rm -f "$f"
       $OS -D "screen=\"$sc\"" -D "board=\"$bd\"" -D 'part="check"' -D "check_id=$i" \
-        --export-format binstl -o "build/check$S-$bd-$i.stl" stand.scad > build/last.log 2>&1
-      if grep -q "empty" build/last.log; then echo "check$S-$bd-$i empty" | tee -a "$LOG"
-      else echo "check$S-$bd-$i has geometry (volume reported below)" | tee -a "$LOG"; fi
+        --export-format binstl -o "$f" stand.scad > build/last.log 2>&1
+      if grep -q "empty" build/last.log; then echo "check-$sc-$bd-$i empty" | tee -a "$LOG"
+      else echo "check-$sc-$bd-$i has geometry (volume reported below)" | tee -a "$LOG"; fi
     done
   done
 done
-cp stl/fit-test-pi5.stl stl/fit-test.stl
+for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  nn=$(printf %02d "$n")
+  run "stl/ring-number-$nn.stl" hosyond7 pi4 ring-number -D "ring_number=$n"
+done
 
-# Preview images (front = the scorekeeper's side)
+# Pictures. Camera: translate x,y,z, rotate x,y,z, distance (A: = fit to view)
 img() { # name screen board part camera
+  case "$5" in
+    A:*) V="--viewall --autocenter --camera=0,0,0,${5#A:},0";;
+    *) V="--camera=$5";;
+  esac
   $OS --render -D "screen=\"$2\"" -D "board=\"$3\"" -D "part=\"$4\"" --imgsize=1000,750 \
-    --viewall --autocenter --colorscheme=Tomorrow --camera="$5" -o "images/$1.png" stand.scad > build/last.log 2>&1 \
+    $V --colorscheme=Tomorrow -o "images/$1.png" stand.scad > build/last.log 2>&1 \
     && echo "images/$1.png" | tee -a "$LOG"
 }
-for sc in waveshare-10.1 rpi-touch-2-7; do
-  if [ "$sc" = waveshare-10.1 ]; then S=""; else S="-7in"; fi
-  img "front$S" "$sc" pi5 assembly 0,0,0,62,0,200,0
-  img "back$S" "$sc" pi5 assembly 0,0,0,55,0,30,0
-  img "side$S" "$sc" pi5 assembly 0,0,0,90,0,90,0
-  img "exploded$S" "$sc" pi5 exploded 0,0,0,58,0,40,0
-done
-img "fit-test" waveshare-10.1 pi5 fit-test 0,0,0,50,0,30,0
-img "fit-test-7in" rpi-touch-2-7 pi5 fit-test 0,0,0,50,0,30,0
+img front hosyond7 pi4 assembly A:66,0,160
+img back hosyond7 pi4 assembly A:62,0,25
+img side hosyond7 pi4 assembly A:82,0,90
+img storage hosyond7 pi4 storage A:58,0,145
+img storage-section hosyond7 pi4 storage-section -48,-20,75,90,0,270,400
+img exploded hosyond7 pi4 exploded A:60,0,35
+img fit-test hosyond7 pi4 fit-test A:45,0,20
+img holes-case hosyond7 pi4 labels-case A:40,0,48
+img holes-stand-front hosyond7 pi4 labels-stand-front A:60,0,215
+img holes-stand-back hosyond7 pi4 labels-stand-back A:62,0,25
+img holes-stand-under hosyond7 pi4 labels-under A:145,0,20
+img front-td2 td2 pi5 assembly A:66,0,160
+img storage-td2 td2 pi5 storage A:58,0,145
 exit $fail
