@@ -156,10 +156,21 @@ EOF
   kiosk_pid=$!
 }
 
+# The kiosk stops its helper when it stops, but only once the step it is
+# in has finished (a look at the server can take ten seconds), so this
+# waits for both to be gone: a helper left over still holds the helper's
+# port, and the next part's helper could not start.
 stop_kiosk() {
   kill "$kiosk_pid" 2>/dev/null
   pkill -f chromium 2>/dev/null
-  sleep 3
+  waited=0
+  while kill -0 "$kiosk_pid" 2>/dev/null && [ "$waited" -lt 30 ]; do sleep 1; waited=$((waited + 1)); done
+  # "--serve": the running helper only, never a shell whose script names
+  # the file (run-tests.sh's does).
+  pkill -f "openring-kiosk-helper --serve" 2>/dev/null
+  waited=0
+  while pgrep -f "openring-kiosk-helper --serve" >/dev/null 2>&1 && [ "$waited" -lt 10 ]; do sleep 1; waited=$((waited + 1)); done
+  sleep 2
 }
 
 mkdir -p "$T/home"
