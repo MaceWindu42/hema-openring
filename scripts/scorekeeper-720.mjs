@@ -25,6 +25,14 @@
 //     least 9.5 mm tall (10 mm wanted, half a millimetre for rounding);
 //   - the penalties badge stays on one line, and the last entry and on deck
 //     lines are not squeezed into a narrow column.
+// It also opens, as a ring station's own browser would (a pretend station
+// asks the server for its settings from a made-up address, and the pages
+// are asked for from that address), the event code page with its keypad
+// open by itself, before and after a wrong code, the Change ring page and
+// the scorekeeper page with no match on, each with its Station settings
+// button, and checks that nothing scrolls and
+// every button is on the screen and at least 48px tall: a station has no
+// keyboard or mouse, so it cannot scroll.
 // It prints PASS or FAIL for each check and exits non-zero on any failure.
 // With --pictures it also saves screenshots of the main states (see
 // PICTURED) on every screen but the 1280 by 800 one (npm run screenshots
@@ -281,6 +289,59 @@ async function openScorekeeper(screen, ringNumber) {
   return page;
 }
 const tap = (page, name) => page.getByRole("button", { name }).first().click();
+
+// A pretend ring station at a made-up address: its own program asks the
+// server for its settings from there (see src/lib/server/stations.ts), so
+// pages asked for from that address are a station's.
+const STATION_ADDRESS = "10.77.0.5";
+async function beStation() {
+  await fetch(`${base}/api/station/poll`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Forwarded-For": STATION_ADDRESS },
+    body: JSON.stringify({ id: "5".repeat(32), key: "6".repeat(64), name: "ring9", version: "0.4.0" }),
+  });
+}
+async function openAsStation(screen, pathname, cookies = []) {
+  await beStation();
+  const context = await browser.newContext({
+    viewport: { width: screen.width, height: screen.height },
+    deviceScaleFactor: 1,
+    colorScheme: "dark",
+    reducedMotion: "reduce",
+    hasTouch: true,
+    extraHTTPHeaders: { "X-Forwarded-For": STATION_ADDRESS },
+  });
+  if (cookies.length) await context.addCookies(cookies);
+  const page = await context.newPage();
+  await page.goto(`${base}${pathname}`, { waitUntil: "domcontentloaded" });
+  return page;
+}
+// Nothing scrolls, and every button and box is on the screen and 48px tall.
+async function fitsByTouch(page, screen, state) {
+  await sleep(600);
+  const m = await page.evaluate(() => {
+    const shown = (el) => {
+      const r = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && style.visibility !== "hidden";
+    };
+    const touchable = [...(document.querySelector("main") ?? document.body).querySelectorAll("button, a[href], input")].filter(shown).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { text: (el.textContent || el.id || el.tagName).trim().slice(0, 30), top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height };
+    });
+    return { h: document.documentElement.scrollHeight, w: document.documentElement.scrollWidth, vh: innerHeight, vw: innerWidth, touchable };
+  });
+  const label = `${sizeName(screen)} ${state}`;
+  if (m.h <= m.vh + 1 && m.w <= m.vw + 1) pass(`${label}: the page fits, no scrolling (${m.h}px)`);
+  else fail(`${label}: the page is ${m.w} by ${m.h}px on a ${m.vw} by ${m.vh}px screen`);
+  const off = m.touchable.filter((item) => item.top < -0.5 || item.bottom > m.vh + 0.5 || item.left < -0.5 || item.right > m.vw + 0.5);
+  const small = m.touchable.filter((item) => item.height < 47.5);
+  if (off.length === 0) pass(`${label}: all ${m.touchable.length} buttons and fields are wholly on the screen`);
+  else fail(`${label}: off the screen: ${off.map((item) => `"${item.text}"`).join(", ")}`);
+  if (small.length === 0) pass(`${label}: every button is at least 48px tall`);
+  else fail(`${label}: under 48px tall: ${small.map((item) => `"${item.text}" ${Math.round(item.height)}px`).join(", ")}`);
+  if (pictureOf(screen, state)) await page.screenshot({ path: path.join(OUT, `scorekeeper-${state}-${screen.tag}.png`), animations: "disabled", caret: "hide" });
+}
 const stepButtons = (page) => page.locator("[data-takeover] [data-step-choices] button");
 
 // Ring 3: Oscar Whitlow is not here, so his match gets a final call.
@@ -363,6 +424,37 @@ for (const screen of SCREENS) {
   else fail(`${sizeName(screen)} change-ring: the page is ${m.w} by ${m.h}px on a ${m.vw} by ${m.vh}px screen`);
   if (pictureOf(screen, "change-ring")) await change.screenshot({ path: path.join(OUT, `scorekeeper-change-ring-${screen.tag}.png`), animations: "disabled", caret: "hide" });
   await change.context().close();
+
+  // On a ring station: the event code page, with the keypad open by itself
+  // (the station has no keyboard), then with a wrong code's message beside
+  // the box; and Change ring with its Station settings button.
+  const code = await openAsStation(screen, "/start");
+  if (await code.locator("[data-keypad]").waitFor({ timeout: 30000 }).then(() => true, () => false)) pass(`${sizeName(screen)} station-code: the keypad is open by itself on a ring station`);
+  else fail(`${sizeName(screen)} station-code: no keypad on a ring station`);
+  await code.locator("[data-station-settings]").waitFor({ timeout: 10000 }).catch(() => undefined);
+  await fitsByTouch(code, screen, "station-code");
+  for (const key of ["W", "R", "O", "N", "G", "1"]) await code.locator(`[data-key="${key}"]`).click();
+  await code.locator('[data-key="continue"]').click();
+  await code.getByRole("alert").waitFor({ timeout: 10000 }).catch(() => undefined);
+  await fitsByTouch(code, screen, "station-code-wrong");
+  await code.context().close();
+  const stationChange = await openAsStation(screen, "/start?change=1", (await ringDevice(1)).cookies());
+  if (await stationChange.locator("[data-station-settings]").waitFor({ timeout: 30000 }).then(() => true, () => false)) pass(`${sizeName(screen)} station-change-ring: Station settings shows on a ring station`);
+  else fail(`${sizeName(screen)} station-change-ring: no Station settings button on a ring station`);
+  await fitsByTouch(stationChange, screen, "station-change-ring");
+  await stationChange.context().close();
+}
+
+// A fourth ring with no matches, for the scorekeeper page with nothing on,
+// where a ring station shows Station settings. Added last, so the checks
+// above see the made-up tournament's three rings.
+await org("/api/desk", { action: "updateSettings", ringCount: 4 });
+for (const screen of SCREENS) {
+  const idle = await openAsStation(screen, "/ring/4/score", (await ringDevice(4)).cookies());
+  if (await idle.locator("[data-station-settings]").waitFor({ timeout: 30000 }).then(() => true, () => false)) pass(`${sizeName(screen)} station-idle: Station settings shows while no match is on`);
+  else fail(`${sizeName(screen)} station-idle: no Station settings button on the idle scorekeeper page`);
+  await fitsByTouch(idle, screen, "station-idle");
+  await idle.context().close();
 }
 
 await browser.close();

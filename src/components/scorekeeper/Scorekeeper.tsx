@@ -354,7 +354,7 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
               </p>
             )}
             {/* Only on a ring station, and only while no match is on. */}
-            <StationSettingsButton className="mt-8 justify-center" />
+            <StationSettingsButton className="mt-8 justify-center compact:mt-4 short:mt-2" />
           </div>
         )}
       </div>

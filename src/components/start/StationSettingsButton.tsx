@@ -12,11 +12,10 @@ import { useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
 import { Icon } from "../ui/icons";
 
-export function StationSettingsButton({ className = "" }: { className?: string }) {
+// Whether this page is shown by a ring station's own browser, as the server
+// sees it (its address is a station's). False until the server says.
+export function useIsStation(): boolean {
   const [station, setStation] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
   useEffect(() => {
     let stop = false;
     api<{ station: boolean }>("/api/station/here", { timeoutMs: 5000 })
@@ -28,6 +27,16 @@ export function StationSettingsButton({ className = "" }: { className?: string }
       stop = true;
     };
   }, []);
+  return station;
+}
+
+// "station" when the page already knows (see useIsStation); otherwise the
+// button asks the server itself.
+export function StationSettingsButton({ className = "", station: known }: { className?: string; station?: boolean }) {
+  const asked = useIsStation();
+  const station = known ?? asked;
+  const [said, setSaid] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   if (!station) return null;
 

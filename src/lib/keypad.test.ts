@@ -52,6 +52,12 @@ describe("the event code keypad", () => {
     expect(keypadOpen({ coarse: true, wide: false, saved: "shown" })).toBe(false);
   });
 
+  it("is open by itself on a ring station, which has no keyboard, also upright and narrow", () => {
+    expect(keypadOpen({ coarse: false, wide: false, saved: null, station: true })).toBe(true);
+    expect(keypadOpen({ coarse: false, wide: true, saved: null, station: true })).toBe(true);
+    expect(keypadOpen({ coarse: false, wide: false, saved: "hidden", station: true })).toBe(false);
+  });
+
   it("reads back only a choice it wrote", () => {
     expect(readSaved("shown")).toBe("shown");
     expect(readSaved("hidden")).toBe("hidden");
