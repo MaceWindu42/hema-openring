@@ -5,13 +5,49 @@
 // back, and which ring stations have updated. The server's own updater
 // does the work (openring-update); this page only asks it, and shows what
 // it says while it works. Updates are for home, before an event: the event
-// data is never changed, and there is always a way back.
-import { useEffect, useRef, useState } from "react";
+// data is never changed, and there is always a way back. It also holds the
+// choice of releases only or test versions too, and the way to send
+// feedback about a test version.
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { APP_SHORT_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
-import type { UpdatesView } from "@/lib/server/updates";
-import { busy, stationState, stationSummary, statusHeadline, whenText } from "@/lib/updates-view";
-import { Badge, Button, Card, GuideLink, HowThisWorks } from "../ui/parts";
+import type { UpdateChannel, UpdatesView } from "@/lib/server/updates";
+import { busy, feedbackUrl, isTestVersion, stationState, stationSummary, statusHeadline, whenText } from "@/lib/updates-view";
+import { Badge, Button, ButtonLink, Card, GuideLink, HowThisWorks } from "../ui/parts";
+
+// One of the two choices of which versions to look for.
+function ChannelChoice({
+  checked,
+  disabled,
+  title,
+  onChoose,
+  children,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  title: string;
+  onChoose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <label className={`flex min-h-12 min-w-0 items-start gap-3 rounded-xl border p-3 ${disabled ? "" : "cursor-pointer"} ${checked ? "border-accent bg-raised" : "border-line"}`}>
+      <input type="radio" name="update-channel" className="mt-1 h-6 w-6 shrink-0" checked={checked} disabled={disabled} onChange={onChoose} />
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">{title}</span>
+        <span className="block text-base text-soft">{children}</span>
+      </span>
+    </label>
+  );
+}
+
+// A link to the feedback form for this test version, on GitHub.
+function FeedbackLink({ version }: { version: string }) {
+  return (
+    <ButtonLink small icon="external" href={feedbackUrl(version)} target="_blank" rel="noreferrer">
+      Send feedback about this test version
+    </ButtonLink>
+  );
+}
 
 const ADDRESS = "/api/desk/updates";
 
@@ -90,6 +126,28 @@ export function Updates() {
           Updating from the desk works on the {APP_SHORT_NAME} server stick. On another computer, update {APP_SHORT_NAME} the way it was installed, as the
           guide to updates and backups on the project&apos;s website says.
         </p>
+        {isTestVersion(view.appVersion) && (
+          <div className="notice notice-warn mt-3" role="status">
+            <p className="font-semibold">You are on test version {view.appVersion}.</p>
+            <p className="mt-1 text-sm">Test versions are for trying new features, not for event days, and may have bugs.</p>
+            <div className="mt-2">
+              <FeedbackLink version={view.appVersion} />
+            </div>
+          </div>
+        )}
+        <HowThisWorks title="Trying a test version on this computer">
+          <p>
+            Test versions (such as 0.4.0-test.12) are built from the newest work for trying new features and sending feedback. They are not for event
+            days and may have bugs. Choosing them from the desk works on the server stick only. Where {APP_SHORT_NAME} runs from its source code with
+            Docker, take the newest test version&apos;s tag from the releases page in the source folder, then build again:
+          </p>
+          <pre className="mt-2 whitespace-pre-wrap break-words text-sm">git fetch --tags{"\n"}git checkout v0.4.0-test.12{"\n"}docker compose up -d --build</pre>
+          <p className="mt-2">
+            Back to releases: <code>git checkout</code> the newest release&apos;s tag (such as v0.4.0) once it is out, and build again. Built this way, the
+            desk shows the next release&apos;s number rather than the test version&apos;s, so name the test version when you send feedback. Keep a
+            backup copy of the event first.
+          </p>
+        </HowThisWorks>
         <GuideLink className="mt-3" page="setup/8-updates-and-backups.md" anchor="updating-openring">
           Updates and backups guide
         </GuideLink>
@@ -105,6 +163,18 @@ export function Updates() {
   const offered = view.stationBundle?.version ?? null;
   const usbFiles = view.usb?.files ?? [];
   const usbFresh = view.status?.action === "usb-list" && view.status.state === "done";
+  const channel = server?.channel ?? "";
+  const onTest = isTestVersion(version);
+
+  const choose = (next: UpdateChannel) => {
+    if (next === channel) return;
+    void ask(
+      { action: "channel", channel: next },
+      next === "test"
+        ? `Also offer test versions on this server? Test versions are for trying new features and sending feedback. They are not for event days and may have bugs. Nothing is installed until you press Install. The server looks for the newest version straight away (needs internet).`
+        : `Offer releases only from now on? A test version this server has stays until a newer release comes out: it never goes back by itself.`,
+    );
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -115,11 +185,25 @@ export function Updates() {
             {server?.appImage && server.appImage !== `openring-server:${version}` && <span className="text-soft"> (app {server.appImage.replace(/^openring-server:/, "")})</span>}
           </li>
           <li>Version before the last update: {server?.previous ? server.previous : "none kept yet"}</li>
+          {channel && <li>Updates: {channel === "test" ? "releases and test versions" : "releases only"}</li>}
           <li>
             Last look for a newer version: {check ? whenText(check.checked) : "never"}
             {check && !check.online && " (there was no internet)"}
           </li>
         </ul>
+
+        {onTest && (
+          <div className="notice notice-warn mt-4" role="status">
+            <p className="font-semibold">You are on test version {version}.</p>
+            <p className="mt-1 text-sm">
+              Test versions are for trying new features, not for event days, and may have bugs. Tell us what worked and what did not: it helps the next
+              release. A free GitHub account is needed.
+            </p>
+            <div className="mt-2">
+              <FeedbackLink version={version} />
+            </div>
+          </div>
+        )}
 
         {headline && (
           <div className={`notice mt-4 ${headline.tone === "good" ? "notice-good" : headline.tone === "warn" ? "notice-warn" : "border-line"}`} role="status">
@@ -163,12 +247,25 @@ export function Updates() {
 
       {check && check.online && check.latest && (
         <Card
-          title={check.available ? `Update available: ${APP_SHORT_NAME} ${check.latest}` : `${APP_SHORT_NAME} is up to date`}
-          description={check.available ? `This server has ${version}.` : `${version} is the newest version.`}
+          title={
+            check.available
+              ? `${isTestVersion(check.latest) ? "Test version" : "Update"} available: ${APP_SHORT_NAME} ${check.latest}`
+              : `${APP_SHORT_NAME} is up to date`
+          }
+          description={
+            check.available
+              ? `This server has ${version}.`
+              : onTest && channel === "releases"
+                ? `No release is newer than test version ${version} yet. It is offered here when it comes out.`
+                : `${version} is the newest version${channel === "test" ? ", test versions included" : ""}.`
+          }
           tone={check.available ? "info" : undefined}
         >
           {check.available && (
             <>
+              {isTestVersion(check.latest) && (
+                <p className="notice notice-warn mb-3 text-base">This is a test version: for trying new features and sending feedback, not for event days. It may have bugs.</p>
+              )}
               {check.notes && (
                 <HowThisWorks title="What is new">
                   <pre className="whitespace-pre-wrap break-words text-sm">{check.notes}</pre>
@@ -192,6 +289,45 @@ export function Updates() {
           )}
         </Card>
       )}
+
+      <Card title="Which versions to offer" description="Releases are for events. Test versions are for trying new features before they are released, and telling us how they work.">
+        {channel ? (
+          <fieldset className="flex flex-col gap-2" disabled={working}>
+            <legend className="sr-only">Which versions to offer</legend>
+            <ChannelChoice checked={channel === "releases"} disabled={working} title="Releases only (recommended for events)" onChoose={() => choose("releases")}>
+              Only versions that have been released, tried and written up. The safe choice for a server used at events.
+            </ChannelChoice>
+            <ChannelChoice
+              checked={channel === "test"}
+              disabled={working}
+              title="Also test versions (to try new features and send feedback)"
+              onChoose={() => choose("test")}
+            >
+              Test versions are built from the newest work, often several a week. They are not for event days and may have bugs. Use them on a server
+              you can put back before an event, and switch back here in good time.
+            </ChannelChoice>
+          </fieldset>
+        ) : (
+          <p className="text-base">
+            This server&apos;s updater is older than this choice. Install the newest update file (from a USB stick, or Check for updates) and the choice
+            appears here.
+          </p>
+        )}
+        <div className="mt-3">
+          <HowThisWorks>
+            <p>
+              The server keeps the choice itself, and the server&apos;s own updater and its daily look go by it. With test versions on, Check for updates
+              offers the newest release or test version, whichever is newer; nothing is installed until you press Install. Each one is signed with the
+              same {APP_SHORT_NAME} release key as a release and checked the same way.
+            </p>
+            <p className="mt-2">
+              Switching back to releases only never installs an older version by itself. A server on a test version (such as 0.4.0-test.12) stays on it,
+              and is offered the release (0.4.0) when it comes out. To go back sooner, use Go back to the previous version above. Ring stations follow
+              this server either way.
+            </p>
+          </HowThisWorks>
+        </div>
+      </Card>
 
       <Card title="Update from a USB stick" description="With no internet: put openring-server-update-VERSION.tar.gz from the release page on a USB stick and plug it into the server.">
         <div className="flex flex-wrap gap-3">

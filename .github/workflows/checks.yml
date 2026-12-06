@@ -1,7 +1,8 @@
 # The everyday checks, on every push to main and every pull request:
 #   app      the type check, lint, unit tests and a production build
 #   scripts  shellcheck on every installer script, and the ring station's
-#            unit and update tests (installer/pi/test/run-tests.sh)
+#            unit and update tests, and the server updater's own tests
+#            (installer/pi/test/run-tests.sh)
 #
 # The ready-made images are not built here: that takes hours and happens in
 # installers.yml when a version is tagged. The server stick's VM tests and the
@@ -48,7 +49,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Shellcheck and the ring station's unit and update tests
+      - name: Shellcheck, the ring station's unit and update tests and the server updater's tests
         env:
-          OPENRING_PI_TESTS: unit,update
+          OPENRING_PI_TESTS: unit,update,server
         run: sh installer/pi/test/run-tests.sh
