@@ -1,0 +1,217 @@
+# Test versions: on every push to main (and by hand), builds the update
+# files only, never the disk images, and puts them on a GitHub pre-release:
+#   openring-server-update-VERSION.tar.gz        the signed server update
+#   openring-ring-station-update-VERSION.tar.gz  the signed ring station update
+#   SHA256SUMS                                   both files' SHA-256
+# VERSION is package.json's version (main always holds the next release's)
+# with -test.RUN after it, for example 0.4.0-test.12: the version order puts
+# it after 0.3.0 and before 0.4.0, so a server or ring station on a test
+# version takes the release when it comes.
+#
+# A server whose Updates tab is set to "Also test versions" finds these by
+# itself (see installer/pc/rootfs/usr/local/sbin/openring-update); any
+# server takes the update file from a USB stick. Releases only servers
+# never see them: GitHub's "latest release" never names a pre-release.
+#
+# Jobs:
+#   prepare   the version, and whether the signing secret is there
+#   app       the app image and Caddy's (installer/build.sh app)
+#   firmware  the status screen's program, beside the app
+#   bundles   the signed update files; then, with the secret, the
+#             pre-release "Test version X (not for events)" with notes, and
+#             only the newest 5 test versions kept
+# Without the secret OPENRING_RELEASE_SIGNING_KEY (a fork), everything is
+# built with a throwaway key to check it can be, and nothing is published.
+name: Test versions
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "hardware/**"
+      - "**/*.md"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/DISCUSSION_TEMPLATE/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# A newer push replaces the run still building the one before.
+concurrency:
+  group: test-versions
+  cancel-in-progress: true
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.key.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The test version's number
+        id: version
+        run: |
+          base=$(node -p "require('./package.json').version")
+          base=${base%%-*}
+          case $base in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::package.json's version ($base) is not X.Y.Z"; exit 1 ;;
+          esac
+          version=$base-test.$GITHUB_RUN_NUMBER
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Test version $version"
+      - name: Check the signing key
+        id: key
+        env:
+          OPENRING_SIGNING_KEY: ${{ secrets.OPENRING_RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$OPENRING_SIGNING_KEY" ]; then
+            echo "::warning::There is no OPENRING_RELEASE_SIGNING_KEY secret (a fork?), so the test version is built with a throwaway key and not published."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf '%s\n' "$OPENRING_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          if ! openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout 2>/dev/null | cmp -s - installer/release-key.pub; then
+            rm -f "$RUNNER_TEMP/key.pem"
+            echo "::error::The secret OPENRING_RELEASE_SIGNING_KEY does not match installer/release-key.pub (or is not an Ed25519 key in PEM form)."
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/key.pem"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+  app:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set the test version
+        run: npm version "${{ needs.prepare.outputs.version }}" --no-git-tag-version --allow-same-version
+      - name: Build the app image and get Caddy's
+        run: sh installer/build.sh app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: images
+          path: |
+            installer/out/cache/openring-server-${{ needs.prepare.outputs.version }}-amd64.tar.gz
+            installer/out/cache/openring-caddy-amd64.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  firmware:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set the test version
+        run: npm version "${{ needs.prepare.outputs.version }}" --no-git-tag-version --allow-same-version
+      - name: Build the status screen's program
+        run: sh firmware/status-screen/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: firmware/status-screen/out/openring-status-screen-${{ needs.prepare.outputs.version }}.bin
+          retention-days: 1
+          if-no-files-found: error
+
+  bundles:
+    needs: [prepare, app, firmware]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PUBLISH: ${{ needs.prepare.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every commit and tag, for the notes (the commits since the last
+          # release).
+          fetch-depth: 0
+      - name: Set the test version
+        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+      - uses: actions/download-artifact@v4
+        with:
+          name: images
+          path: installer/out/cache
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: firmware/status-screen/out
+      - name: Make the signed update files
+        env:
+          OPENRING_SIGNING_KEY: ${{ secrets.OPENRING_RELEASE_SIGNING_KEY }}
+        run: |
+          if [ "$PUBLISH" != true ]; then
+            export OPENRING_TEST_KEY_OK=1
+          fi
+          sh installer/build.sh bundles
+          cd installer/out
+          cat "openring-server-update-$VERSION.tar.gz.sha256" "openring-ring-station-update-$VERSION.tar.gz.sha256" \
+            | sed 's/ \*/  /' > "$RUNNER_TEMP/SHA256SUMS"
+          cat "$RUNNER_TEMP/SHA256SUMS"
+          ls -l "openring-server-update-$VERSION.tar.gz" "openring-ring-station-update-$VERSION.tar.gz"
+      - name: Write the notes
+        if: env.PUBLISH == 'true'
+        run: |
+          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' HEAD 2>/dev/null || true)
+          feedback="https://github.com/$GITHUB_REPOSITORY/issues/new?template=test-feedback.yml&version=$VERSION&title=Test%20version%20$VERSION%3A%20"
+          {
+            echo "Test version $VERSION, built from main at ${GITHUB_SHA:0:7} on $(date -u +%Y-%m-%d)."
+            echo
+            echo "**Not for events.** A test version is the newest work, for trying new features before they are released. It may have bugs. Keep releases on a server used at events."
+            echo
+            echo "**How to get it:** on a server set to \"Also test versions\" (desk, Settings, Updates), press Check for updates. Or put openring-server-update-$VERSION.tar.gz (and SHA256SUMS) on a USB stick and use Update from a USB stick. Ring stations update from their server as usual."
+            echo
+            if [ -n "$last" ]; then
+              echo "**Changes since ${last#v}:**"
+              git log --no-merges --format='- %s' "$last..HEAD" | head -n 80
+            else
+              echo "**Changes:**"
+              git log --no-merges --format='- %s' -n 40
+            fi
+            echo
+            echo "**Feedback:** tell us what worked and what did not, in plain words: $feedback"
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+      - name: Publish the pre-release
+        if: env.PUBLISH == 'true'
+        run: |
+          tag=v$VERSION
+          # Run again by hand: replace what an earlier try left.
+          gh release view "$tag" >/dev/null 2>&1 && gh release delete "$tag" --cleanup-tag --yes
+          # A draft first, so a server never sees it half uploaded; then
+          # published as a pre-release (never "latest").
+          gh release create "$tag" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Test version $VERSION (not for events)" --notes-file "$RUNNER_TEMP/notes.md" \
+            "installer/out/openring-server-update-$VERSION.tar.gz" \
+            "installer/out/openring-server-update-$VERSION.tar.gz.sha256" \
+            "installer/out/openring-ring-station-update-$VERSION.tar.gz" \
+            "installer/out/openring-ring-station-update-$VERSION.tar.gz.sha256" \
+            "$RUNNER_TEMP/SHA256SUMS"
+          gh release edit "$tag" --draft=false --prerelease --latest=false
+          echo "Published $(gh release view "$tag" --json url --jq .url)"
+      - name: Keep only the newest 5 test versions
+        if: env.PUBLISH == 'true'
+        run: |
+          # Test versions only (vX.Y.Z-test.N pre-releases): all but the
+          # newest 5 published ones, and any draft a cancelled run left.
+          # Releases are never touched.
+          gh release list --limit 200 --json tagName,isPrerelease,isDraft,createdAt \
+            --jq '[.[] | select(.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-test\\.[0-9]+$"))]
+                  | ([.[] | select(.isPrerelease and (.isDraft | not))] | sort_by(.createdAt) | reverse | .[5:])
+                    + [.[] | select(.isDraft)]
+                  | .[].tagName' \
+            | while read -r old; do
+                [ "$old" = "v$VERSION" ] && continue
+                echo "Removing the old test version $old"
+                gh release delete "$old" --cleanup-tag --yes || echo "::warning::Could not remove $old"
+              done
