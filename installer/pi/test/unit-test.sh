@@ -64,7 +64,7 @@ chmod +x "$T/ip" "$T/wifi"
 mkdir -p "$T/home" "$T/run"
 printf 'server=http://192.168.30.5:3400\n' > "$T/conf"
 kiosk() {
-  OPENRING_KIOSK_SOURCE_ONLY=1 OPENRING_KIOSK_CONF=$T/conf OPENRING_KIOSK_HOME=$T/home OPENRING_KIOSK_RUN=$T/run \
+  OPENRING_KIOSK_SOURCE_ONLY=1 OPENRING_KIOSK_CONF=${KIOSK_CONF:-$T/conf} OPENRING_KIOSK_HOME=$T/home OPENRING_KIOSK_RUN=$T/run \
   OPENRING_KIOSK_ADDRESSES_COMMAND=$T/ip OPENRING_KIOSK_WIFI_COMMAND=$T/wifi \
     sh -c '. "$0"; '"$1" "$FILES/openring-kiosk"
 }
@@ -97,6 +97,91 @@ echo "http://192.168.20.9:3400" > "$T/home/server-address"
 echo "http://bad address" > "$T/home/server-address"
 [ "$(kiosk current_server)" = "http://192.168.30.5:3400" ] && pass "a damaged typed address is ignored" || fail "a damaged typed address was used"
 rm -f "$T/home/server-address"
+
+echo "== Touch devices, found by what they are"
+# What "xinput list --long" prints, cut down: masters, the XTEST devices,
+# then the devices of each test.
+mkdir -p "$T/xinput"
+xinput_head() {
+  printf '⎡ Virtual core pointer                    \tid=2\t[master pointer  (3)]\n'
+  printf '\tReporting 2 classes:\n\t\tClass originated from: 6. Type: XITouchClass\n\t\tTouch mode: direct\n\t\tMax number of touches: 10\n'
+  printf '⎜   ↳ Virtual core XTEST pointer              \tid=4\t[slave  pointer  (2)]\n'
+  printf '\tReporting 3 classes:\n\t\tClass originated from: 4. Type: XIButtonClass\n\t\tButtons supported: 10\n'
+}
+xinput_tail() {
+  printf '⎣ Virtual core keyboard                   \tid=3\t[master keyboard (2)]\n'
+  printf '\tReporting 1 classes:\n\t\tClass originated from: 9. Type: XIKeyClass\n'
+  printf '    ↳ Virtual core XTEST keyboard             \tid=5\t[slave  keyboard (3)]\n'
+  printf '\tReporting 1 classes:\n\t\tClass originated from: 5. Type: XIKeyClass\n'
+}
+# The original Raspberry Pi 7 inch display's touch chip (and its copies'):
+# direct touch, and no "touch" in its name.
+ft5x06() {
+  printf '⎜   ↳ 10-0038 generic ft5x06 (79)            \tid=6\t[slave  pointer  (2)]\n'
+  printf '\tReporting 4 classes:\n\t\tClass originated from: 6. Type: XIButtonClass\n\t\tButtons supported: 5\n'
+  printf '\t\tClass originated from: 6. Type: XIValuatorClass\n\t\tDetail for Valuator 0:\n\t\t  Label: Abs MT Position X\n\t\t  Range: 0.000000 - 799.000000\n\t\t  Mode: absolute\n'
+  printf '\t\tClass originated from: 6. Type: XITouchClass\n\t\tTouch mode: direct\n\t\tMax number of touches: 10\n\n'
+}
+mouse() {
+  printf '⎜   ↳ Logitech USB Optical Mouse              \tid=8\t[slave  pointer  (2)]\n'
+  printf '\tReporting 4 classes:\n\t\tClass originated from: 8. Type: XIButtonClass\n\t\tButtons supported: 7\n'
+  printf '\t\tClass originated from: 8. Type: XIValuatorClass\n\t\tDetail for Valuator 0:\n\t\t  Label: Rel X\n\t\t  Mode: relative\n'
+  printf '\t\tClass originated from: 8. Type: XIScrollClass\n\t\tScroll info for Valuator 2\n\t\t  type: 1 (vertical)\n'
+}
+keyboard() {
+  printf '    ↳ Dell KB216 Wired Keyboard               \tid=9\t[slave  keyboard (3)]\n'
+  printf '\tReporting 1 classes:\n\t\tClass originated from: 9. Type: XIKeyClass\n\t\tKeycodes supported: 248\n'
+}
+# The Touch Display 2's and the Waveshare's chip: a pointer named
+# "TouchScreen", with a keyboard of the same name for its buttons.
+goodix() {
+  printf '⎜   ↳ Goodix Capacitive TouchScreen           \tid=7\t[slave  pointer  (2)]\n'
+  printf '\tReporting 3 classes:\n\t\tClass originated from: 7. Type: XIButtonClass\n\t\tButtons supported: 5\n'
+  printf '\t\tClass originated from: 7. Type: XITouchClass\n\t\tTouch mode: direct\n\t\tMax number of touches: 5\n'
+}
+goodix_keys() {
+  printf '    ↳ Goodix Capacitive TouchScreen           \tid=11\t[slave  keyboard (3)]\n'
+  printf '\tReporting 1 classes:\n\t\tClass originated from: 11. Type: XIKeyClass\n'
+}
+{ xinput_head; ft5x06; mouse; xinput_tail; keyboard; } > "$T/xinput/ft5x06"
+{ xinput_head; mouse; goodix; xinput_tail; keyboard; goodix_keys; } > "$T/xinput/goodix"
+{ xinput_head; mouse; xinput_tail; keyboard; } > "$T/xinput/none"
+# A pointer with "touch" in its name but no direct touch reported still counts.
+{ xinput_head; printf '⎜   ↳ eGalax Inc. USB TouchController         \tid=12\t[slave  pointer  (2)]\n\tReporting 1 classes:\n\t\tClass originated from: 12. Type: XIButtonClass\n'; xinput_tail; } > "$T/xinput/named"
+touch_list() {
+  OPENRING_KIOSK_XINPUT_LIST=$T/xinput/$1 kiosk 'touch_device_list' | tr '\t' '|'
+}
+[ "$(touch_list ft5x06)" = "6|10-0038 generic ft5x06 (79)" ] && pass "the ft5x06 (no \"touch\" in its name) is found by its direct touch, and the mouse and keyboard are not" \
+  || fail "ft5x06: $(touch_list ft5x06)"
+[ "$(touch_list goodix)" = "7|Goodix Capacitive TouchScreen" ] && pass "the Goodix touchscreen is found once, as a pointer, not as its keyboard" \
+  || fail "goodix: $(touch_list goodix)"
+[ -z "$(touch_list none)" ] && pass "a mouse and a keyboard alone are no touch device" || fail "none: $(touch_list none)"
+[ "$(touch_list named)" = "12|eGalax Inc. USB TouchController" ] && pass "a pointer named for touch still counts without direct touch" || fail "named: $(touch_list named)"
+[ "$(OPENRING_KIOSK_XINPUT_LIST=$T/xinput/ft5x06 kiosk 'touch_devices')" = 6 ] && pass "touch_devices gives the ids" || fail "touch_devices: $(OPENRING_KIOSK_XINPUT_LIST=$T/xinput/ft5x06 kiosk 'touch_devices')"
+printf 'Screen 0: minimum 320 x 200, current 2720 x 1080, maximum 8192 x 8192\nDSI-1 connected primary 800x480+0+0 (normal left inverted right x axis y axis) 154mm x 86mm\nHDMI-A-1 connected 1920x1080+800+0 (normal left inverted right x axis y axis) 510mm x 290mm\n' > "$T/xrandr"
+pick() {
+  OPENRING_KIOSK_XINPUT_LIST=$T/xinput/$1 OPENRING_KIOSK_SCREENS_COMMAND="cat $T/xrandr" kiosk 'pick_touch'
+}
+[ "$(pick ft5x06)" = DSI-1 ] && pass "touchscreen=auto takes the 7 inch DSI screen with the ft5x06 as the touchscreen" || fail "auto with ft5x06: $(pick ft5x06)"
+[ -z "$(pick none)" ] && pass "a DSI screen with no touch device is not a touchscreen" || fail "auto with no touch device: $(pick none)"
+# Tying the touch devices to the touchscreen, with a pretend xinput that
+# notes what it was asked.
+printf '#!/bin/sh\necho "$*" >> %s\n' "$T/xinput/calls" > "$T/xinput/fake"
+chmod +x "$T/xinput/fake"
+tie() {
+  rm -f "$T/xinput/calls" "$T/home/kiosk.log"
+  printf 'server=http://192.168.30.5:3400\ntouchscreen=%s\n' "$2" > "$T/conf-touch"
+  KIOSK_CONF=$T/conf-touch OPENRING_KIOSK_XINPUT_LIST=$T/xinput/$1 OPENRING_KIOSK_XINPUT=$T/xinput/fake \
+    OPENRING_KIOSK_SCREENS_COMMAND="cat $T/xrandr" kiosk 'tie_touch "$(pick_touch)"'
+}
+tie ft5x06 DSI-1
+[ "$(cat "$T/xinput/calls" 2>/dev/null)" = "map-to-output 6 DSI-1" ] && pass "with touchscreen=DSI-1 named in openring.txt, the ft5x06 is tied to DSI-1" || fail "tie with DSI-1: $(cat "$T/xinput/calls" 2>/dev/null)"
+grep -q "Tied touch device 6 (10-0038 generic ft5x06 (79)) to DSI-1" "$T/home/kiosk.log" && pass "the log names the device and the screen" || fail "kiosk.log: $(cat "$T/home/kiosk.log")"
+{ xinput_head; ft5x06; goodix; xinput_tail; } > "$T/xinput/both"
+tie both auto
+[ "$(sort "$T/xinput/calls" 2>/dev/null | tr '\n' '|')" = "map-to-output 6 DSI-1|map-to-output 7 DSI-1|" ] && pass "every touch device is tied to the touchscreen" || fail "tie both: $(cat "$T/xinput/calls" 2>/dev/null)"
+tie none DSI-1
+[ ! -e "$T/xinput/calls" ] && grep -q "No touch device found to tie to DSI-1" "$T/home/kiosk.log" && pass "with no touch device nothing is tied, and the log says so" || fail "tie none: $(cat "$T/home/kiosk.log")"
 
 echo "== The browser profile's in-use marks"
 profile=$T/home/browser
@@ -273,6 +358,21 @@ sed -i 's/waveshare-panel-v2,10_1_inch_a/ili9881-7inch/' "$T/screen/config.txt"
 screenboot pi5
 ! restarted && grep -q "already restarted once" "$T/screen/log" && pass "the station never restarts twice for the same setting" || fail "it restarted again for the same setting: $(cat "$T/screen/log")"
 grep -q 'waveshare-panel-v2' "$T/screen/config.txt" && pass "but the lines are written again" || fail "the lines were not written again"
+
+# The original Raspberry Pi 7 inch display and its copies (rpi-touch-7).
+rm -f "$T/screen/state/screen-restarted"
+setting_line screen rpi-touch-7
+setting_line screen_connector 1
+screenboot pi4
+want=$(printf '[all]\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-7inch')
+[ "$(block)" = "$want" ] && pass "screen=rpi-touch-7 writes the original 7 inch display's overlay" || fail "rpi-touch-7 block: $(block)"
+restarted && pass "and a Pi 4 restarts once to load it" || fail "no restart for rpi-touch-7"
+grep -qx 'screen=rpi-touch-7' "$T/screen/boot.conf" && pass "the kiosk's settings name rpi-touch-7" || fail "boot.conf: $(cat "$T/screen/boot.conf")"
+setting_line screen_connector 0
+screenboot pi5
+want=$(printf '[all]\ndisplay_auto_detect=0\n[pi5]\ndtoverlay=vc4-kms-dsi-7inch,dsi0\n[pi4]\ndtoverlay=vc4-kms-dsi-7inch\n[all]')
+[ "$(block)" = "$want" ] && pass "rpi-touch-7 on a Pi 5's connector 0 gets dsi0, and a Pi 4 its only connector" || fail "rpi-touch-7 connector 0 block: $(block)"
+setting_line screen_connector 1
 
 # auto: no line, the firmware looks by itself.
 setting_line screen auto

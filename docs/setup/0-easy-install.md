@@ -216,7 +216,7 @@ to
 screen=rpi-touch-2-7
 ```
 
-Save it. The other choice is `screen=auto`, which lets the Pi look for an official Raspberry Pi touchscreen by itself; it never finds the Waveshare, so `rpi-touch-2-7` is the safer choice for the Touch Display 2.
+Save it. For the **original Raspberry Pi 7 inch display** (800 by 480), or a copy of it such as Hosyond's 7 inch DSI screen, write `screen=rpi-touch-7` and also change `touchscreen_rotation=right` to `touchscreen_rotation=normal`, because that screen is landscape already. The other choice is `screen=auto`, which lets the Pi look for an official Raspberry Pi touchscreen by itself; it never finds the Waveshare, so naming the screen is the safer choice.
 
 On a Pi 5 the ribbon cable goes into the display connector marked **CAM/DISP 1**. If you used **CAM/DISP 0** instead, also change `screen_connector=1` to `screen_connector=0`. A Pi 4 has only one display connector (marked DISPLAY): leave `screen_connector=1`.
 
@@ -295,8 +295,9 @@ Tapping the screen does not trust it, only a keyboard does, so a passer-by canno
 | The server's screen says "Secure address (https): not working just now" | The plain server address still works, so scoring is not affected. Restart the computer once when it suits you. |
 | A ring station says "The server's certificate has changed" | See [When a station says the server's certificate has changed](#when-a-station-says-the-servers-certificate-has-changed). |
 | A screen says "Reconnecting" or "Offline" | Several requests in a row got no answer, or nothing for 10 seconds or more. Check the Wi-Fi and that the server is on. A scorekeeper keeps every entry and sends it when the server answers again. |
-| The touchscreen stays black | Check the ribbon cable and the power lead between the screen and the Pi, as in the screen's own instructions, and that the cable is the right one for your Pi (see the [shopping list](1-shopping-list.md#which-touchscreen)). Check `screen=` in `openring.txt` names your screen (`waveshare-10.1` or `rpi-touch-2-7`), and on a Pi 5 that `screen_connector=` matches the connector the cable is in (1 for CAM/DISP 1, 0 for CAM/DISP 0). After changing either, switch on and wait: the station restarts once by itself. Do not edit the lines between the "HEMA OpenRing touchscreen" marks in `config.txt`: they are written again from `openring.txt` at every start. |
-| The touchscreen picture is sideways or upside down | Change `touchscreen_rotation` in `openring.txt` to `left`, `right`, `normal` or `inverted`. |
+| The touchscreen stays black | Check the ribbon cable and the power lead between the screen and the Pi, as in the screen's own instructions, and that the cable is the right one for your Pi (see the [shopping list](1-shopping-list.md#which-touchscreen)). Check `screen=` in `openring.txt` names your screen (`waveshare-10.1`, `rpi-touch-2-7` or `rpi-touch-7`), and on a Pi 5 that `screen_connector=` matches the connector the cable is in (1 for CAM/DISP 1, 0 for CAM/DISP 0). After changing either, switch on and wait: the station restarts once by itself. Do not edit the lines between the "HEMA OpenRing touchscreen" marks in `config.txt`: they are written again from `openring.txt` at every start. |
+| The touchscreen picture is sideways or upside down | Change `touchscreen_rotation` in `openring.txt` to `left`, `right`, `normal` or `inverted` (the original 7 inch display, `rpi-touch-7`, needs `normal`). |
+| Taps on the touchscreen land in the wrong place, or only work with the TV unplugged | The station ties every touch device to the touchscreen by itself. If it still happens, set `touchscreen=` in `openring.txt` to the touchscreen's name (usually `DSI-1`) and report it, with the station's log if you can. |
 | The TV shows nothing | Use the Pi's HDMI port nearest the power socket, switch the TV to that input, and wait a few seconds. |
 | A station does not join the Wi-Fi | Write the card again and check the Wi-Fi name and password, or set them in `openring.txt`. |
 

@@ -59,6 +59,8 @@ INTERVAL=${OPENRING_KIOSK_INTERVAL:-3}
 SCREENS_COMMAND=${OPENRING_KIOSK_SCREENS_COMMAND:-xrandr --current}
 # 0 in tests, where the screens are pretend ones that cannot be changed.
 SET_UP_SCREENS=${OPENRING_KIOSK_SET_UP_SCREENS:-1}
+# The command that lists input devices and ties them to a screen.
+XINPUT=${OPENRING_KIOSK_XINPUT:-xinput}
 BROWSER=${OPENRING_KIOSK_BROWSER:-$(command -v chromium || command -v chromium-browser || echo chromium)}
 # The browser's own list of trusted authorities (NSS), which it reads when
 # it starts, and the server's root certificate this station trusts.
@@ -142,12 +144,52 @@ geometry() {
     }'
 }
 
-touch_devices() {
+# What "xinput list --long" prints. The tests give a file of it instead.
+xinput_long() {
+  if [ -n "${OPENRING_KIOSK_XINPUT_LIST:-}" ]; then
+    cat "$OPENRING_KIOSK_XINPUT_LIST" 2>/dev/null
+  else
+    $XINPUT list --long 2>/dev/null
+  fi
+}
+
+# The touch devices, one per line: ID<tab>NAME. A touch device is found by
+# what it is, not by its name: a pointer whose classes include direct touch
+# ("Touch mode: direct", from XITouchClass), which is what a touchscreen
+# reports whatever its chip is called. The original Raspberry Pi 7 inch
+# display and its copies are called "generic ft5x06 (79)" or similar, with
+# no "touch" in the name, and were missed when only names were searched. A
+# pointer with "touch" in its name still counts, for a driver that does not
+# report direct touch. Keyboards never count, though a touchscreen often
+# has a keyboard of the same name for its buttons.
+touch_device_list() {
   if [ -n "${OPENRING_KIOSK_TOUCH_DEVICES:-}" ]; then
-    echo "$OPENRING_KIOSK_TOUCH_DEVICES"
+    for id in $OPENRING_KIOSK_TOUCH_DEVICES; do printf '%s\ttest device %s\n' "$id" "$id"; done
     return
   fi
-  xinput list 2>/dev/null | grep -i 'touch' | sed -n 's/.*id=\([0-9]*\).*/\1/p'
+  xinput_long | awk '
+    function flush() {
+      if (id != "" && pointer && (direct || tolower(name) ~ /touch/)) printf "%s\t%s\n", id, name
+      id = ""
+    }
+    /[[:space:]]id=[0-9]+[[:space:]]/ {
+      flush()
+      line = $0
+      id = line; sub(/.*[[:space:]]id=/, "", id); sub(/[^0-9].*/, "", id)
+      name = line; sub(/[[:space:]]*id=[0-9].*/, "", name)
+      # The tree drawing before the name (box lines and an arrow).
+      sub(/^[^A-Za-z0-9]*/, "", name)
+      pointer = (line ~ /slave[[:space:]]+pointer/ || line ~ /floating[[:space:]]+slave/)
+      direct = 0
+      next
+    }
+    /Touch mode:[[:space:]]*direct/ { direct = 1 }
+    END { flush() }
+  '
+}
+
+touch_devices() {
+  touch_device_list | cut -f 1
 }
 
 # The touchscreen: a DSI screen with a touch device, or the screen named in
@@ -190,11 +232,31 @@ set_up_screens() {
   fi
   # shellcheck disable=SC2086 # the words are separate arguments on purpose
   xrandr $args || log "xrandr could not set up the screens: $args"
-  if [ -n "$touch" ]; then
-    for id in $(touch_devices); do
-      xinput map-to-output "$id" "$touch" 2>/dev/null || log "Could not tie touch device $id to $touch"
-    done
+}
+
+# Ties every touch device to the touchscreen, so a touch lands under the
+# finger on that screen and nowhere else, and turns with it. Without this
+# the touches span every screen together, so with a TV plugged in a tap
+# lands in the wrong place. Done whenever the screens or the touch devices
+# change (a TV plugged in changes the size of the whole picture, which the
+# tie depends on), also when touchscreen= in openring.txt names the screen.
+tie_touch() {
+  touch=$1
+  [ "$SET_UP_SCREENS" = 1 ] || return 0
+  [ -n "$touch" ] || return 0
+  list=$(touch_device_list)
+  if [ -z "$list" ]; then
+    log "No touch device found to tie to $touch"
+    return 0
   fi
+  printf '%s\n' "$list" | while IFS="$(printf '\t')" read -r id name; do
+    [ -n "$id" ] || continue
+    if $XINPUT map-to-output "$id" "$touch" 2>/dev/null; then
+      log "Tied touch device $id ($name) to $touch"
+    else
+      log "Could not tie touch device $id ($name) to $touch"
+    fi
+  done
 }
 
 # ---- The server address ----------------------------------------------------
@@ -733,6 +795,7 @@ main() {
   trap '[ -n "$HELPER_PID" ] && kill "$HELPER_PID" 2>/dev/null; exit 0' TERM INT
   last_saved=$(cat "$RUN/saved" 2>/dev/null)
   last=""
+  last_devices=""
   BASE=$(first_base "$SERVER")
   while true; do
     keep_helper
@@ -776,14 +839,23 @@ main() {
     tv=$(pick_tv "$touch")
     layout="$touch|$tv"
     replace=0
+    devices=$(touch_devices | tr '\n' ' ')
     if [ "$layout" != "$last" ]; then
-      log "Screens: touchscreen=${touch:-none} tv=${tv:-none}"
+      log "Screens: touchscreen=${touch:-none} tv=${tv:-none} touch devices: $(touch_device_list | cut -f 2 | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
       if [ -n "$touch$tv" ]; then
         set_up_screens "$touch" "$tv"
         sleep 1
       fi
+      tie_touch "$touch"
       last=$layout
+      last_devices=$devices
       replace=1
+    elif [ "$devices" != "$last_devices" ]; then
+      # A touch device that came (or went) after the screens were set up,
+      # such as a USB touchscreen plugged in later.
+      log "The touch devices changed: $(touch_device_list | cut -f 2 | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+      tie_touch "$touch"
+      last_devices=$devices
     fi
     main_screen=${touch:-$tv}
 

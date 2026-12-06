@@ -125,19 +125,20 @@ A tested ready-made image will make this a matter of writing a card and choosing
 
 ## Which touchscreen
 
-Two touchscreens are supported, on a Raspberry Pi 5 or a Pi 4 (see the [shopping list](1-shopping-list.md#which-touchscreen) for the trade-offs and the cables):
+Two touchscreens are supported, on a Raspberry Pi 5 or a Pi 4, and the original Raspberry Pi 7 inch display with its copies works too (see the [shopping list](1-shopping-list.md#which-touchscreen) for the trade-offs and the cables):
 
 | Screen | `screen=` in `openring.txt` | Picture on its side |
 |---|---|---|
 | Waveshare 10.1-DSI-TOUCH-A, 10.1 inch | `waveshare-10.1` (the default) | 1280 by 800 |
 | Raspberry Pi Touch Display 2, 7 inch | `rpi-touch-2-7` | 1280 by 720 |
+| The original Raspberry Pi 7 inch display, and copies such as Hosyond's 7 inch DSI screen | `rpi-touch-7` | 800 by 480, landscape already: set `touchscreen_rotation=normal` |
 
 With the ready-made card, choose the screen in `openring.txt` on the card's **bootfs** drive, as in [Ready-made images: which touchscreen](0-easy-install.md#which-touchscreen). The station writes the matching lines into `config.txt` at every start, between two lines marked "HEMA OpenRing touchscreen", and restarts once by itself when they change, because the Pi only reads `config.txt` when it is switched on. `screen_connector=0` is for a Pi 5 whose ribbon cable is in CAM/DISP 0 instead of CAM/DISP 1.
 
 What to check on a new station, whichever screen:
 
-1. The start page fills the touchscreen, in landscape, the right way up. If it is upside down, change `touchscreen_rotation=right` to `left` in `openring.txt`.
-2. Taps land under your finger, in all four corners.
+1. The start page fills the touchscreen, in landscape, the right way up. If it is upside down, change `touchscreen_rotation=right` to `left` in `openring.txt` (`normal` for the original 7 inch display).
+2. Taps land under your finger, in all four corners, with the TV plugged in as well. The station ties every touch device to the touchscreen, found by what it is (a device that reports direct touch), whatever its chip is called.
 3. With a TV plugged in, the scoreboard is on the TV and the scorekeeper page on the touchscreen, not the other way round.
 4. On the scorekeeper page with a match on, the two corner buttons, the clock button and the row of Double, No exchange, Ring-out and Undo are all on the screen, with nothing cut off at the bottom. On the 7 inch screen the "Less often" buttons and Adjust clock sit in one row at the bottom, beside the last entry.
 

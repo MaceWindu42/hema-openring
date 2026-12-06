@@ -68,13 +68,16 @@ old_block_start="# ---- HEMA OpenRing ring station ----"
 # The touchscreen model from screen=, or nothing when it is not one we know.
 #   waveshare-10.1   Waveshare 10.1-DSI-TOUCH-A, 800x1280
 #   rpi-touch-2-7    Raspberry Pi Touch Display 2, 7 inch, 720x1280
+#   rpi-touch-7      the original Raspberry Pi 7 inch display, and copies
+#                    of it (for example Hosyond's 7 inch DSI screen),
+#                    800x480 and landscape by nature
 #   auto             no line: the Pi's firmware finds an official Raspberry
 #                    Pi screen by itself (display_auto_detect); it does not
 #                    find the Waveshare
 screen_setting() {
   value=$(get screen | tr '[:upper:]' '[:lower:]')
   case ${value:-waveshare-10.1} in
-    waveshare-10.1|rpi-touch-2-7|auto) echo "${value:-waveshare-10.1}" ;;
+    waveshare-10.1|rpi-touch-2-7|rpi-touch-7|auto) echo "${value:-waveshare-10.1}" ;;
   esac
 }
 
@@ -87,7 +90,7 @@ screen_connector() {
   esac
 }
 
-# OpenRing's lines for config.txt, for screen $1 on connector $2. Both
+# OpenRing's lines for config.txt, for screen $1 on connector $2. The
 # overlays drive DSI1 unless given ",dsi0". A Pi 5 has two connectors,
 # CAM/DISP 1 (DSI1) and CAM/DISP 0 (DSI0); a Pi 4 has one, DISPLAY, which
 # is DSI1. So the lines differ between the two only on connector 0.
@@ -95,6 +98,7 @@ screen_block() {
   case $1 in
     waveshare-10.1) overlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a ;;
     rpi-touch-2-7) overlay=vc4-kms-dsi-ili9881-7inch ;;
+    rpi-touch-7) overlay=vc4-kms-dsi-7inch ;;
     *) overlay="" ;;
   esac
   echo "$block_start"
@@ -171,7 +175,7 @@ apply_screen() {
   [ -f "$config" ] || return 0
   screen=$(screen_setting)
   if [ -z "$screen" ]; then
-    echo "openring.txt: screen=$(get screen) is not one of waveshare-10.1, rpi-touch-2-7 or auto; config.txt is left as it is" >&2
+    echo "openring.txt: screen=$(get screen) is not one of waveshare-10.1, rpi-touch-2-7, rpi-touch-7 or auto; config.txt is left as it is" >&2
     return 0
   fi
   have=$(config_block)
