@@ -48,7 +48,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { callUpLines, idleRingWords } from "@/lib/on-deck";
 import { gearReady, gearWaitText } from "@/lib/gear-at-ring";
-import { noCallText, restingText, waitingForText, type Busy } from "@/lib/queue";
+import type { EventClock } from "@/lib/event-days";
+import { noCallText, restingText, restSoFarText, waitingForText, type Busy, type Rest } from "@/lib/queue";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { cornerNames, lookOr, lookStyle } from "@/lib/look";
 import { describeFinish, describeScored, formatClock, pointsText, sideName, type CornerNames } from "@/lib/scoring/describe";
@@ -56,6 +57,7 @@ import type { RecordingLevel, RuleSet } from "@/lib/scoring/ruleset-schema";
 import {
   callEndsAt,
   clockReadingMs,
+  computeMatchState,
   decideOutcome,
   otherSide,
   pointChoices,
@@ -139,6 +141,9 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
   // The gear check round: open by itself while fighters are still to check
   // and no match is under way, unless the scorekeeper hid it or opened it.
   const [gearListChoice, setGearListChoice] = useState<boolean | null>(null);
+  // Start anyway: the match whose fighter is resting that the person at the
+  // table asked to start now, while the step asking them to confirm is up.
+  const [startEarly, setStartEarly] = useState<string | null>(null);
   const now = useNow(200);
   const current = view.current;
   const matchId = current?.match.id ?? null;
@@ -281,9 +286,11 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
               resting={view.resting}
               gearHeld={view.gearHeld ?? []}
               offsetMs={ring.offsetMs}
+              clock={ring.snapshot.clock}
               offered
               gearRoundShown={gearToCheck}
               onOpenGear={() => setGearListChoice(true)}
+              onStartAnyway={setStartEarly}
             />
             <MatchPanel
               current={current}
@@ -320,9 +327,11 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
                     resting={view.resting}
                     gearHeld={view.gearHeld ?? []}
                     offsetMs={ring.offsetMs}
+                    clock={ring.snapshot.clock}
                     offered={false}
                     gearRoundShown={gearToCheck}
                     onOpenGear={() => setGearListChoice(true)}
+                    onStartAnyway={setStartEarly}
                     plain
                   />
                 </div>
@@ -333,7 +342,9 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
                   </p>
                 )}
                 {view.resting.length > 0 && (
-                  <p className="mt-4 text-ring-label text-soft">The organiser can put a match on now from the desk if it should not wait.</p>
+                  <p className="mt-4 text-ring-label text-soft short:mt-2">
+                    A match comes back by itself when the rest is over. If the fighter is ready sooner, tap Start anyway.
+                  </p>
                 )}
               </div>
             </>
@@ -357,6 +368,28 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
             <StationSettingsButton className="mt-8 justify-center compact:mt-4 short:mt-2" />
           </div>
         )}
+        {(() => {
+          // The step stays up only while the fighter is still resting: once
+          // the rest is over (or the match was started), it goes by itself.
+          const early = startEarly ? view.resting.find((item) => item.match.id === startEarly) : undefined;
+          const rules = early ? ring.snapshot.ruleSets[early.match.ruleSetId] : undefined;
+          if (!early || !rules) return null;
+          return (
+            <StartAnyway
+              key={early.match.id}
+              item={early}
+              rules={rules}
+              ringNumber={ringNumber}
+              serverNow={now + ring.offsetMs}
+              offsetMs={ring.offsetMs}
+              clock={ring.snapshot.clock}
+              restSeconds={ring.snapshot.restSeconds}
+              linkNote={linkNote}
+              onStart={ring.startAnyway}
+              onClose={() => setStartEarly(null)}
+            />
+          );
+        })()}
       </div>
     </Shell>
   );
@@ -386,20 +419,26 @@ function Skipped({
   resting,
   gearHeld,
   offsetMs,
+  clock,
   offered,
   gearRoundShown,
   onOpenGear,
+  onStartAnyway,
   plain = false,
 }: {
   skipped: RingView["skipped"];
   resting: RingView["resting"];
   gearHeld: NonNullable<RingView["gearHeld"]>;
   offsetMs: number;
+  // How the event writes clock times (from the ring's picture).
+  clock: EventClock | undefined;
   offered: boolean;
   // The gear check round is on the screen, open or folded to one line: it
   // says who is still to check, so the line about it here is left out.
   gearRoundShown: boolean;
   onOpenGear: () => void;
+  // Start anyway beside a fighter who is resting: asks to start that match.
+  onStartAnyway: (matchId: string) => void;
   // Inside "Nothing on this ring can start yet": the lines alone, with no
   // warning box round them.
   plain?: boolean;
@@ -416,10 +455,16 @@ function Skipped({
         </p>
       ))}
       {resting.map(({ match, rest }) => (
-        <p key={match.id} className="text-ring-body short:truncate short:text-ring-label" data-resting={match.id}>
-          <span className="font-bold">{restingText(rest, offsetMs)}.</span> {match.red.name} against {match.blue.name} keeps its place
-          and comes back by itself when the rest is over.
-        </p>
+        <div key={match.id} className="flex items-center justify-between gap-3" data-resting={match.id}>
+          <p className="min-w-0 flex-1 text-ring-body short:truncate short:text-ring-label">
+            <span className="font-bold">{restingText(rest, offsetMs, clock)}.</span> {match.red.name} against {match.blue.name} keeps its
+            place and comes back by itself when the rest is over.
+          </p>
+          <button type="button" className="btn btn-small shrink-0 text-ring-label max-md:min-h-12 short:min-h-12" onClick={() => onStartAnyway(match.id)} data-start-anyway>
+            <Icon name="start" className="h-5 w-5" />
+            Start anyway
+          </button>
+        </div>
       ))}
       {atTable.map(({ match, hold }) => (
         <p key={match.id} className="text-ring-body short:truncate short:text-ring-label" data-gear-held={match.id}>
@@ -1440,6 +1485,93 @@ function MatchPanel({
           {takeover}
         </Takeover>
       )}
+    </div>
+  );
+}
+
+// Start anyway: the step that asks the person at the table to confirm
+// starting a match before a fighter's rest is over. It takes over the
+// screen like every other step, with the waiting match's names, scores and
+// clock in the strip, and says who is resting, until when and how much of
+// the event's rest they have had. Confirming asks the server (the desk's
+// Recent activity then says so); the match then comes up as the next one
+// here. It needs the server: with no connection it says so and changes
+// nothing.
+function StartAnyway({
+  item,
+  rules,
+  ringNumber,
+  serverNow,
+  offsetMs,
+  clock,
+  restSeconds,
+  linkNote,
+  onStart,
+  onClose,
+}: {
+  item: { match: RingView["resting"][number]["match"]; rest: Rest };
+  rules: RuleSet;
+  ringNumber: number;
+  // The time now on the server's clock, which "until" is on.
+  serverNow: number;
+  offsetMs: number;
+  clock: EventClock | undefined;
+  // The event's rest between fights. Missing from an older server's picture.
+  restSeconds: number | undefined;
+  linkNote: string | null;
+  onStart: (matchId: string) => Promise<string | null>;
+  onClose: () => void;
+}) {
+  const { match, rest } = item;
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const look = lookOr(match.look);
+  const corners = cornerNames(look);
+  const names = { red: match.red.name, blue: match.blue.name };
+  const state = computeMatchState(rules, match.entries);
+  const limitMs = state.clockLimitMs;
+  const start = async () => {
+    setSending(true);
+    setProblem(null);
+    const failed = await onStart(match.id);
+    setSending(false);
+    if (failed) setProblem(failed);
+    else onClose();
+  };
+  return (
+    <div className="contents" style={lookStyle(look)} data-start-anyway-step>
+      <Takeover
+        strip={
+          <ScoreStrip
+            names={names}
+            corners={corners}
+            score={state.score}
+            clock={formatClock(limitMs ?? 0)}
+            clockLabel="Not started"
+            clockLabelTone="text-soft"
+            clockDigitsTone=""
+            linkNote={linkNote}
+          />
+        }
+      >
+        <Step title="Start before the rest is over?" tone="info" icon="wait" onCancel={onClose}>
+          <p className={LEAD}>{restingText(rest, offsetMs, clock)}.</p>
+          <p className={MORE}>
+            {restSeconds ? `${restSoFarText(rest, restSeconds, serverNow)}. ` : ""}
+            Start anyway only if {rest.name} is ready to fight now. {match.red.name} against {match.blue.name} becomes the next match on
+            ring {ringNumber}, and the desk sees that it started before the rest was over.
+          </p>
+          {problem && (
+            <p className="notice notice-danger mt-3 text-ring-label short:mt-2 short:py-1" role="alert">
+              {problem}
+            </p>
+          )}
+          <button type="button" className={`btn btn-primary ${ACTION}`} disabled={sending} onClick={() => void start()} data-step-confirm>
+            <Icon name="start" className="h-6 w-6" />
+            {sending ? "Starting" : "Start anyway"}
+          </button>
+        </Step>
+      </Takeover>
     </div>
   );
 }

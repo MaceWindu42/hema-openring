@@ -23,6 +23,7 @@ import { getTournament } from "./auth";
 import type { Db } from "./db";
 import { loadDayContext, setDivisionDay } from "./days";
 import { MATCH_MINUTES } from "./divisions";
+import { tidyTime } from "@/lib/time-text";
 import { HttpError } from "./http";
 import { loadPlanner } from "./planner";
 
@@ -60,6 +61,8 @@ export interface ScheduleData {
   ringCount: number;
   restSeconds: number;
   zone: string;
+  // Clock times on the 24-hour clock, not the 12-hour clock.
+  hour24: boolean;
   days: { id: string; name: string; date: string; dateText: string; rings: number[]; hallCloses: string }[];
   divisions: ScheduleDivisionRow[];
   schedule: Schedule;
@@ -82,8 +85,8 @@ export async function loadSchedule(db: Db, now = Date.now()): Promise<ScheduleDa
     }),
     db.match.findMany({ where: { status: "finished", startedAt: { not: null }, finishedAt: { not: null } }, select: { eventId: true, startedAt: true, finishedAt: true } }),
   ]);
-  const { days, zone } = context;
-  const clock = (at: number) => clockAt(at, zone);
+  const { days, zone, hour24 } = context;
+  const clock = (at: number) => clockAt(at, zone, hour24);
   const ringsOf = (dayId: string) => ringsOfDay(days.find((day) => day.id === dayId), tournament.ringCount);
   const restMs = tournament.restSeconds * 1000;
 
@@ -162,6 +165,7 @@ export async function loadSchedule(db: Db, now = Date.now()): Promise<ScheduleDa
     ringCount: tournament.ringCount,
     restSeconds: tournament.restSeconds,
     zone,
+    hour24,
     days: days.map((day) => ({ id: day.id, name: dayName(day, days), date: day.date, dateText: dateText(day.date), rings: ringsOfDay(day, tournament.ringCount), hallCloses: day.hallCloses })),
     divisions: rows,
     schedule,
@@ -189,8 +193,8 @@ export async function saveDivisionSchedule(db: Db, eventId: string, input: Divis
   if (!event) throw new HttpError(404, "That division no longer exists.");
   const data: { scheduleRings?: string; bracketStartTime?: string; expectedEntrants?: number | null; matchMinutes?: number } = {};
   if (input.bracketStartTime !== undefined) {
-    const time = input.bracketStartTime.trim();
-    if (time !== "" && !isTime(time)) throw new HttpError(400, "Write the bracket's start as hours and minutes, such as 13:00.");
+    const time = tidyTime(input.bracketStartTime);
+    if (time !== "" && !isTime(time)) throw new HttpError(400, "Write the bracket's start as hours and minutes, such as 1:00 pm or 13:00.");
     data.bracketStartTime = time;
   }
   if (input.rings !== undefined) {
@@ -243,7 +247,7 @@ export async function loadFighterSchedule(db: Db, now = Date.now()): Promise<Fig
     db.person.findMany({ where: { tournamentId: tournament.id, entries: { some: { status: "entered" } } }, include: { entries: { where: { status: "entered" }, select: { eventId: true, poolId: true, bracketSeed: true } } } }),
     db.event.findMany({ where: { tournamentId: tournament.id }, select: { id: true, name: true, advancedAt: true, _count: { select: { pools: true } } } }),
   ]);
-  const clock = (at: number) => clockAt(at, tentative.zone);
+  const clock = (at: number) => clockAt(at, tentative.zone, tentative.hour24);
   const multi = tentative.days.length > 1;
 
   // Each day's plan, from the day planner, for the matches that exist.

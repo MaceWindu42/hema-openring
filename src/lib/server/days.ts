@@ -10,6 +10,7 @@ import {
   FIRST_DAY_ID,
   MAX_DAYS,
   addDays,
+  clockText,
   currentDayOf,
   dayName,
   divisionDays,
@@ -23,9 +24,11 @@ import {
   sortDays,
   writeRings,
   type CurrentDay,
+  type EventClock,
   type EventDay,
 } from "@/lib/event-days";
 import type { Db, DbOrTx } from "./db";
+import { tidyTime } from "@/lib/time-text";
 import { HttpError } from "./http";
 
 const TOURNAMENT_ID = "main";
@@ -39,6 +42,13 @@ type DayRow = { id: string; date: string; label: string; rings: string; hallClos
 export async function loadEventZone(db: DbOrTx): Promise<string> {
   const tournament = await db.tournament.findUnique({ where: { id: TOURNAMENT_ID }, select: { timeZone: true } });
   return eventZone(tournament?.timeZone);
+}
+
+// How the event writes clock times: its time zone, and the 12-hour or the
+// 24-hour clock (see EventClock in src/lib/event-days.ts).
+export async function loadEventClock(db: DbOrTx): Promise<EventClock> {
+  const tournament = await db.tournament.findUnique({ where: { id: TOURNAMENT_ID }, select: { timeZone: true, hour24: true } });
+  return { zone: eventZone(tournament?.timeZone), hour24: tournament?.hour24 ?? false };
 }
 
 function dayOf(row: DayRow): EventDay {
@@ -92,17 +102,19 @@ export interface DayContext {
   today: string;
   // The event's time zone (see eventZone).
   zone: string;
+  // Clock times on the 24-hour clock, not the 12-hour clock.
+  hour24: boolean;
 }
 
 // The days and the one running now.
 export async function loadDayContext(db: DbOrTx, now = Date.now()): Promise<DayContext> {
   const [days, tournament] = await Promise.all([
     loadDays(db, now),
-    db.tournament.findUnique({ where: { id: TOURNAMENT_ID }, select: { currentDayId: true, currentDayOn: true, timeZone: true } }),
+    db.tournament.findUnique({ where: { id: TOURNAMENT_ID }, select: { currentDayId: true, currentDayOn: true, timeZone: true, hour24: true } }),
   ]);
   const zone = eventZone(tournament?.timeZone);
   const today = localDate(now, zone);
-  return { days, today, zone, current: currentDayOf(days, today, tournament ? { dayId: tournament.currentDayId, on: tournament.currentDayOn } : null) };
+  return { days, today, zone, hour24: tournament?.hour24 ?? false, current: currentDayOf(days, today, tournament ? { dayId: tournament.currentDayId, on: tournament.currentDayOn } : null) };
 }
 
 // The day a match is fought on.
@@ -183,8 +195,8 @@ export async function updateDay(
       data.rings = rings.length === tournament.ringCount ? "" : writeRings(rings);
     }
     if (input.hallCloses !== undefined) {
-      const time = input.hallCloses.trim();
-      if (time !== "" && !isTime(time)) throw new HttpError(400, "Write the time the hall closes as hours and minutes, such as 18:30.");
+      const time = tidyTime(input.hallCloses);
+      if (time !== "" && !isTime(time)) throw new HttpError(400, "Write the time the hall closes as hours and minutes, such as 6:30 pm or 18:30.");
       data.hallCloses = time;
     }
     await tx.eventDay.update({ where: { id: dayId }, data });
@@ -255,8 +267,8 @@ export async function setDivisionDay(
       data.bracketDayId = input.bracketDayId;
     }
     if (input.startTime !== undefined) {
-      const time = input.startTime.trim();
-      if (time !== "" && !isTime(time)) throw new HttpError(400, "Write the start time as hours and minutes, such as 09:30.");
+      const time = tidyTime(input.startTime);
+      if (time !== "" && !isTime(time)) throw new HttpError(400, "Write the start time as hours and minutes, such as 9:30 am or 14:00.");
       data.startTime = time;
     }
     const after = divisionDays({ dayId: data.dayId ?? event.dayId, bracketDayId: data.bracketDayId !== undefined ? data.bracketDayId : event.bracketDayId }, days);
@@ -278,7 +290,8 @@ export async function setDivisionDay(
     await tx.event.update({ where: { id: eventId }, data });
     const day = sorted[place(after.dayId)];
     const bracket = after.bracketDayId !== after.dayId ? `, bracket on ${dayName(sorted[place(after.bracketDayId)], sorted)}` : "";
-    const time = (data.startTime ?? event.startTime) ? ` from ${data.startTime ?? event.startTime}` : "";
+    const hour24 = (await tx.tournament.findUnique({ where: { id: TOURNAMENT_ID }, select: { hour24: true } }))?.hour24 ?? false;
+    const time = (data.startTime ?? event.startTime) ? ` from ${clockText(data.startTime ?? event.startTime, hour24)}` : "";
     return `${event.name}: ${dayName(day, sorted)}${time}${bracket}.`;
   });
 }

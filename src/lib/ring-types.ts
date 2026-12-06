@@ -1,5 +1,6 @@
 // Shapes of the data that travels between the server and the ring screens.
 // No server-only imports: used by pages in the browser as well.
+import type { EventClock } from "./event-days";
 import type { GearRoundDivision, SnapshotGear } from "./gear-at-ring";
 import type { Look } from "./look";
 import type { OverviewView } from "./overview-view";
@@ -107,6 +108,15 @@ export interface RingSnapshot {
   // semi-final. Only filled in when the ring's list is nearly empty. Missing
   // from a picture saved by an older version.
   toCome?: string[];
+  // How the event writes clock times (its time zone, 12-hour or 24-hour),
+  // so "resting until 3:01 pm" is the hall's time whatever this device's
+  // own settings. Missing from a picture saved by an older version: this
+  // device's own zone and the 12-hour clock then.
+  clock?: EventClock;
+  // The event's rest between a person's fights, in seconds, for Start
+  // anyway to say how much of it a fighter has had. Missing from a picture
+  // saved by an older version.
+  restSeconds?: number;
 }
 
 export type EntryVerdict =

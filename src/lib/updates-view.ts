@@ -56,8 +56,9 @@ export function busy(view: Pick<UpdatesView, "status" | "waiting">): boolean {
   return view.waiting || view.status?.state === "working";
 }
 
-// "today at 14:05", or "Sat 21 Nov at 14:05": on the 24-hour clock, in
-// the event's time zone like every other time on the desk (see clockAt).
+// "today at 2:05 pm", or "Sat 21 Nov at 2:05 pm" (14:05 on the 24-hour
+// clock): in the event's time zone and on its clock, like every other time
+// on the desk (see clockAt).
 export function whenText(iso: string, now = new Date(), zone: string | undefined = shownTimeZone()): string {
   const at = new Date(iso);
   if (!iso || Number.isNaN(at.getTime())) return "never";

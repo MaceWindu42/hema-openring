@@ -51,6 +51,7 @@ import {
   queuedInclude,
   queuedOrder,
   recordingLevelFor,
+  restInMatch,
   rulesFromConfig,
   stageOf,
   toLogEntry,
@@ -171,7 +172,7 @@ export async function setUpTournament(db: Db, input: SetupInput): Promise<{ staf
 
 export async function updateSettings(
   db: Db,
-  input: { name?: string; eventCode?: string; ringCount?: number; overviewPageSeconds?: number; scorecardSeconds?: number; restSeconds?: number; timeZone?: string },
+  input: { name?: string; eventCode?: string; ringCount?: number; overviewPageSeconds?: number; scorecardSeconds?: number; restSeconds?: number; timeZone?: string; hour24?: boolean },
 ): Promise<void> {
   await db.$transaction(async (tx) => {
     const tournament = await requireTournament(tx);
@@ -184,8 +185,10 @@ export async function updateSettings(
       scorecardSeconds?: number;
       restSeconds?: number;
       timeZone?: string;
+      hour24?: boolean;
     } = {};
     if (input.name !== undefined) data.name = input.name;
+    if (input.hour24 !== undefined) data.hour24 = input.hour24;
     if (input.timeZone !== undefined) {
       if (!isTimeZone(input.timeZone)) throw new HttpError(400, "Choose a time zone from the list, such as Europe/London.");
       data.timeZone = input.timeZone;
@@ -519,11 +522,24 @@ export async function shiftMatch(db: Db, matchId: string, direction: "up" | "dow
 // matches, and a fighter who is still resting does not hold it up. It is
 // the organiser's decision, so rest never refuses it. A fighter who is in a
 // match on another ring still does: nobody can fight in two places at once.
-export async function putMatchOnNow(db: Db, matchId: string): Promise<string> {
+//
+// A ring's scorekeeper does the same with Start anyway ("by" is its ring),
+// for a match on its own ring only, and only while one of the match's
+// fighters is resting: anything else starts in its turn. The desk's Recent
+// activity then says the ring started it before the rest was over.
+export async function putMatchOnNow(db: Db, matchId: string, by: { ringNumber: number } | null = null, now = Date.now()): Promise<string> {
   return db.$transaction(async (tx) => {
     const match = await tx.match.findUnique({ where: { id: matchId }, include: queuedInclude });
     if (!match) throw new HttpError(404, "That match no longer exists.");
+    if (by && match.ring.number !== by.ringNumber) {
+      throw new HttpError(403, `That match is on ring ${match.ring.number}, so only ring ${match.ring.number}'s scorekeeper can start it.`);
+    }
     if (!canBeMoved(match)) refuseMove(match);
+    if (by) {
+      const tournament = await requireTournament(tx);
+      const resting = restInMatch(match, await loadRestInfo(tx, tournament.restSeconds, now));
+      if (!resting) throw new HttpError(409, `Nobody in ${match.red.name} against ${match.blue.name} is resting now, so it starts in its turn.`);
+    }
     const context = await loadDayContext(tx);
     if (context.days.length > 1) {
       const dayId = dayOfMatch(match, context.days);
@@ -539,7 +555,8 @@ export async function putMatchOnNow(db: Db, matchId: string): Promise<string> {
     for (const [index, row] of order.entries()) {
       if (row.position !== index + 1) await tx.match.update({ where: { id: row.id }, data: { position: index + 1 } });
     }
-    await tx.match.update({ where: { id: match.id }, data: { restWaived: true } });
+    await tx.match.update({ where: { id: match.id }, data: by ? { restWaived: true, restWaivedRing: by.ringNumber, restWaivedAt: new Date(now) } : { restWaived: true } });
+    if (by) return `${match.red.name} against ${match.blue.name} can start now, before the rest is over.`;
     return `${match.red.name} against ${match.blue.name} is next on ring ${match.ring.number}, rested or not. If a match is on there now, it comes straight after.`;
   });
 }
@@ -758,6 +775,9 @@ export interface DeskData {
     // the server's own).
     timeZone: string;
     zone: string;
+    // Clock times on the 24-hour clock ("15:01"), not the 12-hour clock
+    // ("3:01 pm").
+    hour24: boolean;
   };
   // The event's days and the one running now. One day for a one-day event,
   // and then the desk shows nothing about days.
@@ -894,7 +914,8 @@ export interface DeskData {
   gearHolds: { personId: string; divisionId: string; name: string; division: string; note: string; at: number | null }[];
   // What happened lately, newest first: results, check-ins, gear checks
   // and final calls. "at" is on the server's clock.
-  activity: { at: number; kind: "result" | "checkIn" | "gear" | "gearProblem" | "call"; text: string }[];
+  // "restWaived" is a match a ring started before a fighter's rest was over.
+  activity: { at: number; kind: "result" | "checkIn" | "gear" | "gearProblem" | "call" | "restWaived"; text: string }[];
   rings: {
     number: number;
     // How the ring stands at a glance.
@@ -1144,6 +1165,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       logo: eventLook(tournament).logo,
       timeZone: tournament.timeZone,
       zone: eventZone(tournament.timeZone),
+      hour24: tournament.hour24,
     },
     bracketSections: sectionList,
     days: {
@@ -1363,10 +1385,11 @@ export function activityResult(match: {
 }
 
 // What happened lately at the event, newest first, for the desk's "Recent
-// activity": results confirmed, people checked in, gear checks and final
-// calls. Only for the organiser: it may name a gear problem.
+// activity": results confirmed, people checked in, gear checks, final calls
+// and matches a ring started before a fighter's rest was over. Only for the
+// organiser: it may name a gear problem.
 async function loadActivity(db: Db, limit = 8): Promise<DeskData["activity"]> {
-  const [results, arrivals, checks, calls] = await Promise.all([
+  const [results, arrivals, checks, calls, early] = await Promise.all([
     db.match.findMany({
       where: { status: "finished", finishedAt: { not: null } },
       orderBy: { finishedAt: "desc" },
@@ -1381,8 +1404,17 @@ async function loadActivity(db: Db, limit = 8): Promise<DeskData["activity"]> {
       take: limit,
       include: { match: { include: { red: { select: { name: true } }, blue: { select: { name: true } }, ring: { select: { number: true } } } } },
     }),
+    db.match.findMany({
+      where: { restWaivedRing: { not: null }, restWaivedAt: { not: null } },
+      orderBy: { restWaivedAt: "desc" },
+      take: limit,
+      select: { restWaivedRing: true, restWaivedAt: true, red: { select: { name: true } }, blue: { select: { name: true } } },
+    }),
   ]);
   const items: DeskData["activity"] = [];
+  for (const match of early) {
+    items.push({ at: match.restWaivedAt?.getTime() ?? 0, kind: "restWaived", text: `Ring ${match.restWaivedRing} started ${match.red.name} against ${match.blue.name} before the rest was over` });
+  }
   for (const match of results) {
     items.push({ at: match.finishedAt?.getTime() ?? 0, kind: "result", text: `Ring ${match.ring.number}: ${activityResult(match)}` });
   }

@@ -6,7 +6,7 @@
 // removed while nothing has been fought on it; the running day can be
 // changed; and gear can be checked again each day.
 import { useState } from "react";
-import { dateText, isDate, isTime } from "@/lib/event-days";
+import { clockText, dateText, isDate, isTime } from "@/lib/event-days";
 import type { DeskDay } from "@/lib/server/desk";
 import { Badge, Button, Card, SaveRow } from "../ui/parts";
 import { TimeField } from "../ui/TimeField";
@@ -143,7 +143,7 @@ function DayRow({ day, data, act, busy }: DeskSection & { day: DeskDay }) {
             Hall open until (optional)
           </label>
           <TimeField id={`dayCloses-${day.id}`} value={hallCloses} onChange={setHallCloses} />
-          <p className="hint">24-hour, such as 18:00. The planner warns when the day&apos;s matches will not fit.</p>
+          <p className="hint">Such as {clockText("18:00")}. The planner warns when the day&apos;s matches will not fit.</p>
         </div>
         <fieldset className="md:col-span-3">
           <legend className="label">Rings in use</legend>
