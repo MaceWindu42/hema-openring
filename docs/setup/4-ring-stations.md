@@ -139,7 +139,9 @@ What to check on a new station, whichever screen:
 1. The start page fills the touchscreen, in landscape, the right way up. If it is upside down, change `touchscreen_rotation=right` to `left` in `openring.txt`.
 2. Taps land under your finger, in all four corners.
 3. With a TV plugged in, the scoreboard is on the TV and the scorekeeper page on the touchscreen, not the other way round.
-4. On the scorekeeper page with a match on, the two corner buttons, the clock button and the row of Double, No exchange, Ring-out and Undo are all on the screen, with nothing cut off at the bottom. On the 7 inch screen the "Less often" buttons and Adjust clock sit in one row at the bottom, beside the last entry.
+4. On the scorekeeper page with a match on, the two corner buttons, the clock button, the row of Double, No exchange, Ring-out and Undo, and the row of Adjust clock, Penalty and Medical hold are all on the screen, with nothing cut off at the bottom and nothing to scroll. Tap a corner button: the step takes over the whole screen, with the scores and the clock in a strip along the top and Cancel at the top right.
+
+The scorekeeper page also fits other screens with no scrolling: cheap 7 inch screens at 800 by 480 or 1024 by 600, and 800 by 480 turned to portrait (480 by 800). The ready-made card has no `screen=` setting for them, so they need their own `config.txt` lines; only the page itself has been checked at those sizes, in a desktop browser, not on a Pi.
 
 ## Checking a ring station
 

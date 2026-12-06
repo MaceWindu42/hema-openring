@@ -1,43 +1,69 @@
-// Checks the scorekeeper page on the two ring station touchscreens:
+// Checks the scorekeeper page on the ring station touchscreens:
 //
 //   1280 by 720   the Raspberry Pi Touch Display 2 (7 inch) turned to
 //                 landscape, about 210 pixels per inch
 //   1280 by 800   the Waveshare 10.1-DSI-TOUCH-A (10.1 inch), about 150
+//   800 by 480    a cheap 7 inch DSI screen, about 133 pixels per inch
+//   1024 by 600   the other common cheap 7 inch size, about 170
+//   480 by 800    the 800 by 480 screen turned to portrait
 //
-// For each screen and each state (a match offered, a match under way, the
-// check-then-confirm step, time up with Confirm result, a final call, the
-// gear check round open under an offered match) it checks that:
-//   - the page does not scroll: everything that matters is on the first
-//     screen (with the gear check list open, the match and the start of
-//     the list are, and the list scrolls inside);
-//   - the corner scoring buttons are at least 15 by 25 mm on the glass,
-//     and Start or Stop clock, Confirm and the other scoring buttons at
-//     least 10 mm tall.
+// For each screen and each state (a match offered, a match under way with a
+// hit and a penalty entered, every step of entering something: which call,
+// check then confirm, a penalty, the clock adjust panel, a medical hold,
+// finishing early, undo, then time up with Confirm result and the result to
+// confirm, a final call, the gear check round open under an offered match,
+// and the Change ring page) it checks that:
+//   - the page does not scroll, up and down or sideways: everything that
+//     matters is on the first screen (the gear check list may scroll inside
+//     itself, and must start on the first screen);
+//   - a step that takes over the screen fills it, keeps the two scores and
+//     the clock in view, and has every one of its buttons on the screen;
+//   - every button in view is at least 48 pixels tall and lies wholly on
+//     the screen;
+//   - the corner scoring buttons are at least 15 by 25 mm on the glass, and
+//     Start or Stop clock, Confirm, Cancel and the other scoring buttons at
+//     least 9.5 mm tall (10 mm wanted, half a millimetre for rounding);
+//   - the penalties badge stays on one line, and the last entry and on deck
+//     lines are not squeezed into a narrow column.
 // It prints PASS or FAIL for each check and exits non-zero on any failure.
-// With --pictures it also saves screenshots to docs/screenshots/.
+// With --pictures it also saves screenshots of the main states (see
+// PICTURED) on every screen but the 1280 by 800 one (npm run screenshots
+// covers that) to docs/screenshots/. With --pictures=<folder> it saves
+// every state on every screen to that folder instead, to look through.
 //
 // Run it only against a freshly started copy with an EMPTY data folder: it
-// sets up the made-up tournament. Never point it at a real event.
+// sets up the made-up tournament and adds two matches to ring 1. Never point
+// it at a real event.
 //
 //   node scripts/scorekeeper-720.mjs http://localhost:3510 [--pictures]
 //
 // It needs Playwright's Chromium once: npx playwright install chromium
 import { chromium } from "playwright";
+import fs from "node:fs";
 import path from "node:path";
 
 const base = (process.argv[2] ?? "http://localhost:3400").replace(/\/$/, "");
-const pictures = process.argv.includes("--pictures");
+const picturesArg = process.argv.find((arg) => arg === "--pictures" || arg.startsWith("--pictures="));
+const pictures = Boolean(picturesArg);
 const origin = new URL(base).origin;
 const CODE = "SHORT720";
-const OUT = path.resolve("docs/screenshots");
+const everyPicture = Boolean(picturesArg?.includes("="));
+const OUT = path.resolve(everyPicture ? picturesArg.slice(picturesArg.indexOf("=") + 1) : "docs/screenshots");
+const PICTURED = new Set(["ready", "live", "which-call", "confirm", "time-up", "final-call", "gear-round"]);
+const pictureOf = (screen, state) => pictures && (everyPicture || (screen.tag !== "1280" && PICTURED.has(state)));
+if (pictures) fs.mkdirSync(OUT, { recursive: true });
 
-// The two screens, with millimetres per CSS pixel (the page is shown at a
-// device scale factor of 1 on both).
+// The screens, with their size in inches across, for millimetres per CSS
+// pixel (the page is shown at a device scale factor of 1 on all of them).
 const SCREENS = [
+  { tag: "800x480", width: 800, height: 480, inches: 7, name: "cheap 7 inch DSI screen" },
+  { tag: "1024x600", width: 1024, height: 600, inches: 7, name: "cheap 7 inch screen, 1024 by 600" },
+  { tag: "480x800", width: 480, height: 800, inches: 7, name: "cheap 7 inch DSI screen turned to portrait" },
   { tag: "720", width: 1280, height: 720, inches: 7, name: "Touch Display 2, 7 inch" },
   { tag: "1280", width: 1280, height: 800, inches: 10.1, name: "Waveshare, 10.1 inch" },
 ];
 const mmPerPx = (screen) => 25.4 / (Math.hypot(screen.width, screen.height) / screen.inches);
+const sizeName = (screen) => `${screen.width}x${screen.height}`;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
@@ -86,6 +112,12 @@ if (!(first.status === 307 && (first.location ?? "").endsWith("/setup"))) {
   process.exit(1);
 }
 await org("/api/setup", { eventName: "Short screen check", organiserName: "desk", password: "short-screen-check-only", eventCode: CODE, loadDemo: true });
+// Ring 1 plays one match on each screen: the made-up tournament has four
+// there, so two more are added by hand. Rest between fights is switched
+// off, or those fighters' later matches (and ring 3's) would wait.
+await org("/api/desk", { action: "updateSettings", restSeconds: 0 });
+await org("/api/desk", { action: "addMatch", ringNumber: 1, eventId: "demo-division", redFighterId: "demo-fighter-1", blueFighterId: "demo-fighter-5" });
+await org("/api/desk", { action: "addMatch", ringNumber: 1, eventId: "demo-division", redFighterId: "demo-fighter-3", blueFighterId: "demo-fighter-7" });
 
 const devices = new Map();
 async function ringDevice(number) {
@@ -117,20 +149,44 @@ function measure() {
   const box = (element) => {
     if (!element) return null;
     const r = element.getBoundingClientRect();
-    return { top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
   };
-  const buttons = [...document.querySelectorAll("button")];
+  const takeover = document.querySelector("[data-takeover]");
+  // With a step taking over the screen, only what is in it counts: the page
+  // under it cannot be touched.
+  const scope = takeover ?? document;
+  const shown = (element) => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const buttons = [...scope.querySelectorAll("button")].filter(shown);
   const named = (pattern) => buttons.filter((button) => pattern.test(button.textContent.trim()));
+  // Everything that can be touched, except what is inside a list that
+  // scrolls by itself (the gear check list).
+  const touchable = [...scope.querySelectorAll("button, a[href], input, textarea, select, summary")]
+    .filter(shown)
+    .filter((element) => !element.closest("[data-scrolls-inside]"))
+    .map((element) => ({ text: (element.textContent.trim() || element.getAttribute("aria-label") || element.id || element.tagName).slice(0, 40), ...box(element) }));
+  const pill = document.querySelector("[data-penalties]");
+  const pillLine = pill ? parseFloat(getComputedStyle(pill).lineHeight) || 24 : 0;
+  const title = document.querySelector("[data-ring-title]");
   return {
     viewport: window.innerHeight,
+    viewportWidth: window.innerWidth,
     scrollHeight: document.documentElement.scrollHeight,
+    scrollWidth: document.documentElement.scrollWidth,
+    takeover: box(takeover),
+    strip: box(document.querySelector("[data-score-strip]")),
+    stripScores: [...document.querySelectorAll("[data-score-strip] [data-strip-score]")].map(box),
     corners: [...document.querySelectorAll("[data-scoring] button")].map(box),
     clock: box(named(/^(Start|Stop) clock$/)[0]),
-    confirm: box(named(/^(Confirm|Confirm result)$/)[0]),
+    confirm: box(named(/^(Confirm|Confirm result|Confirm the forfeit|Undo it|Set the clock.*)$/)[0]),
+    cancel: box(takeover?.querySelector("[data-step-cancel]")),
     others: ["Double", "No exchange", "Ring-out", "Undo"].map((label) => box(named(new RegExp(`^${label}$`))[0])).filter(Boolean),
     cards: [...document.querySelectorAll("[data-corner]")].map(box),
     forfeit: box(named(/^Give the match as a forfeit$/)[0]),
     gearList: box(document.querySelector("[data-gear-round-list]")),
+    touchable,
+    pill: pill ? { height: pill.getBoundingClientRect().height, line: pillLine, text: pill.title || pill.textContent.trim() } : null,
+    lastEntry: box(document.querySelector("[data-last-entry]")),
+    title: title ? { clipped: title.scrollWidth > title.clientWidth + 1, text: title.textContent.trim(), shown: shown(title) } : null,
   };
 }
 
@@ -138,57 +194,94 @@ async function check(page, screen, state, needs) {
   await sleep(700);
   const m = await page.evaluate(measure);
   const mm = mmPerPx(screen);
-  const label = `${screen.tag === "720" ? "1280x720" : "1280x800"} ${state}`;
-  const inView = (item) => item && item.top >= 0 && item.bottom <= m.viewport + 0.5;
-  // With the gear check list open the scoring buttons may go below it:
-  // the match itself and the list must be on the first screen.
-  if (needs.includes("gear")) {
-    if (m.gearList && m.gearList.top < m.viewport - 60) pass(`${label}: the gear check list starts on the first screen, at ${Math.round(m.gearList.top)}px`);
-    else fail(`${label}: the gear check list starts below the first screen`);
-  } else if (m.scrollHeight <= m.viewport + 1) pass(`${label}: the page fits, no scrolling (${m.scrollHeight}px)`);
-  else if (needs.includes("mayScroll")) console.log(`NOTE: ${label}: the page is ${m.scrollHeight}px tall: the "Less often" row and the last entry are below the first screen, as before the 720 layout`);
-  else fail(`${label}: the page is ${m.scrollHeight}px tall on a ${m.viewport}px screen`);
-  if (m.cards.length === 2 && m.cards.every(inView)) pass(`${label}: both fighters and their scores are in view`);
+  const label = `${sizeName(screen)} ${state}`;
+  const inView = (item) => item && item.top >= -0.5 && item.bottom <= m.viewport + 0.5 && item.left >= -0.5 && item.right <= m.viewportWidth + 0.5;
+  const tall = (item, least) => item && item.height * mm >= least;
+  const mmText = (item) => (item ? `${(item.height * mm).toFixed(1)} mm tall` : "missing");
+
+  if (m.scrollHeight <= m.viewport + 1 && m.scrollWidth <= m.viewportWidth + 1) pass(`${label}: the page fits, no scrolling (${m.scrollHeight}px)`);
+  else fail(`${label}: the page is ${m.scrollWidth} by ${m.scrollHeight}px on a ${m.viewportWidth} by ${m.viewport}px screen`);
+
+  if (needs.includes("takeover")) {
+    const fills = m.takeover && m.takeover.top <= 0.5 && m.takeover.left <= 0.5 && m.takeover.bottom >= m.viewport - 0.5 && m.takeover.right >= m.viewportWidth - 0.5;
+    if (fills) pass(`${label}: the step takes over the whole screen`);
+    else fail(`${label}: the step does not take over the screen`);
+    if (inView(m.strip) && m.stripScores.length === 2 && m.stripScores.every(inView)) pass(`${label}: the scores and the clock stay in view, in a strip ${Math.round(m.strip.height)}px tall`);
+    else fail(`${label}: the strip with the scores and the clock is missing or out of view`);
+    if (inView(m.cancel) && tall(m.cancel, 9.5)) pass(`${label}: the way back is ${mmText(m.cancel)}`);
+    else fail(`${label}: the way back is ${mmText(m.cancel)}${inView(m.cancel) ? "" : ", out of view"}`);
+  } else if (m.cards.length === 2 && m.cards.every(inView)) pass(`${label}: both fighters and their scores are in view`);
   else fail(`${label}: a fighter card is out of view`);
+
+  const off = m.touchable.filter((item) => !inView(item));
+  const small = m.touchable.filter((item) => inView(item) && item.height < 47.5);
+  if (off.length === 0) pass(`${label}: all ${m.touchable.length} buttons and fields are wholly on the screen`);
+  else fail(`${label}: off the screen: ${off.map((item) => `"${item.text}"`).join(", ")}`);
+  if (small.length === 0) pass(`${label}: every button is at least 48px tall`);
+  else fail(`${label}: under 48px tall: ${small.map((item) => `"${item.text}" ${Math.round(item.height)}px`).join(", ")}`);
+
   if (needs.includes("corners")) {
     const ok = m.corners.length === 2 && m.corners.every((c) => inView(c) && c.height * mm >= 15 && c.width * mm >= 25);
     const sizes = m.corners.map((c) => `${(c.width * mm).toFixed(0)} by ${(c.height * mm).toFixed(1)} mm`).join(", ");
     if (ok) pass(`${label}: the corner scoring buttons are ${sizes}`);
     else fail(`${label}: the corner scoring buttons are ${sizes || "missing"} (want 25 by 15 mm, in view)`);
-    const small = m.others.filter((o) => o.height * mm < 9.5 || !inView(o));
-    if (m.others.length === 4 && small.length === 0) pass(`${label}: Double, No exchange, Ring-out and Undo are ${(Math.min(...m.others.map((o) => o.height)) * mm).toFixed(1)} mm tall or more`);
+    const short = m.others.filter((o) => o.height * mm < 9.5 || !inView(o));
+    if (m.others.length === 4 && short.length === 0) pass(`${label}: Double, No exchange, Ring-out and Undo are ${(Math.min(...m.others.map((o) => o.height)) * mm).toFixed(1)} mm tall or more`);
     else fail(`${label}: the other scoring buttons are too small or out of view`);
+    const corner = Math.min(...m.corners.map((c) => c.height));
+    if (m.others.every((o) => o.height < corner)) pass(`${label}: the corner buttons are the biggest targets`);
+    else fail(`${label}: a scoring button is taller than the corner buttons`);
   }
   if (needs.includes("clock")) {
-    if (inView(m.clock) && m.clock.height * mm >= 9.5) pass(`${label}: the clock button is ${(m.clock.height * mm).toFixed(1)} mm tall`);
-    else fail(`${label}: the clock button is ${m.clock ? `${(m.clock.height * mm).toFixed(1)} mm tall` : "missing"}${inView(m.clock) ? "" : ", out of view"}`);
+    if (inView(m.clock) && tall(m.clock, 9.5)) pass(`${label}: the clock button is ${mmText(m.clock)}`);
+    else fail(`${label}: the clock button is ${mmText(m.clock)}${inView(m.clock) ? "" : ", out of view"}`);
   }
   if (needs.includes("confirm")) {
-    if (inView(m.confirm) && m.confirm.height * mm >= 9.5) pass(`${label}: Confirm is ${(m.confirm.height * mm).toFixed(1)} mm tall`);
-    else fail(`${label}: Confirm is ${m.confirm ? `${(m.confirm.height * mm).toFixed(1)} mm tall` : "missing"}${inView(m.confirm) ? "" : ", out of view"}`);
+    if (inView(m.confirm) && tall(m.confirm, 9.5)) pass(`${label}: the confirming button is ${mmText(m.confirm)}`);
+    else fail(`${label}: the confirming button is ${mmText(m.confirm)}${inView(m.confirm) ? "" : ", out of view"}`);
   }
   if (needs.includes("forfeit")) {
     if (inView(m.forfeit)) pass(`${label}: the final call and its forfeit button are in view`);
     else fail(`${label}: the forfeit button is out of view`);
   }
   if (needs.includes("gear")) {
+    if (m.gearList && m.gearList.top < m.viewport - 60) pass(`${label}: the gear check list starts on the first screen, at ${Math.round(m.gearList.top)}px`);
+    else fail(`${label}: the gear check list starts below the first screen`);
     if (m.gearList && m.gearList.height > 60) pass(`${label}: the gear check list is ${Math.round(m.gearList.height)}px tall and scrolls inside`);
     else fail(`${label}: the gear check list is missing or squashed`);
   }
-  if (pictures && screen.tag === "720") {
+  if (needs.includes("pill")) {
+    if (m.pill && m.pill.height <= m.pill.line * 1.5 + 8) pass(`${label}: the penalties badge is on one line ("${m.pill.text}")`);
+    else fail(`${label}: the penalties badge ${m.pill ? `wraps (${Math.round(m.pill.height)}px tall)` : "is missing"}`);
+  }
+  if (needs.includes("last")) {
+    if (m.lastEntry && m.lastEntry.width >= 200) pass(`${label}: the last entry and on deck lines are ${Math.round(m.lastEntry.width)}px wide`);
+    else fail(`${label}: the last entry and on deck lines are ${m.lastEntry ? `squeezed to ${Math.round(m.lastEntry.width)}px` : "missing"}`);
+  }
+  if (needs.includes("header")) {
+    if (!m.title || !m.title.shown || !m.title.clipped) pass(`${label}: the header is not cut short${m.title?.shown ? ` ("${m.title.text}")` : ""}`);
+    else fail(`${label}: the header's "${m.title.text}" is cut short`);
+  }
+  if (pictureOf(screen, state)) {
     await page.screenshot({ path: path.join(OUT, `scorekeeper-${state}-${screen.tag}.png`), animations: "disabled", caret: "hide" });
   }
 }
 
 const browser = await chromium.launch();
-async function open(screen, ringNumber) {
+async function open(screen, ringNumber, pathname = `/ring/${ringNumber}/score`) {
   const context = await browser.newContext({ viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: 1, colorScheme: "dark", reducedMotion: "reduce", hasTouch: true });
   await context.addCookies((await ringDevice(ringNumber)).cookies());
   const page = await context.newPage();
-  await page.goto(`${base}/ring/${ringNumber}/score`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${base}${pathname}`, { waitUntil: "domcontentloaded" });
+  return page;
+}
+async function openScorekeeper(screen, ringNumber) {
+  const page = await open(screen, ringNumber);
   await page.locator("[data-corner]").first().waitFor({ timeout: 30000 });
   return page;
 }
+const tap = (page, name) => page.getByRole("button", { name }).first().click();
+const stepButtons = (page) => page.locator("[data-takeover] [data-step-choices] button");
 
 // Ring 3: Oscar Whitlow is not here, so his match gets a final call.
 await send(3, [entry("demo-match-9", "call_start", { side: "blue" })]);
@@ -199,40 +292,77 @@ await send(2, [
   entry("demo-match-6", "gear", { side: "blue", check: "sticker", passed: true }),
 ]);
 
+const everything = ["corners", "clock", "header"];
 for (const screen of SCREENS) {
   console.log(`\n== ${screen.name}, ${screen.width} by ${screen.height}, ${(1 / mmPerPx(screen) * 25.4).toFixed(0)} pixels per inch`);
   // Ring 3: the final call.
-  const call = await open(screen, 3);
-  await check(call, screen, "final-call", ["forfeit"]);
+  const call = await openScorekeeper(screen, 3);
+  await check(call, screen, "final-call", ["takeover", "forfeit"]);
   await call.context().close();
-  // Ring 1: offered, then under way, then a hit chosen.
-  const page = await open(screen, 1);
-  await check(page, screen, "ready", ["corners", "clock"]);
-  await page.getByRole("button", { name: /^Start clock$/ }).click();
+
+  // Ring 1: offered, then under way, then each step of entering something.
+  const page = await openScorekeeper(screen, 1);
+  await check(page, screen, "ready", everything);
+  await tap(page, /^Start clock$/);
   await sleep(500);
-  await check(page, screen, "live", ["corners", "clock"]);
   await page.locator("[data-scoring] button").first().click();
-  await sleep(400);
-  await page.locator("[data-step-panel] .grid button").first().click();
-  await check(page, screen, "confirm", ["confirm"]);
-  await page.getByRole("button", { name: /^Cancel$/ }).click();
-  await page.getByRole("button", { name: /^Stop clock$/ }).click();
+  await check(page, screen, "which-call", ["takeover"]);
+  await stepButtons(page).first().click();
+  await check(page, screen, "confirm", ["takeover", "confirm"]);
+  await tap(page, /^Confirm$/);
+  await sleep(300);
+  await tap(page, /^Penalty$/);
+  await check(page, screen, "penalty", ["takeover"]);
+  await stepButtons(page).first().click();
+  await sleep(300);
+  // A rule set with more than one penalty asks which one.
+  if (await page.locator("[data-takeover] h2", { hasText: /which one\?/ }).count()) await stepButtons(page).first().click();
+  await tap(page, /^Confirm$/);
+  await sleep(300);
+  await check(page, screen, "live", [...everything, "pill", "last"]);
+  await tap(page, /^Stop clock$/);
+  await sleep(300);
+  await tap(page, /^Adjust clock$/);
+  await check(page, screen, "adjust-clock", ["takeover"]);
+  await page.locator("[data-takeover] [data-step-cancel]").click();
+  await tap(page, /^Medical hold$/);
+  await check(page, screen, "medical-hold", ["takeover"]);
+  await page.locator("[data-takeover] [data-step-cancel]").click();
+  await sleep(300);
+  await tap(page, /^Finish match early$/);
+  await check(page, screen, "finish-early", ["takeover", "confirm"]);
+  await page.locator("[data-takeover] [data-step-cancel]").click();
+  await tap(page, /^Undo$/);
+  await check(page, screen, "undo", ["takeover", "confirm"]);
+  await page.locator("[data-takeover] [data-step-cancel]").click();
+
   // Time runs out: "Confirm result" joins the screen above the scoring.
   const matchId = await currentOn(1);
   await send(1, [entry(matchId, "clock_start"), entry(matchId, "clock_stop", { clockMs: 120000 })]);
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("[data-finish-offer]").waitFor({ timeout: 30000 });
-  // The 1280 by 800 layout was left as it was, and there Confirm result
-  // pushes the "Less often" row below the first screen.
-  await check(page, screen, "time-up", ["corners", "confirm", ...(screen.tag === "1280" ? ["mayScroll"] : [])]);
+  await check(page, screen, "time-up", [...everything, "confirm"]);
+  await page.locator("[data-finish-offer] button").click();
+  await check(page, screen, "confirm-result", ["takeover", "confirm"]);
   await page.context().close();
   // The match ends, so the next screen starts from a fresh one.
   await send(1, [entry(matchId, "result")]);
+
   // Ring 2: the gear check round open under the offered match.
-  const gear = await open(screen, 2);
+  const gear = await openScorekeeper(screen, 2);
   await gear.getByRole("button", { name: /open the gear check list/i }).first().click().catch(() => undefined);
-  await check(gear, screen, "gear-round", ["gear", "clock"]);
+  await check(gear, screen, "gear-round", ["takeover", "gear"]);
   await gear.context().close();
+
+  // Change ring: the page that asks which ring this screen is at.
+  const change = await open(screen, 1, "/start?change=1");
+  await change.waitForLoadState("networkidle").catch(() => undefined);
+  await sleep(500);
+  const m = await change.evaluate(() => ({ h: document.documentElement.scrollHeight, w: document.documentElement.scrollWidth, vh: innerHeight, vw: innerWidth }));
+  if (m.h <= m.vh + 1 && m.w <= m.vw + 1) pass(`${sizeName(screen)} change-ring: the page fits, no scrolling`);
+  else fail(`${sizeName(screen)} change-ring: the page is ${m.w} by ${m.h}px on a ${m.vw} by ${m.vh}px screen`);
+  if (pictureOf(screen, "change-ring")) await change.screenshot({ path: path.join(OUT, `scorekeeper-change-ring-${screen.tag}.png`), animations: "disabled", caret: "hide" });
+  await change.context().close();
 }
 
 await browser.close();
