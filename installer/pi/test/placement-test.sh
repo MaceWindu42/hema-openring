@@ -563,7 +563,7 @@ else
   fail "the scoreboard is still on the TV after tv=off"
 fi
 expect_at "fake start page" "0 0 800 480" "the scorekeeper page stays on the touchscreen"
-grep -q "The station's settings changed" "$T/home/kiosk.log" && pass "the kiosk's log says the settings changed" || fail "nothing in the log about the settings"
+wait_for 30 grep -q "The station's settings changed" "$T/home/kiosk.log" && pass "the kiosk's log says the settings changed" || fail "nothing in the log about the settings"
 stop_kiosk
 rm -f "$T/debug" "$T/home/event-code"
 

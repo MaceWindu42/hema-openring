@@ -32,6 +32,12 @@
 #      them again by openring.txt's rules, applies them, writes them into
 #      openring.txt (the card stays the record) and says what came of it in
 #      settings-result. See "Settings from the desk or the screen" below.
+#
+#   openring-kiosk-boot --request
+#      Run by openring-kiosk-request.path whenever the kiosk's helper
+#      leaves a request from the organiser desk in the kiosk's folder
+#      (root-request): one line, "restart ID" or "diagnostics ID", and
+#      nothing else is ever done. See "Restart and diagnostics" below.
 set -u
 
 file=${OPENRING_TXT:-/boot/firmware/openring.txt}
@@ -57,6 +63,15 @@ NMCLI=${OPENRING_KIOSK_NMCLI:-nmcli}
 # to answer there.
 WIFI_WAIT=${OPENRING_KIOSK_WIFI_WAIT:-45}
 SERVER_WAIT=${OPENRING_KIOSK_SERVER_WAIT:-40}
+# A restart or diagnostics request from the desk, left by the helper, and
+# where root's part of a diagnostics report goes (in memory, readable by
+# the kiosk's user). The tests give pretend systemctl and journalctl.
+root_request=$state/root-request
+diagnostics_out=${OPENRING_KIOSK_DIAGNOSTICS_OUT:-/run/openring-kiosk-diagnostics}
+SYSTEMCTL=${OPENRING_KIOSK_SYSTEMCTL:-systemctl}
+JOURNALCTL=${OPENRING_KIOSK_JOURNALCTL:-journalctl}
+# Seconds to wait for an update being installed before restarting.
+UPDATE_WAIT=${OPENRING_KIOSK_UPDATE_WAIT:-600}
 
 # The value of a setting, without Windows line endings or spaces around it.
 get() {
@@ -624,6 +639,86 @@ if [ "${1:-}" = "--apply-settings" ]; then
   sync
   say_result "$id" "$ok" "${said:-Saved.}"
   if [ "$restart" = yes ]; then apply_screen restart; fi
+  exit 0
+fi
+
+# ---- Restart and diagnostics ---------------------------------------------
+# The organiser desk can ask a station to restart, or for a diagnostics
+# report (see src/lib/server/stations.ts). The kiosk's helper hears it from
+# the server and leaves one line in $state/root-request; root trusts none
+# of it: the file must be a plain file (not a link) of at most 100 bytes,
+# written in the last two minutes, and its line exactly "restart ID" or
+# "diagnostics ID" with ID only letters and digits. Nothing from it is
+# ever run or written anywhere.
+#  - restart: waits for an update being installed to finish, writes
+#    everything to the card (sync) and restarts the station the usual way
+#    (systemctl reboot), so every service stops cleanly.
+#  - diagnostics: what the kiosk's user cannot see for itself (failed
+#    services, the Pi's power and temperature, the last lines of the
+#    station's own services' log), with password-like values removed and
+#    at most 64 KB, in $diagnostics_out for the helper, who adds the rest.
+
+# Takes the value after a password-like name out of each line, unless it
+# is "(saved)", and the event code's hash.
+redact_lines() {
+  sed -E \
+    -e '/(password|passwd|passphrase|psk|secret|token)[A-Za-z0-9_.-]*[[:space:]]*[=:][[:space:]]*(\(saved\))?[[:space:]]*$/I!s/([A-Za-z0-9_.-]*(password|passwd|passphrase|psk|secret|token)[A-Za-z0-9_.-]*[[:space:]]*[=:][[:space:]]*).+$/\1(removed)/I' \
+    -e 's/pbkdf2-sha256\$[0-9]+\$[0-9a-f]+\$[0-9a-f]+/(removed)/Ig'
+}
+
+if [ "${1:-}" = "--request" ]; then
+  [ -f "$root_request" ] && [ ! -L "$root_request" ] || exit 0
+  size=$(wc -c < "$root_request")
+  age=$(( $(date +%s) - $(stat -c %Y "$root_request" 2>/dev/null || echo 0) ))
+  line=$(head -n 1 "$root_request" | tr -d '\r')
+  rm -f "$root_request"
+  if [ "$size" -gt 100 ] || [ "$age" -gt 120 ] || [ "$age" -lt -60 ]; then
+    echo "A request from the desk that was too long or too old was ignored" >&2
+    exit 1
+  fi
+  what=${line%% *}
+  id=${line#* }
+  case $what in restart|diagnostics) ;; *) echo "A request from the desk that this station does not know was ignored" >&2; exit 1 ;; esac
+  if [ "$id" = "$line" ] || ! printf '%s' "$id" | grep -Eq '^[A-Za-z0-9]{1,40}$'; then
+    echo "A request from the desk with no proper number was ignored" >&2
+    exit 1
+  fi
+  if [ "$what" = restart ]; then
+    waited=0
+    while $SYSTEMCTL is-active --quiet openring-kiosk-update.service 2>/dev/null && [ "$waited" -lt "$UPDATE_WAIT" ]; do
+      [ "$waited" -gt 0 ] || echo "An update is being installed: restarting once it is done"
+      sleep 5
+      waited=$((waited + 5))
+    done
+    echo "Restarting this station, as the organiser desk asked (request $id)"
+    sync
+    $reboot_command
+    exit 0
+  fi
+  out_dir=$(dirname "$diagnostics_out")
+  work=$(mktemp "$out_dir/.openring-diagnostics.XXXXXX") || exit 1
+  {
+    echo "id=$id"
+    echo "Services that failed (systemctl --failed):"
+    $SYSTEMCTL --failed --no-legend --plain 2>&1 | head -n 40
+    echo
+    echo "Power and temperature (vcgencmd; throttled=0x0 means the power supply has been good since the station started):"
+    if command -v vcgencmd >/dev/null 2>&1; then
+      vcgencmd get_throttled 2>&1
+      vcgencmd measure_temp 2>&1
+    else
+      echo "(vcgencmd is not on this station)"
+    fi
+    echo
+    echo "An update on trial:"
+    cat /var/lib/openring-kiosk-updates/trial 2>/dev/null || echo "(none)"
+    echo
+    echo "The station's own services and its screen session (journal, last 150 lines):"
+    $JOURNALCTL -n 150 --no-pager -o short-iso -u 'openring-kiosk-*' -u getty@tty1.service 2>&1 | tail -n 150
+  } | redact_lines | head -c 65536 > "$work"
+  chmod 644 "$work"
+  mv -f "$work" "$diagnostics_out"
+  echo "Diagnostics for the organiser desk (request $id) are ready"
   exit 0
 fi
 

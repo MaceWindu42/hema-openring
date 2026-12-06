@@ -41,16 +41,35 @@
 // settings screen itself. A page can only do this for the address it is
 // at, and the settings screen still asks for the event code before
 // anything changes.
+//
+// Updates, restarts and diagnostics. The answer also names the ring
+// station update this server holds (updateVersion), so a station on an
+// older version checks for its update at once instead of at the next
+// hour, and carries three requests from the organiser desk, each for one
+// station and given once: updateNow (check for the update now; the station
+// still waits while a match is running on its ring), restart (a safe
+// restart, which the desk refuses while a match is running there unless
+// the organiser chose "Restart anyway") and diagnostics (send a report to
+// POST /api/station/diagnostics, kept in memory only). The station says
+// what it can do ("can"), how its update is going ("update") and how long
+// it has been running ("up"), all kept in memory only.
+//
+// Stations from before the poller (0.3.0) never ask here. The desk still
+// lists them, from their hourly update asks (src/lib/server/updates.ts),
+// and lists ring screens heard from at an address where no station
+// reports (see listOtherStations).
 import crypto from "node:crypto";
 import type { Station } from "@/generated/prisma/client";
 import { describeChange, stationLines, withoutPassword, type StationChange, type StoredChange } from "@/lib/station-settings";
+import { compareVersions } from "@/lib/updates-view";
 import { getTournament } from "./auth";
 import type { Db } from "./db";
 import { normaliseCode } from "./desk";
 import { ringsOf } from "./devices";
 import { HttpError } from "./http";
-import { joinedAt } from "./presence";
-import { plainAddress } from "./updates";
+import { joinedAt, recentJoined } from "./presence";
+import { stationBusy } from "./station-update";
+import { listStations as listUpdateReports, plainAddress, readStationBundle } from "./updates";
 
 // How often a station asks, in seconds.
 export const POLL_SECONDS = 5;
@@ -65,6 +84,21 @@ const JOINED_MS = 10 * 60 * 1000;
 const OPEN_MS = 60 * 1000;
 const MOST_STATIONS = 200;
 export const CODE_ROUNDS = 100_000;
+// How long a request from the desk waits for the station to collect it:
+// an update (the station also finds a newer one by itself), a restart (a
+// restart much later would surprise), and a diagnostics report.
+const UPDATE_ASK_MS = 10 * 60 * 1000;
+const RESTART_ASK_MS = 2 * 60 * 1000;
+const DIAGNOSTICS_ASK_MS = 10 * 60 * 1000;
+// "Restarted" shows on the desk for this long.
+const RESTARTED_SHOWN_MS = 10 * 60 * 1000;
+// The largest diagnostics report kept, and how long a station has to send
+// it after collecting the request.
+export const DIAGNOSTICS_MAX_BYTES = 256 * 1024;
+const DIAGNOSTICS_SEND_MS = 2 * 60 * 1000;
+// What a station's program can be asked to do, as it says in "can".
+export const STATION_CAN = ["update-now", "restart", "diagnostics"] as const;
+export type StationCan = (typeof STATION_CAN)[number];
 
 // ---- What a station says about itself -----------------------------------------
 
@@ -81,6 +115,16 @@ export interface StationStatus {
 
 export const STATUS_SETTINGS = ["screen", "screen_connector", "touchscreen", "touchscreen_rotation", "tv", "wifi_name", "wifi_country", "hostname"] as const;
 
+// How the station's own update is going, as it says.
+export const UPDATE_STATES = ["idle", "current", "waiting", "updating", "failed"] as const;
+export interface StationUpdateState {
+  state: (typeof UPDATE_STATES)[number];
+  // The version it is updating to, waiting for, or failed to install.
+  version: string;
+  // For "failed": why, in the station's words.
+  text: string;
+}
+
 export interface PollInput {
   id: string;
   key: string;
@@ -89,6 +133,9 @@ export interface PollInput {
   status?: Partial<StationStatus>;
   got?: number;
   result?: { rev: string; ok: boolean; text: string };
+  update?: { state: string; version?: string; text?: string };
+  can?: string[];
+  up?: number;
 }
 
 export interface PollAnswer {
@@ -96,6 +143,11 @@ export interface PollAnswer {
   settings: { rev: number; lines: Record<string, string> } | null;
   eventCode: string | null;
   openSettings: boolean;
+  // The ring station update this server holds, or null.
+  updateVersion: string | null;
+  updateNow: boolean;
+  restart: boolean;
+  diagnostics: boolean;
 }
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max) : "");
@@ -162,6 +214,14 @@ function readWanted(json: string): StoredChange | null {
 
 // ---- Kept in memory only ----------------------------------------------------------
 
+// A request from the desk: when it was made, by whom, and when the station
+// collected it.
+interface Asked {
+  at: number;
+  by: string;
+  collectedAt: number | null;
+}
+
 interface Memory {
   seen: Map<string, number>;
   passwords: Map<string, { rev: number; password: string }>;
@@ -169,18 +229,50 @@ interface Memory {
   // "station id|event code" to the hash it gave: a quick way to tell the
   // code is still the one hashed, without working the hash out again.
   codes: Map<string, string>;
+  updateNow: Map<string, Asked>;
+  restart: Map<string, Asked & { restartedAt: number | null }>;
+  diagnosticsAsked: Map<string, Asked>;
+  diagnostics: Map<string, { text: string; at: number; bytes: number; cut: boolean }>;
+  // What the station last said about its update, what it can do, and how
+  // long it had been running.
+  reports: Map<string, { update: StationUpdateState | null; can: StationCan[]; up: number | null; at: number }>;
 }
 
 const holder = globalThis as unknown as { __openringStationMemory?: Memory };
 
 function memory(): Memory {
-  holder.__openringStationMemory ??= { seen: new Map(), passwords: new Map(), open: new Map(), codes: new Map() };
+  holder.__openringStationMemory ??= {
+    seen: new Map(),
+    passwords: new Map(),
+    open: new Map(),
+    codes: new Map(),
+    updateNow: new Map(),
+    restart: new Map(),
+    diagnosticsAsked: new Map(),
+    diagnostics: new Map(),
+    reports: new Map(),
+  };
   return holder.__openringStationMemory;
+}
+
+// The ring station update this server holds, read at most every few
+// seconds (every station asks every 5 seconds).
+let bundleCache: { at: number; version: string | null } | null = null;
+export function offeredStationVersion(now = Date.now()): string | null {
+  if (!bundleCache || now - bundleCache.at > 5000 || now < bundleCache.at) bundleCache = { at: now, version: readStationBundle()?.version ?? null };
+  return bundleCache.version;
 }
 
 // Forgets everything kept in memory. For tests, and as a server restart.
 export function forgetStationMemory(): void {
   holder.__openringStationMemory = undefined;
+  bundleCache = null;
+}
+
+function tidyUpdate(update: PollInput["update"]): StationUpdateState | null {
+  if (!update || !(UPDATE_STATES as readonly string[]).includes(update.state)) return null;
+  const version = typeof update.version === "string" && /^[A-Za-z0-9.+-]{1,40}$/.test(update.version) ? update.version : "";
+  return { state: update.state as StationUpdateState["state"], version, text: text(update.text, 300) };
 }
 
 function seenAt(station: Station): number {
@@ -317,7 +409,32 @@ export async function stationPoll(db: Db, input: PollInput, fromAddress: string,
   const openSettings = asked !== undefined && now - asked < OPEN_MS;
   if (asked !== undefined) memory().open.delete(station.id);
 
-  return { pollSeconds: POLL_SECONDS, settings, eventCode, openSettings };
+  // What the station says about its update, what it can do, and how long
+  // it has been running. Kept in memory only: it says it again in seconds.
+  const up = typeof input.up === "number" && Number.isFinite(input.up) && input.up >= 0 ? input.up : null;
+  const can = Array.isArray(input.can) ? STATION_CAN.filter((item) => input.can?.includes(item)) : [];
+  memory().reports.set(station.id, { update: tidyUpdate(input.update), can, up, at: now });
+
+  // The desk's requests, each given once.
+  const collect = (map: Map<string, Asked>, withinMs: number): boolean => {
+    const request = map.get(station.id);
+    if (!request || request.collectedAt !== null) return false;
+    if (now - request.at >= withinMs) {
+      map.delete(station.id);
+      return false;
+    }
+    request.collectedAt = now;
+    return true;
+  };
+  const updateNow = collect(memory().updateNow, UPDATE_ASK_MS);
+  const diagnostics = collect(memory().diagnosticsAsked, DIAGNOSTICS_ASK_MS);
+  // A station that has been running for less time than since it collected
+  // the restart has restarted.
+  const restartAsked = memory().restart.get(station.id);
+  if (restartAsked?.collectedAt && !restartAsked.restartedAt && up !== null && up * 1000 < now - restartAsked.collectedAt) restartAsked.restartedAt = now;
+  const restart = collect(memory().restart, RESTART_ASK_MS);
+
+  return { pollSeconds: POLL_SECONDS, settings, eventCode, openSettings, updateVersion: offeredStationVersion(now), updateNow, restart, diagnostics };
 }
 
 // ---- A page on the station ----------------------------------------------------------
@@ -363,18 +480,59 @@ export interface DeskStation {
   // The last change asked for at the desk, in plain words.
   lastChange: { rev: number; words: string[]; at: number; by: string } | null;
   result: StationResult | null;
+  // What the station's program can be asked to do from the desk: nothing
+  // for one from before these requests.
+  can: StationCan[];
+  // How its update is going, as it last said.
+  update: StationUpdateState | null;
+  // Requests from the desk, and whether the station has collected them.
+  updateAsked: { at: number; collected: boolean } | null;
+  restart: { at: number; collected: boolean; restartedAt: number | null } | null;
+  diagnostics: { askedAt: number | null; collected: boolean; at: number | null; bytes: number } | null;
+}
+
+// The screen heard from at an address, and what it is.
+async function screenAt(db: Db, address: string, codeEpoch: number | null): Promise<DeskStation["screen"]> {
+  const joined = joinedAt(address);
+  if (!joined || codeEpoch === null || joined.epoch !== codeEpoch) return null;
+  const device = await db.device.findUnique({ where: { id: joined.deviceId } });
+  if (!device) return null;
+  return { label: device.label, role: device.role, rings: device.role === "ring" ? await ringsOf(db, device.id) : [] };
+}
+
+// The desk's requests for a station, as the page shows them. Ones not
+// collected in time are forgotten.
+function requestsFor(stationId: string, now: number): Pick<DeskStation, "updateAsked" | "restart" | "diagnostics"> {
+  const keep = memory();
+  const update = keep.updateNow.get(stationId);
+  if (update && (update.collectedAt === null ? now - update.at >= UPDATE_ASK_MS : now - update.collectedAt >= UPDATE_ASK_MS)) keep.updateNow.delete(stationId);
+  const restart = keep.restart.get(stationId);
+  if (restart) {
+    const over = restart.collectedAt === null ? now - restart.at >= RESTART_ASK_MS : now - (restart.restartedAt ?? restart.collectedAt) >= RESTARTED_SHOWN_MS;
+    if (over) keep.restart.delete(stationId);
+  }
+  const asked = keep.diagnosticsAsked.get(stationId);
+  if (asked && asked.collectedAt === null && now - asked.at >= DIAGNOSTICS_ASK_MS) keep.diagnosticsAsked.delete(stationId);
+  const updateNow = keep.updateNow.get(stationId);
+  const restartNow = keep.restart.get(stationId);
+  const askedNow = keep.diagnosticsAsked.get(stationId);
+  const report = keep.diagnostics.get(stationId);
+  return {
+    updateAsked: updateNow ? { at: updateNow.at, collected: updateNow.collectedAt !== null } : null,
+    restart: restartNow ? { at: restartNow.at, collected: restartNow.collectedAt !== null, restartedAt: restartNow.restartedAt } : null,
+    diagnostics:
+      askedNow || report
+        ? { askedAt: askedNow?.at ?? null, collected: askedNow ? askedNow.collectedAt !== null : false, at: report?.at ?? null, bytes: report?.bytes ?? 0 }
+        : null,
+  };
 }
 
 export async function listStations(db: Db, now = Date.now()): Promise<DeskStation[]> {
   const [stations, tournament] = await Promise.all([db.station.findMany({ orderBy: [{ name: "asc" }, { firstSeenAt: "asc" }] }), getTournament(db)]);
   const list: DeskStation[] = [];
   for (const station of stations) {
-    const joined = joinedAt(station.address);
-    let screen: DeskStation["screen"] = null;
-    if (joined && tournament && joined.epoch === tournament.codeEpoch) {
-      const device = await db.device.findUnique({ where: { id: joined.deviceId } });
-      if (device) screen = { label: device.label, role: device.role, rings: device.role === "ring" ? await ringsOf(db, device.id) : [] };
-    }
+    const screen = await screenAt(db, station.address, tournament?.codeEpoch ?? null);
+    const report = memory().reports.get(station.id);
     const wanted = readWanted(station.wanted);
     const change = wanted && station.wantedRev > 0 ? { rev: station.wantedRev, words: describeChange(wanted), at: station.wantedAt?.getTime() ?? 0, by: station.wantedBy } : null;
     list.push({
@@ -391,9 +549,171 @@ export async function listStations(db: Db, now = Date.now()): Promise<DeskStatio
       waiting: station.wantedRev > station.gotRev ? change : null,
       lastChange: change,
       result: readResult(station.result),
+      can: report?.can ?? [],
+      update: report?.update ?? null,
+      ...requestsFor(station.id, now),
     });
   }
   return list;
+}
+
+// ---- Stations that do not report here, and other ring screens ------------------------
+
+export interface OtherStation {
+  // "old": a ring station from before the poller (0.3.0), known only from
+  // its update asks. "screen": a ring screen heard from at an address where
+  // no ring station reports (a laptop or a tablet, or a station that has
+  // not asked this server for its update yet).
+  kind: "old" | "screen";
+  key: string;
+  name: string;
+  address: string;
+  version: string;
+  seenAt: number;
+  // Whether a screen at its address has been heard from in the last two
+  // minutes.
+  connected: boolean;
+  screen: DeskStation["screen"];
+}
+
+// Every ring station and ring screen the server knows of that is not in
+// the list above: merged by address and name, so a station is shown once.
+export async function listOtherStations(db: Db, polling: Pick<DeskStation, "name" | "address">[], now = Date.now()): Promise<OtherStation[]> {
+  const tournament = await getTournament(db);
+  const epoch = tournament?.codeEpoch ?? null;
+  const addresses = new Set(polling.map((station) => station.address).filter(Boolean));
+  const names = new Set(polling.map((station) => station.name.toLowerCase()).filter(Boolean));
+  const recent = recentJoined(now);
+  const liveAt = (address: string) => recent.find((seen) => seen.address === address);
+  const others: OtherStation[] = [];
+  // Newest report first, so a station that moved address is shown once, at
+  // its latest one.
+  const reports = [...listUpdateReports()].sort((a, b) => b.seenAt - a.seenAt);
+  for (const report of reports) {
+    if (addresses.has(report.address) || names.has(report.name.toLowerCase())) continue;
+    addresses.add(report.address);
+    names.add(report.name.toLowerCase());
+    const live = liveAt(report.address);
+    others.push({
+      kind: "old",
+      key: `old-${report.name}-${report.address}`,
+      name: report.name,
+      address: report.address,
+      version: report.version,
+      seenAt: Math.max(report.seenAt, live?.at ?? 0),
+      connected: live !== undefined,
+      screen: await screenAt(db, report.address, epoch),
+    });
+  }
+  for (const seen of recent) {
+    if (addresses.has(seen.address) || seen.epoch !== epoch) continue;
+    const screen = await screenAt(db, seen.address, epoch);
+    // Scorekeeper screens only: overview screens and phones are not ring
+    // stations.
+    if (!screen || screen.role !== "ring") continue;
+    addresses.add(seen.address);
+    others.push({ kind: "screen", key: `screen-${seen.address}`, name: screen.label, address: seen.address, version: "", seenAt: seen.at, connected: true, screen });
+  }
+  return others;
+}
+
+// ---- Updates, restarts and diagnostics from the desk ---------------------------------
+
+async function findStation(db: Db, stationId: string): Promise<Station> {
+  const station = await db.station.findUnique({ where: { id: stationId } });
+  if (!station) throw new HttpError(404, "That ring station is not known here any more. Reload the page.");
+  return station;
+}
+
+function canDo(stationId: string, what: StationCan): boolean {
+  return memory().reports.get(stationId)?.can.includes(what) ?? false;
+}
+
+const TOO_OLD = "This station's version cannot be asked to do that from here. Restart it (switch it off and on) when no match is running on its ring, and it updates itself from this server.";
+
+// Asks one station, or every station on an older version than this
+// server's ring station update, to look for its update now. The station
+// still waits while a match is running on its ring. Returns how many were
+// asked.
+export async function askToUpdate(db: Db, stationId: string | null, by: string, now = Date.now()): Promise<number> {
+  const offered = offeredStationVersion(now);
+  if (!offered) throw new HttpError(409, "This server holds no ring station update, so there is nothing to update to. Update the server first.");
+  const stations = stationId ? [await findStation(db, stationId)] : await db.station.findMany();
+  const behind = stations.filter((station) => station.version && compareVersions(station.version, offered) < 0);
+  if (stationId && behind.length === 0) throw new HttpError(409, `That station already has ${offered} or newer.`);
+  const able = behind.filter((station) => canDo(station.id, "update-now"));
+  if (stationId && able.length === 0) throw new HttpError(409, TOO_OLD);
+  if (able.length === 0) throw new HttpError(409, "No station can be asked from here: each one is up to date, or too old to be asked. Restart an older station to update it.");
+  for (const station of able) memory().updateNow.set(station.id, { at: now, by: by.slice(0, 60), collectedAt: null });
+  return able.length;
+}
+
+// Asks a station to restart. Not while a match is running on its ring,
+// unless the organiser chose "Restart anyway": then nothing is asked, and
+// the answer is the sentence the desk shows beside "Restart anyway" (an
+// ordinary answer, not an error, as the desk expects it).
+export const RESTART_BUSY = "A match is running on this station's ring. Restarting it now stops the scorekeeper page for about a minute.";
+export async function askToRestart(db: Db, stationId: string, by: string, anyway: boolean, now = Date.now()): Promise<{ refused: string | null }> {
+  const station = await findStation(db, stationId);
+  if (!canDo(station.id, "restart")) throw new HttpError(409, TOO_OLD.replace("and it updates itself from this server.", "by hand."));
+  if (!anyway && (await stationBusy(station.address))) return { refused: RESTART_BUSY };
+  memory().restart.set(station.id, { at: now, by: by.slice(0, 60), collectedAt: null, restartedAt: null });
+  return { refused: null };
+}
+
+// Asks a station for a diagnostics report, which it sends within a few
+// seconds. Kept in memory only.
+export async function askForDiagnostics(db: Db, stationId: string, by: string, now = Date.now()): Promise<void> {
+  const station = await findStation(db, stationId);
+  if (!canDo(station.id, "diagnostics")) throw new HttpError(409, "This station's version cannot send diagnostics. Update it first.");
+  memory().diagnosticsAsked.set(station.id, { at: now, by: by.slice(0, 60), collectedAt: null });
+}
+
+// Takes passwords and secrets out of a diagnostics report, and cuts it to
+// DIAGNOSTICS_MAX_BYTES. The station does the same before sending; this is
+// done again so nothing slips through. keyHash is the SHA-256 of the
+// station's key: any 64-letter hex word that hashes to it is the key.
+export function redactDiagnostics(raw: string, keyHash = ""): { text: string; cut: boolean } {
+  let text = raw.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
+  // A value after a password-like name anywhere on a line (also after a
+  // log line's time, which has colons of its own): "wifi_password=...",
+  // "psk: ...".
+  text = text.replace(/([A-Za-z0-9_.-]*(password|passwd|passphrase|psk|secret|token)[A-Za-z0-9_.-]*[ \t]*[=:][ \t]*)([^\n]*)$/gim, (_line, name: string, _word, value: string) =>
+    value.trim() === "" || value.trim() === "(saved)" ? `${name}${value}` : `${name}(removed)`,
+  );
+  // The event code's hash.
+  text = text.replace(/pbkdf2-sha256\$[0-9]+\$[0-9a-f]+\$[0-9a-f]+/gi, "(removed)");
+  if (keyHash) {
+    text = text.replace(/\b[0-9a-f]{64}\b/g, (word) => (crypto.createHash("sha256").update(word).digest("hex") === keyHash ? "(removed)" : word));
+  }
+  const bytes = Buffer.byteLength(text, "utf8");
+  if (bytes <= DIAGNOSTICS_MAX_BYTES) return { text, cut: false };
+  const note = "\n\n(The report was cut short here: it was longer than 256 KB.)\n";
+  const room = DIAGNOSTICS_MAX_BYTES - Buffer.byteLength(note, "utf8");
+  // Cut on a whole character.
+  const kept = Buffer.from(text, "utf8").subarray(0, room).toString("utf8").replace(/�$/, "");
+  return { text: kept + note, cut: true };
+}
+
+// A station sends the report it was asked for. Only a station that has
+// collected a request, with its own key, and only once per request.
+export async function saveDiagnostics(db: Db, input: { id: string; key: string; text: string }, now = Date.now()): Promise<void> {
+  if (!/^[0-9a-f]{32}$/.test(input.id) || !/^[0-9a-f]{64}$/.test(input.key)) throw new HttpError(400, "Refused.");
+  const station = await db.station.findUnique({ where: { id: input.id } });
+  if (!station || !sameKey(input.key, station.keyHash)) throw new HttpError(403, "Refused.");
+  const asked = memory().diagnosticsAsked.get(station.id);
+  if (!asked || asked.collectedAt === null || now - asked.collectedAt > DIAGNOSTICS_SEND_MS) throw new HttpError(409, "No diagnostics were asked for.");
+  memory().diagnosticsAsked.delete(station.id);
+  const { text, cut } = redactDiagnostics(input.text, station.keyHash);
+  memory().diagnostics.set(station.id, { text, at: now, bytes: Buffer.byteLength(text, "utf8"), cut });
+}
+
+// The last diagnostics report from a station, for the desk.
+export async function readDiagnostics(db: Db, stationId: string): Promise<{ name: string; text: string; at: number; cut: boolean }> {
+  const station = await findStation(db, stationId);
+  const report = memory().diagnostics.get(station.id);
+  if (!report) throw new HttpError(404, "This station has not sent diagnostics since this server started.");
+  return { name: station.name, text: report.text, at: report.at, cut: report.cut };
 }
 
 // The organiser asks for a change. A change not collected yet is added to
@@ -432,4 +752,5 @@ export async function forgetStation(db: Db, stationId: string): Promise<void> {
   memory().passwords.delete(stationId);
   memory().seen.delete(stationId);
   memory().open.delete(stationId);
+  for (const map of [memory().updateNow, memory().restart, memory().diagnosticsAsked, memory().diagnostics, memory().reports]) map.delete(stationId);
 }

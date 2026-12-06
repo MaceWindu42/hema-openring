@@ -12,7 +12,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { APP_SHORT_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
 import type { UpdateChannel, UpdatesView } from "@/lib/server/updates";
-import { busy, feedbackUrl, isTestVersion, stationState, stationSummary, statusHeadline, whenText } from "@/lib/updates-view";
+import { busy, feedbackUrl, isTestVersion, stationState, stationSummary, stationsFollow, statusHeadline, whenText } from "@/lib/updates-view";
 import { Badge, Button, ButtonLink, Card, GuideLink, HowThisWorks } from "../ui/parts";
 
 // One of the two choices of which versions to look for.
@@ -212,6 +212,15 @@ export function Updates() {
             <p className="font-semibold">{headline.text}</p>
             {working && <p className="mt-1 text-sm">The server is working on it. This page follows along by itself.</p>}
             {restarting && <p className="mt-1 text-sm">{APP_SHORT_NAME} is starting again with the new version. This page comes back by itself in a minute or two.</p>}
+            {!working && stationsFollow(view.status) && (
+              <p className="mt-1 text-sm">
+                The ring stations follow by themselves within a minute or two, each when no match is running on its ring.{" "}
+                <a className="underline underline-offset-4" href="/desk/stations">
+                  See them on the Ring stations page
+                </a>
+                .
+              </p>
+            )}
             {view.status?.log && !working && view.status.state === "failed" && (
               <HowThisWorks title="What the server said">
                 <pre className="whitespace-pre-wrap break-words text-sm">{view.status.log}</pre>
@@ -375,7 +384,7 @@ export function Updates() {
                     <strong>{station.name}</strong> <span className="text-soft">({station.address})</span>: {station.version}, last asked {whenText(new Date(station.seenAt).toISOString())}
                   </span>
                   {state === "current" && <Badge tone="good">Up to date</Badge>}
-                  {state === "older" && <Badge tone="warn">Older: updates at its next start</Badge>}
+                  {state === "older" && <Badge tone="warn">Older: updates soon</Badge>}
                   {state === "newer" && <Badge>Newer than this server&apos;s</Badge>}
                 </li>
               );
@@ -385,11 +394,16 @@ export function Updates() {
         <div className="mt-3">
           <HowThisWorks>
             <p>
-              Each ring station asks this server for its update when it starts, and once an hour after that. A newer one is checked against the
+              Each ring station asks this server for its update when it starts, and once an hour after that. From 0.4.0 on, a station also hears
+              within a few seconds that this server holds a newer one, and asks for it straight away. A newer one is checked against the{" "}
               {APP_SHORT_NAME} release key and installed, while the station says &quot;Updating this station&quot;. Never while a match is running on
-              it. If the new version does not start twice, the station goes back by itself.
+              its ring: it waits, and updates within a minute of the match ending. If the new version does not start twice, the station goes back by
+              itself.
             </p>
           </HowThisWorks>
+        </div>
+        <div className="mt-3">
+          <ButtonLink href="/desk/stations">Ring stations page: update now, restart</ButtonLink>
         </div>
       </Card>
     </div>

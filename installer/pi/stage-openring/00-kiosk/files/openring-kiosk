@@ -29,11 +29,15 @@
 #
 # Updates: the station asks the server for the latest ring station update
 # when it starts, and once an hour after that (GET /station-update/manifest,
-# which also tells the server this station's version). A newer one, signed
-# by the release key built into the station, is fetched, checked and left
-# for openring-kiosk-update to install as root, while the screen says
+# which also tells the server this station's version). It also asks at
+# once when the helper hears from the server (every 5 seconds) that the
+# server holds a newer version, or that the organiser desk asked it to
+# update now; but never more than once a minute. A newer one, signed by the
+# release key built into the station, is fetched, checked and left for
+# openring-kiosk-update to install as root, while the screen says
 # "Updating this station". Never while a match is running on this station:
-# the server says so in its answer. See check_station_update.
+# the server says so in its answer, and the station asks again every minute
+# until the match is over. See check_station_update.
 #
 # The OPENRING_KIOSK_* variables exist for the tests in installer/pi/test.
 set -u
@@ -88,6 +92,13 @@ UPDATE_RESULT=${OPENRING_KIOSK_UPDATE_RESULT:-/var/lib/openring-kiosk-updates/re
 # before it has.
 UPDATE_INTERVAL=${OPENRING_KIOSK_UPDATE_INTERVAL:-3600}
 UPDATE_RETRY=${OPENRING_KIOSK_UPDATE_RETRY:-60}
+# The fewest seconds between two asks for the manifest, whatever asks for
+# it (the server holding a newer version, the desk's Update now, a match
+# still running): at most one a minute, so no station ever hammers the
+# server. After a failed update the wait doubles from this, up to an hour.
+UPDATE_MIN_GAP=${OPENRING_KIOSK_UPDATE_MIN_GAP:-60}
+# Seconds between looks while a match is running on this station's ring.
+UPDATE_BUSY_RETRY=${OPENRING_KIOSK_UPDATE_BUSY_RETRY:-60}
 # Seconds of running before the kiosk counts as started, for the check
 # after an update (openring-kiosk-update --trial).
 STARTED_AFTER=${OPENRING_KIOSK_STARTED_AFTER:-30}
@@ -115,6 +126,17 @@ NEXT_UPDATE_CHECK=0
 UPDATING=0
 UPDATING_SINCE=0
 UPDATE_WIN=""
+# When the manifest was last asked for, failed updates in a row, and the
+# newer version the server said it holds that the station last went after.
+LAST_UPDATE_FETCH=0
+UPDATE_FAILS=0
+UPDATE_WANTED_FOR=""
+# How the update is going, for station.js and so the desk: idle, current
+# (nothing newer), waiting (a match is running), updating or failed; the
+# version concerned, and for failed, why.
+UPDATE_STATE=idle
+UPDATE_STATE_VERSION=""
+UPDATE_STATE_TEXT=""
 
 log() {
   printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG"
@@ -560,7 +582,8 @@ write_station() {
   for key in screen screen_connector touchscreen touchscreen_rotation tv wifi_name wifi_country hostname; do
     settings="$settings${settings:+, }\"$key\": \"$(js_text "$(setting "$key")")\""
   done
-  js="window.openringStation = {\"server\": \"$(js_text "${BASE:-$SERVER}")\", \"addresses\": \"$(js_text "$text")\", \"otherNetwork\": $other, \"helper\": \"http://127.0.0.1:$HELPER_PORT/server\", \"token\": \"$TOKEN\", \"certificate\": {\"trusted\": \"$(js_text "$(fingerprint_of "$CA_DIR/trusted.pem")")\", \"offered\": \"$(js_text "$CA_PENDING")\"}, \"version\": \"$(js_text "$MY_VERSION")\", \"plain\": \"$(js_text "$(plain_address "$SERVER")")\", \"secure\": \"$(js_text "$secure")\", \"list\": [$listed], \"wifi\": \"$(js_text "$network")\", \"networks\": $(wifi_networks | js_list), \"screens\": $(connected | js_list), \"touchscreen\": \"$(js_text "${TOUCH_NOW:-}")\", \"tvScreen\": \"$(js_text "${TV_NOW:-}")\", \"touchDevices\": $(touch_device_list | cut -f 2 | js_list), \"settings\": {$settings}, \"codeNeeded\": $code_needed, \"result\": $(result_js)};"
+  update="{\"state\": \"$UPDATE_STATE\", \"version\": \"$(js_text "$UPDATE_STATE_VERSION")\", \"text\": \"$(js_text "$UPDATE_STATE_TEXT")\"}"
+  js="window.openringStation = {\"server\": \"$(js_text "${BASE:-$SERVER}")\", \"addresses\": \"$(js_text "$text")\", \"otherNetwork\": $other, \"helper\": \"http://127.0.0.1:$HELPER_PORT/server\", \"token\": \"$TOKEN\", \"certificate\": {\"trusted\": \"$(js_text "$(fingerprint_of "$CA_DIR/trusted.pem")")\", \"offered\": \"$(js_text "$CA_PENDING")\"}, \"version\": \"$(js_text "$MY_VERSION")\", \"plain\": \"$(js_text "$(plain_address "$SERVER")")\", \"secure\": \"$(js_text "$secure")\", \"list\": [$listed], \"wifi\": \"$(js_text "$network")\", \"networks\": $(wifi_networks | js_list), \"screens\": $(connected | js_list), \"touchscreen\": \"$(js_text "${TOUCH_NOW:-}")\", \"tvScreen\": \"$(js_text "${TV_NOW:-}")\", \"touchDevices\": $(touch_device_list | cut -f 2 | js_list), \"settings\": {$settings}, \"codeNeeded\": $code_needed, \"result\": $(result_js), \"update\": $update};"
   if [ "$js" != "$(cat "$STATION_JS" 2>/dev/null)" ]; then
     printf '%s\n' "$js" > "$STATION_JS.new" && mv -f "$STATION_JS.new" "$STATION_JS"
   fi
@@ -639,17 +662,73 @@ update_signed() {
   return 1
 }
 
+# How the update is going: STATE VERSION TEXT (see UPDATE_STATE).
+set_update_state() {
+  UPDATE_STATE=$1
+  UPDATE_STATE_VERSION=${2:-}
+  UPDATE_STATE_TEXT=${3:-}
+}
+
+# An update that did not work: says why, and waits before the next look,
+# a minute after the first failure, then twice as long each time, up to
+# UPDATE_INTERVAL. The desk's Update now starts again from a minute.
+update_failed() {
+  UPDATE_FAILS=$((UPDATE_FAILS + 1))
+  backoff_wait=$UPDATE_MIN_GAP
+  backoff_step=1
+  while [ "$backoff_step" -lt "$UPDATE_FAILS" ] && [ "$backoff_wait" -lt "$UPDATE_INTERVAL" ]; do
+    backoff_wait=$((backoff_wait * 2))
+    backoff_step=$((backoff_step + 1))
+  done
+  [ "$backoff_wait" -le "$UPDATE_INTERVAL" ] || backoff_wait=$UPDATE_INTERVAL
+  NEXT_UPDATE_CHECK=$(($(date +%s) + backoff_wait))
+  set_update_state failed "$1" "$2"
+}
+
+# Looks sooner when the helper heard from the server (every 5 seconds)
+# that it holds a newer ring station update than this station's
+# ($RUN/update-offered, once for each new version), or that the organiser
+# desk asked this station to update now ($RUN/update-request). Never
+# sooner than UPDATE_MIN_GAP after the last ask.
+notice_update_offers() {
+  [ "$UPDATING" = 0 ] || return 0
+  now=$(date +%s)
+  soon=$((LAST_UPDATE_FETCH + UPDATE_MIN_GAP))
+  [ "$soon" -ge "$now" ] || soon=$now
+  if [ -e "$RUN/update-request" ]; then
+    rm -f "${RUN:?}/update-request"
+    log "The organiser desk asked this station to update now"
+    UPDATE_FAILS=0
+    [ "$NEXT_UPDATE_CHECK" -le "$soon" ] || NEXT_UPDATE_CHECK=$soon
+  fi
+  update_offered=$(head -n 1 "$RUN/update-offered" 2>/dev/null)
+  case $update_offered in ""|*[!A-Za-z0-9.+-]*) return 0 ;; esac
+  [ "$update_offered" != "$UPDATE_WANTED_FOR" ] || return 0
+  newer_version "$update_offered" "$MY_VERSION" || return 0
+  UPDATE_WANTED_FOR=$update_offered
+  log "The server holds ring station version $update_offered (this station has $MY_VERSION): looking for it now"
+  [ "$NEXT_UPDATE_CHECK" -le "$soon" ] || NEXT_UPDATE_CHECK=$soon
+}
+
 # Asks the server for its ring station update, at start-up and then every
-# UPDATE_INTERVAL seconds. A newer, signed one is fetched and left in
-# UPDATE_DIR with a "ready" mark, which starts openring-kiosk-update as
-# root (openring-kiosk-update.path). That checks it all again itself,
-# installs it and starts the screen session again. The server's answer
-# says whether a match is running on this station (X-OpenRing-Busy: yes):
-# then nothing is fetched until the next look.
+# UPDATE_INTERVAL seconds, or sooner (notice_update_offers). A newer,
+# signed one is fetched and left in UPDATE_DIR with a "ready" mark, which
+# starts openring-kiosk-update as root (openring-kiosk-update.path). That
+# checks it all again itself, installs it and starts the screen session
+# again. The server's answer says whether a match is running on this
+# station (X-OpenRing-Busy: yes): then nothing is fetched, and the station
+# asks again in UPDATE_BUSY_RETRY seconds, so it updates within about a
+# minute of the match ending.
 check_station_update() {
   [ "$UPDATING" = 0 ] || return 0
   now=$(date +%s)
   [ "$now" -ge "$NEXT_UPDATE_CHECK" ] || return 0
+  # Never more than one ask a minute, whatever asked for it.
+  if [ "$LAST_UPDATE_FETCH" -gt 0 ] && [ "$now" -lt $((LAST_UPDATE_FETCH + UPDATE_MIN_GAP)) ]; then
+    NEXT_UPDATE_CHECK=$((LAST_UPDATE_FETCH + UPDATE_MIN_GAP))
+    return 0
+  fi
+  LAST_UPDATE_FETCH=$now
   NEXT_UPDATE_CHECK=$((now + UPDATE_RETRY))
   plain=$(plain_address "$SERVER")
   look=$UPDATE_DIR/look
@@ -660,25 +739,34 @@ check_station_update() {
     "$plain/station-update/manifest?station=${name:-station}&version=$MY_VERSION" 2>/dev/null)
   case $code in
     200) ;;
-    404) NEXT_UPDATE_CHECK=$((now + UPDATE_INTERVAL)); return 0 ;;
+    404) NEXT_UPDATE_CHECK=$((now + UPDATE_INTERVAL)); set_update_state idle; return 0 ;;
     *) return 0 ;;
   esac
   NEXT_UPDATE_CHECK=$((now + UPDATE_INTERVAL))
   version=$(awk '$1 == "version" { print $2; exit }' "$look/manifest")
-  newer_version "$version" "$MY_VERSION" || return 0
+  case $version in *[!A-Za-z0-9.+-]*) version="" ;; esac
+  if ! newer_version "$version" "$MY_VERSION"; then
+    UPDATE_FAILS=0
+    set_update_state current "$version"
+    return 0
+  fi
   if ! curl -fs --connect-timeout 2 --max-time 10 -o "$look/manifest.sig" "$plain/station-update/manifest.sig" 2>/dev/null \
       || ! update_signed "$look"; then
     log "The server offers ring station version $version, but it is not signed by the OpenRing release key: not installing it"
+    update_failed "$version" "It is not signed by the OpenRing release key, so the station does not install it."
     return 0
   fi
   if grep -qi '^x-openring-busy: *yes' "$look/headers"; then
-    log "The server offers ring station version $version, but a match is running on this station: trying again later"
+    log "The server offers ring station version $version, but a match is running on this station: trying again in $UPDATE_BUSY_RETRY seconds"
+    NEXT_UPDATE_CHECK=$((now + UPDATE_BUSY_RETRY))
+    set_update_state waiting "$version"
     return 0
   fi
   want=$(awk '$1 == "part" && $3 == "kiosk.tar.gz" { print $2; exit }' "$look/manifest")
   if ! curl -fs --connect-timeout 2 --max-time 60 -o "$look/kiosk.tar.gz" "$plain/station-update/kiosk.tar.gz" 2>/dev/null \
       || [ -z "$want" ] || [ "$(sha256sum "$look/kiosk.tar.gz" | cut -d' ' -f1)" != "$want" ]; then
     log "Could not fetch ring station version $version from the server whole: trying again later"
+    update_failed "$version" "The station could not fetch it from the server whole."
     return 0
   fi
   for file in manifest manifest.sig kiosk.tar.gz; do
@@ -687,6 +775,8 @@ check_station_update() {
   log "Updating this station from $MY_VERSION to $version (from the server at $plain)"
   UPDATING=1
   UPDATING_SINCE=$now
+  UPDATE_FAILS=0
+  set_update_state updating "$version"
   : > "$UPDATE_DIR/ready"
 }
 
@@ -708,6 +798,7 @@ watch_update() {
   log "The update was not installed: $said"
   rm -f "$UPDATE_DIR/ready"
   UPDATING=0
+  update_failed "$UPDATE_STATE_VERSION" "Not installed: ${said#*: }"
   close_window "$UPDATE_WIN"
   UPDATE_WIN=""
 }
@@ -911,7 +1002,7 @@ main() {
   make_page_links
   TOKEN=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
   (umask 077 && printf '%s\n' "$TOKEN" > "$RUN/token")
-  rm -f "${RUN:?}/settings-request" "${RUN:?}/station-request" "${RUN:?}/ca-accept" "${RUN:?}/started"
+  rm -f "${RUN:?}/settings-request" "${RUN:?}/station-request" "${RUN:?}/ca-accept" "${RUN:?}/started" "${RUN:?}/update-request" "${RUN:?}/update-offered"
   mkdir -p "$UPDATE_DIR"
   rm -f "$UPDATE_DIR/ready"
   began=$(date +%s)
@@ -948,6 +1039,7 @@ main() {
     fi
     accept_certificate
     check_secure
+    notice_update_offers
     check_station_update
     watch_update
     # The pages open at BASE. When it changes (the secure address starts

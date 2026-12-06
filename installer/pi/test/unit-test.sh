@@ -7,7 +7,9 @@
 # on first contact, a changed certificate, accepting it, falling back to
 # the plain address) and the station's clock, with stand-in servers. Also
 # the version order, the same in the server's and the station's scripts,
-# and what a 0.3.0 server or station makes of a test version.
+# and what a 0.3.0 server or station makes of a test version; and a
+# restart and a diagnostics report asked for on the desk, through the
+# helper and root's request unit (openring-kiosk-boot --request).
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
@@ -698,6 +700,138 @@ pollonce
 pollonce
 grep -q '"result": {"rev": "4", "ok": false' "$P/asked" && pass "what came of a change is reported by its number" || fail "result: $(tail -n 1 "$P/asked")"
 kill "$poll_pid" 2>/dev/null
+
+echo "== Restart and diagnostics from the desk"
+D=$T/desk
+mkdir -p "$D/home" "$D/run"
+dport=18463
+FAKE_POLL_ANSWER=$D/answer FAKE_DIAGNOSTICS_LOG=$D/sent python3 /work/installer/pi/test/fake-server.py "$dport" &
+dpid=$!
+for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$dport/favicon.ico" && break; sleep 0.3; done
+dtoken=abcdef0123456789abcdef0123456789
+printf '%s\n' "$dtoken" > "$D/run/token"
+printf 'window.openringStation = {"plain": "http://127.0.0.1:%s", "server": "http://127.0.0.1:%s", "token": "%s", "version": "0.4.1"};\n' "$dport" "$dport" "$dtoken" > "$D/run/station.js"
+seq 1 300 | sed 's/^/kiosk log line /' > "$D/home/kiosk.log"
+printf 'server=http://192.168.1.2:3400\r\nwifi_name=Hall\r\nwifi_password=hunter2 hall pass\r\n' > "$D/openring.txt"
+printf '[all]\n# ---- HEMA OpenRing touchscreen: start ----\ndtoverlay=vc4-kms-dsi-7inch\n# ---- HEMA OpenRing touchscreen: end ----\n' > "$D/config.txt"
+echo "2026-12-05T10:00:00Z installed: 0.4.1 (it had 0.4.0)" > "$D/result"
+# Pretend systemctl (an update is being installed while $D/updating is
+# there) and journalctl (a line holding a password, which must not leave).
+cat > "$D/systemctl" <<EOF
+#!/bin/sh
+echo "\$*" >> "$D/systemctl.log"
+case "\$1" in
+  is-active) [ -e "$D/updating" ] ;;
+  --failed) echo "made-up.service loaded failed failed A made-up service" ;;
+esac
+EOF
+cat > "$D/journalctl" <<EOF
+#!/bin/sh
+echo "2026-12-05T10:00:00 ring1 openring-kiosk-boot[1]: Settings desk3: Joined Hall"
+echo "2026-12-05T10:00:01 ring1 test[2]: wifi_password=leaked from the journal"
+EOF
+chmod +x "$D/systemctl" "$D/journalctl"
+rootreq() {
+  OPENRING_KIOSK_STATE=$D/home OPENRING_KIOSK_DIAGNOSTICS_OUT=$D/root-out OPENRING_KIOSK_SYSTEMCTL=$D/systemctl \
+  OPENRING_KIOSK_JOURNALCTL=$D/journalctl OPENRING_KIOSK_REBOOT_COMMAND="touch $D/rebooted" OPENRING_KIOSK_UPDATE_WAIT=5 \
+  OPENRING_TXT=$D/openring.txt OPENRING_KIOSK_CONF=$D/conf \
+    sh "$FILES/openring-kiosk-boot" --request > "$D/root.log" 2>&1
+}
+dpoll() {
+  OPENRING_KIOSK_DIAGNOSTICS_OUT=$D/root-out OPENRING_KIOSK_DIAGNOSTICS_WAIT=10 OPENRING_TXT=$D/openring.txt \
+  OPENRING_CONFIG_TXT=$D/config.txt OPENRING_KIOSK_UPDATE_RESULT=$D/result OPENRING_KIOSK_CONF=$D/conf \
+    python3 "$HELPER" --poll-once --state "$D/home" --run "$D/run" --version 0.4.1 2>>"$D/helper.log"
+}
+desk_answer() { printf '{"pollSeconds": 5, "settings": null, "eventCode": null, "openSettings": false, "updateVersion": "0.4.1", "updateNow": false, "restart": %s, "diagnostics": %s}' "$1" "$2" > "$D/answer"; }
+
+desk_answer true false
+dpoll
+grep -Eqx 'restart [0-9]+' "$D/home/root-request" && [ "$(stat -c %a "$D/home/root-request")" = 600 ] \
+  && pass "a restart in the poll answer is handed to root as one line, readable only by the kiosk's user and root" \
+  || fail "root-request: $(cat "$D/home/root-request" 2>&1)"
+rootreq
+[ -e "$D/rebooted" ] && [ ! -e "$D/home/root-request" ] && grep -q "Restarting this station, as the organiser desk asked" "$D/root.log" \
+  && pass "root restarts the station the usual way (systemctl reboot) and takes the request" || fail "no restart: $(cat "$D/root.log")"
+expect_no_restart() {
+  rm -f "$D/rebooted"
+  rootreq
+  [ ! -e "$D/rebooted" ] && [ ! -e "$D/home/root-request" ] && pass "root refuses $1" || fail "root restarted for $1: $(cat "$D/root.log")"
+}
+printf 'restart 1; reboot\n' > "$D/home/root-request"; expect_no_restart "a request with more after the number"
+printf 'restart\n' > "$D/home/root-request"; expect_no_restart "a request with no number"
+printf 'poweroff 12\n' > "$D/home/root-request"; expect_no_restart "a request it does not know"
+printf 'restart $(reboot)\n' > "$D/home/root-request"; expect_no_restart "a command in the request"
+printf 'restart 1%0120d\n' 0 > "$D/home/root-request"; expect_no_restart "a request too long"
+printf 'restart 7\n' > "$D/home/root-request"; touch -d '10 minutes ago' "$D/home/root-request"; expect_no_restart "a request left from long ago"
+printf 'restart 8\n' > "$D/real-request"
+ln -sf "$D/real-request" "$D/home/root-request"
+rm -f "$D/rebooted"
+rootreq
+[ ! -e "$D/rebooted" ] && pass "root refuses a request that is a link" || fail "root followed a link"
+rm -f "$D/home/root-request"
+touch "$D/updating"
+printf 'restart 9\n' > "$D/home/root-request"
+rm -f "$D/rebooted"
+began=$(date +%s)
+rootreq
+[ -e "$D/rebooted" ] && [ $(($(date +%s) - began)) -ge 5 ] && grep -q "An update is being installed" "$D/root.log" \
+  && pass "while an update is being installed, root waits for it before restarting" || fail "restart during an update: $(cat "$D/root.log")"
+rm -f "$D/updating" "$D/rebooted"
+
+desk_answer false true
+rm -f "$D/sent" "$D/root-out"
+( i=0; while [ ! -e "$D/home/root-request" ] && [ $i -lt 80 ]; do sleep 0.25; i=$((i + 1)); done; rootreq ) &
+runner=$!
+dpoll
+wait "$runner"
+[ -e "$D/root-out" ] && [ "$(stat -c %a "$D/root-out")" = 644 ] && pass "root leaves its part of the diagnostics where the kiosk's user can read it" \
+  || fail "root-out: $(ls -l "$D/root-out" 2>&1) $(cat "$D/root.log")"
+[ ! -e "$D/rebooted" ] && pass "diagnostics never restart the station" || fail "diagnostics restarted the station"
+if [ -s "$D/sent" ] && python3 - "$D/sent" "$D/home/station-id" "$dtoken" <<'EOF'
+import json, sys
+sent = json.load(open(sys.argv[1]))
+station_id, key = open(sys.argv[2]).read().split()[:2]
+token = sys.argv[3]
+assert sent["id"] == station_id and sent["key"] == key
+text = sent["text"]
+lines = text.splitlines()
+for title in ("OpenRing ring station diagnostics", "Raspberry Pi model", "Operating system", "Running for", "Disk space", "Network addresses",
+              "Screens (xrandr --current)", "openring.txt", "config.txt, the OpenRing lines", "The last update", "The kiosk", "From root"):
+    assert any(line.startswith("== " + title) for line in lines), title
+assert "OpenRing version: 0.4.1" in text
+assert "wifi_name=Hall" in text and "wifi_password=(removed)" in text and "hunter2" not in text
+assert "dtoverlay=vc4-kms-dsi-7inch" in text
+assert "installed: 0.4.1 (it had 0.4.0)" in text
+assert "kiosk log line 300" in lines and "kiosk log line 101" in lines and "kiosk log line 100" not in lines
+assert "made-up.service" in text and "Joined Hall" in text and "leaked from the journal" not in text
+assert key not in text and token not in text
+assert len(text.encode("utf-8")) <= 256 * 1024
+EOF
+then
+  pass "the report has each part, with root's, the last 200 lines of the log, and no password, key or token"
+else
+  fail "the report: $(head -c 3000 "$D/sent" 2>&1) $(cat "$D/helper.log")"
+fi
+if python3 -B - "$HELPER" <<'EOF'
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("helper", sys.argv[1])
+helper = importlib.util.module_from_spec(importlib.util.spec_from_loader("helper", loader))
+loader.exec_module(helper)
+secret = "k" * 64
+text = helper.redact("wifi_password=abc12345\n# wifi_password=(saved)\nPSK: x y z\nwifi_name=Hall\nkey " + secret + "\nhash pbkdf2-sha256$1000$00ff$abcd\n", (secret,))
+assert "wifi_password=(removed)" in text and "abc12345" not in text, text
+assert "# wifi_password=(saved)" in text and "PSK: (removed)" in text and "wifi_name=Hall" in text
+assert secret not in text and "pbkdf2" not in text
+long = helper.cap("é" * 200000)
+assert len(long.encode("utf-8")) <= 256 * 1024 and "cut short" in long
+assert helper.cap("short") == "short"
+EOF
+then
+  pass "the helper takes passwords, the key and the code hash out, and cuts a report to 256 KB on a whole character"
+else
+  fail "the helper's redaction or size cap"
+fi
+kill "$dpid" 2>/dev/null
 
 echo "== Applying settings as root"
 A=$T/apply

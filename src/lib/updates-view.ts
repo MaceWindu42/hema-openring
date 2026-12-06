@@ -85,7 +85,13 @@ export function stationSummary(stations: StationReport[], offered: string | null
   if (!offered) return "This server holds no ring station update, so the stations keep the version they have.";
   const older = stations.filter((station) => stationState(station, offered) === "older").length;
   if (older === 0) return `Every ring station that has asked has ${offered}.`;
-  return `${older === 1 ? "1 ring station has" : `${older} ring stations have`} an older version. Each updates itself from this server when it next starts, or within the hour when no match is running on it.`;
+  return `${older === 1 ? "1 ring station has" : `${older} ring stations have`} an older version. Stations from 0.4.0 on update themselves within a minute or two when no match is running on their ring; older ones when they next start, or within the hour.`;
+}
+
+// After the server itself has been updated (the last action was an
+// install that finished), the desk says the ring stations follow.
+export function stationsFollow(status: UpdateStatus | null): boolean {
+  return status !== null && status.state === "done" && (status.action === "install" || status.action === "usb-install");
 }
 
 // What the last action is doing or did, in a sentence for the desk.

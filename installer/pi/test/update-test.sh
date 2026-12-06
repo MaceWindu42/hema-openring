@@ -13,15 +13,21 @@
 #  - openring-kiosk-update --trial: a new kiosk that says it started stays;
 #    one that fails to start twice is replaced by the previous files;
 #  - test versions: 0.3.0 to 0.4.0-test.3 to 0.4.0-test.10 to the release
-#    0.4.0, and never back to an older test version.
+#    0.4.0, and never back to an older test version;
+#  - updating soon: a station learns from the server's poll answer that a
+#    newer update is there and looks within a minute, not at the hour; a
+#    match running waits, and the update follows within a minute of the
+#    match ending; the desk's Update now; a failed update waits longer each
+#    time; and never more than one ask for the manifest a minute.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
 # any failure.
-# pass always succeeds, so "check && pass || fail" is safe. The code run
+# pass always succeeds, so "check && pass || fail" is safe; "set -- $got" splits
+# an answer into words on purpose. The code run
 # in the kiosk's own shell is in single quotes on purpose, so it expands
 # there.
-# shellcheck disable=SC2015,SC2016
+# shellcheck disable=SC2015,SC2016,SC2086
 set -u
 
 FILES=/work/installer/pi/stage-openring/00-kiosk/files
@@ -80,11 +86,14 @@ sign_update() {
 }
 
 port=18461
-# serve DIR [busy]: the stand-in server offering the update in DIR.
+# serve DIR [busy]: the stand-in server offering the update in DIR. With
+# FAKE_UPDATE_VERSION, FAKE_BUSY_FILE or FAKE_POLL_ANSWER set, it passes
+# them on (see fake-server.py).
 serve() {
   [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && wait "$server_pid" 2>/dev/null
   : > "$T/server.log"
-  FAKE_STATION_DIR=$1 FAKE_BUSY=${2:-no} python3 /work/installer/pi/test/fake-server.py "$port" "$T/server.log" &
+  FAKE_STATION_DIR=$1 FAKE_BUSY=${2:-no} FAKE_UPDATE_VERSION=${FAKE_UPDATE_VERSION:-} FAKE_BUSY_FILE=${FAKE_BUSY_FILE:-} \
+  FAKE_POLL_ANSWER=${FAKE_POLL_ANSWER:-} python3 /work/installer/pi/test/fake-server.py "$port" "$T/server.log" &
   server_pid=$!
   for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/favicon.ico" && break; sleep 0.3; done
 }
@@ -241,9 +250,12 @@ fi
 [ ! -e "$T/incoming/ready" ] && pass "the ready mark is taken" || fail "the ready mark is still there"
 [ "$(cat "$T/state/previous/VERSION")" = 0.1.0 ] && tar -tf "$T/state/previous/files.tar" | grep -qx usr/local/bin/openring-kiosk \
   && pass "the files in use are kept for going back" || fail "nothing kept for going back"
-grep -q "^daemon-reload" "$T/systemctl.log" && grep -q "^enable openring-kiosk-update.path" "$T/systemctl.log" \
+grep -q "^daemon-reload" "$T/systemctl.log" && grep -q "^enable --now openring-kiosk-update.path" "$T/systemctl.log" \
+  && grep -q "^enable openring-kiosk-boot.service" "$T/systemctl.log" \
   && grep -q "^start --no-block openring-kiosk-trial.service" "$T/systemctl.log" \
   && pass "systemd reads the units again, turns on the listed ones and starts the check after an update" || fail "systemctl: $(cat "$T/systemctl.log")"
+grep -q "^enable --now openring-kiosk-request.path" "$T/systemctl.log" \
+  && pass "a path unit the update adds (restart and diagnostics from the desk) starts at once, not at the next start" || fail "the request path unit: $(cat "$T/systemctl.log")"
 grep -q restarted "$T/restart.log" && pass "the kiosk's session is started again" || fail "the session was not started again"
 grep -q "^version=0.2.0" "$T/state/trial" && pass "the new version is on trial" || fail "no trial: $(cat "$T/state/trial" 2>&1)"
 
@@ -253,6 +265,9 @@ rm -f "$T/run/started"
 apply --trial
 [ ! -e "$T/state/trial" ] && [ "$(kiosk_version)" = 0.2.0 ] && [ "$(result)" = "started: 0.2.0" ] && ! grep -q restarted "$T/restart.log" \
   && pass "a new kiosk that says it started stays" || fail "started: $(result) $(cat "$T/apply.log")"
+grep -q "^is-active --quiet openring-kiosk-request.path" "$T/systemctl.log" \
+  && pass "once it has started, the path units it lists are started if they are not running (an update installed by 0.3.0 only turned them on)" \
+  || fail "the trial did not look at the path units: $(cat "$T/systemctl.log")"
 
 echo "== The new version fails to start twice"
 make_root
@@ -331,6 +346,126 @@ leave "$T/test10"
 apply --apply
 [ "$(kiosk_version)" = 0.4.0 ] && [ "$(result)" = "refused: 0.4.0-test.10 is not newer than 0.4.0" ] \
   && pass "root refuses a test version older than the release it has" || fail "test version after its release: $(result)"
+
+echo "== Updating soon, when the server says it holds a newer version"
+# The helper's ask (POST /api/station/poll), run from inside the kiosk's
+# shell: it leaves what the server said in the kiosk's folder in memory.
+H=$T/helper
+mkdir -p "$H"
+cat > "$T/poll-now" <<EOF
+#!/bin/sh
+python3 "$FILES/openring-kiosk-helper" --poll-once --state "$H" --run "$T/run" --version 0.1.0 2>>"$T/helper.log"
+EOF
+chmod +x "$T/poll-now"
+export POLL_NOW=$T/poll-now OFFER=$T/offer
+printf 'window.openringStation = {"plain": "http://127.0.0.1:%s", "update": {"state": "current", "version": "0.1.0", "text": ""}};\n' "$port" > "$T/run/station.js"
+manifest_asks() { grep -c '^/station-update/manifest[?]' "$T/server.log"; }
+station_at 0.1.0
+ln -sfn "$T/same" "$T/offer"
+export OFFER_V2=$T/v2 BUSY=$T/busy
+
+# The server has 0.1.0, like the station; then it is updated to 0.2.0, and
+# the next poll says so.
+FAKE_UPDATE_VERSION=0.2.0 serve "$T/offer"
+fresh_look
+rm -f "$T/run/update-offered" "$T/run/update-request"
+got=$(kiosk 'check_station_update; a=$((NEXT_UPDATE_CHECK - $(date +%s))); "$POLL_NOW"; notice_update_offers; b=$((NEXT_UPDATE_CHECK - $(date +%s))); echo "$a $b $UPDATE_STATE"')
+set -- $got
+[ "$(cat "$T/run/update-offered" 2>/dev/null)" = 0.2.0 ] && pass "the helper keeps the version the server's poll answer names for the kiosk" \
+  || fail "update-offered: $(cat "$T/run/update-offered" 2>&1) $(cat "$T/helper.log")"
+[ "$1" -ge 3590 ] && [ "$2" -le 60 ] && [ "$2" -ge 50 ] && [ "$3" = current ] \
+  && pass "a station on 0.1.0 told by the poll that 0.2.0 is there looks within a minute ($2 seconds), not in an hour ($1)" \
+  || fail "the next look: before $1, after $2, state $3"
+[ "$(manifest_asks)" = 1 ] && pass "hearing of it asks the server for nothing by itself" || fail "manifest asks: $(manifest_asks)"
+grep -q "The server holds ring station version 0.2.0" "$T/home/kiosk.log" && pass "and the kiosk's log says why it looks" || fail "no log line: $(cat "$T/home/kiosk.log")"
+
+# The same, with a minute shortened to 2 seconds, all the way to updating.
+fresh_look
+rm -f "$T/run/update-offered"
+ln -sfn "$T/same" "$T/offer"
+FAKE_UPDATE_VERSION=0.2.0 serve "$T/offer"
+got=$(OPENRING_KIOSK_UPDATE_MIN_GAP=2 kiosk 'check_station_update; ln -sfn "$OFFER_V2" "$OFFER"; "$POLL_NOW"; i=0; while [ "$UPDATING" = 0 ] && [ $i -lt 10 ]; do sleep 1; notice_update_offers; check_station_update; i=$((i + 1)); done; echo "$UPDATING $UPDATE_STATE $UPDATE_STATE_VERSION $i"')
+set -- $got
+[ "$1" = 1 ] && [ "$2" = updating ] && [ "$3" = 0.2.0 ] && [ "$4" -le 4 ] && [ -e "$T/home/update/ready" ] \
+  && pass "it then fetches the update and leaves it for root at the next minute, without waiting for the hour (here $4 seconds with a 2 second minute)" \
+  || fail "no update after hearing of it: $got $(cat "$T/home/kiosk.log")"
+
+echo "== A match running on the station, then over"
+station_at 0.1.0
+ln -sfn "$T/v2" "$T/offer"
+echo yes > "$T/busy"
+FAKE_BUSY_FILE=$T/busy serve "$T/offer"
+fresh_look
+got=$(kiosk 'check_station_update; echo "$UPDATING $UPDATE_STATE $((NEXT_UPDATE_CHECK - $(date +%s)))"')
+set -- $got
+[ "$1" = 0 ] && [ "$2" = waiting ] && [ "$3" -le 60 ] && [ "$3" -ge 55 ] && ! grep -q kiosk.tar.gz "$T/server.log" \
+  && pass "while a match is running it fetches nothing, says it is waiting, and asks again in a minute ($3 seconds), not in an hour" \
+  || fail "busy: $got $(cat "$T/server.log")"
+fresh_look
+: > "$T/server.log"
+got=$(OPENRING_KIOSK_UPDATE_MIN_GAP=2 OPENRING_KIOSK_UPDATE_BUSY_RETRY=2 kiosk 'check_station_update; s=$UPDATE_STATE; sleep 2; check_station_update; s="$s $UPDATE_STATE"; echo no > "$BUSY"; i=0; while [ "$UPDATING" = 0 ] && [ $i -lt 10 ]; do sleep 1; notice_update_offers; check_station_update; i=$((i + 1)); done; echo "$s $UPDATING $UPDATE_STATE $i"')
+set -- $got
+[ "$1 $2" = "waiting waiting" ] && [ "$3" = 1 ] && [ "$4" = updating ] && [ "$5" -le 3 ] && [ -e "$T/home/update/ready" ] \
+  && pass "it keeps waiting while the match runs, and updates at its next look once the match is over (a minute shortened to 2 seconds)" \
+  || fail "after the match: $got $(cat "$T/home/kiosk.log")"
+[ "$(manifest_asks)" -le 4 ] && pass "while waiting it asks at most once a minute ($(manifest_asks) asks in about 4 shortened minutes)" || fail "asked $(manifest_asks) times"
+
+echo "== Never more than one ask a minute"
+station_at 0.1.0
+echo yes > "$T/busy"
+FAKE_BUSY_FILE=$T/busy FAKE_UPDATE_VERSION=0.2.0 serve "$T/offer"
+fresh_look
+rm -f "$T/run/update-offered"
+got=$(kiosk 'i=0; while [ $i -lt 6 ]; do : > "$RUN/update-request"; "$POLL_NOW"; notice_update_offers; NEXT_UPDATE_CHECK=0; check_station_update; i=$((i + 1)); done; echo "$((NEXT_UPDATE_CHECK - LAST_UPDATE_FETCH))"')
+[ "$(manifest_asks)" = 1 ] && [ "$got" = 60 ] \
+  && pass "six Update nows and six polls naming a newer version in a row ask the server for the manifest once, and the next ask is a minute after it" \
+  || fail "asked $(manifest_asks) times, next ask $got seconds after the last"
+
+echo "== Update now from the desk"
+station_at 0.1.0
+FAKE_POLL_ANSWER=$T/answer serve "$T/offer"
+printf '{"pollSeconds": 5, "settings": null, "eventCode": null, "openSettings": false, "updateVersion": "0.2.0", "updateNow": true, "restart": false, "diagnostics": false}' > "$T/answer"
+rm -f "$T/run/update-request"
+"$POLL_NOW"
+[ "$(cat "$T/run/update-request" 2>/dev/null)" = now ] && pass "the poll answer's updateNow is left for the kiosk" || fail "no update request: $(cat "$T/helper.log")"
+rm -f "$T/run/update-request"
+"$POLL_NOW"
+[ ! -e "$T/run/update-request" ] && pass "and only when the answer asks for it" || fail "an update request without updateNow"
+cp -r "$T/v2" "$T/damaged2"
+printf 'x' >> "$T/damaged2/kiosk.tar.gz"
+ln -sfn "$T/damaged2" "$T/offer"
+serve "$T/offer"
+fresh_look
+got=$(kiosk 'gaps=""; i=0; while [ $i -lt 4 ]; do LAST_UPDATE_FETCH=0; NEXT_UPDATE_CHECK=0; check_station_update; gaps="$gaps $((NEXT_UPDATE_CHECK - $(date +%s)))"; i=$((i + 1)); done; s="$UPDATE_STATE"; : > "$RUN/update-request"; notice_update_offers; echo "$gaps | $s | $((NEXT_UPDATE_CHECK - LAST_UPDATE_FETCH)) $UPDATE_FAILS"')
+waits=${got%% |*}
+set -- $waits 0 0 0 0
+[ "$1" -ge 58 ] && [ "$1" -le 60 ] && [ "$2" -ge 118 ] && [ "$2" -le 120 ] && [ "$3" -ge 238 ] && [ "$3" -le 240 ] && [ "$4" -ge 478 ] && [ "$4" -le 480 ] \
+  && pass "a failed update waits longer each time: $waits seconds" || fail "the waits after failing: $got"
+case $got in *"| failed |"*) pass "and says it failed, for the desk" ;; *) fail "the state after failing: $got" ;; esac
+[ "${got##*| }" = "60 0" ] && pass "Update now starts again from a minute after the last ask" || fail "after Update now: $got"
+[ ! -e "$T/run/update-request" ] && pass "the kiosk takes the request" || fail "the request is still there"
+
+echo "== How it is going, for the desk"
+printf 'window.openringStation = {"plain": "http://127.0.0.1:%s", "update": {"state": "waiting", "version": "0.2.0", "text": ""}};\n' "$port" > "$T/run/station.js"
+FAKE_POLL_LOG=$T/asked
+export FAKE_POLL_LOG
+serve "$T/offer"
+"$POLL_NOW"
+unset FAKE_POLL_LOG
+if python3 - "$T/asked" <<'EOF'
+import json, sys
+asked = json.loads(open(sys.argv[1]).read().splitlines()[-1])
+assert asked["update"] == {"state": "waiting", "version": "0.2.0", "text": ""}, asked.get("update")
+assert asked["can"] == ["update-now", "restart", "diagnostics"], asked.get("can")
+assert isinstance(asked["up"], (int, float)) and asked["up"] > 0
+EOF
+then
+  pass "the helper tells the server how the update is going, what it can be asked to do and how long the station has run"
+else
+  fail "the poll body: $(tail -n 1 "$T/asked" 2>&1)"
+fi
+got=$(kiosk 'TOKEN=abc; set_update_state failed 0.2.0 "It is not signed"; write_station >/dev/null 2>&1; cat "$STATION_JS"')
+case $got in *'"update": {"state": "failed", "version": "0.2.0", "text": "It is not signed"}'*) pass "station.js carries how the update is going" ;; *) fail "station.js: $got" ;; esac
 
 [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null
 echo

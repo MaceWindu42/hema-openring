@@ -1,0 +1,12 @@
+# A restart or a diagnostics report asked for on the organiser desk's Ring
+# stations page, left by openring-kiosk-helper as one line for root
+# (openring-kiosk-boot --request checks it strictly).
+[Unit]
+Description=Watch for a restart or diagnostics request from the organiser desk for this OpenRing station
+
+[Path]
+PathChanged=/var/lib/openring-kiosk/root-request
+Unit=openring-kiosk-request.service
+
+[Install]
+WantedBy=multi-user.target
