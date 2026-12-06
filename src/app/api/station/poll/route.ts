@@ -27,6 +27,11 @@ const schema = z.object({
     .optional(),
   got: z.number().int().min(0).optional(),
   result: z.object({ rev: short(40), ok: z.boolean(), text: short(300) }).optional(),
+  // How the station's update is going, what it can be asked to do from the
+  // desk, and how many seconds it has been running.
+  update: z.object({ state: short(20), version: short(40).optional(), text: short(300).optional() }).optional(),
+  can: z.array(short(20)).max(8).optional(),
+  up: z.number().min(0).max(1e10).optional(),
 });
 
 export const POST = route(async (request) => {

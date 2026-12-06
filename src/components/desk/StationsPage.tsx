@@ -4,14 +4,17 @@
 // server, how it is, and its settings, changed from here. The station
 // collects a change within a few seconds and applies it itself (see
 // src/lib/server/stations.ts). A Wi-Fi password typed here is sent to the
-// station once and never shown again.
+// station once and never shown again. Also: update stations now, restart
+// one, ask one for diagnostics, and the older stations and ring screens
+// the server knows of that cannot be managed from here.
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
 import { deskBadges } from "@/lib/desk-today";
 import type { DeskData } from "@/lib/server/desk";
-import type { DeskStation } from "@/lib/server/stations";
+import type { DeskStation, OtherStation } from "@/lib/server/stations";
 import { ROTATIONS, SCREEN_MODELS, SETTING_HELP, type StationChange } from "@/lib/station-settings";
-import { agoText, ringWords, settingsNow, settingsWords, touchscreenChoices } from "@/lib/stations-view";
+import { agoText, otherWords, restartWords, ringWords, settingsNow, settingsWords, touchscreenChoices, updateAllCount, updateWords } from "@/lib/stations-view";
+import { whenText } from "@/lib/updates-view";
 import { Badge, Button, ButtonLink, Card, EmptyState, GuideLink, HowThisWorks, LoadingState, PageHeader } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 import { deskDayTitle } from "./days";
@@ -19,11 +22,18 @@ import { deskDayTitle } from "./days";
 const ADDRESS = "/api/desk/stations";
 
 type Message = { tone: "good" | "warn"; text: string };
-type Send = (body: Record<string, unknown>, options?: { confirm?: string; done?: string }) => Promise<boolean>;
+// onAnswer: an answer the caller shows itself instead of "done" (true when
+// it did).
+type Send = (body: Record<string, unknown>, options?: { confirm?: string; done?: string; onAnswer?: (answer: View) => boolean }) => Promise<boolean>;
+type View = { stations: DeskStation[]; others: OtherStation[]; offered: string | null; now: number; asked?: number; restartRefused?: string };
+
+const UPDATE_RULE = "Stations update when no match is running on their ring. A station in the middle of a match updates as soon as the match ends.";
 
 export function StationsPage({ initial }: { initial: DeskData }) {
   const data = initial;
   const [stations, setStations] = useState<DeskStation[] | null>(null);
+  const [others, setOthers] = useState<OtherStation[]>([]);
+  const [offered, setOffered] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
@@ -34,9 +44,11 @@ export function StationsPage({ initial }: { initial: DeskData }) {
     const load = async () => {
       if (busyRef.current || document.hidden) return;
       try {
-        const answer = await api<{ stations: DeskStation[]; now: number }>(ADDRESS, { timeoutMs: 5000 });
+        const answer = await api<View>(ADDRESS, { timeoutMs: 5000 });
         if (stop || busyRef.current) return;
         setStations(answer.stations);
+        setOthers(answer.others ?? []);
+        setOffered(answer.offered ?? null);
         setNow(answer.now);
       } catch (problem) {
         if (problem instanceof ApiError && problem.status === 401) window.location.replace("/sign-in");
@@ -57,10 +69,13 @@ export function StationsPage({ initial }: { initial: DeskData }) {
     setBusy(true);
     setMessage(null);
     try {
-      const answer = await api<{ stations: DeskStation[]; now: number }>(ADDRESS, { body });
+      const answer = await api<View>(ADDRESS, { body });
       setStations(answer.stations);
+      setOthers(answer.others ?? []);
+      setOffered(answer.offered ?? null);
       setNow(answer.now);
-      if (options?.done) setMessage({ tone: "good", text: options.done });
+      if (options?.onAnswer?.(answer)) return false;
+      if (options?.done) setMessage({ tone: "good", text: options.done.replace("{asked}", answer.asked === 1 ? "1 station" : `${answer.asked ?? 0} stations`) });
       return true;
     } catch (problem) {
       setMessage({ tone: "warn", text: problem instanceof ApiError ? problem.message : "That did not work. Try again." });
@@ -75,7 +90,7 @@ export function StationsPage({ initial }: { initial: DeskData }) {
     <DeskShell dayTitle={deskDayTitle(data)} page="stations" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
       <PageHeader
         title="Ring stations"
-        description="The Raspberry Pi computers at the rings. Change a station's Wi-Fi, server address or screens from here, with no keyboard at the station."
+        description="The Raspberry Pi computers at the rings. Change a station's Wi-Fi, server address or screens from here, update it or restart it, with no keyboard at the station."
       />
       {message && (
         <div className={`notice ${message.tone === "good" ? "notice-good" : "notice-warn"} flex flex-wrap items-center justify-between gap-3`} role={message.tone === "warn" ? "alert" : "status"}>
@@ -106,17 +121,29 @@ export function StationsPage({ initial }: { initial: DeskData }) {
           screen. That asks for the event code of the last event the station joined, so a passer-by cannot change it. Or change openring.txt on its
           SD card on any computer.
         </p>
+        <p>
+          Updates: each station hears within a few seconds that this server holds a newer ring station update, and updates itself within a minute
+          or two. {UPDATE_RULE} Update now asks a station to start straight away; it still waits for its match. Stations from before 0.4.0 cannot be
+          asked from here: restart them (switch them off and on) and they update themselves.
+        </p>
+        <p>
+          Diagnostics asks a station for a report on how it is (its version, Raspberry Pi model, screens, network, recent log and settings), for
+          when something is wrong. Passwords are never in it. It is kept on this server until it restarts, and you can copy it or save it as a
+          file to send to whoever helps you.
+        </p>
       </HowThisWorks>
+
+      {stations !== null && <UpdateAll stations={stations} offered={offered} send={send} busy={busy} />}
 
       {stations === null ? (
         <Card title="Stations">
           <LoadingState />
         </Card>
-      ) : stations.length === 0 ? (
+      ) : stations.length === 0 && others.length === 0 ? (
         <Card>
           <EmptyState title="No ring stations yet" icon="station">
-            A ring station shows here a few seconds after it reaches this server. Switch one on, on the scoring network. A station from before this
-            version shows here once it has updated itself from this server.
+            A ring station shows here a few seconds after it reaches this server. Switch one on, on the scoring network. A station from before 0.4.0
+            shows here once it has asked this server for its update, which it does when it starts and once an hour.
           </EmptyState>
           <div className="mt-3 flex justify-center">
             <GuideLink page="setup/4-ring-stations.md" anchor="changing-a-stations-settings">
@@ -127,18 +154,106 @@ export function StationsPage({ initial }: { initial: DeskData }) {
       ) : (
         <div className="flex flex-col gap-4">
           {stations.map((station) => (
-            <StationCard key={station.id} station={station} now={now} send={send} busy={busy} />
+            <StationCard key={station.id} station={station} offered={offered} now={now} send={send} busy={busy} />
           ))}
+          {others.length > 0 && <OtherStations others={others} offered={offered} now={now} />}
         </div>
       )}
     </DeskShell>
   );
 }
 
+// "Update all stations", shown only while some station has an older
+// version than this server's ring station update.
+function UpdateAll({ stations, offered, send, busy }: { stations: DeskStation[]; offered: string | null; send: Send; busy: boolean }) {
+  const { behind, askable } = updateAllCount(stations, offered);
+  if (!offered || behind === 0) return null;
+  return (
+    <div className="notice notice-warn flex flex-wrap items-center justify-between gap-3" role="status">
+      <p className="min-w-0">
+        <strong>
+          {behind === 1 ? "1 station has" : `${behind} stations have`} an older version than this server&apos;s ring station update, {offered}.
+        </strong>
+        <span className="block text-sm">{UPDATE_RULE}</span>
+      </p>
+      {askable > 0 && (
+        <Button variant="primary" disabled={busy} onClick={() => void send({ action: "update-all" }, { done: `Asked {asked} to update. ${UPDATE_RULE}` })}>
+          Update all stations
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// Stations that do not report here (from before 0.4.0), and ring screens
+// at an address where no station reports.
+function OtherStations({ others, offered, now }: { others: OtherStation[]; offered: string | null; now: number }) {
+  return (
+    <Card title="Other ring stations and screens" description="Known to this server, but not managed from here.">
+      <ul className="flex flex-col gap-3">
+        {others.map((other) => (
+          <li key={other.key} className="rounded-xl border border-line p-3" data-other-station={other.name}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="min-w-0 break-words">{other.name || "Station with no name"}</strong>
+              <Badge tone={other.connected ? "good" : "warn"}>{other.connected ? "Connected" : "Not connected"}</Badge>
+            </div>
+            <dl className="mt-2 grid gap-x-6 gap-y-1 text-base sm:grid-cols-[minmax(10rem,auto)_1fr]">
+              <dt className="font-semibold text-soft">Ring</dt>
+              <dd className="min-w-0 break-words">{ringWords(other)}</dd>
+              <dt className="font-semibold text-soft">Address</dt>
+              <dd className="min-w-0 break-words">{other.address}</dd>
+              {other.kind === "old" && (
+                <>
+                  <dt className="font-semibold text-soft">Version</dt>
+                  <dd>{other.version}</dd>
+                </>
+              )}
+              <dt className="font-semibold text-soft">Last heard from</dt>
+              <dd>{agoText(other.seenAt, now)}</dd>
+            </dl>
+            <p className="hint mt-2">{otherWords(other, offered)}</p>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 type Editing = "wifi" | "server" | "screens" | "name" | null;
 
-function StationCard({ station, now, send, busy }: { station: DeskStation; now: number; send: Send; busy: boolean }) {
+function StationCard({ station, offered, now, send, busy }: { station: DeskStation; offered: string | null; now: number; send: Send; busy: boolean }) {
   const [editing, setEditing] = useState<Editing>(null);
+  const [restartRefused, setRestartRefused] = useState<string | null>(null);
+  const [report, setReport] = useState<{ text: string; at: number; cut: boolean } | null>(null);
+  const [reportProblem, setReportProblem] = useState<string | null>(null);
+  const update = updateWords(station, offered);
+  const restarting = restartWords(station.restart, now);
+  const shown = station.name || "The station";
+  const restart = async (anyway: boolean) => {
+    setRestartRefused(null);
+    await send(
+      { action: "restart", stationId: station.id, anyway },
+      {
+        confirm: anyway
+          ? `Restart ${station.name || "this station"} anyway? The match on its ring cannot be scored for about a minute. Entries waiting on its scorekeeper page are kept.`
+          : `Restart ${station.name || "this station"}? It stops for about a minute and comes back by itself. Entries waiting on its scorekeeper page are kept.`,
+        done: `${shown} restarts within 5 seconds and comes back in about a minute.`,
+        onAnswer: (answer) => {
+          if (!answer.restartRefused) return false;
+          setRestartRefused(answer.restartRefused);
+          return true;
+        },
+      },
+    );
+  };
+  const showReport = async () => {
+    setReportProblem(null);
+    try {
+      setReport(await api<{ text: string; at: number; cut: boolean }>(`${ADDRESS}?diagnostics=${station.id}`, { timeoutMs: 10000 }));
+    } catch (problem) {
+      setReportProblem(problem instanceof ApiError ? problem.message : "The report could not be fetched. Try again.");
+    }
+  };
   const status = station.status;
   const name = station.name || "Station with no name";
   const toggle = (what: Editing) => setEditing((open) => (open === what ? null : what));
@@ -178,7 +293,18 @@ function StationCard({ station, now, send, busy }: { station: DeskStation; now: 
           </div>
         ))}
         <dt className="font-semibold text-soft">Version</dt>
-        <dd>{station.version || "Not said"}</dd>
+        <dd className="min-w-0 break-words">
+          <span className="mr-2">{station.version || "Not said"}</span>
+          <Badge tone={update.tone}>{update.label}</Badge>
+          <span className="block text-sm text-soft" data-update-words>
+            {update.text}
+          </span>
+          {restarting && (
+            <span className="block text-sm" role="status">
+              {restarting}
+            </span>
+          )}
+        </dd>
         <dt className="font-semibold text-soft">Its own settings screen</dt>
         <dd className="min-w-0 break-words">
           {station.hasEventCode ? "Asks for this event's code before changing anything." : "Has not joined this event yet: it asks for the code of the last event it joined, or none if it never joined one."}
@@ -220,6 +346,28 @@ function StationCard({ station, now, send, busy }: { station: DeskStation; now: 
           {editing === "name" ? "Close" : "Rename"}
         </Button>
         <ButtonLink href="/desk/rings">Rings and screens</ButtonLink>
+        {update.canUpdateNow && (
+          <Button
+            variant="primary"
+            disabled={busy}
+            onClick={() => void send({ action: "update", stationId: station.id }, { done: `${shown} starts its update within 5 seconds. ${UPDATE_RULE}` })}
+          >
+            Update now
+          </Button>
+        )}
+        {station.can.includes("restart") && (
+          <Button disabled={busy || !station.connected} onClick={() => void restart(false)}>
+            Restart
+          </Button>
+        )}
+        {station.can.includes("diagnostics") && (
+          <Button
+            disabled={busy || !station.connected}
+            onClick={() => void send({ action: "diagnostics", stationId: station.id }, { done: `${shown} sends its diagnostics within a few seconds. Show them below.` })}
+          >
+            Diagnostics
+          </Button>
+        )}
         <Button
           variant="danger"
           disabled={busy}
@@ -234,11 +382,131 @@ function StationCard({ station, now, send, busy }: { station: DeskStation; now: 
         </Button>
       </div>
 
+      {restartRefused && (
+        <div className="notice notice-warn mt-3 flex flex-wrap items-center justify-between gap-3" role="alert">
+          <p className="min-w-0">{restartRefused} Wait for the match to end, or restart it anyway.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button small variant="quiet" onClick={() => setRestartRefused(null)}>
+              Wait
+            </Button>
+            <Button small variant="danger" disabled={busy} onClick={() => void restart(true)}>
+              Restart anyway
+            </Button>
+          </div>
+        </div>
+      )}
+      {!station.can.includes("restart") && station.connected && (
+        <p className="hint mt-3">This station&apos;s version cannot be restarted or asked for diagnostics from here. Once it has updated, it can.</p>
+      )}
+      {station.diagnostics && (
+        <DiagnosticsPanel station={station} now={now} report={report} problem={reportProblem} onShow={() => void showReport()} onHide={() => setReport(null)} />
+      )}
+
       {editing === "wifi" && <WifiForm station={station} busy={busy} onSave={(wifi) => change({ wifi }, `${name} collects the new Wi-Fi within a few seconds and says here how it went.`)} />}
       {editing === "screens" && <ScreensForm station={station} busy={busy} onSave={(screens) => change(screens, `${name} collects the change within a few seconds.`)} />}
       {editing === "server" && <ServerForm station={station} busy={busy} onSave={(server) => change({ server }, `${name} moves to ${server} within a few seconds.`)} />}
       {editing === "name" && <NameForm station={station} busy={busy} onSave={(hostname) => change({ hostname }, `${name} takes the name ${hostname} within a few seconds.`)} />}
     </Card>
+  );
+}
+
+// A station's diagnostics: asked, on its way, or ready to read, copy and
+// save as a file.
+function DiagnosticsPanel({
+  station,
+  now,
+  report,
+  problem,
+  onShow,
+  onHide,
+}: {
+  station: DeskStation;
+  now: number;
+  report: { text: string; at: number; cut: boolean } | null;
+  problem: string | null;
+  onShow: () => void;
+  onHide: () => void;
+}) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [copied, setCopied] = useState(false);
+  const diagnostics = station.diagnostics;
+  if (!diagnostics) return null;
+  const name = station.name || "station";
+  const copy = async () => {
+    if (!report) return;
+    try {
+      await navigator.clipboard.writeText(report.text);
+    } catch {
+      // The plain address is not a secure page, where the clipboard is not
+      // offered: select the text and copy it the older way.
+      box.current?.select();
+      document.execCommand("copy");
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 3000);
+  };
+  const download = () => {
+    if (!report) return;
+    const stamp = new Date(report.at).toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([report.text], { type: "text/plain;charset=utf-8" }));
+    link.download = `openring-station-${name}-${stamp}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  return (
+    <section className="mt-3 flex flex-col gap-3 rounded-xl bg-raised p-4" aria-label={`Diagnostics from ${name}`}>
+      <h3 className="text-lg font-bold">Diagnostics</h3>
+      {diagnostics.askedAt !== null && (
+        <p role="status">{diagnostics.collected ? "The station is putting its report together. It arrives within a few seconds." : "Asked. The station hears it within 5 seconds."}</p>
+      )}
+      {diagnostics.at !== null && (
+        <p>
+          Report taken {whenText(new Date(diagnostics.at).toISOString())} ({agoText(diagnostics.at, now)}), {Math.max(1, Math.round(diagnostics.bytes / 1024))} KB.
+          Kept on this server until it restarts. Passwords are never in it.
+        </p>
+      )}
+      {problem && (
+        <p className="notice notice-warn" role="alert">
+          {problem}
+        </p>
+      )}
+      {diagnostics.at !== null && (
+        <div className="flex flex-wrap gap-2">
+          {report ? (
+            <>
+              <Button onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
+              <Button onClick={download}>Download as a text file</Button>
+              <Button variant="quiet" onClick={onHide}>
+                Hide the report
+              </Button>
+            </>
+          ) : (
+            <Button onClick={onShow}>Show the report</Button>
+          )}
+        </div>
+      )}
+      {report && (
+        <>
+          {report.at !== diagnostics.at && <p className="hint">A newer report has arrived. Hide this one and show it again to see it.</p>}
+          {report.cut && <p className="hint">The report was longer than 256 KB, so its end was left out.</p>}
+          <label className="sr-only" htmlFor={`diagnostics-${station.id}`}>
+            Diagnostics report
+          </label>
+          <textarea
+            id={`diagnostics-${station.id}`}
+            ref={box}
+            readOnly
+            value={report.text}
+            className="field h-96 w-full max-w-full whitespace-pre font-mono text-sm"
+            spellCheck={false}
+            wrap="off"
+          />
+        </>
+      )}
+    </section>
   );
 }
 

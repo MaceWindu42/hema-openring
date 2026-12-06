@@ -16,6 +16,8 @@ openring-kiosk-server.path /etc/systemd/system/openring-kiosk-server.path 644
 openring-kiosk-server.service /etc/systemd/system/openring-kiosk-server.service 644
 openring-kiosk-settings.path /etc/systemd/system/openring-kiosk-settings.path 644
 openring-kiosk-settings.service /etc/systemd/system/openring-kiosk-settings.service 644
+openring-kiosk-request.path /etc/systemd/system/openring-kiosk-request.path 644
+openring-kiosk-request.service /etc/systemd/system/openring-kiosk-request.service 644
 openring-kiosk-clock.service /etc/systemd/system/openring-kiosk-clock.service 644
 openring-kiosk-clock.timer /etc/systemd/system/openring-kiosk-clock.timer 644
 openring-kiosk-update.path /etc/systemd/system/openring-kiosk-update.path 644

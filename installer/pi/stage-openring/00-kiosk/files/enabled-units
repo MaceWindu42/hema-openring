@@ -4,3 +4,4 @@ openring-kiosk-settings.path
 openring-kiosk-clock.timer
 openring-kiosk-update.path
 openring-kiosk-trial.service
+openring-kiosk-request.path

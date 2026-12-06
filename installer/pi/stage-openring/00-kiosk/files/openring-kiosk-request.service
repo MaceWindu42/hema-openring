@@ -1,0 +1,7 @@
+[Unit]
+Description=Restart this OpenRing station, or collect its diagnostics, as the organiser desk asked
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/openring-kiosk-boot --request
+TimeoutStartSec=15min

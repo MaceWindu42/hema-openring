@@ -17,6 +17,12 @@ And for the ring station update tests:
 And for the station's settings (POST /api/station/poll):
   FAKE_POLL_LOG      a file where each ask's body is noted
   FAKE_POLL_ANSWER   a file of JSON given as the answer once
+  FAKE_UPDATE_VERSION  the ring station update version named in the usual
+                     answer (updateVersion), when there is no FAKE_POLL_ANSWER
+  FAKE_BUSY_FILE     a file: while it holds "yes", a match is running on
+                     the station (for tests that end the match part way)
+And for diagnostics (POST /api/station/diagnostics):
+  FAKE_DIAGNOSTICS_LOG  a file where the report sent is kept
 """
 import base64
 import email.utils
@@ -64,7 +70,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         if path == "/station-update/manifest":
-            self.send_header("X-OpenRing-Busy", "yes" if os.environ.get("FAKE_BUSY") == "yes" else "no")
+            busy = os.environ.get("FAKE_BUSY") == "yes"
+            busy_file = os.environ.get("FAKE_BUSY_FILE")
+            if busy_file and os.path.isfile(busy_file):
+                with open(busy_file) as source:
+                    busy = source.read().strip() == "yes"
+            self.send_header("X-OpenRing-Busy", "yes" if busy else "no")
         self.end_headers()
         self.wfile.write(body)
 
@@ -77,11 +88,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # A station's helper asking for its settings: each body is noted, one
         # JSON line each, in FAKE_POLL_LOG, and answered with FAKE_POLL_ANSWER
         # once (the file is then renamed .sent), else with nothing to do.
-        if self.path.split("?")[0] != "/api/station/poll":
+        path = self.path.split("?")[0]
+        if path not in ("/api/station/poll", "/api/station/diagnostics"):
             self.send_error(404)
             return
         length = int(self.headers.get("Content-Length") or "0")
         asked = self.rfile.read(length).decode("utf-8", "replace")
+        if path == "/api/station/diagnostics":
+            if os.environ.get("FAKE_DIAGNOSTICS_LOG"):
+                with open(os.environ["FAKE_DIAGNOSTICS_LOG"], "w") as log:
+                    log.write(asked)
+            body = b'{"saved": true}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if os.environ.get("FAKE_POLL_LOG"):
             with open(os.environ["FAKE_POLL_LOG"], "a") as log:
                 log.write(asked.replace("\n", " ") + "\n")
@@ -91,7 +114,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = source.read()
             os.replace(answer, answer + ".sent")
         else:
-            body = b'{"pollSeconds": 2, "settings": null, "eventCode": null, "openSettings": false}'
+            offered = os.environ.get("FAKE_UPDATE_VERSION")
+            body = ('{"pollSeconds": 2, "settings": null, "eventCode": null, "openSettings": false, "updateVersion": %s}' % (f'"{offered}"' if offered else "null")).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))

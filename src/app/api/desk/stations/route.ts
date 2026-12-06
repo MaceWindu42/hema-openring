@@ -1,13 +1,28 @@
 // The desk's Ring stations page: every ring station that has asked this
-// server for its settings (GET), and the organiser's changes to one
-// (POST): change its settings, take back a change it has not collected
-// yet, or forget it. Both need the organiser sign-in. A Wi-Fi password is
-// never sent back. See src/lib/server/stations.ts.
+// server for its settings, and the older stations and ring screens it
+// knows of otherwise (GET), and the organiser's requests (POST): change a
+// station's settings, take back a change it has not collected yet, forget
+// it, update one or every station that is behind, restart one, or ask one
+// for diagnostics. GET ?diagnostics=ID reads a station's last diagnostics
+// report. All need the organiser sign-in. A Wi-Fi password is never sent
+// back. See src/lib/server/stations.ts.
 import { z } from "zod";
 import { requireOrganiser } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
 import { HttpError, assertSameOrigin, ok, readJson, route } from "@/lib/server/http";
-import { cancelChange, changeStation, forgetStation, listStations } from "@/lib/server/stations";
+import {
+  askForDiagnostics,
+  askToRestart,
+  askToUpdate,
+  cancelChange,
+  changeStation,
+  forgetStation,
+  listOtherStations,
+  listStations,
+  offeredStationVersion,
+  readDiagnostics,
+} from "@/lib/server/stations";
+import type { Db } from "@/lib/server/db";
 import { SettingProblem, checkStationChange, type StationChange } from "@/lib/station-settings";
 
 const id = z.string().regex(/^[0-9a-f]{32}$/, "That ring station is not known here.");
@@ -27,12 +42,23 @@ const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("change"), stationId: id, change }),
   z.object({ action: z.literal("cancel"), stationId: id }),
   z.object({ action: z.literal("forget"), stationId: id }),
+  z.object({ action: z.literal("update"), stationId: id }),
+  z.object({ action: z.literal("update-all") }),
+  z.object({ action: z.literal("restart"), stationId: id, anyway: z.boolean().optional() }),
+  z.object({ action: z.literal("diagnostics"), stationId: id }),
 ]);
+
+async function view(db: Db, extra: Record<string, unknown> = {}) {
+  const stations = await listStations(db);
+  return ok({ stations, others: await listOtherStations(db, stations), offered: offeredStationVersion(), now: Date.now(), ...extra });
+}
 
 export const GET = route(async (request) => {
   await requireOrganiser(request);
   const db = await getDb();
-  return ok({ stations: await listStations(db), now: Date.now() });
+  const wanted = new URL(request.url).searchParams.get("diagnostics");
+  if (wanted !== null) return ok(await readDiagnostics(db, id.parse(wanted)));
+  return view(db);
 });
 
 export const POST = route(async (request) => {
@@ -51,8 +77,16 @@ export const POST = route(async (request) => {
     await changeStation(db, input.stationId, checked, organiser.name);
   } else if (input.action === "cancel") {
     await cancelChange(db, input.stationId);
-  } else {
+  } else if (input.action === "forget") {
     await forgetStation(db, input.stationId);
+  } else if (input.action === "update" || input.action === "update-all") {
+    const asked = await askToUpdate(db, input.action === "update" ? input.stationId : null, organiser.name);
+    return view(db, { asked });
+  } else if (input.action === "restart") {
+    const { refused } = await askToRestart(db, input.stationId, organiser.name, input.anyway === true);
+    if (refused) return view(db, { restartRefused: refused });
+  } else {
+    await askForDiagnostics(db, input.stationId, organiser.name);
   }
-  return ok({ stations: await listStations(db), now: Date.now() });
+  return view(db);
 });

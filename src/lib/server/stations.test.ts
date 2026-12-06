@@ -82,7 +82,7 @@ describe("a station asking", () => {
   it("is known by the key it made, and nobody else can ask as it", async () => {
     const first = await poll(STATION_A, "10.0.0.21");
     expect(first.status).toBe(200);
-    expect(first.body).toEqual({ pollSeconds: 5, settings: null, eventCode: null, openSettings: false });
+    expect(first.body).toEqual({ pollSeconds: 5, settings: null, eventCode: null, openSettings: false, updateVersion: null, updateNow: false, restart: false, diagnostics: false });
     const row = await db.station.findUniqueOrThrow({ where: { id: STATION_A.id } });
     expect(row.keyHash).not.toContain(STATION_A.key);
     expect(row.name).toBe("ring1");

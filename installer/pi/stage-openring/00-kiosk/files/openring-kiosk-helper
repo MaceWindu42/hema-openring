@@ -45,6 +45,11 @@ small helper does that for them:
   openring-kiosk-helper --poll-once --state DIR --run DIR
       Asks the server once, as the poller does. For the tests.
 
+  openring-kiosk-helper --diagnostics --state DIR --run DIR
+      Prints the diagnostics report the poller would send (with root's
+      part if it is there). For the tests, and for looking at a station
+      by hand.
+
   openring-kiosk-helper --normalise ADDRESS
       Prints the tidied address, or a reason and exit code 2. Used by the
       start-up script for the address in openring.txt, and by the tests.
@@ -59,8 +64,17 @@ the station last joined: the server gives the station a salted hash of it
 DIR/event-code, so the code can be checked with no server. A station that
 has never joined an event has no such file, and its settings open with no
 code. Five wrong codes in a row wait a minute.
+
+Requests from the organiser desk, carried in the poll's answer (see
+Poller): the version of the ring station update the server holds and Update
+now are left in RUN for the kiosk, which fetches and checks the update
+itself (openring-kiosk check_station_update); a restart and diagnostics are
+handed to root as one line in DIR/root-request, which
+openring-kiosk-request.path sees and openring-kiosk-boot --request checks
+strictly. Nothing from the server is ever run as a command.
 """
 import argparse
+import datetime
 import hashlib
 import hmac
 import ipaddress
@@ -70,6 +84,7 @@ import re
 import secrets
 import socket
 import ssl
+import subprocess
 import sys
 import threading
 import time
@@ -91,6 +106,15 @@ ROTATIONS = ("right", "left", "normal", "inverted")
 ROOT_SETTINGS = ("wifi_name", "wifi_password", "wifi_country", "screen", "screen_connector", "touchscreen", "touchscreen_rotation", "tv", "hostname")
 WRONG_CODES = 5
 WAIT_AFTER_WRONG = 60
+# What this station's program can be asked to do from the desk.
+CAN = ["update-now", "restart", "diagnostics"]
+VERSION = re.compile(r"^[A-Za-z0-9.+-]{1,40}$")
+UPDATE_STATES = ("idle", "current", "waiting", "updating", "failed")
+# Diagnostics: the largest report sent, how long to wait for root's part,
+# and where root leaves it.
+DIAGNOSTICS_MAX_BYTES = 256 * 1024
+DIAGNOSTICS_ROOT_WAIT = float(os.environ.get("OPENRING_KIOSK_DIAGNOSTICS_WAIT", "15"))
+DIAGNOSTICS_ROOT = os.environ.get("OPENRING_KIOSK_DIAGNOSTICS_OUT", "/run/openring-kiosk-diagnostics")
 
 
 def normalise(text):
@@ -360,6 +384,159 @@ def read_result(state):
     return result if result.get("id") else None
 
 
+# ---- Diagnostics ------------------------------------------------------------------------
+
+# A password-like name anywhere on a line (also after a log line's time,
+# which has colons of its own), then = or :, then its value to the end.
+SECRET_LINE = re.compile(r"([A-Za-z0-9_.-]*(?:password|passwd|passphrase|psk|secret|token)[A-Za-z0-9_.-]*[ \t]*[=:][ \t]*)([^\n]*)$", re.IGNORECASE | re.MULTILINE)
+
+
+def redact(text, secrets_=()):
+    """Takes passwords and secrets out of a diagnostics report: the value
+    after any password-like name ("wifi_password=...", "psk: ...") unless it
+    is "(saved)", the event code's hash, and each of SECRETS_ (the
+    station's key and the helper's token) wherever it appears. The server
+    does the same again (src/lib/server/stations.ts, redactDiagnostics)."""
+    def value(match):
+        kept = match.group(2).strip()
+        return match.group(0) if kept in ("", "(saved)") else match.group(1) + "(removed)"
+    text = SECRET_LINE.sub(value, text)
+    text = re.sub(r"pbkdf2-sha256\$[0-9]+\$[0-9a-f]+\$[0-9a-f]+", "(removed)", text, flags=re.IGNORECASE)
+    for secret in secrets_:
+        if secret and len(secret) >= 16:
+            text = text.replace(secret, "(removed)")
+    return text
+
+
+def cap(text, limit=DIAGNOSTICS_MAX_BYTES):
+    """TEXT cut to LIMIT bytes, on a whole character, with a note when cut."""
+    data = text.encode("utf-8")
+    if len(data) <= limit:
+        return text
+    note = "\n\n(The report was cut short here: it was longer than 256 KB.)\n"
+    room = limit - len(note.encode("utf-8"))
+    return data[:room].decode("utf-8", "ignore") + note
+
+
+def run_command(command, timeout=5, limit=20000):
+    """What a command prints, or why it could not be run."""
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, errors="replace")
+    except FileNotFoundError:
+        return f"(not on this station: {command[0]})"
+    except (OSError, subprocess.SubprocessError) as problem:
+        return f"(could not run {command[0]}: {problem})"
+    out = (done.stdout or "") + (("\n" + done.stderr) if done.stderr.strip() else "")
+    return out.strip()[:limit] or "(nothing)"
+
+
+def read_file(path, limit=20000, last_lines=None):
+    """A file's text (its last LAST_LINES lines), or why it could not be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as source:
+            text = source.read()
+    except FileNotFoundError:
+        return "(not there)"
+    except OSError as problem:
+        return f"(could not be read: {problem.strerror})"
+    if last_lines is not None:
+        text = "\n".join(text.splitlines()[-last_lines:])
+    return text[-limit:].strip() or "(empty)"
+
+
+def config_block(path):
+    """config.txt's OpenRing touchscreen block."""
+    text = read_file(path, limit=200000)
+    if text.startswith("("):
+        return text
+    lines, inside = [], False
+    for line in text.splitlines():
+        if "HEMA OpenRing touchscreen: start" in line or "HEMA OpenRing ring station" in line:
+            inside = True
+        if inside:
+            lines.append(line)
+        if "HEMA OpenRing touchscreen: end" in line:
+            inside = False
+    return "\n".join(lines) or "(no OpenRing lines)"
+
+
+def uptime_text():
+    try:
+        with open("/proc/uptime", encoding="utf-8") as source:
+            seconds = int(float(source.read().split()[0]))
+    except (OSError, ValueError, IndexError):
+        return "(not known)"
+    days, rest = divmod(seconds, 86400)
+    hours, rest = divmod(rest, 3600)
+    return f"{days} days, {hours} hours, {rest // 60} minutes" if days else f"{hours} hours, {rest // 60} minutes"
+
+
+def uptime_seconds():
+    try:
+        with open("/proc/uptime", encoding="utf-8") as source:
+            return round(float(source.read().split()[0]), 1)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def os_name():
+    text = read_file("/etc/os-release")
+    for line in text.splitlines():
+        if line.startswith("PRETTY_NAME="):
+            return line.split("=", 1)[1].strip('"')
+    return text.splitlines()[0] if text else "(not known)"
+
+
+def diagnostics_report(state, run, version, root_text, key="", token=""):
+    """The report the desk asked for, as plain text, with no password, the
+    station's key or the helper's token, at most 256 KB."""
+    station = read_station(run)
+    sections = [
+        ("OpenRing ring station diagnostics", "\n".join([
+            f"Taken: {datetime.datetime.now().astimezone().isoformat(timespec='seconds')} (the station's clock)",
+            f"Station: {socket.gethostname()}",
+            f"OpenRing version: {version}",
+            f"Server address in use: {station.get('server', '(not known)')}",
+        ])),
+        ("Raspberry Pi model", read_file(os.environ.get("OPENRING_KIOSK_MODEL", "/proc/device-tree/model")).replace("\x00", "")),
+        ("Operating system", f"{os_name()}\nKernel: {run_command(['uname', '-r'])}"),
+        ("Running for", uptime_text()),
+        ("Disk space", run_command(["df", "-h", "/", "/boot/firmware"])),
+        ("Network addresses", run_command(["ip", "-4", "-o", "addr", "show"])),
+        ("Wi-Fi in range (in use marked *, with its signal)", run_command(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,CHAN", "device", "wifi", "list", "--rescan", "no"], limit=4000)),
+        ("Screens (xrandr --current)", run_command(["xrandr", "--current"])),
+        ("Touch and other input devices (xinput list --long, first 150 lines)", "\n".join(run_command(["xinput", "list", "--long"]).splitlines()[:150])),
+        ("How the kiosk sees the station (station.js)", json.dumps({k: v for k, v in station.items() if k not in ("token", "helper")}, indent=1)[:8000] if station else "(not there)"),
+        ("Settings in use (/run/openring-kiosk.conf)", read_file(os.environ.get("OPENRING_KIOSK_CONF", "/run/openring-kiosk.conf"))),
+        ("openring.txt", read_file(os.environ.get("OPENRING_TXT", "/boot/firmware/openring.txt"))),
+        ("config.txt, the OpenRing lines", config_block(os.environ.get("OPENRING_CONFIG_TXT", "/boot/firmware/config.txt"))),
+        ("The last update", read_file(os.environ.get("OPENRING_KIOSK_UPDATE_RESULT", "/var/lib/openring-kiosk-updates/result"))),
+        ("The last change of settings", read_file(os.path.join(state, "settings-result"))),
+        ("The kiosk's log (last 200 lines)", read_file(os.path.join(state, "kiosk.log"), limit=64000, last_lines=200)),
+        ("From root: services, power and the station's own services' log", root_text),
+    ]
+    text = "\n\n".join(f"== {title}\n{body}" for title, body in sections) + "\n"
+    return cap(redact(text, (key, token)))
+
+
+def root_part(run_id, wait):
+    """Root's part of the report (openring-kiosk-boot --request), once it
+    is there for this request, or why it is not."""
+    until = time.time() + wait
+    while True:
+        try:
+            with open(DIAGNOSTICS_ROOT, encoding="utf-8", errors="replace") as source:
+                text = source.read(80000)
+            first, _, rest = text.partition("\n")
+            if first == f"id={run_id}":
+                return rest.strip() or "(empty)"
+        except OSError:
+            pass
+        if time.time() >= until:
+            return "(root's part did not arrive: openring-kiosk-request.path may not be running yet; restart the station once)"
+        time.sleep(0.5)
+
+
 class Poller:
     """Asks the server for this station's settings, and says how it is.
 
@@ -375,7 +552,19 @@ class Poller:
       eventCode   the salted hash of the event code, kept in
                   DIR/event-code for the settings screen;
       openSettings  a page on the server asked for the settings screen:
-                  RUN/station-request says "open".
+                  RUN/station-request says "open";
+      updateVersion  the ring station update the server holds: kept in
+                  RUN/update-offered, so the kiosk looks for a newer one at
+                  once (at most once a minute);
+      updateNow   the desk asked this station to update now: RUN/
+                  update-request (the kiosk still waits for a match);
+      diagnostics the desk asked for a report: root adds its part, then
+                  the report goes to POST /api/station/diagnostics;
+      restart     the desk asked for a restart: "restart ID" in
+                  DIR/root-request, for root.
+    With each ask it also says what it can be asked to do ("can"), how its
+    update is going ("update", from station.js) and how long the station
+    has been running ("up").
     See src/lib/server/stations.ts for the server's side."""
 
     def __init__(self, state, run, version="0", seconds=5):
@@ -405,14 +594,20 @@ class Poller:
             "touchDevices": [str(item)[:80] for item in station.get("touchDevices", [])[:8]] if isinstance(station.get("touchDevices"), list) else [],
             "settings": {str(k)[:40]: str(v)[:64] for k, v in station.get("settings", {}).items() if "password" not in str(k)} if isinstance(station.get("settings"), dict) else {},
         }
-        body = {"id": station_id, "key": key, "name": name, "version": self.version, "status": status, "got": self.got()}
+        body = {"id": station_id, "key": key, "name": name, "version": self.version, "status": status, "got": self.got(), "can": CAN}
+        update = station.get("update")
+        if isinstance(update, dict) and update.get("state") in UPDATE_STATES:
+            body["update"] = {"state": update["state"], "version": str(update.get("version", ""))[:40], "text": str(update.get("text", ""))[:300]}
+        up = uptime_seconds()
+        if up is not None:
+            body["up"] = up
         result = read_result(self.state)
         if result:
             change = result["id"][4:] if result["id"].startswith("desk") else result["id"]
             body["result"] = {"rev": change[:40], "ok": result.get("ok") == "yes", "text": result.get("text", "")[:300]}
         return body
 
-    def ask(self, station, body):
+    def ask(self, station, body, path="/api/station/poll", timeout=8):
         address = station.get("secure") or station.get("plain") or ""
         if not re.fullmatch(r"https?://[][A-Za-z0-9.:-]+", address):
             return None
@@ -420,9 +615,71 @@ class Poller:
         if address.startswith("https://"):
             bundle = os.path.join(self.run, "ca-bundle.pem")
             context = ssl.create_default_context(cafile=bundle if os.path.exists(bundle) else None)
-        request = urllib.request.Request(address + "/api/station/poll", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(request, timeout=8, context=context) as response:
+        request = urllib.request.Request(address + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
             return json.load(response)
+
+    def to_root(self, what):
+        """Hands a restart or diagnostics to root: one line, WHAT and a
+        number, in DIR/root-request (see openring-kiosk-boot --request)."""
+        run_id = str(time.time_ns() // 1_000_000)
+        write_private(os.path.join(self.state, "root-request"), f"{what} {run_id}\n")
+        return run_id
+
+    def send_diagnostics(self, station):
+        """Puts the report together, with root's part, and sends it."""
+        run_id = self.to_root("diagnostics")
+        station_id, key = station_identity(self.state)
+        token = ""
+        try:
+            with open(os.path.join(self.run, "token"), encoding="utf-8") as source:
+                token = source.read().strip()
+        except OSError:
+            pass
+        text = diagnostics_report(self.state, self.run, self.version, root_part(run_id, DIAGNOSTICS_ROOT_WAIT), key, token)
+        try:
+            self.ask(station, {"id": station_id, "key": key, "text": text}, "/api/station/diagnostics", timeout=30)
+            sys.stderr.write(f"Sent diagnostics ({len(text.encode('utf-8'))} bytes) to the server\n")
+        except (OSError, ValueError, urllib.error.URLError) as problem:
+            sys.stderr.write(f"Could not send diagnostics to the server: {problem}\n")
+
+    def requests(self, station, answer):
+        """The update hints and the desk's requests in the server's answer."""
+        offered = answer.get("updateVersion")
+        target = os.path.join(self.run, "update-offered")
+        if isinstance(offered, str) and VERSION.match(offered):
+            try:
+                with open(target, encoding="utf-8") as source:
+                    known = source.read().strip()
+            except OSError:
+                known = None
+            if known != offered:
+                leave(self.run, "update-offered", offered)
+        elif offered is None and os.path.exists(target):
+            os.remove(target)
+        if answer.get("updateNow") is True:
+            leave(self.run, "update-request", "now")
+            sys.stderr.write("The organiser desk asked this station to update now\n")
+        restart = answer.get("restart") is True
+        if answer.get("diagnostics") is True:
+            # In a thread of its own, so the station keeps asking every few
+            # seconds while the report is put together (up to a minute). A
+            # restart asked at the same time waits for it: both go through
+            # the same file for root.
+            threading.Thread(target=self.diagnostics_then, args=(station, restart)).start()
+        elif restart:
+            self.restart()
+
+    def restart(self):
+        self.to_root("restart")
+        sys.stderr.write("The organiser desk asked this station to restart\n")
+
+    def diagnostics_then(self, station, restart):
+        try:
+            self.send_diagnostics(station)
+        finally:
+            if restart:
+                self.restart()
 
     def once(self):
         """One ask, and a second straight away when a change came."""
@@ -443,6 +700,7 @@ class Poller:
             write_private(os.path.join(self.state, "event-code"), stored + "\n")
         if answer.get("openSettings") is True:
             leave(self.run, "station-request", "open")
+        self.requests(station, answer)
         change = answer.get("settings")
         if isinstance(change, dict) and isinstance(change.get("rev"), int) and change["rev"] > self.got():
             rev = change["rev"]
@@ -621,6 +879,7 @@ def main(argv):
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--poll", action="store_true")
     parser.add_argument("--poll-once", action="store_true")
+    parser.add_argument("--diagnostics", action="store_true")
     parser.add_argument("--port", type=int, default=3499)
     parser.add_argument("--token-file")
     parser.add_argument("--state")
@@ -634,6 +893,10 @@ def main(argv):
         return 1
     if options.poll_once and options.state and options.run:
         return 0 if Poller(options.state, options.run, options.version).once() else 1
+    if options.diagnostics and options.state and options.run:
+        _, key = station_identity(options.state)
+        sys.stdout.write(diagnostics_report(options.state, options.run, options.version, root_part("none", 0), key))
+        return 0
     if options.serve and options.token_file and options.state and options.run:
         with open(options.token_file, encoding="utf-8") as source:
             token = source.read().strip()

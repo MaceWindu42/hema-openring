@@ -50,6 +50,13 @@ export function joinedAt(address: string): { deviceId: string; epoch: number; at
   return store().joined.get(address.trim().toLowerCase().replace(/^::ffff:(?=[0-9.]+$)/, "")) ?? null;
 }
 
+// Every address an admitted screen was heard from within the last
+// WITHINMS, with the screen: for the desk's Ring stations page, which also
+// lists ring screens that have no ring station program reporting.
+export function recentJoined(now = Date.now(), withinMs = 2 * 60 * 1000): { address: string; deviceId: string; epoch: number; at: number }[] {
+  return [...store().joined.entries()].filter(([, seen]) => now - seen.at < withinMs).map(([address, seen]) => ({ address, ...seen }));
+}
+
 // When a screen was last heard from, on the server's clock.
 export function deviceSeenAt(device: { id: string; lastSeenAt: Date }): number {
   return Math.max(device.lastSeenAt.getTime(), store().devices.get(device.id) ?? 0);

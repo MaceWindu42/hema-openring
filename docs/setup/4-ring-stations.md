@@ -166,6 +166,20 @@ What each setting means:
 
 **A new Wi-Fi never leaves a station with none.** It is added beside the network the station is on. If it is in range, the station tries it at once; with a wrong password it goes back to the network it was on, and from the desk it also goes back if the server does not answer on the new network. If it is not in range, the station keeps it and joins it by itself when it is, for example at the next venue. The network before is kept to go back to.
 
+## Updating and restarting a station from the desk
+
+A station made from the ready-made card updates itself from the server, never from the internet. Once the server is updated, each station hears of it within a few seconds and updates within a minute or two. Stations update when no match is running on their ring. A station in the middle of a match updates as soon as the match ends.
+
+On **Ring stations**, under Set up:
+
+- **Update now** on a station that is behind, or **Update all stations** at the top, asks it to start straight away. It still waits for a match on its ring.
+- **Restart** restarts it (it asks first). While a match is running on its ring it is refused, with **Restart anyway** for when you must.
+- **Diagnostics** fetches a report on the station (version, Pi model, screens, network, recent log, settings, never a password) to copy or save as a text file.
+
+The page shows each station's progress: up to date, behind, waiting for its match to end, updating, or failed with the reason.
+
+**A station on 0.3.0 or older** cannot be reached by these buttons. The page lists it under **Other ring stations and screens**: switch it off and on when no match is running on its ring, and it updates itself from the server (otherwise within the hour). From then on it shows with its settings like the others.
+
 ## Checking a ring station
 
 - Tap a fighter on the scorekeeper page. The TV should follow within a second or two.
@@ -174,4 +188,4 @@ What each setting means:
 
 ## On the desk
 
-The organiser desk lists every screen that has entered the event code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring. **Ring stations**, under Set up, lists the Raspberry Pi stations themselves, with their settings (see [Changing a station's settings](#changing-a-stations-settings)).
+The organiser desk lists every screen that has entered the event code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring. **Ring stations**, under Set up, lists the Raspberry Pi stations themselves, with their settings (see [Changing a station's settings](#changing-a-stations-settings)), and older stations and other ring screens it knows of (see [Updating and restarting a station from the desk](#updating-and-restarting-a-station-from-the-desk)).
