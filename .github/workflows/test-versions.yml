@@ -162,7 +162,13 @@ jobs:
       - name: Write the notes
         if: env.PUBLISH == 'true'
         run: |
-          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' HEAD 2>/dev/null || true)
+          # The newest published release. A release is tagged on its own
+          # release branch, so it is not always behind main, and git
+          # describe from main can name an older one; "A..HEAD" still lists
+          # just the commits main has that the release has not.
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          git rev-parse -q --verify "refs/tags/$last" >/dev/null 2>&1 \
+            || last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' HEAD 2>/dev/null || true)
           feedback="https://github.com/$GITHUB_REPOSITORY/issues/new?template=test-feedback.yml&version=$VERSION&title=Test%20version%20$VERSION%3A%20"
           {
             echo "Test version $VERSION, built from main at ${GITHUB_SHA:0:7} on $(date -u +%Y-%m-%d)."
