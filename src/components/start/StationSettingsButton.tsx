@@ -1,7 +1,10 @@
 "use client";
 
 // "Station settings", small and out of the way, on pages a ring station
-// shows (the start page, and the scorekeeper page while no match is on).
+// shows: the start page, the Change ring page, and the scorekeeper page's
+// top bar beside Change ring (the "header" look: a button as tall as the
+// bar's others, its word hidden on a narrow screen, and what it says shown
+// for a few seconds just under the bar, so the bar never grows).
 // Only on a ring station: the server says whether the page's address is
 // one. Tapping it asks the server, which tells the station the next time
 // the station asks for its settings (within a few seconds), and the
@@ -35,11 +38,26 @@ export function useIsStation(): boolean {
 
 // "station" when the page already knows (see useIsStation); otherwise the
 // button asks the server itself.
-export function StationSettingsButton({ className = "", station: known }: { className?: string; station?: boolean }) {
+export function StationSettingsButton({
+  className = "",
+  station: known,
+  look = "plain",
+}: {
+  className?: string;
+  station?: boolean;
+  look?: "plain" | "header";
+}) {
   const asked = useIsStation();
   const station = known ?? asked;
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // In the top bar, what the button says goes by itself after a while.
+  useEffect(() => {
+    if (look !== "header" || !said) return;
+    const timer = window.setTimeout(() => setSaid(null), 10000);
+    return () => window.clearTimeout(timer);
+  }, [look, said]);
 
   if (!station) return null;
 
@@ -55,6 +73,34 @@ export function StationSettingsButton({ className = "", station: known }: { clas
       setBusy(false);
     }
   };
+
+  if (look === "header") {
+    return (
+      <div className={`relative ${className}`}>
+        <button
+          type="button"
+          className="btn btn-small whitespace-nowrap text-ring-label short:min-h-12 max-md:min-h-12"
+          onClick={() => void open()}
+          disabled={busy}
+          aria-label="Station settings"
+          title="This station's settings: Wi-Fi, server address, screens"
+          data-station-settings
+        >
+          <Icon name="settings" className="h-5 w-5" />
+          <span className="max-md:hidden">Settings</span>
+        </button>
+        {said && (
+          <p
+            className="absolute right-0 top-full z-20 mt-2 w-72 max-w-[90vw] rounded-lg border border-line bg-panel p-3 text-sm shadow-lg"
+            role="status"
+            data-station-said
+          >
+            {said}
+          </p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${className}`}>

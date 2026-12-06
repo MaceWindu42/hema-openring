@@ -528,6 +528,26 @@ for (const screen of SCREENS) {
   await page.context().close();
 }
 
+// A ring station with a match offered (ring 5's, from just above): Settings
+// is in the top bar beside Change ring, the page still fits, and tapping
+// it says the settings are opening, under the bar.
+for (const screen of SCREENS) {
+  const page = await openAsStation(screen, "/ring/5/score", (await ringDevice(5)).cookies());
+  const button = page.locator("header [data-station-settings]");
+  if (await button.waitFor({ timeout: 30000 }).then(() => true, () => false)) pass(`${sizeName(screen)} station-match: Settings is in the top bar while a match is offered`);
+  else fail(`${sizeName(screen)} station-match: no Settings in the top bar on a ring station`);
+  await fitsByTouch(page, screen, "station-match");
+  if ((await button.count()) > 0) {
+    await button.click();
+    const said = page.locator("header [data-station-said]");
+    const shown = await said.waitFor({ timeout: 10000 }).then(() => true, () => false);
+    if (shown && /Opening the station settings/.test(await said.innerText())) pass(`${sizeName(screen)} station-match: tapping Settings says the settings are opening`);
+    else fail(`${sizeName(screen)} station-match: tapping Settings said nothing`);
+    if (pictures) await page.screenshot({ path: path.join(OUT, `station-match-${screen.tag}.png`) });
+  }
+  await page.context().close();
+}
+
 await browser.close();
 console.log(failures ? `\n${failures} check(s) failed.` : "\nAll checks passed.");
 process.exit(failures ? 1 : 0);

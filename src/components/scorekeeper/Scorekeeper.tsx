@@ -364,8 +364,6 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
                 {ring.snapshot.lastResult.score.blue}).
               </p>
             )}
-            {/* Only on a ring station, and only while no match is on. */}
-            <StationSettingsButton className="mt-8 justify-center compact:mt-4 short:mt-2" />
           </div>
         )}
         {(() => {
@@ -518,13 +516,13 @@ function Shell({
   const openBoard = () => {
     window.open(`/ring/${ringNumber}/board`, `scoreboard-ring-${ringNumber}`, "popup=yes,width=1280,height=720");
   };
-  // The ring number, the connection and the two buttons always show in
-  // full. The division and stage take what room is left (cut short with
+  // The ring number, the connection and the two buttons (three on a ring
+  // station, with its Settings) always show in full. The division and stage take what room is left (cut short with
   // "..." only when even that does not fit), and the rule set's name only
   // shows on a screen 1280 wide or more. Below that the scoreboard button
   // says "Scoreboard", and on a screen narrower than 768 (a 7 inch screen
   // turned to portrait, a phone) the buttons go to a second line and the
-  // scoreboard button is its icon alone.
+  // scoreboard and Settings buttons are their icons alone.
   return (
     <div className="ring-ui flex min-h-dvh flex-col">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-2 py-1 md:gap-x-4 md:px-4 md:py-2 compact:py-1 short:gap-x-2 short:px-2">
@@ -559,6 +557,8 @@ function Shell({
             <Icon name="rings" className="h-5 w-5" />
             Change ring
           </Link>
+          {/* Only on a ring station: its own settings, at any time. */}
+          <StationSettingsButton look="header" />
         </div>
       </header>
       {children}

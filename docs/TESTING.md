@@ -4,6 +4,12 @@ How far each part of OpenRing has been checked, and what has not been tried yet.
 
 This version was checked on one Windows 11 laptop. Nothing below has been tried at a real event.
 
+**Settings in the scorekeeper's top bar on a ring station (not released yet):**
+
+- **Why:** on a ring station, Station settings only showed on the scorekeeper page while no match was on, so the owner only found it under Change ring.
+- **By touch in a browser** (`node scripts/scorekeeper-720.mjs` against `npm run build` and `next start` on port 3543 with an empty data folder; all 743 checks passed): a new phase opens ring 5's scorekeeper page with a match offered as a pretend ring station at 800 by 480, 1024 by 600, 480 by 800, 1280 by 720 and 1280 by 800. Settings is in the top bar, the page does not scroll, every button is on the screen and at least 48 pixels tall, and tapping Settings says the settings are opening, under the bar. The idle page (no match on) still shows it, now in the bar. The first run stopped at its new check (it looked for any status line in the bar and found the connection badge too); the check now looks for the button's own. Pictures at 800 by 480 and 480 by 800 (a gear icon there) were looked at.
+- **Not tried:** on the real Pi's screen.
+
 **Station settings in the touchscreen's corner when the server stops answering (not released yet):**
 
 - **Why:** a ring station (Pi 4, 7 inch DSI touchscreen, no keyboard or mouse) could not reach its Station settings once its network changed: the scorekeeper page from the server stays open (so nothing entered is lost), and its own Station settings button needs the server. The only ways in were a power cycle or editing `openring.txt` on the SD card.
