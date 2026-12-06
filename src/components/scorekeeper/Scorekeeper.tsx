@@ -447,7 +447,7 @@ function Skipped({
   const atTable = gearHeld.filter((item) => item.hold.waiting !== "check");
   if (skipped.length === 0 && resting.length === 0 && atTable.length === 0 && toCheck.length === 0) return null;
   return (
-    <div className={plain ? "flex flex-col gap-2" : "notice notice-warn flex flex-col gap-1 short:py-1"} role="status">
+    <div className={plain ? "flex flex-col gap-2" : "notice notice-warn flex flex-col gap-1 max-md:py-2 short:py-1"} role="status">
       {skipped.map(({ match, busy }) => (
         <p key={match.id} className="text-ring-body short:truncate short:text-ring-label">
           <span className="font-bold">{waitingForText(busy)}.</span> {match.red.name} against {match.blue.name} keeps its place and
@@ -456,9 +456,14 @@ function Skipped({
       ))}
       {resting.map(({ match, rest }) => (
         <div key={match.id} className="flex items-center justify-between gap-3" data-resting={match.id}>
-          <p className="min-w-0 flex-1 text-ring-body short:truncate short:text-ring-label">
-            <span className="font-bold">{restingText(rest, offsetMs, clock)}.</span> {match.red.name} against {match.blue.name} keeps its
-            place and comes back by itself when the rest is over.
+          {/* Above an offered match upright (below 768 wide), only who rests and
+              until when: the rest would push the scoring off the screen. */}
+          <p className="min-w-0 flex-1 text-ring-body max-md:text-ring-label short:truncate short:text-ring-label">
+            <span className="font-bold">{restingText(rest, offsetMs, clock)}.</span>
+            <span className={plain ? undefined : "max-md:hidden"}>
+              {" "}
+              {match.red.name} against {match.blue.name} keeps its place and comes back by itself when the rest is over.
+            </span>
           </p>
           <button type="button" className="btn btn-small shrink-0 text-ring-label max-md:min-h-12 short:min-h-12" onClick={() => onStartAnyway(match.id)} data-start-anyway>
             <Icon name="start" className="h-5 w-5" />
@@ -486,7 +491,7 @@ function Skipped({
           </button>
         </div>
       )}
-      {offered && <p className="mt-1 text-ring-label text-soft short:hidden">Meanwhile, the next match that can start now is below.</p>}
+      {offered && <p className="mt-1 text-ring-label text-soft max-md:hidden short:hidden">Meanwhile, the next match that can start now is below.</p>}
     </div>
   );
 }
