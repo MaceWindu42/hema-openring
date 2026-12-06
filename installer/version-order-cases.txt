@@ -1,0 +1,37 @@
+# The version order, one case a line: A ORDER B, where ORDER is <, = or >.
+# Every place that compares versions is checked against this same table:
+# the version order block in the server's common.sh, the ring station's
+# openring-kiosk and openring-kiosk-update (installer/pi/test/unit-test.sh)
+# and compareVersions in src/lib/updates-view.ts (updates-view.test.ts).
+#
+# Test versions come before their release, and numbers compare as numbers.
+0.4.0-test.3 < 0.4.0-test.10
+0.4.0-test.9 < 0.4.0-test.10
+0.4.0-test.10 < 0.4.0
+0.4.0-test.3 < 0.4.0
+0.4.0 < 0.4.1
+0.4.0-test.12 = 0.4.0-test.12
+0.4.0-test.12 > 0.3.0
+0.3.0 < 0.4.0-test.1
+0.4.1-test.1 > 0.4.0
+0.4.0-test.1 > 0.3.9
+# Releases.
+0.2.0 = 0.2.0
+0.10.0 > 0.9.2
+0.1.10 > 0.1.9
+0.1.1 < 0.2.0
+1.0.0 > 0.99.99
+0.4.0 > 0.4.0-rc.1
+# Other pre-release parts, as in semver: numbers before words, fewer parts
+# first. The server's VM test updates to the next patch marked update-test.
+0.1.1 > 0.1.1-update-test
+0.4.1-update-test > 0.4.0
+0.4.1-update-test < 0.4.1-update-test2
+0.4.0-alpha < 0.4.0-test.1
+0.4.0-test < 0.4.0-test.1
+0.4.0-1 < 0.4.0-test
+0.4.0-test.2 > 0.4.0-test.1.5
+# A version that cannot be read comes before every real one, so it never
+# blocks an update.
+unknown < 0.1.0
+0 < 0.1.0
