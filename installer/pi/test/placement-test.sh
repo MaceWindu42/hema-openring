@@ -427,6 +427,10 @@ kill "$server_pid" 2>/dev/null
 sleep 1
 FAKE_STATION_DIR=$T/update python3 /work/installer/pi/test/fake-server.py "$port" "$T/update.log" &
 server_pid=$!
+# The kiosk asks for its update once at start, then a minute later if the
+# server did not answer, so the stand-in must be answering first (a slow
+# start of it on a busy computer failed this part now and then).
+wait_for 30 curl -fs -o /dev/null "http://$address:$port/station-update/manifest" || fail "the stand-in server with the update did not start"
 KIOSK_SHARE=$T/share KIOSK_RESULT=$T/update-result start_kiosk
 expect_at "OpenRing: updating this station" "0 0 1280 800" "\"Updating this station\" fills the touchscreen while the update is installed"
 [ -e "$T/home/update/ready" ] && cmp -s "$T/home/update/kiosk.tar.gz" "$T/update/kiosk.tar.gz" \
