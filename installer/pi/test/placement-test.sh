@@ -10,7 +10,13 @@
 # certificate authority, trusted on first contact, then a new one accepted
 # with the keyboard, with no certificate warning at any point. Part 9
 # checks that the screen says "Updating this station" while a ring station
-# update from the server is installed.
+# update from the server is installed. Part 10 checks the station settings
+# screen: that every step fits the five screen sizes with nothing to
+# scroll (settings-fit.py), and on an 800x480 touchscreen with a TV, that
+# it opens from its button on the waiting page and when the server says a
+# page asked for it, that the event code, a new Wi-Fi and the screens are
+# chosen with taps only and left for root to apply, and that tv=off takes
+# the scoreboard off the TV with no restart.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
@@ -126,6 +132,7 @@ EOF
   OPENRING_KIOSK_CONF=$T/conf \
   OPENRING_KIOSK_HOME=$T/home \
   OPENRING_KIOSK_WAITING=$FILES/waiting.html \
+  OPENRING_KIOSK_STATION_PAGE=$FILES/station-settings.html \
   OPENRING_KIOSK_HELPER=$FILES/openring-kiosk-helper \
   OPENRING_KIOSK_SCREENS_COMMAND="cat $T/screens" \
   OPENRING_KIOSK_SET_UP_SCREENS=0 \
@@ -420,6 +427,10 @@ kill "$server_pid" 2>/dev/null
 sleep 1
 FAKE_STATION_DIR=$T/update python3 /work/installer/pi/test/fake-server.py "$port" "$T/update.log" &
 server_pid=$!
+# The kiosk asks for its update once at start, then a minute later if the
+# server did not answer, so the stand-in must be answering first (a slow
+# start of it on a busy computer failed this part now and then).
+wait_for 30 curl -fs -o /dev/null "http://$address:$port/station-update/manifest" || fail "the stand-in server with the update did not start"
 KIOSK_SHARE=$T/share KIOSK_RESULT=$T/update-result start_kiosk
 expect_at "OpenRing: updating this station" "0 0 1280 800" "\"Updating this station\" fills the touchscreen while the update is installed"
 [ -e "$T/home/update/ready" ] && cmp -s "$T/home/update/kiosk.tar.gz" "$T/update/kiosk.tar.gz" \
@@ -436,6 +447,125 @@ else
 fi
 expect_at "fake start page" "0 0 1280 800" "the scorekeeper page is still on the touchscreen"
 stop_kiosk
+kill "$server_pid" 2>/dev/null
+rm -rf "$T/share" "$T/update-result"
+
+echo "== 10. The station settings screen fits every touchscreen, by touch alone"
+# Every step of the screen, and each layer of its keys, at 800x480 (the
+# smallest station screen), 1280x720, 1280x800, 720x1280 and 800x1280.
+fit_failures=0
+SETTINGS_FIT_SHOTS=/work/installer/out python3 /work/installer/pi/test/settings-fit.py "$FILES/station-settings.html" /work/installer/pi/test/settings-station.js 9335 > "$T/fit.log" 2>&1 || fit_failures=$?
+grep -c '^PASS' "$T/fit.log" | sed 's/^/settings-fit checks passed: /'
+grep '^FAIL' "$T/fit.log"
+if [ "$fit_failures" = 0 ] && grep -q '^PASS' "$T/fit.log"; then
+  pass "no step of the settings screen scrolls or hides a button, at any of the five sizes"
+else
+  fail "the settings screen does not fit: $(grep -c '^FAIL' "$T/fit.log") step(s), $(tail -n 3 "$T/fit.log")"
+fi
+
+echo "== 10b. An 800x480 touchscreen: Station settings tapped on the waiting page"
+# Like the original Raspberry Pi 7 inch display (the TV comes in 10c). The
+# server is away, so the waiting page shows, with its Station settings
+# button. Everything is done with clicks, as a finger would.
+monitors "DSI-1=800/154x480/86+0+0" "SPARE=2400/510x1080/290+800+0" "SPARE2=800/154x600/100+0+480"
+screens "DSI-1 connected primary 800x480+0+0 (normal left inverted right x axis y axis) 154mm x 86mm"
+touch "$T/debug"
+rm -f "$T/home/settings-wanted" "$T/home/event-code"
+start_kiosk 7 "http://$address:18439"
+expect_at "looking for the server" "0 0 800 480" "the waiting page fills the 800x480 touchscreen"
+if wait_for 30 sh -c "python3 /work/installer/pi/test/key-places.py 9333 'looking for the server' > '$T/keys' && grep -q '^station-settings ' '$T/keys'" && tap station-settings; then
+  pass "Station settings is tapped on the waiting page"
+else
+  fail "no Station settings button on the waiting page: $(head -n 3 "$T/keys")"
+fi
+expect_at "OpenRing: station settings" "0 0 800 480" "the station settings screen fills the touchscreen"
+# settle: the page reads station.js, then shows its home step.
+sleep 3
+places() { python3 /work/installer/pi/test/key-places.py 9333 "OpenRing: station settings" > "$T/keys"; }
+# tap_on KEY: finds the keys on the settings screen as they are now, and taps one.
+tap_on() { places && tap "$1"; }
+done_ok=ok
+for key in screens model-rpi-touch-7 next tv-off next; do tap_on "$key" || done_ok="no ($key)"; sleep 0.5; done
+import -window root "$T/settings-confirm.png" 2>/dev/null && cp "$T/settings-confirm.png" /work/installer/out/test-settings-confirm.png
+tap_on save || done_ok="no (save)"
+[ "$done_ok" = ok ] && pass "the touchscreen model and the TV are chosen and saved with taps only" || fail "a button to tap was missing: $done_ok, $(tr '\n' ' ' < "$T/keys")"
+if wait_for 10 grep -qx 'screen=rpi-touch-7' "$T/home/settings-wanted" && grep -qx 'touchscreen_rotation=normal' "$T/home/settings-wanted" \
+    && grep -qx 'tv=off' "$T/home/settings-wanted" && grep -qx 'from=station' "$T/home/settings-wanted"; then
+  pass "the change is left for root to apply, with the 7 inch display's way round chosen by itself"
+else
+  fail "settings-wanted: $(cat "$T/home/settings-wanted" 2>/dev/null)"
+fi
+sleep 1
+tap_on "done" || true
+if wait_for 20 sh -c "! xdotool search --onlyvisible --name 'OpenRing: station settings'"; then
+  pass "Done closes the settings screen"
+else
+  fail "the settings screen is still open after Done"
+fi
+stop_kiosk
+
+echo "== 10c. A page on the server asks for the settings screen; the event code is needed"
+# The server says so when the station's helper asks (here a stand-in
+# answers once); the station has joined an event, so its settings ask for
+# that event's code, typed on the screen's own keys.
+# shellcheck disable=SC2016 # the dollar signs are part of the hash's text
+python3 -c 'import hashlib; salt = "00112233445566778899aabbccddeeff"; print("pbkdf2-sha256$1000$" + salt + "$" + hashlib.pbkdf2_hmac("sha256", b"RING42", bytes.fromhex(salt), 1000).hex())' > "$T/home/event-code"
+printf '{"pollSeconds": 2, "settings": null, "eventCode": null, "openSettings": true}' > "$T/poll-answer"
+FAKE_POLL_LOG=$T/polls FAKE_POLL_ANSWER=$T/poll-answer python3 /work/installer/pi/test/fake-server.py "$port" "$T/poll-server.log" &
+server_pid=$!
+rm -f "$T/home/settings-wanted"
+monitors "DSI-1=800/154x480/86+0+0" "HDMI-A-1=1920/510x1080/290+800+0" "SPARE=800/154x600/100+0+480" "SPARE2=480/80x1080/290+2720+0"
+screens "DSI-1 connected primary 800x480+0+0 (normal left inverted right x axis y axis) 154mm x 86mm" \
+        "HDMI-A-1 connected 1920x1080+800+0 (normal left inverted right x axis y axis) 510mm x 290mm"
+start_kiosk
+expect_at "fake start page" "0 0 800 480" "the scorekeeper page fills the 800x480 touchscreen"
+expect_at "fake board page" "800 0 1920 1080" "the scoreboard fills the TV"
+expect_at "OpenRing: station settings" "0 0 800 480" "the settings screen opens over the scorekeeper page when the server says a page asked for it"
+[ -e "$T/poll-answer.sent" ] && pass "the station's helper asked the server" || fail "the helper never asked the server"
+grep -q '"screens": \["DSI-1", "HDMI-A-1"\]' "$T/polls" && grep -q '"touchscreen": "DSI-1"' "$T/polls" && pass "and told it which screens it has" || fail "polls: $(tail -n 1 "$T/polls")"
+sleep 3
+done_ok=ok
+tap_on wifi || done_ok="no (wifi)"
+sleep 1
+places
+grep -q '^R ' "$T/keys" && pass "the event code is asked for first, with keys for it" || fail "no keys for the event code: $(tr '\n' ' ' < "$T/keys")"
+for key in R I N G 4 2 enter; do tap "$key" || done_ok="no ($key)"; done
+sleep 2
+tap_on type-name || done_ok="no (type-name)"
+sleep 0.5
+places
+for key in h a l l enter; do tap "$key" || done_ok="no ($key)"; done
+sleep 0.5
+places
+for key in h a l l p a s s 1 enter; do tap "$key" || done_ok="no ($key)"; done
+sleep 0.5
+places
+for key in G B enter; do tap "$key" || done_ok="no ($key)"; done
+sleep 0.5
+import -window root "$T/settings-wifi.png" 2>/dev/null && cp "$T/settings-wifi.png" /work/installer/out/test-settings-wifi.png
+tap_on save || done_ok="no (save)"
+[ "$done_ok" = ok ] && pass "the event code and a new Wi-Fi are typed with taps only" || fail "a key to tap was missing: $done_ok"
+if wait_for 10 grep -qx 'wifi_name=hall' "$T/home/settings-wanted" && grep -qx 'wifi_password=hallpass1' "$T/home/settings-wanted" && grep -qx 'wifi_country=GB' "$T/home/settings-wanted"; then
+  pass "the new Wi-Fi is left for root to apply"
+else
+  fail "settings-wanted: $(cat "$T/home/settings-wanted" 2>/dev/null)"
+fi
+! grep -q hallpass1 "$T/home/kiosk.log" && pass "the password is not in the kiosk's log" || fail "the password is in the kiosk's log"
+tap_on close || true
+wait_for 20 sh -c "! xdotool search --onlyvisible --name 'OpenRing: station settings'" && pass "Close shuts the settings screen" || fail "the settings screen is still open after Close"
+
+echo "== 10d. The TV turned off: the kiosk reads its settings again by itself"
+# As root does after applying a change (openring-kiosk-boot --apply-settings).
+printf 'tv=off\n' >> "$T/conf"
+if wait_for 30 sh -c "! xdotool search --onlyvisible --name 'fake board page'"; then
+  pass "with tv=off the scoreboard leaves the TV, with no restart"
+else
+  fail "the scoreboard is still on the TV after tv=off"
+fi
+expect_at "fake start page" "0 0 800 480" "the scorekeeper page stays on the touchscreen"
+grep -q "The station's settings changed" "$T/home/kiosk.log" && pass "the kiosk's log says the settings changed" || fail "nothing in the log about the settings"
+stop_kiosk
+rm -f "$T/debug" "$T/home/event-code"
 
 kill "$server_pid" 2>/dev/null
 echo

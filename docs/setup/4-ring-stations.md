@@ -125,23 +125,46 @@ A tested ready-made image will make this a matter of writing a card and choosing
 
 ## Which touchscreen
 
-Two touchscreens are supported, on a Raspberry Pi 5 or a Pi 4 (see the [shopping list](1-shopping-list.md#which-touchscreen) for the trade-offs and the cables):
+Two touchscreens are supported, on a Raspberry Pi 5 or a Pi 4, and the original Raspberry Pi 7 inch display with its copies works too (see the [shopping list](1-shopping-list.md#which-touchscreen) for the trade-offs and the cables):
 
 | Screen | `screen=` in `openring.txt` | Picture on its side |
 |---|---|---|
 | Waveshare 10.1-DSI-TOUCH-A, 10.1 inch | `waveshare-10.1` (the default) | 1280 by 800 |
 | Raspberry Pi Touch Display 2, 7 inch | `rpi-touch-2-7` | 1280 by 720 |
+| The original Raspberry Pi 7 inch display, and copies such as Hosyond's 7 inch DSI screen | `rpi-touch-7` | 800 by 480, landscape already: set `touchscreen_rotation=normal` |
 
 With the ready-made card, choose the screen in `openring.txt` on the card's **bootfs** drive, as in [Ready-made images: which touchscreen](0-easy-install.md#which-touchscreen). The station writes the matching lines into `config.txt` at every start, between two lines marked "HEMA OpenRing touchscreen", and restarts once by itself when they change, because the Pi only reads `config.txt` when it is switched on. `screen_connector=0` is for a Pi 5 whose ribbon cable is in CAM/DISP 0 instead of CAM/DISP 1.
 
 What to check on a new station, whichever screen:
 
-1. The start page fills the touchscreen, in landscape, the right way up. If it is upside down, change `touchscreen_rotation=right` to `left` in `openring.txt`.
-2. Taps land under your finger, in all four corners.
+1. The start page fills the touchscreen, in landscape, the right way up. If it is upside down, change `touchscreen_rotation=right` to `left` in `openring.txt` (`normal` for the original 7 inch display).
+2. Taps land under your finger, in all four corners, with the TV plugged in as well. The station ties every touch device to the touchscreen, found by what it is (a device that reports direct touch), whatever its chip is called.
 3. With a TV plugged in, the scoreboard is on the TV and the scorekeeper page on the touchscreen, not the other way round.
 4. On the scorekeeper page with a match on, the two corner buttons, the clock button, the row of Double, No exchange, Ring-out and Undo, and the row of Adjust clock, Penalty and Medical hold are all on the screen, with nothing cut off at the bottom and nothing to scroll. Tap a corner button: the step takes over the whole screen, with the scores and the clock in a strip along the top and Cancel at the top right.
 
 The scorekeeper page also fits other screens with no scrolling: cheap 7 inch screens at 800 by 480 or 1024 by 600, and 800 by 480 turned to portrait (480 by 800). The ready-made card has no `screen=` setting for them, so they need their own `config.txt` lines; only the page itself has been checked at those sizes, in a desktop browser, not on a Pi.
+
+## Changing a station's settings
+
+A station made from the ready-made card keeps its settings in `openring.txt` on the card: the Wi-Fi, the server address, the touchscreen and how the screens are used. There are three ways to change them, and all three end up in that file:
+
+1. **From the organiser desk**, while the station reaches the server: **Ring stations**, under Set up. Every station that has reached the server is listed, with its ring, when it was last heard from, its version, its network, the screens and touch devices it found, and its settings. Change its Wi-Fi, its screens, its server address or its name there; the station collects the change within a few seconds and the page says what came of it. A Wi-Fi password typed there is sent once and never shown again.
+2. **On the station itself**, by touch: tap **Station settings** (top right of the "Looking for the OpenRing server" screen, or small at the bottom of the start page and of the scorekeeper page while no match is on). This is the way in when the station cannot reach the server, for example on the wrong Wi-Fi at a new venue. It asks for the **event code of the last event the station joined**; a station that has never joined an event asks for none. Showing the station's version, address, Wi-Fi, server address and screens needs no code.
+3. **On the card**, in any computer: see [Ready-made images: changing a station's settings later](0-easy-install.md#changing-a-stations-settings-later).
+
+What each setting means:
+
+| Setting | What it is |
+|---|---|
+| Wi-Fi name, password and country | The network the station joins to reach the server, exactly as phones list it; its password (8 to 63 characters); and your country as two letters (GB, US, DE, AU), so the Wi-Fi uses only the channels allowed there. |
+| Server address | Where the station finds the server: usually `http://openring.local:3400`, or the number on the server's own screen. |
+| Touchscreen | Which screen is fitted: the Waveshare 10.1 inch, the Touch Display 2, the original Raspberry Pi 7 inch display (or a copy), or "let the Pi find it". A change restarts the station once. |
+| Ribbon cable socket | On a Pi 5, which socket the screen's flat cable is in: 1 (CAM/DISP 1, the usual one) or 0. A Pi 4 has one: leave it at 1. |
+| Scorekeeper screen | Which screen shows the scorekeeper page and takes taps: found by itself, a screen by name (`DSI-1` is the ribbon cable, `HDMI-A-1` and `HDMI-A-2` the HDMI sockets), or none, so the TV shows it. |
+| Picture | Which way round the touchscreen picture is: turned right (the Waveshare and Touch Display 2), turned left, as it comes (the original 7 inch display), or upside down. |
+| TV | Whether a TV plugged in shows the scoreboard, or stays dark. |
+
+**A new Wi-Fi never leaves a station with none.** It is added beside the network the station is on. If it is in range, the station tries it at once; with a wrong password it goes back to the network it was on, and from the desk it also goes back if the server does not answer on the new network. If it is not in range, the station keeps it and joins it by itself when it is, for example at the next venue. The network before is kept to go back to.
 
 ## Checking a ring station
 
@@ -151,4 +174,4 @@ The scorekeeper page also fits other screens with no scrolling: cheap 7 inch scr
 
 ## On the desk
 
-The organiser desk lists every screen that has entered the event code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring.
+The organiser desk lists every screen that has entered the event code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring. **Ring stations**, under Set up, lists the Raspberry Pi stations themselves, with their settings (see [Changing a station's settings](#changing-a-stations-settings)).

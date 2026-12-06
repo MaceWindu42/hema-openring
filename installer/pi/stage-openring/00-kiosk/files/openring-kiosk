@@ -54,11 +54,17 @@ HELPER_PORT=${OPENRING_KIOSK_HELPER_PORT:-3499}
 # Commands that list this station's addresses and its Wi-Fi network.
 ADDRESSES_COMMAND=${OPENRING_KIOSK_ADDRESSES_COMMAND:-ip -4 -o addr show scope global}
 WIFI_COMMAND=${OPENRING_KIOSK_WIFI_COMMAND:-nmcli -t -f IN-USE,SSID device wifi list --rescan no}
+# The Wi-Fi networks in range, one name per line, for the settings screen.
+WIFI_SCAN_COMMAND=${OPENRING_KIOSK_WIFI_SCAN_COMMAND:-nmcli -t -f SSID device wifi list --rescan no}
+# The station settings screen (a local page, like the waiting page).
+STATION_PAGE=${OPENRING_KIOSK_STATION_PAGE:-/usr/local/share/openring-kiosk/station-settings.html}
 INTERVAL=${OPENRING_KIOSK_INTERVAL:-3}
 # A command that prints the screens the way "xrandr --current" does.
 SCREENS_COMMAND=${OPENRING_KIOSK_SCREENS_COMMAND:-xrandr --current}
 # 0 in tests, where the screens are pretend ones that cannot be changed.
 SET_UP_SCREENS=${OPENRING_KIOSK_SET_UP_SCREENS:-1}
+# The command that lists input devices and ties them to a screen.
+XINPUT=${OPENRING_KIOSK_XINPUT:-xinput}
 BROWSER=${OPENRING_KIOSK_BROWSER:-$(command -v chromium || command -v chromium-browser || echo chromium)}
 # The browser's own list of trusted authorities (NSS), which it reads when
 # it starts, and the server's root certificate this station trusts.
@@ -85,10 +91,13 @@ UPDATE_RETRY=${OPENRING_KIOSK_UPDATE_RETRY:-60}
 # Seconds of running before the kiosk counts as started, for the check
 # after an update (openring-kiosk-update --trial).
 STARTED_AFTER=${OPENRING_KIOSK_STARTED_AFTER:-30}
+# Seconds between the helper's asks for this station's settings.
+POLL_SECONDS=${OPENRING_KIOSK_POLL_SECONDS:-5}
 
 MAIN_WIN=""
 BOARD_WIN=""
 SETTINGS_WIN=""
+STATION_WIN=""
 HELPER_PID=""
 TOKEN=""
 # Where the pages are opened: the plain or the secure address of SERVER.
@@ -119,10 +128,20 @@ CARD_SERVER=$(setting server)
 CARD_SERVER=${CARD_SERVER:-http://openring.local:3400}
 CARD_SERVER=${CARD_SERVER%/}
 SERVER=$CARD_SERVER
-TOUCH_SETTING=$(setting touchscreen)
-TOUCH_SETTING=${TOUCH_SETTING:-auto}
-ROTATION=$(setting touchscreen_rotation)
-ROTATION=${ROTATION:-right}
+# The screen settings. Read again whenever the settings file changes: a
+# change from the organiser desk or the station's own settings screen is
+# written there by root (openring-kiosk-boot --apply-settings), and the
+# screens are set up again with no restart.
+read_screen_settings() {
+  TOUCH_SETTING=$(setting touchscreen)
+  TOUCH_SETTING=${TOUCH_SETTING:-auto}
+  ROTATION=$(setting touchscreen_rotation)
+  ROTATION=${ROTATION:-right}
+  # off: the TV is never used while there is a touchscreen.
+  TV_SETTING=$(setting tv)
+  TV_SETTING=${TV_SETTING:-on}
+}
+read_screen_settings
 
 # ---- Screens -------------------------------------------------------------
 
@@ -142,12 +161,52 @@ geometry() {
     }'
 }
 
-touch_devices() {
+# What "xinput list --long" prints. The tests give a file of it instead.
+xinput_long() {
+  if [ -n "${OPENRING_KIOSK_XINPUT_LIST:-}" ]; then
+    cat "$OPENRING_KIOSK_XINPUT_LIST" 2>/dev/null
+  else
+    $XINPUT list --long 2>/dev/null
+  fi
+}
+
+# The touch devices, one per line: ID<tab>NAME. A touch device is found by
+# what it is, not by its name: a pointer whose classes include direct touch
+# ("Touch mode: direct", from XITouchClass), which is what a touchscreen
+# reports whatever its chip is called. The original Raspberry Pi 7 inch
+# display and its copies are called "generic ft5x06 (79)" or similar, with
+# no "touch" in the name, and were missed when only names were searched. A
+# pointer with "touch" in its name still counts, for a driver that does not
+# report direct touch. Keyboards never count, though a touchscreen often
+# has a keyboard of the same name for its buttons.
+touch_device_list() {
   if [ -n "${OPENRING_KIOSK_TOUCH_DEVICES:-}" ]; then
-    echo "$OPENRING_KIOSK_TOUCH_DEVICES"
+    for id in $OPENRING_KIOSK_TOUCH_DEVICES; do printf '%s\ttest device %s\n' "$id" "$id"; done
     return
   fi
-  xinput list 2>/dev/null | grep -i 'touch' | sed -n 's/.*id=\([0-9]*\).*/\1/p'
+  xinput_long | awk '
+    function flush() {
+      if (id != "" && pointer && (direct || tolower(name) ~ /touch/)) printf "%s\t%s\n", id, name
+      id = ""
+    }
+    /[[:space:]]id=[0-9]+[[:space:]]/ {
+      flush()
+      line = $0
+      id = line; sub(/.*[[:space:]]id=/, "", id); sub(/[^0-9].*/, "", id)
+      name = line; sub(/[[:space:]]*id=[0-9].*/, "", name)
+      # The tree drawing before the name (box lines and an arrow).
+      sub(/^[^A-Za-z0-9]*/, "", name)
+      pointer = (line ~ /slave[[:space:]]+pointer/ || line ~ /floating[[:space:]]+slave/)
+      direct = 0
+      next
+    }
+    /Touch mode:[[:space:]]*direct/ { direct = 1 }
+    END { flush() }
+  '
+}
+
+touch_devices() {
+  touch_device_list | cut -f 1
 }
 
 # The touchscreen: a DSI screen with a touch device, or the screen named in
@@ -165,8 +224,11 @@ pick_touch() {
   esac
 }
 
-# The TV: the first other screen, an HDMI one if there is one.
+# The TV: the first other screen, an HDMI one if there is one. None when
+# tv=off and there is a touchscreen (a station with no touchscreen still
+# shows its pages on the TV).
 pick_tv() {
+  if [ "$TV_SETTING" = off ] && [ -n "${1:-}" ]; then return 0; fi
   others=$(connected | grep -vx "${1:-//none//}")
   printf '%s\n' "$others" | grep -v '^DSI' | grep . | head -n 1 && return
   printf '%s\n' "$others" | grep . | head -n 1
@@ -190,11 +252,31 @@ set_up_screens() {
   fi
   # shellcheck disable=SC2086 # the words are separate arguments on purpose
   xrandr $args || log "xrandr could not set up the screens: $args"
-  if [ -n "$touch" ]; then
-    for id in $(touch_devices); do
-      xinput map-to-output "$id" "$touch" 2>/dev/null || log "Could not tie touch device $id to $touch"
-    done
+}
+
+# Ties every touch device to the touchscreen, so a touch lands under the
+# finger on that screen and nowhere else, and turns with it. Without this
+# the touches span every screen together, so with a TV plugged in a tap
+# lands in the wrong place. Done whenever the screens or the touch devices
+# change (a TV plugged in changes the size of the whole picture, which the
+# tie depends on), also when touchscreen= in openring.txt names the screen.
+tie_touch() {
+  touch=$1
+  [ "$SET_UP_SCREENS" = 1 ] || return 0
+  [ -n "$touch" ] || return 0
+  list=$(touch_device_list)
+  if [ -z "$list" ]; then
+    log "No touch device found to tie to $touch"
+    return 0
   fi
+  printf '%s\n' "$list" | while IFS="$(printf '\t')" read -r id name; do
+    [ -n "$id" ] || continue
+    if $XINPUT map-to-output "$id" "$touch" 2>/dev/null; then
+      log "Tied touch device $id ($name) to $touch"
+    else
+      log "Could not tie touch device $id ($name) to $touch"
+    fi
+  done
 }
 
 # ---- The server address ----------------------------------------------------
@@ -418,19 +500,67 @@ accept_certificate() {
   fi
 }
 
+# A text as a JSON string's inside (station.js is JSON after its first
+# words, which the helper reads too).
 js_text() {
-  printf '%s' "$1" | tr -d '\r\n' | sed 's/\\/\\\\/g; s/"/\\"/g; s/</\\u003c/g'
+  printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g; s/</\\u003c/g'
 }
 
-# Writes what the waiting page shows about this station, when it changes
-# (it lives in memory, in $RUN, so the SD card is spared).
+# Lines on standard input as a JSON list of strings: ["a", "b"].
+js_list() {
+  printf '['
+  sep=""
+  while IFS= read -r item; do
+    [ -n "$item" ] || continue
+    printf '%s"%s"' "$sep" "$(js_text "$item")"
+    sep=", "
+  done
+  printf ']'
+}
+
+# The Wi-Fi networks this station can see, at most 8, for the settings
+# screen's list.
+wifi_networks() {
+  $WIFI_SCAN_COMMAND 2>/dev/null | sed 's/\\:/:/g' | grep . | awk '!seen[$0]++' | head -n 8
+}
+
+# What came of the last change of settings, as root said (see
+# openring-kiosk-boot --apply-settings), as JSON.
+result_js() {
+  [ -s "$STATE/settings-result" ] || { printf 'null'; return; }
+  printf '{"id": "%s", "ok": %s, "text": "%s"}' \
+    "$(js_text "$(sed -n 's/^id=//p' "$STATE/settings-result" | head -n 1)")" \
+    "$([ "$(sed -n 's/^ok=//p' "$STATE/settings-result" | head -n 1)" = yes ] && echo true || echo false)" \
+    "$(js_text "$(sed -n 's/^text=//p' "$STATE/settings-result" | head -n 1)")"
+}
+
+# Writes what the waiting page and the station settings screen show about
+# this station, when it changes (it lives in memory, in $RUN, so the SD card
+# is spared). The helper reads it too, to tell the server how the station
+# is: never a password.
 write_station() {
   list=$(station_addresses)
   addresses=$(printf '%s\n' "$list" | cut -f 1 | grep . | tr '\n' ' ')
   text=$(printf '%s\n' "$list" | awk -F '\t' 'NF == 2 { printf "%s%s (%s)", sep, $1, $2; sep = " / " }')
   other=false
   [ "$(other_network "$SERVER" "$addresses")" = yes ] && other=true
-  js="window.openringStation = {\"server\": \"$(js_text "${BASE:-$SERVER}")\", \"addresses\": \"$(js_text "$text")\", \"otherNetwork\": $other, \"helper\": \"http://127.0.0.1:$HELPER_PORT/server\", \"token\": \"$TOKEN\", \"certificate\": {\"trusted\": \"$(js_text "$(fingerprint_of "$CA_DIR/trusted.pem")")\", \"offered\": \"$(js_text "$CA_PENDING")\"}};"
+  listed=$(printf '%s\n' "$list" | awk -F '\t' 'NF == 2' | {
+    sep=""
+    while IFS="$(printf '\t')" read -r address how; do
+      printf '%s{"address": "%s", "how": "%s"}' "$sep" "$(js_text "$address")" "$(js_text "$how")"
+      sep=", "
+    done
+  })
+  network=$($WIFI_COMMAND 2>/dev/null | sed -n 's/^\*://p' | head -n 1 | sed 's/\\:/:/g')
+  secure=""
+  case $BASE in https://*) secure=$BASE ;; esac
+  code_needed=false
+  [ -s "$STATE/event-code" ] && code_needed=true
+  settings=""
+  for key in screen screen_connector touchscreen touchscreen_rotation tv wifi_name wifi_country hostname; do
+    settings="$settings${settings:+, }\"$key\": \"$(js_text "$(setting "$key")")\""
+  done
+  js="window.openringStation = {\"server\": \"$(js_text "${BASE:-$SERVER}")\", \"addresses\": \"$(js_text "$text")\", \"otherNetwork\": $other, \"helper\": \"http://127.0.0.1:$HELPER_PORT/server\", \"token\": \"$TOKEN\", \"certificate\": {\"trusted\": \"$(js_text "$(fingerprint_of "$CA_DIR/trusted.pem")")\", \"offered\": \"$(js_text "$CA_PENDING")\"}, \"version\": \"$(js_text "$MY_VERSION")\", \"plain\": \"$(js_text "$(plain_address "$SERVER")")\", \"secure\": \"$(js_text "$secure")\", \"list\": [$listed], \"wifi\": \"$(js_text "$network")\", \"networks\": $(wifi_networks | js_list), \"screens\": $(connected | js_list), \"touchscreen\": \"$(js_text "${TOUCH_NOW:-}")\", \"tvScreen\": \"$(js_text "${TV_NOW:-}")\", \"touchDevices\": $(touch_device_list | cut -f 2 | js_list), \"settings\": {$settings}, \"codeNeeded\": $code_needed, \"result\": $(result_js)};"
   if [ "$js" != "$(cat "$STATION_JS" 2>/dev/null)" ]; then
     printf '%s\n' "$js" > "$STATION_JS.new" && mv -f "$STATION_JS.new" "$STATION_JS"
   fi
@@ -441,7 +571,10 @@ write_station() {
 keep_helper() {
   [ -n "$HELPER_PID" ] && kill -0 "$HELPER_PID" 2>/dev/null && return 0
   [ -f "$HELPER" ] || return 0
-  python3 "$HELPER" --serve --port "$HELPER_PORT" --token-file "$RUN/token" --state "$STATE" --run "$RUN" >> "$LOG" 2>&1 &
+  # --poll: it also asks the server for this station's settings every few
+  # seconds, and tells it how the station is (see openring-kiosk-helper).
+  python3 "$HELPER" --serve --poll --version "$MY_VERSION" --poll-seconds "$POLL_SECONDS" \
+    --port "$HELPER_PORT" --token-file "$RUN/token" --state "$STATE" --run "$RUN" >> "$LOG" 2>&1 &
   HELPER_PID=$!
 }
 
@@ -558,6 +691,8 @@ make_page_links() {
   for kind in main board settings updating; do
     ln -sf "$WAITING" "$RUN/openring-$kind.html" || log "Could not make $RUN/openring-$kind.html"
   done
+  # The station settings screen is a page of its own.
+  ln -sf "$STATION_PAGE" "$RUN/openring-station.html" || log "Could not make $RUN/openring-station.html"
 }
 
 alive() {
@@ -572,6 +707,10 @@ is_fullscreen() {
 # opens NEXT once the server answers. The settings and updating kinds show
 # the server address page and "Updating this station".
 waiting_url() {
+  if [ "$1" = station ]; then
+    echo "file://$RUN/openring-station.html?station=$STATION_JS"
+    return
+  fi
   case $1 in settings|updating) flag="&$1=1" ;; *) flag="" ;; esac
   # Only the characters a page address can carry need care here, and the
   # server address has been checked when it was saved.
@@ -688,7 +827,11 @@ close_pages() {
   BOARD_WIN=""
   SETTINGS_WIN=""
   UPDATE_WIN=""
+  # The station settings screen is a page on the station, which needs no
+  # opening again at another address, so it stays unless the browser stops.
   if [ "$RESTART_BROWSER" = 1 ]; then
+    close_window "$STATION_WIN"
+    STATION_WIN=""
     tries=0
     while browser_running && [ $tries -lt 20 ]; do
       sleep 0.5
@@ -724,7 +867,7 @@ main() {
   make_page_links
   TOKEN=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
   (umask 077 && printf '%s\n' "$TOKEN" > "$RUN/token")
-  rm -f "${RUN:?}/settings-request" "${RUN:?}/ca-accept" "${RUN:?}/started"
+  rm -f "${RUN:?}/settings-request" "${RUN:?}/station-request" "${RUN:?}/ca-accept" "${RUN:?}/started"
   mkdir -p "$UPDATE_DIR"
   rm -f "$UPDATE_DIR/ready"
   began=$(date +%s)
@@ -733,6 +876,8 @@ main() {
   trap '[ -n "$HELPER_PID" ] && kill "$HELPER_PID" 2>/dev/null; exit 0' TERM INT
   last_saved=$(cat "$RUN/saved" 2>/dev/null)
   last=""
+  last_devices=""
+  last_conf=""
   BASE=$(first_base "$SERVER")
   while true; do
     keep_helper
@@ -746,6 +891,16 @@ main() {
       PLAIN_COUNT=0
       NEXT_CA_CHECK=0
       REOPEN=1
+    fi
+    # The settings file was written again (a change from the desk or the
+    # station's own screen): read the screen settings again and set the
+    # screens up again.
+    conf_now=$(cat "$CONF" 2>/dev/null)
+    if [ "$conf_now" != "$last_conf" ]; then
+      [ -z "$last_conf" ] || log "The station's settings changed: setting the screens up again"
+      last_conf=$conf_now
+      read_screen_settings
+      last=""
     fi
     accept_certificate
     check_secure
@@ -764,7 +919,6 @@ main() {
       # A new certificate still waiting is shown again on the new pages.
       if [ -n "$CA_PENDING" ]; then CA_NOTICE=1; fi
     fi
-    write_station
     saved=$(cat "$RUN/saved" 2>/dev/null)
     if [ "$saved" != "$last_saved" ]; then
       last_saved=$saved
@@ -776,16 +930,28 @@ main() {
     tv=$(pick_tv "$touch")
     layout="$touch|$tv"
     replace=0
+    devices=$(touch_devices | tr '\n' ' ')
     if [ "$layout" != "$last" ]; then
-      log "Screens: touchscreen=${touch:-none} tv=${tv:-none}"
+      log "Screens: touchscreen=${touch:-none} tv=${tv:-none} touch devices: $(touch_device_list | cut -f 2 | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
       if [ -n "$touch$tv" ]; then
         set_up_screens "$touch" "$tv"
         sleep 1
       fi
+      tie_touch "$touch"
       last=$layout
+      last_devices=$devices
       replace=1
+    elif [ "$devices" != "$last_devices" ]; then
+      # A touch device that came (or went) after the screens were set up,
+      # such as a USB touchscreen plugged in later.
+      log "The touch devices changed: $(touch_device_list | cut -f 2 | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+      tie_touch "$touch"
+      last_devices=$devices
     fi
     main_screen=${touch:-$tv}
+    TOUCH_NOW=$touch
+    TV_NOW=$tv
+    write_station
 
     # The main window: the scorekeeper page, or /start on a TV-only station.
     # It is only closed when the server address changes (above), so nothing
@@ -835,6 +1001,26 @@ main() {
       fi
     fi
     if [ -n "$SETTINGS_WIN" ] && ! alive "$SETTINGS_WIN"; then SETTINGS_WIN=""; fi
+    # The station settings screen, over everything but "Updating": asked
+    # for by its button on the waiting page, or by a page on the server
+    # (through the server, which the helper hears when it next asks), and
+    # closed by its own Close button. Both through the helper, which leaves
+    # "open" or "close" in $RUN/station-request.
+    if [ -e "$RUN/station-request" ]; then
+      asked=$(head -n 1 "$RUN/station-request" 2>/dev/null)
+      rm -f "${RUN:?}/station-request"
+      if [ "$asked" = close ]; then
+        if alive "$STATION_WIN"; then close_window "$STATION_WIN"; log "Closed the station settings"; fi
+        STATION_WIN=""
+      elif [ -n "$main_screen" ] && ! alive "$STATION_WIN"; then
+        STATION_WIN=$(open_window station "$BASE/start") || STATION_WIN=""
+        log "Opened the station settings (window ${STATION_WIN:-none})"
+        replace=1
+      elif alive "$STATION_WIN"; then
+        replace=1
+      fi
+    fi
+    if [ -n "$STATION_WIN" ] && ! alive "$STATION_WIN"; then STATION_WIN=""; fi
     # An update being installed: "Updating this station" over everything.
     if [ "$UPDATING" = 1 ] && [ -n "$main_screen" ] && ! alive "$UPDATE_WIN"; then
       UPDATE_WIN=$(open_window updating "$BASE/start") || UPDATE_WIN=""
@@ -848,6 +1034,7 @@ main() {
     if alive "$BOARD_WIN" && ! is_fullscreen "$BOARD_WIN"; then replace=1; fi
     if alive "$SETTINGS_WIN" && ! is_fullscreen "$SETTINGS_WIN"; then replace=1; fi
     if alive "$UPDATE_WIN" && ! is_fullscreen "$UPDATE_WIN"; then replace=1; fi
+    if alive "$STATION_WIN" && ! is_fullscreen "$STATION_WIN"; then replace=1; fi
     if [ "$replace" = 1 ]; then
       [ -n "$main_screen" ] && place "$MAIN_WIN" "$(geometry "$main_screen")"
       [ -n "$touch" ] && [ -n "$tv" ] && place "$BOARD_WIN" "$(geometry "$tv")"
@@ -855,6 +1042,10 @@ main() {
       if alive "$SETTINGS_WIN"; then
         place "$SETTINGS_WIN" "$(geometry "$main_screen")"
         xdotool windowactivate "$SETTINGS_WIN" 2>/dev/null
+      fi
+      if alive "$STATION_WIN"; then
+        place "$STATION_WIN" "$(geometry "$main_screen")"
+        xdotool windowactivate "$STATION_WIN" 2>/dev/null
       fi
       if alive "$UPDATE_WIN"; then
         place "$UPDATE_WIN" "$(geometry "$main_screen")"

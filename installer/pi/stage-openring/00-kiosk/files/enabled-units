@@ -1,5 +1,6 @@
 openring-kiosk-boot.service
 openring-kiosk-server.path
+openring-kiosk-settings.path
 openring-kiosk-clock.timer
 openring-kiosk-update.path
 openring-kiosk-trial.service

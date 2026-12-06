@@ -37,12 +37,15 @@ export function pressKey(code: string, key: KeypadKey): string {
 // touchscreen ("coarse" pointer) and closed where there is only a mouse or
 // a touchpad, which nearly always comes with a keyboard. It is never
 // offered on a narrow screen: phones bring their own keyboard, and the keys
-// would be too small for a finger there.
-export function keypadOpen({ coarse, wide, saved }: { coarse: boolean; wide: boolean; saved: "shown" | "hidden" | null }): boolean {
-  if (!wide) return false;
+// would be too small for a finger there. A ring station's own browser (the
+// server knows its address, see src/lib/server/stations.ts) is the
+// exception: it has no keyboard of its own, so the keypad is open there by
+// itself, also on a 7 inch screen turned upright (480 wide).
+export function keypadOpen({ coarse, wide, saved, station = false }: { coarse: boolean; wide: boolean; saved: "shown" | "hidden" | null; station?: boolean }): boolean {
+  if (!wide && !station) return false;
   if (saved === "shown") return true;
   if (saved === "hidden") return false;
-  return coarse;
+  return coarse || station;
 }
 
 // Where the choice is kept in the browser.

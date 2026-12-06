@@ -11,12 +11,18 @@
 interface Presence {
   devices: Map<string, number>;
   rings: Map<string, number>;
+  // Which admitted screen was last heard from at each network address,
+  // and with which event code (its codeEpoch). A ring station's own
+  // program asks the server from the same address as its browser, so this
+  // tells the server which screen, and which ring, a station is, and that
+  // the station has joined the event (see src/lib/server/stations.ts).
+  joined: Map<string, { deviceId: string; epoch: number; at: number }>;
 }
 
 const holder = globalThis as unknown as { __openringPresence?: Presence };
 
 function store(): Presence {
-  holder.__openringPresence ??= { devices: new Map(), rings: new Map() };
+  holder.__openringPresence ??= { devices: new Map(), rings: new Map(), joined: new Map() };
   return holder.__openringPresence;
 }
 
@@ -28,6 +34,20 @@ export function noteDeviceSeen(deviceId: string, now = Date.now()): void {
 
 export function noteRingSeen(deviceId: string, ringNumber: number, now = Date.now()): void {
   store().rings.set(ringKey(deviceId, ringNumber), now);
+}
+
+// An admitted screen asked from this address.
+export function noteJoinedAddress(address: string, deviceId: string, epoch: number, now = Date.now()): void {
+  const key = address.trim().toLowerCase().replace(/^::ffff:(?=[0-9.]+$)/, "").slice(0, 64);
+  if (!key || key === "unknown") return;
+  const joined = store().joined;
+  if (!joined.has(key) && joined.size > 1000) joined.clear();
+  joined.set(key, { deviceId, epoch, at: now });
+}
+
+// The admitted screen last heard from at this address, if any.
+export function joinedAt(address: string): { deviceId: string; epoch: number; at: number } | null {
+  return store().joined.get(address.trim().toLowerCase().replace(/^::ffff:(?=[0-9.]+$)/, "")) ?? null;
 }
 
 // When a screen was last heard from, on the server's clock.

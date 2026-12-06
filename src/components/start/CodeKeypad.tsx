@@ -37,17 +37,19 @@ function savedChoice(): "shown" | "hidden" | null {
   }
 }
 
-// "open", "closed", or "none" on a narrow screen, where it is not offered.
+// "open", "closed", or "none" on a narrow screen, where it is not offered
+// (except on a ring station, which has no keyboard: see keypadOpen).
 type KeypadState = "open" | "closed" | "none";
 
-function snapshot(): KeypadState {
+function snapshot(station: boolean): KeypadState {
   const wide = window.matchMedia(WIDE).matches;
-  if (!wide) return "none";
-  return keypadOpen({ coarse: window.matchMedia(COARSE).matches, wide, saved: savedChoice() }) ? "open" : "closed";
+  if (!wide && !station) return "none";
+  return keypadOpen({ coarse: window.matchMedia(COARSE).matches, wide, saved: savedChoice(), station }) ? "open" : "closed";
 }
 
-export function useKeypad(): [KeypadState, (open: boolean) => void] {
-  const state = useSyncExternalStore(subscribe, snapshot, () => "none" as KeypadState);
+export function useKeypad(station = false): [KeypadState, (open: boolean) => void] {
+  const read = useCallback(() => snapshot(station), [station]);
+  const state = useSyncExternalStore(subscribe, read, () => "none" as KeypadState);
   const choose = useCallback((open: boolean) => {
     try {
       window.localStorage.setItem(KEYPAD_STORAGE_KEY, open ? "shown" : "hidden");
@@ -63,9 +65,12 @@ export function useKeypad(): [KeypadState, (open: boolean) => void] {
 // keyboard plugged in later still types there.
 export function CodeKeypad({ code, onChange, canContinue }: { code: string; onChange: (code: string) => void; canContinue: boolean }) {
   const keep = (event: React.MouseEvent) => event.preventDefault();
-  const key = "btn digits min-h-[4.5rem] px-0 text-3xl font-bold";
+  // Shorter keys on a short screen (800 by 480 landscape) and narrower ones
+  // on an upright 7 inch screen (480 wide), so the whole page fits with
+  // nothing to scroll: a station with no keyboard cannot scroll.
+  const key = "btn digits min-h-[4.5rem] px-0 text-3xl font-bold max-sm:min-h-16 max-sm:text-2xl compact:min-h-16 short:min-h-12 short:text-2xl";
   return (
-    <div className="grid w-full grid-cols-10 gap-2" role="group" aria-label="Keypad for the event code" data-keypad>
+    <div className="grid w-full grid-cols-10 gap-2 max-sm:gap-1 short:gap-1.5" role="group" aria-label="Keypad for the event code" data-keypad>
       {CODE_KEY_ROWS.map((row, index) => (
         <div key={index} className="contents">
           {row.map((character) => (
@@ -74,13 +79,13 @@ export function CodeKeypad({ code, onChange, canContinue }: { code: string; onCh
             </button>
           ))}
           {index === 2 && (
-            <button type="button" className="btn min-h-[4.5rem] flex-col gap-0 px-0 text-base" onMouseDown={keep} onClick={() => onChange(pressKey(code, "delete"))} disabled={code.length === 0} data-key="delete">
-              <Icon name="backspace" className="h-7 w-7" />
+            <button type="button" className="btn min-h-[4.5rem] flex-col gap-0 px-0 text-base max-sm:min-h-16 max-sm:text-xs compact:min-h-16 short:min-h-12 short:flex-row short:gap-1 short:text-sm" onMouseDown={keep} onClick={() => onChange(pressKey(code, "delete"))} disabled={code.length === 0} data-key="delete">
+              <Icon name="backspace" className="h-7 w-7 short:h-5 short:w-5 max-sm:h-5 max-sm:w-5" />
               Delete
             </button>
           )}
           {index === 3 && (
-            <button type="submit" className="btn btn-primary col-span-3 min-h-[4.5rem] text-2xl font-bold" onMouseDown={keep} disabled={!canContinue} data-key="continue">
+            <button type="submit" className="btn btn-primary col-span-3 min-h-[4.5rem] text-2xl font-bold max-sm:min-h-16 max-sm:text-lg compact:min-h-16 short:min-h-12" onMouseDown={keep} disabled={!canContinue} data-key="continue">
               <Icon name="key" className="h-6 w-6" />
               Continue
             </button>

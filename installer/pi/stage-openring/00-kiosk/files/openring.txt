@@ -10,7 +10,8 @@
 # example:  server=192.168.1.10   (http:// and :3400 are added for you)
 # It can also be typed on the station itself: the "Looking for the server"
 # screen offers a box after 20 seconds, and Ctrl+Alt+S on a keyboard opens
-# it at any time. What is typed there is written back into this line.
+# it at any time, as does "Station settings" on its screen. What is typed
+# there is written back into this line.
 #
 # The station uses the server's secure address (https://...) by itself
 # once it trusts the server's certificate, which it fetches from the server
@@ -33,6 +34,10 @@ hostname=
 # Which touchscreen this station has:
 #   waveshare-10.1   the Waveshare 10.1-DSI-TOUCH-A (10.1 inch)
 #   rpi-touch-2-7    the Raspberry Pi Touch Display 2 (7 inch)
+#   rpi-touch-7      the original Raspberry Pi 7 inch display (800x480),
+#                    and copies of it sold for the Pi, for example
+#                    Hosyond's 7 inch DSI screen. It is landscape already:
+#                    set touchscreen_rotation=normal below.
 #   auto             lets the Pi look for an official Raspberry Pi
 #                    touchscreen by itself (it does not find the Waveshare)
 # After a change the station restarts once by itself when it is switched
@@ -44,10 +49,26 @@ screen=waveshare-10.1
 # one, marked DISPLAY: leave this at 1.
 screen_connector=1
 
-# Whether the touchscreen is used. "auto" finds it by itself. "none" ignores it, so the TV
-# shows the scorekeeper page or the overview instead.
+# Whether the touchscreen is used. "auto" finds it by itself: a DSI screen
+# with a touch device. "none" ignores it, so the TV shows the scorekeeper
+# page or the overview instead. Or name the screen, for example DSI-1 or
+# HDMI-A-2, if "auto" picks the wrong one. Every touch device is tied to
+# the touchscreen, so taps land on it even with a TV plugged in.
 touchscreen=auto
 
 # Which way round the touchscreen picture is: right, left, normal or
-# inverted. Change it if the picture is upside down or on its side.
+# inverted. Change it if the picture is upside down or on its side. The
+# Waveshare and the Touch Display 2 are upright by nature and need right
+# (or left); the original 7 inch display (rpi-touch-7) needs normal.
 touchscreen_rotation=right
+
+# Whether a TV plugged into the station shows the scoreboard: on or off.
+# Off leaves the TV dark while there is a touchscreen. A station with no
+# touchscreen still shows its pages on the TV.
+tv=on
+
+# All of these can also be changed without taking the card out: on the
+# organiser desk's "Ring stations" page while the station reaches the
+# server, or on the station itself with "Station settings" on its screen
+# (it asks for the event code of the last event it joined). What is
+# changed there is written into this file.

@@ -64,7 +64,7 @@ chmod +x "$T/ip" "$T/wifi"
 mkdir -p "$T/home" "$T/run"
 printf 'server=http://192.168.30.5:3400\n' > "$T/conf"
 kiosk() {
-  OPENRING_KIOSK_SOURCE_ONLY=1 OPENRING_KIOSK_CONF=$T/conf OPENRING_KIOSK_HOME=$T/home OPENRING_KIOSK_RUN=$T/run \
+  OPENRING_KIOSK_SOURCE_ONLY=1 OPENRING_KIOSK_CONF=${KIOSK_CONF:-$T/conf} OPENRING_KIOSK_HOME=$T/home OPENRING_KIOSK_RUN=$T/run \
   OPENRING_KIOSK_ADDRESSES_COMMAND=$T/ip OPENRING_KIOSK_WIFI_COMMAND=$T/wifi \
     sh -c '. "$0"; '"$1" "$FILES/openring-kiosk"
 }
@@ -97,6 +97,91 @@ echo "http://192.168.20.9:3400" > "$T/home/server-address"
 echo "http://bad address" > "$T/home/server-address"
 [ "$(kiosk current_server)" = "http://192.168.30.5:3400" ] && pass "a damaged typed address is ignored" || fail "a damaged typed address was used"
 rm -f "$T/home/server-address"
+
+echo "== Touch devices, found by what they are"
+# What "xinput list --long" prints, cut down: masters, the XTEST devices,
+# then the devices of each test.
+mkdir -p "$T/xinput"
+xinput_head() {
+  printf '⎡ Virtual core pointer                    \tid=2\t[master pointer  (3)]\n'
+  printf '\tReporting 2 classes:\n\t\tClass originated from: 6. Type: XITouchClass\n\t\tTouch mode: direct\n\t\tMax number of touches: 10\n'
+  printf '⎜   ↳ Virtual core XTEST pointer              \tid=4\t[slave  pointer  (2)]\n'
+  printf '\tReporting 3 classes:\n\t\tClass originated from: 4. Type: XIButtonClass\n\t\tButtons supported: 10\n'
+}
+xinput_tail() {
+  printf '⎣ Virtual core keyboard                   \tid=3\t[master keyboard (2)]\n'
+  printf '\tReporting 1 classes:\n\t\tClass originated from: 9. Type: XIKeyClass\n'
+  printf '    ↳ Virtual core XTEST keyboard             \tid=5\t[slave  keyboard (3)]\n'
+  printf '\tReporting 1 classes:\n\t\tClass originated from: 5. Type: XIKeyClass\n'
+}
+# The original Raspberry Pi 7 inch display's touch chip (and its copies'):
+# direct touch, and no "touch" in its name.
+ft5x06() {
+  printf '⎜   ↳ 10-0038 generic ft5x06 (79)            \tid=6\t[slave  pointer  (2)]\n'
+  printf '\tReporting 4 classes:\n\t\tClass originated from: 6. Type: XIButtonClass\n\t\tButtons supported: 5\n'
+  printf '\t\tClass originated from: 6. Type: XIValuatorClass\n\t\tDetail for Valuator 0:\n\t\t  Label: Abs MT Position X\n\t\t  Range: 0.000000 - 799.000000\n\t\t  Mode: absolute\n'
+  printf '\t\tClass originated from: 6. Type: XITouchClass\n\t\tTouch mode: direct\n\t\tMax number of touches: 10\n\n'
+}
+mouse() {
+  printf '⎜   ↳ Logitech USB Optical Mouse              \tid=8\t[slave  pointer  (2)]\n'
+  printf '\tReporting 4 classes:\n\t\tClass originated from: 8. Type: XIButtonClass\n\t\tButtons supported: 7\n'
+  printf '\t\tClass originated from: 8. Type: XIValuatorClass\n\t\tDetail for Valuator 0:\n\t\t  Label: Rel X\n\t\t  Mode: relative\n'
+  printf '\t\tClass originated from: 8. Type: XIScrollClass\n\t\tScroll info for Valuator 2\n\t\t  type: 1 (vertical)\n'
+}
+keyboard() {
+  printf '    ↳ Dell KB216 Wired Keyboard               \tid=9\t[slave  keyboard (3)]\n'
+  printf '\tReporting 1 classes:\n\t\tClass originated from: 9. Type: XIKeyClass\n\t\tKeycodes supported: 248\n'
+}
+# The Touch Display 2's and the Waveshare's chip: a pointer named
+# "TouchScreen", with a keyboard of the same name for its buttons.
+goodix() {
+  printf '⎜   ↳ Goodix Capacitive TouchScreen           \tid=7\t[slave  pointer  (2)]\n'
+  printf '\tReporting 3 classes:\n\t\tClass originated from: 7. Type: XIButtonClass\n\t\tButtons supported: 5\n'
+  printf '\t\tClass originated from: 7. Type: XITouchClass\n\t\tTouch mode: direct\n\t\tMax number of touches: 5\n'
+}
+goodix_keys() {
+  printf '    ↳ Goodix Capacitive TouchScreen           \tid=11\t[slave  keyboard (3)]\n'
+  printf '\tReporting 1 classes:\n\t\tClass originated from: 11. Type: XIKeyClass\n'
+}
+{ xinput_head; ft5x06; mouse; xinput_tail; keyboard; } > "$T/xinput/ft5x06"
+{ xinput_head; mouse; goodix; xinput_tail; keyboard; goodix_keys; } > "$T/xinput/goodix"
+{ xinput_head; mouse; xinput_tail; keyboard; } > "$T/xinput/none"
+# A pointer with "touch" in its name but no direct touch reported still counts.
+{ xinput_head; printf '⎜   ↳ eGalax Inc. USB TouchController         \tid=12\t[slave  pointer  (2)]\n\tReporting 1 classes:\n\t\tClass originated from: 12. Type: XIButtonClass\n'; xinput_tail; } > "$T/xinput/named"
+touch_list() {
+  OPENRING_KIOSK_XINPUT_LIST=$T/xinput/$1 kiosk 'touch_device_list' | tr '\t' '|'
+}
+[ "$(touch_list ft5x06)" = "6|10-0038 generic ft5x06 (79)" ] && pass "the ft5x06 (no \"touch\" in its name) is found by its direct touch, and the mouse and keyboard are not" \
+  || fail "ft5x06: $(touch_list ft5x06)"
+[ "$(touch_list goodix)" = "7|Goodix Capacitive TouchScreen" ] && pass "the Goodix touchscreen is found once, as a pointer, not as its keyboard" \
+  || fail "goodix: $(touch_list goodix)"
+[ -z "$(touch_list none)" ] && pass "a mouse and a keyboard alone are no touch device" || fail "none: $(touch_list none)"
+[ "$(touch_list named)" = "12|eGalax Inc. USB TouchController" ] && pass "a pointer named for touch still counts without direct touch" || fail "named: $(touch_list named)"
+[ "$(OPENRING_KIOSK_XINPUT_LIST=$T/xinput/ft5x06 kiosk 'touch_devices')" = 6 ] && pass "touch_devices gives the ids" || fail "touch_devices: $(OPENRING_KIOSK_XINPUT_LIST=$T/xinput/ft5x06 kiosk 'touch_devices')"
+printf 'Screen 0: minimum 320 x 200, current 2720 x 1080, maximum 8192 x 8192\nDSI-1 connected primary 800x480+0+0 (normal left inverted right x axis y axis) 154mm x 86mm\nHDMI-A-1 connected 1920x1080+800+0 (normal left inverted right x axis y axis) 510mm x 290mm\n' > "$T/xrandr"
+pick() {
+  OPENRING_KIOSK_XINPUT_LIST=$T/xinput/$1 OPENRING_KIOSK_SCREENS_COMMAND="cat $T/xrandr" kiosk 'pick_touch'
+}
+[ "$(pick ft5x06)" = DSI-1 ] && pass "touchscreen=auto takes the 7 inch DSI screen with the ft5x06 as the touchscreen" || fail "auto with ft5x06: $(pick ft5x06)"
+[ -z "$(pick none)" ] && pass "a DSI screen with no touch device is not a touchscreen" || fail "auto with no touch device: $(pick none)"
+# Tying the touch devices to the touchscreen, with a pretend xinput that
+# notes what it was asked.
+printf '#!/bin/sh\necho "$*" >> %s\n' "$T/xinput/calls" > "$T/xinput/fake"
+chmod +x "$T/xinput/fake"
+tie() {
+  rm -f "$T/xinput/calls" "$T/home/kiosk.log"
+  printf 'server=http://192.168.30.5:3400\ntouchscreen=%s\n' "$2" > "$T/conf-touch"
+  KIOSK_CONF=$T/conf-touch OPENRING_KIOSK_XINPUT_LIST=$T/xinput/$1 OPENRING_KIOSK_XINPUT=$T/xinput/fake \
+    OPENRING_KIOSK_SCREENS_COMMAND="cat $T/xrandr" kiosk 'tie_touch "$(pick_touch)"'
+}
+tie ft5x06 DSI-1
+[ "$(cat "$T/xinput/calls" 2>/dev/null)" = "map-to-output 6 DSI-1" ] && pass "with touchscreen=DSI-1 named in openring.txt, the ft5x06 is tied to DSI-1" || fail "tie with DSI-1: $(cat "$T/xinput/calls" 2>/dev/null)"
+grep -q "Tied touch device 6 (10-0038 generic ft5x06 (79)) to DSI-1" "$T/home/kiosk.log" && pass "the log names the device and the screen" || fail "kiosk.log: $(cat "$T/home/kiosk.log")"
+{ xinput_head; ft5x06; goodix; xinput_tail; } > "$T/xinput/both"
+tie both auto
+[ "$(sort "$T/xinput/calls" 2>/dev/null | tr '\n' '|')" = "map-to-output 6 DSI-1|map-to-output 7 DSI-1|" ] && pass "every touch device is tied to the touchscreen" || fail "tie both: $(cat "$T/xinput/calls" 2>/dev/null)"
+tie none DSI-1
+[ ! -e "$T/xinput/calls" ] && grep -q "No touch device found to tie to DSI-1" "$T/home/kiosk.log" && pass "with no touch device nothing is tied, and the log says so" || fail "tie none: $(cat "$T/home/kiosk.log")"
 
 echo "== The browser profile's in-use marks"
 profile=$T/home/browser
@@ -274,6 +359,21 @@ screenboot pi5
 ! restarted && grep -q "already restarted once" "$T/screen/log" && pass "the station never restarts twice for the same setting" || fail "it restarted again for the same setting: $(cat "$T/screen/log")"
 grep -q 'waveshare-panel-v2' "$T/screen/config.txt" && pass "but the lines are written again" || fail "the lines were not written again"
 
+# The original Raspberry Pi 7 inch display and its copies (rpi-touch-7).
+rm -f "$T/screen/state/screen-restarted"
+setting_line screen rpi-touch-7
+setting_line screen_connector 1
+screenboot pi4
+want=$(printf '[all]\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-7inch')
+[ "$(block)" = "$want" ] && pass "screen=rpi-touch-7 writes the original 7 inch display's overlay" || fail "rpi-touch-7 block: $(block)"
+restarted && pass "and a Pi 4 restarts once to load it" || fail "no restart for rpi-touch-7"
+grep -qx 'screen=rpi-touch-7' "$T/screen/boot.conf" && pass "the kiosk's settings name rpi-touch-7" || fail "boot.conf: $(cat "$T/screen/boot.conf")"
+setting_line screen_connector 0
+screenboot pi5
+want=$(printf '[all]\ndisplay_auto_detect=0\n[pi5]\ndtoverlay=vc4-kms-dsi-7inch,dsi0\n[pi4]\ndtoverlay=vc4-kms-dsi-7inch\n[all]')
+[ "$(block)" = "$want" ] && pass "rpi-touch-7 on a Pi 5's connector 0 gets dsi0, and a Pi 4 its only connector" || fail "rpi-touch-7 connector 0 block: $(block)"
+setting_line screen_connector 1
+
 # auto: no line, the firmware looks by itself.
 setting_line screen auto
 screenboot pi5
@@ -446,6 +546,310 @@ for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$plain_port/fav
 clock no
 [ ! -e "$T/clock/set-to" ] && pass "a clock within a minute of the server's is left alone" || fail "the clock was changed for 20 seconds"
 kill "$plain_pid" 2>/dev/null
+
+echo "== The station settings screen's requests (the helper)"
+# A salted hash of an event code, as the server gives it (fewer rounds,
+# for speed): code_hash CODE.
+code_hash() {
+  python3 -c 'import hashlib, sys; salt = "00112233445566778899aabbccddeeff"; print("pbkdf2-sha256$1000$" + salt + "$" + hashlib.pbkdf2_hmac("sha256", sys.argv[1].encode(), bytes.fromhex(salt), 1000).hex())' "$1"
+}
+S=$T/st
+mkdir -p "$S/home" "$S/run"
+printf '%s\n' "$token" > "$S/run/token"
+sport=18498
+start_helper() {
+  python3 "$HELPER" --serve --port "$sport" --token-file "$S/run/token" --state "$S/home" --run "$S/run" 2>>"$S/helper.log" &
+  shelper=$!
+  for _ in $(seq 1 30); do
+    [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$sport/server")" = 405 ] && break
+    sleep 0.3
+  done
+}
+# spost WHAT BODY: a request from the settings screen, with the token.
+spost() {
+  curl -s -o "$T/answer" -w '%{http_code}' -H 'Content-Type: text/plain' -H 'Origin: null' --data-binary "$token
+$2" "http://127.0.0.1:$sport/station/$1"
+}
+start_helper
+code=$(spost open "")
+[ "$code" = 200 ] && [ "$(cat "$S/run/station-request")" = open ] && pass "Station settings on the waiting page asks the kiosk to open the settings screen" || fail "open answered $code"
+code=$(spost close "")
+[ "$code" = 200 ] && [ "$(cat "$S/run/station-request")" = close ] && pass "Close on the settings screen asks the kiosk to close it" || fail "close answered $code"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: null' --data-binary "wrong
+" "http://127.0.0.1:$sport/station/open")
+[ "$code" = 403 ] && pass "without the token, nothing opens" || fail "a wrong token answered $code"
+code=$(spost code "anything")
+[ "$code" = 200 ] && pass "a station that never joined an event needs no code" || fail "no code needed answered $code"
+code=$(spost save '{"code": "", "settings": {"touchscreen_rotation": "normal", "tv": "off", "screen": "rpi-touch-7"}}')
+if [ "$code" = 200 ] && grep -qx 'from=station' "$S/home/settings-wanted" && grep -qx 'touchscreen_rotation=normal' "$S/home/settings-wanted" \
+    && grep -qx 'tv=off' "$S/home/settings-wanted" && grep -qx 'screen=rpi-touch-7' "$S/home/settings-wanted" && grep -q '^id=s[0-9]*$' "$S/home/settings-wanted"; then
+  pass "settings saved on the screen are left for root to apply"
+else
+  fail "save answered $code: $(cat "$T/answer") $(cat "$S/home/settings-wanted" 2>/dev/null)"
+fi
+[ "$(stat -c %a "$S/home/settings-wanted")" = 600 ] && pass "only the kiosk's user (and root) can read them" || fail "settings-wanted is $(stat -c %a "$S/home/settings-wanted")"
+grep -q '"root": true' "$T/answer" && pass "the screen is told root is applying them" || fail "answer: $(cat "$T/answer")"
+rm -f "$S/home/settings-wanted"
+for bad in '{"settings": {"touchscreen": "DSI-1; reboot"}}' '{"settings": {"evil": "1"}}' '{"settings": {"wifi_name": "Hall"}}' \
+    '{"settings": {"wifi_name": "Hall", "wifi_password": "short"}}' '{"settings": {"screen": "hdmi"}}' '{"settings": {"hostname": "ring 1"}}' '{"settings": {}}' 'not json'; do
+  code=$(spost save "$bad")
+  if [ "$code" = 400 ] && [ ! -e "$S/home/settings-wanted" ] && grep -q '"error": "[A-Z]' "$T/answer"; then
+    pass "refused with a reason: $bad"
+  else
+    fail "$bad answered $code: $(cat "$T/answer")"
+  fi
+done
+code=$(spost save '{"settings": {"server": "192.168.1.77"}}')
+if [ "$code" = 200 ] && [ "$(cat "$S/home/server-address")" = "http://192.168.1.77:3400" ] && [ ! -e "$S/home/settings-wanted" ] && grep -q '^ok=yes' "$S/home/settings-result"; then
+  pass "a server address alone is saved for the kiosk straight away, with nothing for root"
+else
+  fail "server alone answered $code: $(cat "$T/answer")"
+fi
+code=$(spost save '{"settings": {"wifi_name": "Hall network", "wifi_password": "a secret hall pass", "wifi_country": "gb"}}')
+grep -qx 'wifi_password=a secret hall pass' "$S/home/settings-wanted" && grep -qx 'wifi_country=GB' "$S/home/settings-wanted" && pass "a new Wi-Fi is left for root with its password" || fail "Wi-Fi answered $code: $(cat "$S/home/settings-wanted" 2>/dev/null)"
+! grep -q 'secret hall pass' "$S/helper.log" && pass "the password is never in the helper's log" || fail "the password is in the helper's log"
+rm -f "$S/home/settings-wanted"
+code_hash RING42 > "$S/home/event-code"
+code=$(spost code "ring 42")
+[ "$code" = 200 ] && pass "the event code of the last event joined opens the settings, in any capitals and spacing" || fail "the right code answered $code: $(cat "$T/answer")"
+code=$(spost code "SWORD7")
+[ "$code" = 403 ] && grep -q "not the event code" "$T/answer" && pass "another code is refused, with a reason" || fail "a wrong code answered $code"
+code=$(spost save '{"code": "", "settings": {"tv": "off"}}')
+[ "$code" = 403 ] && [ ! -e "$S/home/settings-wanted" ] && pass "saving without the code is refused" || fail "saving without the code answered $code"
+code=$(spost save '{"code": "RING42", "settings": {"tv": "off"}}')
+[ "$code" = 200 ] && grep -qx 'tv=off' "$S/home/settings-wanted" && pass "saving with the code works" || fail "saving with the code answered $code"
+for _ in 1 2 3 4 5; do spost code "WRONG1" >/dev/null; done
+code=$(spost code "RING42")
+[ "$code" = 403 ] && grep -q "Wait a minute" "$T/answer" && pass "after five wrong codes even the right one waits a minute" || fail "after five wrong codes: $code $(cat "$T/answer")"
+kill "$shelper" 2>/dev/null
+wait "$shelper" 2>/dev/null
+
+echo "== Asking the server for settings (the helper's poller)"
+P=$T/poll
+mkdir -p "$P/home" "$P/run"
+poll_port=18461
+FAKE_POLL_LOG=$P/asked FAKE_POLL_ANSWER=$P/answer python3 /work/installer/pi/test/fake-server.py "$poll_port" &
+poll_pid=$!
+for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$poll_port/favicon.ico" && break; sleep 0.3; done
+# What the kiosk writes about the station, made by the kiosk's own function.
+printf '#!/bin/sh\necho "Hall"\necho "Club"\necho "Hall"\n' > "$P/scan"
+chmod +x "$P/scan"
+printf 'server=http://127.0.0.1:%s\ntouchscreen=auto\ntouchscreen_rotation=normal\ntv=on\nscreen=rpi-touch-7\nscreen_connector=1\nwifi_name=Club\nwifi_country=GB\nhostname=ring1\n' "$poll_port" > "$P/conf"
+KIOSK_CONF=$P/conf OPENRING_KIOSK_XINPUT_LIST=$T/xinput/ft5x06 OPENRING_KIOSK_SCREENS_COMMAND="cat $T/xrandr" OPENRING_KIOSK_WIFI_SCAN_COMMAND=$P/scan \
+  kiosk 'MY_VERSION=0.4.0; SERVER=http://127.0.0.1:'"$poll_port"'; BASE=$SERVER; TOKEN=abc; TOUCH_NOW=DSI-1; TV_NOW=HDMI-A-1; write_station'
+cp "$T/run/station.js" "$P/run/station.js"
+if python3 - "$P/run/station.js" <<'EOF'
+import json, re, sys
+text = open(sys.argv[1]).read().strip()
+station = json.loads(re.sub(r"^window\.openringStation\s*=\s*", "", text).rstrip(";"))
+assert station["screens"] == ["DSI-1", "HDMI-A-1"], station["screens"]
+assert station["touchDevices"] == ["10-0038 generic ft5x06 (79)"], station["touchDevices"]
+assert station["networks"] == ["Hall", "Club"], station["networks"]
+assert station["settings"]["touchscreen_rotation"] == "normal" and station["settings"]["screen"] == "rpi-touch-7"
+assert station["touchscreen"] == "DSI-1" and station["tvScreen"] == "HDMI-A-1" and station["codeNeeded"] is False
+assert station["list"][0]["how"] == "cable" and station["version"] == "0.4.0"
+EOF
+then
+  pass "station.js holds the station's screens, touch devices, networks in range and settings, as JSON"
+else
+  fail "station.js: $(cat "$P/run/station.js")"
+fi
+pollonce() {
+  python3 "$HELPER" --poll-once --state "$P/home" --run "$P/run" --version 0.4.0 2>>"$P/helper.log"
+}
+pollonce
+if python3 - "$P/asked" <<'EOF'
+import json, sys
+asked = json.loads(open(sys.argv[1]).read().splitlines()[-1])
+assert len(asked["id"]) == 32 and len(asked["key"]) == 64 and asked["version"] == "0.4.0"
+assert asked["status"]["screens"] == ["DSI-1", "HDMI-A-1"] and asked["status"]["touchscreen"] == "DSI-1"
+assert asked["got"] == 0 and "password" not in json.dumps(asked)
+EOF
+then
+  pass "the helper tells the server who it is and how the station is, with no password"
+else
+  fail "asked: $(tail -n 1 "$P/asked")"
+fi
+[ "$(stat -c %a "$P/home/station-id")" = 600 ] && pass "its id and key are kept where only it can read them" || fail "station-id is $(stat -c %a "$P/home/station-id")"
+first_id=$(head -n 1 "$P/home/station-id")
+stored=$(code_hash RING42)
+printf '{"pollSeconds": 5, "settings": {"rev": 3, "lines": {"tv": "off", "wifi_name": "Hall", "wifi_password": "hall password 1", "wifi_country": "GB", "server": "192.168.1.77"}}, "eventCode": "%s", "openSettings": true}' "$stored" > "$P/answer"
+pollonce
+if grep -qx 'id=desk3' "$P/home/settings-wanted" && grep -qx 'from=desk' "$P/home/settings-wanted" && grep -qx 'tv=off' "$P/home/settings-wanted" \
+    && grep -qx 'wifi_password=hall password 1' "$P/home/settings-wanted" && ! grep -q '^server=' "$P/home/settings-wanted"; then
+  pass "a change from the desk is checked and left for root"
+else
+  fail "settings-wanted: $(cat "$P/home/settings-wanted" 2>/dev/null)"
+fi
+[ "$(cat "$P/home/settings-rev")" = 3 ] && grep -q '"got": 3' "$P/asked" && pass "and the server is told at once that the station has it" || fail "got: $(tail -n 1 "$P/asked")"
+[ "$(cat "$P/home/server-address")" = "http://192.168.1.77:3400" ] && pass "a new server address is used after telling the old server" || fail "server-address: $(cat "$P/home/server-address" 2>/dev/null)"
+[ "$(cat "$P/home/event-code")" = "$stored" ] && pass "the event code's hash is kept for the settings screen" || fail "event-code: $(cat "$P/home/event-code" 2>/dev/null)"
+[ "$(cat "$P/run/station-request" 2>/dev/null)" = open ] && pass "a page on the server asking for the settings screen opens it" || fail "no request to open the settings screen"
+[ "$(head -n 1 "$P/home/station-id")" = "$first_id" ] && pass "the station keeps the same id" || fail "the id changed"
+! grep -q 'hall password' "$P/helper.log" "$P/asked" && pass "the password is never in the helper's log or sent back" || fail "the password was logged or sent back"
+rm -f "$P/home/settings-wanted"
+printf '{"pollSeconds": 5, "settings": {"rev": 4, "lines": {"touchscreen": "DSI-1; reboot"}}, "eventCode": null, "openSettings": false}' > "$P/answer"
+cp "$T/run/station.js" "$P/run/station.js"
+pollonce
+[ ! -e "$P/home/settings-wanted" ] && grep -qx 'id=desk4' "$P/home/settings-result" && grep -qx 'ok=no' "$P/home/settings-result" && grep -q '^text=Not used' "$P/home/settings-result" \
+  && pass "a change against the rules is not used, and the server is told why" || fail "bad change: $(cat "$P/home/settings-result" 2>/dev/null)"
+pollonce
+grep -q '"result": {"rev": "4", "ok": false' "$P/asked" && pass "what came of a change is reported by its number" || fail "result: $(tail -n 1 "$P/asked")"
+kill "$poll_pid" 2>/dev/null
+
+echo "== Applying settings as root"
+A=$T/apply
+mkdir -p "$A/state" "$A/nm/profiles"
+cp /work/installer/pi/test/fake-nmcli.sh "$A/nmcli"
+chmod +x "$A/nmcli"
+cp "$FILES/openring.txt" "$A/openring.txt"
+cp "$T/config.base" "$A/config.txt"
+printf 'server=http://192.168.1.2:3400\n' > "$A/conf"
+printf '127.0.0.1\tlocalhost\n127.0.1.1\tring1\n' > "$A/hosts"
+printf '#!/bin/sh\necho "$1" > %s\n' "$A/hostname-set" > "$A/sethost"
+chmod +x "$A/sethost"
+# The server answers on the networks listed in server-nets.
+cat > "$A/server-check" <<EOF
+#!/bin/sh
+active=\$(cat "$A/nm/active" 2>/dev/null)
+[ -n "\$active" ] && grep -qxF -- "\$(cat "$A/nm/profiles/\$active/ssid")" "$A/server-nets"
+EOF
+chmod +x "$A/server-check"
+# A station on Imager's network, "Club".
+mkdir -p "$A/nm/profiles/preconfigured"
+echo Club > "$A/nm/profiles/preconfigured/ssid"
+echo club-password > "$A/nm/profiles/preconfigured/psk"
+echo preconfigured > "$A/nm/active"
+printf 'Club\nHall\nHall 2\nOther Net\n' > "$A/nm/visible"
+printf 'Club\nHall\nNext Venue\n' > "$A/server-nets"
+rootapply() {
+  OPENRING_TXT=$A/openring.txt OPENRING_KIOSK_CONF=$A/conf OPENRING_KIOSK_STATE=$A/state OPENRING_KIOSK_HELPER=$HELPER \
+  OPENRING_CONFIG_TXT=$A/config.txt OPENRING_KIOSK_MODEL_FILE=$T/screen/pi5 OPENRING_KIOSK_REBOOT_COMMAND="touch $A/restarted" \
+  OPENRING_KIOSK_NMCLI=$A/nmcli FAKE_NM=$A/nm OPENRING_KIOSK_WIFI_WAIT=1 OPENRING_KIOSK_SERVER_WAIT=4 \
+  OPENRING_KIOSK_SERVER_CHECK=$A/server-check OPENRING_KIOSK_SET_HOSTNAME=$A/sethost OPENRING_KIOSK_HOSTS=$A/hosts \
+  OPENRING_KIOSK_SYNCED_COMMAND="echo yes" \
+    sh "$FILES/openring-kiosk-boot" "$@" > "$A/log" 2>&1
+}
+wanted_lines() { printf '%s\n' "$@" > "$A/state/settings-wanted"; }
+said() { sed -n 's/^text=//p' "$A/state/settings-result"; }
+okay() { sed -n 's/^ok=//p' "$A/state/settings-result"; }
+active() { cat "$A/nm/active"; }
+profiles() { find "$A/nm/profiles" -mindepth 1 -maxdepth 1 -printf '%f '; }
+txt() { tr -d '\r' < "$A/openring.txt" | sed -n "s/^$1=//p"; }
+
+wanted_lines id=desk1 from=desk "wifi_name=Hall" "wifi_password=hall password 1" wifi_country=gb
+rootapply --apply-settings
+if [ "$(okay)" = yes ] && [ "$(said)" = 'Joined "Hall".' ] && [ "$(active)" = openring-wifi ] && [ "$(cat "$A/nm/profiles/openring-wifi/ssid")" = Hall ]; then
+  pass "a new Wi-Fi from the desk, in range with the right password, is joined"
+else
+  fail "Hall: $(okay) $(said) active=$(active) profiles=$(profiles)"
+fi
+[ -d "$A/nm/profiles/preconfigured" ] && pass "Imager's network is kept" || fail "Imager's network was removed"
+[ "$(txt wifi_name)" = Hall ] && [ "$(txt wifi_password)" = "(saved)" ] && [ "$(txt wifi_country)" = GB ] && pass "openring.txt holds the new network, its password only as (saved)" || fail "openring.txt: $(grep wifi_ "$A/openring.txt")"
+[ ! -e "$A/state/settings-wanted" ] && pass "the file holding the password is removed" || fail "settings-wanted is still there"
+! grep -q 'hall password' "$A/openring.txt" "$A/log" "$A/state/settings-result" && pass "the password is in neither openring.txt, the journal nor the result" || fail "the password leaked"
+
+wanted_lines id=desk2 from=desk "wifi_name=Hall 2" "wifi_password=wrong-password"
+rootapply --apply-settings
+if [ "$(okay)" = no ] && said | grep -q 'Could not join "Hall 2": check the password. The station stays on "Hall".' && [ "$(active)" = openring-wifi ] && [ ! -d "$A/nm/profiles/openring-wifi-new" ]; then
+  pass "a wrong password: the new network is removed and the station goes back to the one it was on"
+else
+  fail "wrong password: $(okay) $(said) active=$(active) profiles=$(profiles)"
+fi
+[ "$(txt wifi_name)" = Hall ] && pass "and openring.txt still names the network in use" || fail "openring.txt changed: $(txt wifi_name)"
+
+wanted_lines id=desk3 from=desk "wifi_name=Next Venue" "wifi_password=next venue pass"
+rootapply --apply-settings
+if [ "$(okay)" = yes ] && said | grep -q 'not in range here, so the station stays on "Hall"' && [ "$(active)" = openring-wifi ] \
+    && [ "$(cat "$A/nm/profiles/openring-wifi-new/autoconnect")" = yes ]; then
+  pass "a network not in range is kept, to join by itself later, and the station stays where it is"
+else
+  fail "not in range: $(okay) $(said) active=$(active) profiles=$(profiles)"
+fi
+# At the next venue it connects by itself; the next look makes it the station's own.
+echo "Next Venue" >> "$A/nm/visible"
+echo openring-wifi-new > "$A/nm/active"
+rootapply --clock
+if [ "$(active)" = openring-wifi ] && [ "$(cat "$A/nm/profiles/openring-wifi/ssid")" = "Next Venue" ] && [ "$(cat "$A/nm/profiles/openring-wifi-old/ssid")" = Hall ] && [ -d "$A/nm/profiles/preconfigured" ]; then
+  pass "once it has connected, it becomes the station's own, and the one before is kept to go back to"
+else
+  fail "promote: active=$(active) profiles=$(profiles) $(cat "$A/log")"
+fi
+
+wanted_lines id=desk4 from=desk "wifi_name=Other Net" "wifi_password=other net pass"
+rootapply --apply-settings
+if [ "$(okay)" = no ] && said | grep -q 'the OpenRing server did not answer there, so the station went back to "Next Venue"' && [ "$(active)" = openring-wifi ] && [ ! -d "$A/nm/profiles/openring-wifi-new" ]; then
+  pass "from the desk, a network where the server does not answer is left again, so the desk never loses the station"
+else
+  fail "no server there: $(okay) $(said) active=$(active) profiles=$(profiles)"
+fi
+wanted_lines id=s5 from=station "wifi_name=Other Net" "wifi_password=other net pass"
+rootapply --apply-settings
+if [ "$(okay)" = yes ] && [ "$(cat "$A/nm/profiles/openring-wifi/ssid")" = "Other Net" ] && [ "$(cat "$A/nm/profiles/openring-wifi-old/ssid")" = "Next Venue" ] && [ ! -d "$A/nm/profiles/openring-wifi-older" ]; then
+  pass "on the station's own screen the person there decides: it joins, and only the oldest of OpenRing's networks goes"
+else
+  fail "from the station: $(okay) $(said) profiles=$(profiles)"
+fi
+[ "$(find "$A/nm/profiles" -mindepth 1 -maxdepth 1 -name 'openring-wifi*' | wc -l)" = 2 ] && pass "Hall, from two changes ago, was removed only after the new one connected" || fail "profiles: $(profiles)"
+
+cp "$A/openring.txt" "$A/openring.before"
+for bad in "touchscreen=DSI-1;reboot" "evil=1" "wifi_name=Hall" "screen=hdmi" "tv=maybe" "hostname=-ring" "touchscreen_rotation=sideways" "wifi_country=GBR"; do
+  wanted_lines id=desk6 from=desk "$bad"
+  rootapply --apply-settings
+  if [ "$(okay)" = no ] && said | grep -q '^Nothing was changed' && cmp -s "$A/openring.txt" "$A/openring.before" && [ ! -e "$A/state/settings-wanted" ]; then
+    pass "root refuses $bad, and changes nothing"
+  else
+    fail "root and $bad: $(okay) $(said)"
+  fi
+done
+head -c 5000 /dev/zero | tr '\0' 'x' > "$A/state/settings-wanted"
+rootapply --apply-settings
+[ "$(okay)" = no ] && [ ! -e "$A/state/settings-wanted" ] && pass "root refuses a file too long to be settings" || fail "a long file: $(okay) $(said)"
+ln -s /etc/passwd "$A/state/settings-wanted"
+rootapply --apply-settings
+[ -L "$A/state/settings-wanted" ] && grep -q '^id=unknown' "$A/state/settings-result" && pass "root ignores a link in place of the file" || fail "a link was read: $(cat "$A/state/settings-result")"
+rm -f "$A/state/settings-wanted"
+
+# The screens, from a file saved with Windows line endings.
+sed -i 's/$/\r/' "$A/openring.txt"
+rm -f "$A/restarted"
+wanted_lines id=desk7 from=desk screen=rpi-touch-7 touchscreen_rotation=normal tv=off touchscreen=DSI-1
+rootapply --apply-settings
+if [ "$(okay)" = yes ] && [ "$(txt screen)" = rpi-touch-7 ] && [ "$(txt touchscreen_rotation)" = normal ] && [ "$(txt tv)" = off ] && [ "$(txt touchscreen)" = DSI-1 ]; then
+  pass "new screen settings are written into openring.txt"
+else
+  fail "screens: $(okay) $(said) $(grep -E '^(screen|touch|tv)' "$A/openring.txt")"
+fi
+[ "$(grep -c $'\r$' "$A/openring.txt")" = "$(wc -l < "$A/openring.txt")" ] && pass "keeping the file's Windows line endings" || fail "the line endings were changed"
+grep -qx 'tv=off' "$A/conf" && grep -qx 'touchscreen_rotation=normal' "$A/conf" && grep -qx 'touchscreen=DSI-1' "$A/conf" && grep -qx 'screen=rpi-touch-7' "$A/conf" \
+  && grep -qx 'server=http://192.168.1.2:3400' "$A/conf" && pass "and into the kiosk's settings, which it reads again by itself" || fail "conf: $(cat "$A/conf")"
+grep -q 'dtoverlay=vc4-kms-dsi-7inch' "$A/config.txt" && [ -e "$A/restarted" ] && said | grep -q 'restarts once' \
+  && pass "a new touchscreen goes into config.txt, and the station restarts once, saying so" || fail "screen change: $(said) $(block)"
+wanted_lines id=desk8 from=desk hostname=ring7
+rootapply --apply-settings
+[ "$(cat "$A/hostname-set" 2>/dev/null)" = ring7 ] && [ "$(txt hostname)" = ring7 ] && grep -q 'ring7' "$A/hosts" && pass "a new name is set and written into openring.txt" || fail "hostname: $(said)"
+
+# The card's own Wi-Fi at start-up, on a station with none of OpenRing's.
+rm -rf "$A/nm" && mkdir -p "$A/nm/profiles"
+printf 'Club\n' > "$A/nm/visible"
+cp "$FILES/openring.txt" "$A/openring.txt"
+sed -i 's/^wifi_name=.*/wifi_name=Club/; s/^wifi_password=.*/wifi_password=club password 9/' "$A/openring.txt"
+rootapply
+[ -d "$A/nm/profiles/openring-wifi" ] && [ "$(active)" = openring-wifi ] && [ "$(txt wifi_password)" = "(saved)" ] && pass "openring.txt's Wi-Fi is saved and joined at start-up, and its password taken out" || fail "card Wi-Fi: $(profiles) $(cat "$A/log")"
+sed -i 's/^wifi_name=.*/wifi_name=Hall 2/; s/^wifi_password=.*/wifi_password=wrong-password/' "$A/openring.txt"
+echo "Hall 2" >> "$A/nm/visible"
+rootapply
+[ "$(active)" = openring-wifi ] && [ "$(txt wifi_password)" = wrong-password ] && [ ! -d "$A/nm/profiles/openring-wifi-new" ] \
+  && pass "a card changed to a network that does not connect leaves the station on the one it had" || fail "card wrong password: active=$(active) $(profiles)"
+
+echo "== The kiosk and its settings"
+printf 'server=http://192.168.1.2:3400\ntouchscreen=auto\ntv=off\n' > "$T/conf-tv"
+got=$(KIOSK_CONF=$T/conf-tv OPENRING_KIOSK_SCREENS_COMMAND="cat $T/xrandr" kiosk 'pick_tv DSI-1')
+[ -z "$got" ] && pass "tv=off: no TV while there is a touchscreen" || fail "tv=off gave $got"
+got=$(KIOSK_CONF=$T/conf-tv OPENRING_KIOSK_SCREENS_COMMAND="cat $T/xrandr" kiosk 'pick_tv ""')
+[ "$got" = HDMI-A-1 ] && pass "tv=off: a station with no touchscreen still uses its TV" || fail "tv=off with no touchscreen gave $got"
+got=$(KIOSK_CONF=$T/conf-tv kiosk 'echo "$TV_SETTING"; printf "tv=on\n" > "$OPENRING_KIOSK_CONF"; read_screen_settings; echo "$TV_SETTING"' | tr '\n' ' ')
+[ "$got" = "off on " ] && pass "the kiosk reads its settings again when they change" || fail "read again: $got"
 
 echo
 echo "$failures failure(s)"

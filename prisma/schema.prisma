@@ -698,3 +698,40 @@ model LinkObject {
 
   @@id([kind, objectId])
 }
+
+// A ring station (a Raspberry Pi with the ready-made card) that has asked
+// this server for its settings. Not a screen: the station's own program
+// asks, not its browser (see src/lib/server/stations.ts). The station makes
+// its id and key itself the first time it starts and keeps them; only a
+// hash of the key is kept here, so nobody else can collect its settings.
+model Station {
+  id          String    @id
+  keyHash     String
+  // The station's network name (ring1), its address as the server sees it,
+  // and its version.
+  name        String    @default("")
+  address     String    @default("")
+  version     String    @default("")
+  // What the station last said about itself, as JSON: its addresses, Wi-Fi
+  // network, server address, screens and settings. Never a password.
+  status      String    @default("")
+  firstSeenAt DateTime  @default(now())
+  // Kept up to date in memory, and written here at most every few minutes.
+  lastSeenAt  DateTime  @default(now())
+  // The change the organiser asked for at the desk, as JSON, numbered by
+  // wantedRev. A Wi-Fi password is never stored here: it is kept in memory
+  // only until the station has collected it.
+  wanted      String    @default("")
+  wantedRev   Int       @default(0)
+  wantedAt    DateTime?
+  wantedBy    String    @default("")
+  // The last change the station collected, and what it said about it, as
+  // JSON ({ rev, ok, text, at }).
+  gotRev      Int       @default(0)
+  result      String    @default("")
+  // The event code the station last joined with: the code's codeEpoch and
+  // a salted hash of the code (pbkdf2-sha256$ROUNDS$SALT$HASH), which the
+  // station keeps to protect its own settings screen.
+  codeEpoch   Int       @default(0)
+  codeHash    String    @default("")
+}

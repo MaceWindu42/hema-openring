@@ -1,43 +1,80 @@
 #!/usr/bin/env python3
-"""Saves what is decided on a ring station's own screen.
+"""Saves what is decided on a ring station's own screen, and fetches the
+station's settings from the server.
 
-The "Looking for the OpenRing server" page is a file on the station, so it
-cannot save anything itself. This tiny helper does that for it:
+The "Looking for the OpenRing server" page and the station settings screen
+are files on the station, so they cannot save anything themselves. This
+small helper does that for them:
 
-  openring-kiosk-helper --serve --port 3499 --token-file FILE --state DIR --run DIR
-      Listens on 127.0.0.1 only, and accepts three things, each a POST
-      whose body starts with "TOKEN<newline>", where TOKEN is the random
-      word the kiosk made at start-up (only the station's own local pages
-      can read it):
-        POST /server       TOKEN, ADDRESS: the address is checked and tidied
-                           (see normalise), then saved in DIR/server-address,
-                           where the kiosk and the start-up script read it.
-                           An empty address removes that file, so
-                           openring.txt counts again.
-        POST /certificate  TOKEN, FINGERPRINT: the new server certificate
-                           with that SHA-256 fingerprint is accepted. The
-                           fingerprint is left in RUN/ca-accept for the
-                           kiosk, which only accepts it if it is the one the
-                           server offers now.
-        POST /close        TOKEN: closes the page (RUN/settings-request, as
-                           Ctrl+Alt+S does).
+  openring-kiosk-helper --serve --port 3499 --token-file FILE --state DIR --run DIR [--poll]
+      Listens on 127.0.0.1 only, and accepts only these, each a POST whose
+      body starts with "TOKEN<newline>", where TOKEN is the random word the
+      kiosk made at start-up (only the station's own local pages can read
+      it):
+        POST /server          TOKEN, ADDRESS: the address is checked and
+                              tidied (see normalise), then saved in
+                              DIR/server-address, where the kiosk and the
+                              start-up script read it. An empty address
+                              removes that file, so openring.txt counts
+                              again.
+        POST /certificate     TOKEN, FINGERPRINT: the new server
+                              certificate with that SHA-256 fingerprint is
+                              accepted. The fingerprint is left in
+                              RUN/ca-accept for the kiosk, which only
+                              accepts it if it is the one the server offers
+                              now.
+        POST /close           TOKEN: closes the server address page
+                              (RUN/settings-request, as Ctrl+Alt+S does).
+        POST /station/open    TOKEN: opens the station settings screen
+        POST /station/close   TOKEN: closes it (RUN/station-request).
+        POST /station/code    TOKEN, CODE: whether CODE is the event code
+                              the station last joined (see check_code).
+        POST /station/save    TOKEN, then JSON {"code": ..., "settings":
+                              {...}}: the event code is checked, then the
+                              settings (see check_settings): a server
+                              address is saved as /server does, and the rest
+                              is left in DIR/settings-wanted for
+                              openring-kiosk-settings.service, which applies
+                              it as root.
       Anything else is refused.
+
+      With --poll it also asks the server for this station's settings every
+      few seconds (see Poller), at the address the kiosk says in
+      RUN/station.js.
+
+  openring-kiosk-helper --poll-once --state DIR --run DIR
+      Asks the server once, as the poller does. For the tests.
 
   openring-kiosk-helper --normalise ADDRESS
       Prints the tidied address, or a reason and exit code 2. Used by the
       start-up script for the address in openring.txt, and by the tests.
 
-It runs as the kiosk's own user. Writing the address into openring.txt on
-the card's FAT partition is done by openring-kiosk-server.service as root,
-which reads DIR/server-address and checks it again.
+It runs as the kiosk's own user. Writing into openring.txt on the card's
+FAT partition is done by root (openring-kiosk-server.service and
+openring-kiosk-settings.service), which check everything again.
+
+The event code. The settings screen is protected by the code of the event
+the station last joined: the server gives the station a salted hash of it
+(pbkdf2-sha256) once the station's screen has entered it, kept in
+DIR/event-code, so the code can be checked with no server. A station that
+has never joined an event has no such file, and its settings open with no
+code. Five wrong codes in a row wait a minute.
 """
+import argparse
+import hashlib
 import hmac
 import ipaddress
 import json
 import os
 import re
+import secrets
+import socket
+import ssl
 import sys
+import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 PORT = 3400
@@ -45,6 +82,15 @@ HOST_NAME = re.compile(r"^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z
 ADDRESS = re.compile(r"^(?:(?P<scheme>[A-Za-z]+)://)?(?P<host>\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::(?P<port>[0-9]{1,5}))?(?P<path>/[A-Za-z0-9._~/-]*)?$")
 PLAIN = "That does not look like a server address. Type its number, for example 192.168.1.10 or 192.168.1.10:3400."
 FINGERPRINT = re.compile(r"^([0-9A-F]{2}:){31}[0-9A-F]{2}$")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+SCREENS = ("waveshare-10.1", "rpi-touch-2-7", "rpi-touch-7", "auto")
+ROTATIONS = ("right", "left", "normal", "inverted")
+# The settings root applies (openring-kiosk-boot --apply-settings), in the
+# order they are written. The server address is not among them: the kiosk
+# itself takes that (DIR/server-address).
+ROOT_SETTINGS = ("wifi_name", "wifi_password", "wifi_country", "screen", "screen_connector", "touchscreen", "touchscreen_rotation", "tv", "hostname")
+WRONG_CODES = 5
+WAIT_AFTER_WRONG = 60
 
 
 def normalise(text):
@@ -87,6 +133,79 @@ def normalise(text):
     return f"{scheme}://{host}" + (f":{port}" if port else "")
 
 
+def check_settings(given):
+    """The settings as openring.txt names them, checked by the same rules
+    as openring.txt (and as the server, src/lib/station-settings.ts).
+    Raises ValueError with a sentence for the screen. Anything not known is
+    refused, so nothing unexpected ever reaches root."""
+    if not isinstance(given, dict) or not given:
+        raise ValueError("Nothing was changed.")
+    out = {}
+    for key, value in given.items():
+        if not isinstance(value, str):
+            raise ValueError("Something sent could not be read.")
+        if key == "server":
+            if not value.strip():
+                raise ValueError("Type the server's address.")
+            out[key] = normalise(value)
+        elif key == "wifi_name":
+            if not value or CONTROL.search(value) or len(value.encode("utf-8")) > 32:
+                raise ValueError("A Wi-Fi name is 1 to 32 letters long, with no unusual characters.")
+            if value != value.strip():
+                raise ValueError("The Wi-Fi name cannot start or end with a space.")
+            out[key] = value
+        elif key == "wifi_password":
+            if not 8 <= len(value) <= 63 or not re.fullmatch(r"[\x20-\x7e]+", value):
+                raise ValueError("A Wi-Fi password is 8 to 63 letters, numbers, spaces or the usual symbols.")
+            if value != value.strip():
+                raise ValueError("The Wi-Fi password cannot start or end with a space.")
+            out[key] = value
+        elif key == "wifi_country":
+            if not re.fullmatch(r"[A-Za-z]{2}", value.strip()):
+                raise ValueError("The country is two letters, for example GB, US, DE or AU.")
+            out[key] = value.strip().upper()
+        elif key == "screen":
+            if value not in SCREENS:
+                raise ValueError("Choose one of the touchscreens listed.")
+            out[key] = value
+        elif key == "screen_connector":
+            if value not in ("0", "1"):
+                raise ValueError("The connector is 1 or 0.")
+            out[key] = value
+        elif key == "touchscreen":
+            if value not in ("auto", "none") and not re.fullmatch(r"[A-Za-z0-9-]{1,32}", value):
+                raise ValueError("Choose auto, none, or a screen's name such as DSI-1.")
+            out[key] = value
+        elif key == "touchscreen_rotation":
+            if value not in ROTATIONS:
+                raise ValueError("Choose one of the four ways round.")
+            out[key] = value
+        elif key == "tv":
+            if value not in ("on", "off"):
+                raise ValueError("The TV is on or off.")
+            out[key] = value
+        elif key == "hostname":
+            if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?", value):
+                raise ValueError("The station's name can only hold letters, numbers and dashes, for example ring1.")
+            out[key] = value
+        else:
+            raise ValueError("Something sent is not a setting this station knows.")
+    if ("wifi_name" in out) != ("wifi_password" in out):
+        raise ValueError("A new Wi-Fi needs both its name and its password.")
+    return out
+
+
+def write_private(path, text):
+    """Writes a file only its owner (and root) can read, renamed into place."""
+    temporary = path + ".new"
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as out:
+        out.write(text)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(temporary, path)
+
+
 def save(state, run, value):
     """Keeps the address for the kiosk, or forgets it when value is empty."""
     target = os.path.join(state, "server-address")
@@ -113,7 +232,257 @@ def leave(run, name, text):
     os.replace(temporary, os.path.join(run, name))
 
 
+def hand_to_root(state, change_id, source, settings):
+    """Leaves the settings root applies in DIR/settings-wanted, which
+    openring-kiosk-settings.path watches. Root copies it, removes it and
+    checks it all again; its answer is DIR/settings-result."""
+    lines = [f"id={change_id}", f"from={source}"]
+    lines += [f"{key}={settings[key]}" for key in ROOT_SETTINGS if key in settings]
+    write_private(os.path.join(state, "settings-wanted"), "\n".join(lines) + "\n")
+
+
+def apply_settings(state, run, change_id, source, settings):
+    """A checked change: the server address for the kiosk, the rest for root.
+    Answers what to tell the person (or the server) straight away."""
+    if "server" in settings:
+        save(state, run, settings["server"])
+    rest = {key: value for key, value in settings.items() if key != "server"}
+    if rest:
+        hand_to_root(state, change_id, source, rest)
+        return "Saved. The station is applying it."
+    return f"Saved. The station now uses {settings['server']}."
+
+
+# ---- The event code ---------------------------------------------------------------
+
+def code_hash(state):
+    """The hash of the event code the station last joined, or None."""
+    try:
+        with open(os.path.join(state, "event-code"), encoding="utf-8") as source:
+            stored = source.read().strip()
+    except OSError:
+        return None
+    return stored or None
+
+
+def code_matches(code, stored):
+    """True when CODE is the code in STORED (pbkdf2-sha256$ROUNDS$SALT$HASH).
+    The code is tidied as the server tidies it: no spaces, capitals."""
+    parts = stored.split("$")
+    if len(parts) != 4 or parts[0] != "pbkdf2-sha256" or not parts[1].isdigit() or not re.fullmatch(r"[0-9a-f]{32}", parts[2]) or not re.fullmatch(r"[0-9a-f]{64}", parts[3]):
+        return False
+    tidy = re.sub(r"\s+", "", code or "").upper()
+    again = hashlib.pbkdf2_hmac("sha256", tidy.encode("utf-8"), bytes.fromhex(parts[2]), int(parts[1])).hex()
+    return hmac.compare_digest(again, parts[3])
+
+
+class CodeCheck:
+    """Checks event codes, slowing down wrong ones."""
+
+    def __init__(self, state):
+        self.state = state
+        self.wrong = 0
+        self.until = 0.0
+        self.lock = threading.Lock()
+
+    def check(self, code):
+        """None when the code is right (or none is needed), else a reason."""
+        stored = code_hash(self.state)
+        if stored is None:
+            return None
+        with self.lock:
+            if time.time() < self.until:
+                return "Too many wrong codes. Wait a minute, then try again."
+            if code_matches(code, stored):
+                self.wrong = 0
+                return None
+            self.wrong += 1
+            if self.wrong >= WRONG_CODES:
+                self.wrong = 0
+                self.until = time.time() + WAIT_AFTER_WRONG
+                return "Too many wrong codes. Wait a minute, then try again."
+            return "That is not the event code. It is the code of the last event this station joined, from the tournament desk."
+
+
+# ---- Asking the server --------------------------------------------------------------
+
+def read_station(run):
+    """What the kiosk says about the station (RUN/station.js), or {}."""
+    try:
+        with open(os.path.join(run, "station.js"), encoding="utf-8") as source:
+            text = source.read().strip()
+    except OSError:
+        return {}
+    text = re.sub(r"^window\.openringStation\s*=\s*", "", text).rstrip(";")
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def station_identity(state):
+    """This station's id and key, made the first time and kept. The key
+    proves to the server that this is the station it knows by the id."""
+    path = os.path.join(state, "station-id")
+    try:
+        with open(path, encoding="utf-8") as source:
+            station_id, key = source.read().split()[:2]
+        if re.fullmatch(r"[0-9a-f]{32}", station_id) and re.fullmatch(r"[0-9a-f]{64}", key):
+            return station_id, key
+    except (OSError, ValueError):
+        pass
+    station_id, key = secrets.token_hex(16), secrets.token_hex(32)
+    write_private(path, f"{station_id}\n{key}\n")
+    return station_id, key
+
+
+def write_result(state, change_id, ok, text):
+    """Says what came of a change, as root does (DIR/settings-result)."""
+    temporary = os.path.join(state, "settings-result.new")
+    with open(temporary, "w", encoding="utf-8") as out:
+        out.write(f"id={change_id}\nok={'yes' if ok else 'no'}\ntext={text}\n")
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, os.path.join(state, "settings-result"))
+
+
+def read_result(state):
+    """What root said about the last change (DIR/settings-result)."""
+    result = {}
+    try:
+        with open(os.path.join(state, "settings-result"), encoding="utf-8") as source:
+            for line in source.read().splitlines():
+                key, _, value = line.partition("=")
+                if key in ("id", "ok", "text"):
+                    result[key] = value
+    except OSError:
+        return None
+    return result if result.get("id") else None
+
+
+class Poller:
+    """Asks the server for this station's settings, and says how it is.
+
+    Every few seconds: POST /api/station/poll at the address the kiosk uses
+    (the secure one, with the certificate the station trusts, when it
+    has one), with the station's id and key, version, addresses, screens
+    and settings (never a password), the number of the last change it
+    collected ("got") and what came of the last change ("result"). The
+    answer may hold:
+      settings    a change from the organiser desk, numbered: checked
+                  (check_settings), then applied as on the station's own
+                  screen, and its number kept in DIR/settings-rev;
+      eventCode   the salted hash of the event code, kept in
+                  DIR/event-code for the settings screen;
+      openSettings  a page on the server asked for the settings screen:
+                  RUN/station-request says "open".
+    See src/lib/server/stations.ts for the server's side."""
+
+    def __init__(self, state, run, version="0", seconds=5):
+        self.state = state
+        self.run = run
+        self.version = version
+        self.seconds = seconds
+
+    def got(self):
+        try:
+            with open(os.path.join(self.state, "settings-rev"), encoding="utf-8") as source:
+                return int(source.read().strip() or "0")
+        except (OSError, ValueError):
+            return 0
+
+    def body(self, station):
+        station_id, key = station_identity(self.state)
+        name = re.sub(r"[^A-Za-z0-9-]", "", socket.gethostname())[:63] or "station"
+        listed = station.get("list") if isinstance(station.get("list"), list) else []
+        status = {
+            "addresses": [{"address": str(item.get("address", ""))[:64], "how": str(item.get("how", ""))[:80]} for item in listed[:8] if isinstance(item, dict)],
+            "wifi": str(station.get("wifi", ""))[:64],
+            "server": str(station.get("server", ""))[:200],
+            "screens": [str(item)[:32] for item in station.get("screens", [])[:8]] if isinstance(station.get("screens"), list) else [],
+            "touchscreen": str(station.get("touchscreen", ""))[:32],
+            "tvScreen": str(station.get("tvScreen", ""))[:32],
+            "touchDevices": [str(item)[:80] for item in station.get("touchDevices", [])[:8]] if isinstance(station.get("touchDevices"), list) else [],
+            "settings": {str(k)[:40]: str(v)[:64] for k, v in station.get("settings", {}).items() if "password" not in str(k)} if isinstance(station.get("settings"), dict) else {},
+        }
+        body = {"id": station_id, "key": key, "name": name, "version": self.version, "status": status, "got": self.got()}
+        result = read_result(self.state)
+        if result:
+            change = result["id"][4:] if result["id"].startswith("desk") else result["id"]
+            body["result"] = {"rev": change[:40], "ok": result.get("ok") == "yes", "text": result.get("text", "")[:300]}
+        return body
+
+    def ask(self, station, body):
+        address = station.get("secure") or station.get("plain") or ""
+        if not re.fullmatch(r"https?://[][A-Za-z0-9.:-]+", address):
+            return None
+        context = None
+        if address.startswith("https://"):
+            bundle = os.path.join(self.run, "ca-bundle.pem")
+            context = ssl.create_default_context(cafile=bundle if os.path.exists(bundle) else None)
+        request = urllib.request.Request(address + "/api/station/poll", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(request, timeout=8, context=context) as response:
+            return json.load(response)
+
+    def once(self):
+        """One ask, and a second straight away when a change came."""
+        station = read_station(self.run)
+        if not station:
+            return False
+        try:
+            answer = self.ask(station, self.body(station))
+        except (OSError, ValueError, urllib.error.URLError):
+            return False
+        if not isinstance(answer, dict):
+            return False
+        seconds = answer.get("pollSeconds")
+        if isinstance(seconds, int) and 2 <= seconds <= 60:
+            self.seconds = seconds
+        stored = answer.get("eventCode")
+        if isinstance(stored, str) and re.fullmatch(r"pbkdf2-sha256\$[0-9]+\$[0-9a-f]{32}\$[0-9a-f]{64}", stored) and stored != code_hash(self.state):
+            write_private(os.path.join(self.state, "event-code"), stored + "\n")
+        if answer.get("openSettings") is True:
+            leave(self.run, "station-request", "open")
+        change = answer.get("settings")
+        if isinstance(change, dict) and isinstance(change.get("rev"), int) and change["rev"] > self.got():
+            rev = change["rev"]
+            server = None
+            try:
+                settings = check_settings(change.get("lines"))
+                server = settings.pop("server", None)
+                rest = settings
+                if rest:
+                    hand_to_root(self.state, f"desk{rev}", "desk", rest)
+                write_result(self.state, f"desk{rev}", True, "Collected. The station is applying it." if rest else f"Moving to {server}.")
+            except ValueError as problem:
+                write_result(self.state, f"desk{rev}", False, f"Not used: {problem}")
+            with open(os.path.join(self.state, "settings-rev"), "w", encoding="utf-8") as out:
+                out.write(f"{rev}\n")
+            sys.stderr.write(f"Collected change {rev} from the server\n")
+            # Say at once that it was collected (the server then forgets
+            # any password), before moving to another server.
+            try:
+                self.ask(station, self.body(station))
+            except (OSError, ValueError, urllib.error.URLError):
+                pass
+            if server:
+                save(self.state, self.run, server)
+        return True
+
+    def forever(self):
+        while True:
+            try:
+                self.once()
+            except Exception as problem:  # never let the poller stop the helper
+                sys.stderr.write(f"Asking the server for settings failed: {problem}\n")
+            time.sleep(self.seconds)
+
+
+# ---- The pages' requests ---------------------------------------------------------------
+
 def serve(port, token, state, run):
+    codes = CodeCheck(state)
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "openring-kiosk-helper"
         sys_version = ""
@@ -138,20 +507,24 @@ def serve(port, token, state, run):
         def do_POST(self):
             # Only these addresses, only by its number (a page from elsewhere
             # cannot rename itself 127.0.0.1), and only a short body.
-            if self.path not in ("/server", "/certificate", "/close") or self.headers.get("Host") != f"127.0.0.1:{port}":
+            paths = ("/server", "/certificate", "/close", "/station/open", "/station/close", "/station/code", "/station/save")
+            if self.path not in paths or self.headers.get("Host") != f"127.0.0.1:{port}":
                 self.answer(403, {"ok": False, "error": "Refused."})
                 return
             try:
                 length = int(self.headers.get("Content-Length") or "0")
             except ValueError:
                 length = -1
-            if not 0 < length <= 1024:
+            if not 0 < length <= 4096:
                 self.answer(400, {"ok": False, "error": "Refused."})
                 return
             body = self.rfile.read(length).decode("utf-8", "replace")
             given, _, address = body.partition("\n")
             if not hmac.compare_digest(given.strip().encode(), token.encode()):
                 self.answer(403, {"ok": False, "error": "Refused."})
+                return
+            if self.path.startswith("/station/"):
+                self.station(self.path[len("/station/"):], address)
                 return
             if self.path == "/certificate":
                 fingerprint = address.strip().upper()
@@ -187,6 +560,49 @@ def serve(port, token, state, run):
             sys.stderr.write(f"Saved the server address {value or '(cleared)'}\n")
             self.answer(200, {"ok": True, "server": value})
 
+        def station(self, what, rest):
+            """The station settings screen's requests."""
+            if what in ("open", "close"):
+                try:
+                    leave(run, "station-request", what)
+                except OSError:
+                    self.answer(500, {"ok": False, "error": "Refused."})
+                    return
+                self.answer(200, {"ok": True})
+                return
+            if what == "code":
+                problem = codes.check(rest.strip())
+                self.answer(200 if problem is None else 403, {"ok": problem is None, "error": problem or ""})
+                return
+            try:
+                given = json.loads(rest)
+            except ValueError:
+                self.answer(400, {"ok": False, "error": "Something sent could not be read."})
+                return
+            if not isinstance(given, dict):
+                self.answer(400, {"ok": False, "error": "Something sent could not be read."})
+                return
+            problem = codes.check(str(given.get("code", "")))
+            if problem is not None:
+                self.answer(403, {"ok": False, "error": problem})
+                return
+            try:
+                settings = check_settings(given.get("settings"))
+            except ValueError as reason:
+                self.answer(400, {"ok": False, "error": str(reason)})
+                return
+            change_id = f"s{time.time_ns() // 1_000_000}"
+            try:
+                said = apply_settings(state, run, change_id, "station", settings)
+                if "server" in settings and len(settings) == 1:
+                    write_result(state, change_id, True, said)
+            except OSError:
+                self.answer(500, {"ok": False, "error": "This station could not save that. Restart it and try again."})
+                return
+            # Never the password, in the journal or anywhere.
+            sys.stderr.write(f"Saved station settings {change_id}: {', '.join(sorted(settings))}\n")
+            self.answer(200, {"ok": True, "id": change_id, "root": any(key != "server" for key in settings), "said": said})
+
         def log_message(self, *args):
             pass
 
@@ -201,13 +617,33 @@ def main(argv):
             print(problem, file=sys.stderr)
             return 2
         return 0
-    if len(argv) == 10 and argv[1] == "--serve" and argv[2] == "--port" and argv[4] == "--token-file" and argv[6] == "--state" and argv[8] == "--run":
-        with open(argv[5], encoding="utf-8") as source:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--poll", action="store_true")
+    parser.add_argument("--poll-once", action="store_true")
+    parser.add_argument("--port", type=int, default=3499)
+    parser.add_argument("--token-file")
+    parser.add_argument("--state")
+    parser.add_argument("--run")
+    parser.add_argument("--version", default="0")
+    parser.add_argument("--poll-seconds", type=int, default=5)
+    try:
+        options = parser.parse_args(argv[1:])
+    except SystemExit:
+        print(__doc__, file=sys.stderr)
+        return 1
+    if options.poll_once and options.state and options.run:
+        return 0 if Poller(options.state, options.run, options.version).once() else 1
+    if options.serve and options.token_file and options.state and options.run:
+        with open(options.token_file, encoding="utf-8") as source:
             token = source.read().strip()
         if len(token) < 16:
             print("openring-kiosk-helper: the token is missing", file=sys.stderr)
             return 1
-        serve(int(argv[3]), token, argv[7], argv[9])
+        if options.poll:
+            poller = Poller(options.state, options.run, options.version, options.poll_seconds)
+            threading.Thread(target=poller.forever, daemon=True).start()
+        serve(options.port, token, options.state, options.run)
         return 0
     print(__doc__, file=sys.stderr)
     return 1

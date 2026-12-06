@@ -15,6 +15,7 @@ import { BrandLine } from "../OpenRingMark";
 import { Icon } from "../ui/icons";
 import { Skeleton } from "../ui/parts";
 import { CodeKeypad, useKeypad } from "./CodeKeypad";
+import { StationSettingsButton, useIsStation } from "./StationSettingsButton";
 
 export function StartScreen({ change, wantedRing }: { change: boolean; wantedRing: number | null }) {
   const router = useRouter();
@@ -23,7 +24,9 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [keypad, chooseKeypad] = useKeypad();
+  // A ring station has no keyboard: its keypad is open by itself.
+  const station = useIsStation();
+  const [keypad, chooseKeypad] = useKeypad(station);
   const codeBox = useRef<HTMLInputElement>(null);
   // Showing or hiding the keypad puts the cursor back in the box, so a
   // keyboard types there straight away. After the change is drawn, so the
@@ -108,9 +111,14 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
     else if (device.role === "overview") router.replace("/overview");
   }, [device, info, wantedRing, choosing, claim, router]);
 
-  const frame = (children: React.ReactNode) => (
-    <main className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-center gap-6 px-4 py-6 sm:p-8 compact:gap-3 compact:py-3">
-      <BrandLine name={APP_NAME} />
+  // "typing": the event code with the keypad open, which must fit a 7 inch
+  // screen (800 by 480, or 480 by 800 upright) with nothing to scroll, so
+  // the name at the top goes on a short screen.
+  const frame = (children: React.ReactNode, typing = false) => (
+    <main className={`mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-center gap-6 px-4 py-6 sm:p-8 compact:gap-3 compact:py-3 ${typing ? "max-sm:gap-3 max-sm:py-3 short:py-2" : ""}`}>
+      <div className={typing ? "short:hidden" : ""}>
+        <BrandLine name={APP_NAME} />
+      </div>
       {children}
     </main>
   );
@@ -160,14 +168,14 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
     const canContinue = !busy && code.trim().length > 0;
     return frame(
       <form
-        className={`flex flex-col ${keypad === "open" ? "gap-4" : "gap-5"}`}
+        className={`flex flex-col ${keypad === "open" ? "gap-4 max-sm:gap-3 short:gap-2" : "gap-5"}`}
         onSubmit={(event) => {
           event.preventDefault();
           if (canContinue) void register(code);
         }}
       >
-        <h1 className={`font-bold tracking-tight ${keypad === "open" ? "text-3xl sm:text-4xl" : "text-3xl sm:text-5xl"}`}>Enter the event code</h1>
-        <p className="text-xl text-soft">
+        <h1 className={`font-bold tracking-tight ${keypad === "open" ? "text-3xl sm:text-4xl short:text-2xl" : "text-3xl sm:text-5xl"}`}>Enter the event code</h1>
+        <p className={`text-xl text-soft ${keypad === "open" ? "max-sm:text-base short:text-base" : ""}`}>
           The code is at the tournament desk for {info.tournamentName}. It lets this screen record scores.
         </p>
         <label htmlFor="code" className="sr-only">
@@ -179,7 +187,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           <input
             id="code"
             ref={codeBox}
-            className={`field digits max-w-md shrink-0 text-center text-4xl font-bold uppercase tracking-widest ${keypad === "open" ? "min-h-16" : "min-h-20"}`}
+            className={`field digits max-w-md shrink-0 text-center text-4xl font-bold uppercase tracking-widest ${keypad === "open" ? "min-h-16 min-w-0 max-sm:flex-1 short:min-h-12 short:text-3xl" : "min-h-20"}`}
             value={code}
             onChange={(event) => setCode(event.target.value)}
             autoComplete="off"
@@ -216,18 +224,20 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           </div>
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p className="text-base text-soft">Only here to watch? Scoreboards need no code.</p>
+          <p className={`text-base text-soft ${keypad === "open" ? "max-sm:hidden short:hidden" : ""}`}>Only here to watch? Scoreboards need no code.</p>
           <Link className="btn btn-small" href="/">
             See the list of screens
           </Link>
+          <StationSettingsButton className="ml-auto" station={station} />
           {keypad === "open" && (
-            <button type="button" className="btn btn-small btn-quiet ml-auto" onClick={() => toggleKeypad(false)}>
+            <button type="button" className="btn btn-small btn-quiet" onClick={() => toggleKeypad(false)}>
               <Icon name="keypadOff" className="h-4 w-4" />
               Hide the keypad
             </button>
           )}
         </div>
       </form>,
+      keypad === "open",
     );
   }
 
@@ -298,10 +308,15 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           </Link>
         </div>
       )}
-      <p className="text-base text-soft">
-        Each ring&apos;s scoreboard has its own page: open Scoreboard for that ring on the desk&apos;s Rings and screens page. An overview
-        screen shows every ring at once.
-      </p>
+      {/* Station settings sits beside the note, not under it, so the page
+          still fits a 1280 by 800 screen with nothing to scroll. */}
+      <div className="flex items-center gap-4">
+        <p className="min-w-0 flex-1 text-base text-soft">
+          Each ring&apos;s scoreboard has its own page: open Scoreboard for that ring on the desk&apos;s Rings and screens page. An overview
+          screen shows every ring at once.
+        </p>
+        <StationSettingsButton className="max-w-xs shrink-0" station={station} />
+      </div>
     </>,
   );
 }

@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenRing: station settings</title>
+<style>
+  /* The station's own settings screen, by touch alone. It fills the
+     touchscreen and never scrolls: each step shows everything it needs at
+     once, with a large Back and Close. Made for the smallest screen a
+     station has, 800 by 480, and checked at 1280 by 720, 1280 by 800 and
+     upright 720 by 1280 and 800 by 1280 (installer/pi/test/settings-fit.py). */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0f14; color: #f2f4f7; font-family: "DejaVu Sans", sans-serif; }
+  body { display: flex; flex-direction: column; padding: clamp(6px, 1.5vh, 16px) clamp(8px, 1.5vw, 20px); gap: clamp(6px, 1.4vh, 14px); font-size: clamp(15px, 3.4vh, 24px); }
+  button { font: inherit; font-weight: bold; color: #fff; background: #3a4452; border: 0; border-radius: 10px; min-height: 48px; padding: 0 14px; touch-action: manipulation; cursor: pointer; }
+  button:active { background: #5b6880; }
+  button:disabled { opacity: 0.45; }
+  button.primary { background: #3d8bf5; }
+  button.on { background: #1f6f43; outline: 3px solid #6fdc9f; outline-offset: -3px; }
+  header { display: flex; align-items: center; gap: 10px; flex: none; }
+  header h1 { flex: 1; margin: 0; font-size: clamp(18px, 4.4vh, 34px); text-align: center; line-height: 1.15; }
+  header button { height: clamp(48px, 10vh, 72px); min-width: clamp(96px, 14vw, 170px); font-size: clamp(16px, 3.6vh, 26px); }
+  #back.hidden { visibility: hidden; }
+  section { display: none; flex: 1; min-height: 0; flex-direction: column; gap: clamp(6px, 1.4vh, 14px); }
+  section.shown { display: flex; }
+  p { margin: 0; line-height: 1.3; }
+  .hint { color: #b8c0cc; font-size: clamp(13px, 2.9vh, 20px); }
+  .said { color: #f5b83d; font-weight: bold; min-height: 1.2em; font-size: clamp(14px, 3vh, 22px); }
+  .said:empty { display: none; }
+  /* Status */
+  dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0.3em 1em; font-size: clamp(14px, 3.2vh, 22px); overflow: hidden; }
+  dt { color: #b8c0cc; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: clamp(6px, 1.2vw, 12px); }
+  .choices button { min-height: clamp(48px, 11vh, 84px); font-size: clamp(15px, 3.2vh, 24px); line-height: 1.15; padding: 4px 8px; }
+  .big { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(6px, 1.2vw, 14px); max-height: 30vh; }
+  .big button { font-size: clamp(17px, 4vh, 30px); }
+  .row { display: flex; flex-direction: column; gap: 4px; }
+  .label { font-weight: bold; font-size: clamp(14px, 3vh, 22px); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(6px, 1.2vw, 12px); }
+  .grid2 button { min-height: clamp(48px, 11vh, 80px); font-size: clamp(14px, 3vh, 22px); line-height: 1.15; padding: 4px 10px; text-align: left; }
+  .grid2 button small { display: block; font-weight: normal; color: #d6dbe3; font-size: 0.8em; }
+  .networks { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(48px, 1fr); gap: clamp(6px, 1.2vw, 12px); flex: 1; min-height: 0; }
+  .networks button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(15px, 3.4vh, 24px); }
+  .bottom { margin-top: auto; display: flex; justify-content: flex-end; gap: 12px; flex: none; }
+  .bottom button { min-height: clamp(48px, 11vh, 80px); min-width: clamp(140px, 22vw, 280px); font-size: clamp(17px, 4vh, 28px); }
+  /* A field above the keys, always in view. */
+  .field { display: flex; gap: 10px; align-items: stretch; flex: none; }
+  .field input { flex: 1; min-width: 0; font: inherit; font-size: clamp(18px, 4.6vh, 34px); height: clamp(48px, 10vh, 72px); padding: 0 14px; border-radius: 10px; border: 2px solid #b8c0cc; background: #f2f4f7; color: #0b0f14; }
+  .field button { min-width: clamp(80px, 12vw, 140px); }
+  .keys { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(10, 1fr); grid-auto-rows: 1fr; gap: clamp(4px, 0.9vh, 8px); }
+  .keys button { min-height: 48px; padding: 0; font-size: clamp(17px, 4.2vh, 32px); font-weight: normal; }
+  .keys button.wide2 { grid-column: span 2; }
+  .keys button.wide3 { grid-column: span 3; }
+  .keys button.wide4 { grid-column: span 4; }
+  .keys button.wide5 { grid-column: span 5; }
+  .keys button.go { background: #3d8bf5; font-weight: bold; }
+  .keys button.mode { background: #2b333e; }
+  .summary { margin: 0; padding-left: 1.2em; font-size: clamp(15px, 3.4vh, 24px); }
+  .summary li { margin: 0.2em 0; overflow-wrap: anywhere; }
+  .result { font-size: clamp(18px, 4.4vh, 32px); }
+  .result.good { color: #6fdc9f; }
+  .result.bad { color: #f5b83d; }
+</style>
+</head>
+<body>
+<header>
+  <button id="back" type="button" data-key="back">Back</button>
+  <h1 id="title">Station settings</h1>
+  <button id="close" type="button" data-key="close">Close</button>
+</header>
+
+<section id="home">
+  <dl id="status"></dl>
+  <p class="hint" id="home-hint">Tap what to change. Nothing changes until you tap Save at the end.</p>
+  <div class="big">
+    <button type="button" data-key="wifi" data-go="wifi-pick">Wi-Fi</button>
+    <button type="button" data-key="server" data-go="server">Server address</button>
+    <button type="button" data-key="screens" data-go="screen-model">Screens</button>
+  </div>
+</section>
+
+<section id="code">
+  <p class="hint">Changing settings needs the event code of the last event this station joined. It is at the tournament desk.</p>
+  <div class="field"><input id="code-box" autocomplete="off" spellcheck="false" inputmode="none" aria-label="Event code"></div>
+  <p class="said" id="code-said" role="status"></p>
+  <div class="keys" data-layout="code"></div>
+</section>
+
+<section id="wifi-pick">
+  <p class="hint">Tap the scoring Wi-Fi. The station keeps the network it is on until it has joined the new one.</p>
+  <div class="networks" id="networks"></div>
+</section>
+
+<section id="wifi-name">
+  <p class="hint">The network's name exactly as phones show it, capitals and spaces included.</p>
+  <div class="field"><input id="wifi-name-box" autocomplete="off" spellcheck="false" inputmode="none" aria-label="Wi-Fi name"></div>
+  <p class="said" id="wifi-name-said" role="status"></p>
+  <div class="keys" data-layout="text"></div>
+</section>
+
+<section id="wifi-password">
+  <p class="hint" id="wifi-password-hint">The password of the Wi-Fi, 8 to 63 characters.</p>
+  <div class="field">
+    <input id="wifi-password-box" type="password" autocomplete="off" spellcheck="false" inputmode="none" aria-label="Wi-Fi password">
+    <button type="button" id="show-password" data-key="show-password">Show</button>
+  </div>
+  <p class="said" id="wifi-password-said" role="status"></p>
+  <div class="keys" data-layout="text"></div>
+</section>
+
+<section id="wifi-country">
+  <p class="hint">The country you are in, as two letters: GB, US, DE, AU, FR, NL, SE and so on. The Wi-Fi uses only the channels allowed there.</p>
+  <div class="field"><input id="wifi-country-box" autocomplete="off" spellcheck="false" inputmode="none" maxlength="2" aria-label="Country"></div>
+  <p class="said" id="wifi-country-said" role="status"></p>
+  <div class="keys" data-layout="letters"></div>
+</section>
+
+<section id="server">
+  <p class="hint">Where the OpenRing server is. Usually openring.local. If that does not work, the number on the server's own screen, for example 192.168.1.10.</p>
+  <div class="field"><input id="server-box" autocomplete="off" spellcheck="false" inputmode="none" aria-label="Server address"></div>
+  <p class="said" id="server-said" role="status"></p>
+  <div class="keys" data-layout="text"></div>
+</section>
+
+<section id="screen-model">
+  <div class="row">
+    <span class="label">Which touchscreen is fitted</span>
+    <div class="grid2" id="models"></div>
+  </div>
+  <div class="row">
+    <span class="label">Ribbon cable socket</span>
+    <div class="choices" id="connectors"></div>
+    <p class="hint">Where the screen's flat cable goes into a Pi 5. A Pi 4 has only one: leave it at 1. A new touchscreen restarts the station once.</p>
+  </div>
+  <div class="bottom"><button type="button" class="primary" data-key="next" data-go="screen-use">Next</button></div>
+</section>
+
+<section id="screen-use">
+  <div class="row">
+    <span class="label">Which screen shows the scorekeeper page</span>
+    <div class="choices" id="touchscreens"></div>
+  </div>
+  <div class="row">
+    <span class="label">Which way round the picture is</span>
+    <div class="choices" id="rotations"></div>
+  </div>
+  <div class="row">
+    <span class="label">The TV</span>
+    <div class="choices" id="tvs"></div>
+    <p class="hint">Find it takes the screen on the ribbon cable. Off leaves a TV plugged in dark.</p>
+  </div>
+  <div class="bottom"><button type="button" class="primary" data-key="next" data-go="confirm">Next</button></div>
+</section>
+
+<section id="confirm">
+  <p>Save these changes?</p>
+  <ul class="summary" id="summary"></ul>
+  <p class="said" id="confirm-said" role="status"></p>
+  <div class="bottom"><button type="button" class="primary" id="save" data-key="save">Save</button></div>
+</section>
+
+<section id="saving">
+  <p class="result" id="result" role="status">Saving.</p>
+  <p class="hint" id="result-hint"></p>
+  <div class="bottom">
+    <button type="button" data-key="again" data-go="home">Settings</button>
+    <button type="button" class="primary" data-key="done" id="done">Done</button>
+  </div>
+</section>
+
+<script>
+  // Opened by the kiosk (openring-kiosk) as
+  //   station-settings.html?station=<station.js>
+  // over the scorekeeper page: by the Station settings button on the
+  // waiting page, or when a page on the server asked for it (the server
+  // tells the station's helper). station.js is the kiosk's note about this
+  // station, read again every two seconds: its version, addresses, Wi-Fi,
+  // screens and settings, whether the event code is needed, what came of
+  // the last change, and how to reach the helper (openring-kiosk-helper),
+  // which checks the event code and saves the change. Root then applies
+  // it and writes it into openring.txt (openring-kiosk-boot
+  // --apply-settings).
+  var query = new URLSearchParams(location.search);
+  var stationFile = query.get("station") || "";
+  var $ = function (id) { return document.getElementById(id); };
+  var station = null;
+  var step = "home";
+  var trail = [];
+  var code = "";
+  var codeOk = false;
+  var change = {};
+  var waitingFor = "";
+  var MODELS = [
+    { value: "waveshare-10.1", label: "Waveshare 10.1 inch", detail: "1280 by 800", rotation: "right" },
+    { value: "rpi-touch-2-7", label: "Touch Display 2", detail: "Raspberry Pi, 7 inch", rotation: "right" },
+    { value: "rpi-touch-7", label: "First Raspberry Pi 7 inch", detail: "800 by 480, or a copy", rotation: "normal" },
+    { value: "auto", label: "Let the Pi find it", detail: "Official screens only", rotation: "" }
+  ];
+  var ROTATIONS = [["right", "Turned right"], ["left", "Turned left"], ["normal", "As it comes"], ["inverted", "Upside down"]];
+  var TITLES = {
+    home: "Station settings", code: "Event code", "wifi-pick": "Wi-Fi network", "wifi-name": "Wi-Fi name",
+    "wifi-password": "Wi-Fi password", "wifi-country": "Country", server: "Server address",
+    "screen-model": "Touchscreen", "screen-use": "Screens", confirm: "Save?", saving: "Saving"
+  };
+  // Which section each first step belongs to, so the code is asked first.
+  var NEEDS_CODE = { "wifi-pick": 1, server: 1, "screen-model": 1 };
+
+  function helper(path) {
+    return station && station.helper ? station.helper.replace(/\/server$/, path) : "";
+  }
+  function post(path, body) {
+    return fetch(helper(path), { method: "POST", body: (station ? station.token : "") + "\n" + body })
+      .then(function (response) { return response.json(); });
+  }
+  function settingNow(key, fallback) {
+    var settings = (station && station.settings) || {};
+    return change[key] !== undefined ? change[key] : (settings[key] || fallback);
+  }
+
+  // ---- Steps ---------------------------------------------------------------
+  var afterCode = "home";
+  function show(name, remember) {
+    if (NEEDS_CODE[name] && station && station.codeNeeded && !codeOk) {
+      trail.push(step);
+      afterCode = name;
+      name = "code";
+    } else if (remember !== false && name !== step) {
+      trail.push(step);
+    }
+    step = name;
+    var sections = document.querySelectorAll("section");
+    for (var i = 0; i < sections.length; i++) sections[i].classList.toggle("shown", sections[i].id === name);
+    $("title").textContent = TITLES[name] || "Station settings";
+    $("back").classList.toggle("hidden", name === "home" || name === "saving");
+    draw(name);
+    var box = document.querySelector("#" + name + " input");
+    if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
+  }
+  function back() {
+    var previous = trail.pop() || "home";
+    step = previous;
+    show(previous, false);
+  }
+  function close() {
+    if (!helper("/station/close")) return;
+    post("/station/close", "").catch(function () {});
+  }
+
+  function draw(name) {
+    if (name === "home") drawStatus();
+    if (name === "wifi-pick") drawNetworks();
+    if (name === "screen-model") drawModels();
+    if (name === "screen-use") drawUse();
+    if (name === "confirm") drawSummary();
+    if (name === "wifi-country" && !$("wifi-country-box").value) $("wifi-country-box").value = settingNow("wifi_country", "");
+    if (name === "server" && !$("server-box").value) $("server-box").value = bare((station && station.server) || "");
+  }
+  function bare(address) { return address.replace(/^http:\/\//, "").replace(/:3400$/, ""); }
+
+  function drawStatus() {
+    var s = station || {};
+    var rows = [
+      ["Version", s.version || "not known"],
+      ["Address", s.addresses || "none yet: check the Wi-Fi or the cable"],
+      ["Wi-Fi", s.wifi || "not on Wi-Fi"],
+      ["Server", s.server || "not set"],
+      ["Screens", (s.screens && s.screens.length ? s.screens.join(", ") : "none found") +
+        (s.touchscreen ? " (touch: " + s.touchscreen + ")" : "")]
+    ];
+    var list = $("status");
+    list.textContent = "";
+    rows.forEach(function (row) {
+      var dt = document.createElement("dt");
+      dt.textContent = row[0];
+      var dd = document.createElement("dd");
+      dd.textContent = row[1];
+      list.append(dt, dd);
+    });
+    $("home-hint").textContent = s.codeNeeded
+      ? "Tap what to change. It asks for the event code first. Nothing changes until you tap Save."
+      : "Tap what to change. Nothing changes until you tap Save at the end.";
+  }
+
+  function button(label, key, chosen, action, detail) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("data-key", key);
+    b.textContent = label;
+    if (detail) {
+      var small = document.createElement("small");
+      small.textContent = detail;
+      b.appendChild(small);
+    }
+    if (chosen) b.classList.add("on");
+    b.setAttribute("aria-pressed", chosen ? "true" : "false");
+    b.addEventListener("mousedown", function (event) { event.preventDefault(); });
+    b.addEventListener("click", action);
+    return b;
+  }
+
+  function drawNetworks() {
+    var box = $("networks");
+    box.textContent = "";
+    var seen = ((station && station.networks) || []).slice(0, 7);
+    seen.forEach(function (name) {
+      box.appendChild(button(name, "network-" + name, name === (station && station.wifi), function () {
+        $("wifi-name-box").value = name;
+        show("wifi-password");
+      }));
+    });
+    box.appendChild(button(seen.length ? "Another: type its name" : "Type the name", "type-name", false, function () {
+      $("wifi-name-box").value = "";
+      show("wifi-name");
+    }));
+  }
+
+  function drawModels() {
+    var models = $("models");
+    models.textContent = "";
+    var now = settingNow("screen", "waveshare-10.1");
+    MODELS.forEach(function (model) {
+      models.appendChild(button(model.label, "model-" + model.value, now === model.value, function () {
+        change.screen = model.value;
+        // Each screen comes the right way round with its own turn.
+        if (model.rotation) change.touchscreen_rotation = model.rotation;
+        drawModels();
+      }, model.detail));
+    });
+    var connectors = $("connectors");
+    connectors.textContent = "";
+    var socket = settingNow("screen_connector", "1");
+    [["1", "1 (CAM/DISP 1, or DISPLAY)"], ["0", "0 (CAM/DISP 0)"]].forEach(function (item) {
+      connectors.appendChild(button(item[1], "connector-" + item[0], socket === item[0], function () {
+        change.screen_connector = item[0];
+        drawModels();
+      }));
+    });
+  }
+
+  function drawUse() {
+    var touch = $("touchscreens");
+    touch.textContent = "";
+    var now = settingNow("touchscreen", "auto");
+    var names = ((station && station.screens) || []).slice(0, 3);
+    if (now !== "auto" && now !== "none" && names.indexOf(now) < 0) names.push(now);
+    [["auto", "Find it"]].concat(names.map(function (name) { return [name, name]; })).concat([["none", "None (TV)"]]).forEach(function (item) {
+      touch.appendChild(button(item[1], "touch-" + item[0], now === item[0], function () {
+        change.touchscreen = item[0];
+        drawUse();
+      }));
+    });
+    var turn = $("rotations");
+    turn.textContent = "";
+    var rotation = settingNow("touchscreen_rotation", "right");
+    ROTATIONS.forEach(function (item) {
+      turn.appendChild(button(item[1], "rotation-" + item[0], rotation === item[0], function () {
+        change.touchscreen_rotation = item[0];
+        drawUse();
+      }));
+    });
+    var tv = $("tvs");
+    tv.textContent = "";
+    var tvNow = settingNow("tv", "on");
+    [["on", "Shows the scoreboard"], ["off", "Off"]].forEach(function (item) {
+      tv.appendChild(button(item[1], "tv-" + item[0], tvNow === item[0], function () {
+        change.tv = item[0];
+        drawUse();
+      }));
+    });
+  }
+
+  // Only what differs from the station's settings now.
+  function changed() {
+    var settings = (station && station.settings) || {};
+    var out = {};
+    Object.keys(change).forEach(function (key) {
+      if (key === "wifi_password" || key === "wifi_name" || key === "server" || change[key] !== (settings[key] || "")) out[key] = change[key];
+    });
+    return out;
+  }
+
+  function drawSummary() {
+    var list = $("summary");
+    list.textContent = "";
+    var words = {
+      wifi_name: "Wi-Fi: ", wifi_password: "Wi-Fi password: ", wifi_country: "Country: ", server: "Server address: ",
+      screen: "Touchscreen: ", screen_connector: "Ribbon cable socket: ", touchscreen: "Scorekeeper screen: ",
+      touchscreen_rotation: "Picture: ", tv: "TV: "
+    };
+    var wanted = changed();
+    var keys = Object.keys(wanted);
+    keys.forEach(function (key) {
+      var li = document.createElement("li");
+      var value = wanted[key];
+      if (key === "wifi_password") value = "•••••••• (hidden)";
+      if (key === "screen") value = (MODELS.filter(function (m) { return m.value === value; })[0] || { label: value }).label;
+      if (key === "touchscreen_rotation") value = (ROTATIONS.filter(function (r) { return r[0] === value; })[0] || [0, value])[1];
+      if (key === "tv") value = value === "on" ? "shows the scoreboard" : "off";
+      li.textContent = words[key] + value;
+      list.appendChild(li);
+    });
+    if (!keys.length) {
+      var none = document.createElement("li");
+      none.textContent = "Nothing was changed.";
+      list.appendChild(none);
+    }
+    $("save").disabled = !keys.length;
+    if (wanted.screen || wanted.screen_connector) $("confirm-said").textContent = "A new touchscreen: the station restarts once, about a minute.";
+    else if (wanted.wifi_name) $("confirm-said").textContent = "Joining the Wi-Fi can take up to a minute.";
+    else $("confirm-said").textContent = "";
+  }
+
+  // ---- Saving ----------------------------------------------------------------
+  function save() {
+    var wanted = changed();
+    if (!helper("/station/save")) { $("confirm-said").textContent = "This station cannot save just now. Wait a moment and try again."; return; }
+    $("save").disabled = true;
+    $("confirm-said").textContent = "Saving.";
+    post("/station/save", JSON.stringify({ code: code, settings: wanted }))
+      .then(function (answer) {
+        $("save").disabled = false;
+        if (!answer.ok) { $("confirm-said").textContent = answer.error || "That could not be saved."; return; }
+        change = {};
+        $("wifi-password-box").value = "";
+        trail = [];
+        show("saving", false);
+        $("result").className = "result";
+        $("result").textContent = answer.said || "Saved.";
+        if (answer.root) {
+          waitingFor = answer.id;
+          $("result-hint").textContent = "This can take up to a minute. This screen says when it is done.";
+        } else {
+          waitingFor = "";
+          $("result").classList.add("good");
+          $("result-hint").textContent = "";
+        }
+      })
+      .catch(function () {
+        $("save").disabled = false;
+        $("confirm-said").textContent = "This station could not save that just now. Wait a moment and tap Save again.";
+      });
+  }
+  function showResult() {
+    var result = station && station.result;
+    if (!waitingFor || !result || result.id !== waitingFor) return;
+    waitingFor = "";
+    $("result").textContent = result.text;
+    $("result").className = "result " + (result.ok ? "good" : "bad");
+    $("result-hint").textContent = result.ok ? "" : "Nothing else was changed. Tap Settings to try again.";
+  }
+
+  // ---- Typing ------------------------------------------------------------------
+  // Steps that type into a box, what each box must hold, and where Next
+  // goes. Each checks what it can before moving on; the helper and root
+  // check everything again.
+  var TYPED = {
+    code: { box: "code-box", said: "code-said", check: function (value) {
+      if (!value.trim()) return "Type the event code.";
+      return null;
+    }, next: function (value) {
+      $("code-said").textContent = "Checking.";
+      post("/station/code", value.trim()).then(function (answer) {
+        if (!answer.ok) { $("code-said").textContent = answer.error || "That is not the event code."; return; }
+        code = value.trim();
+        codeOk = true;
+        $("code-said").textContent = "";
+        // On to what was tapped; Back from there goes home.
+        trail = ["home"];
+        show(afterCode, false);
+      }).catch(function () { $("code-said").textContent = "This station cannot check the code just now. Try again."; });
+    } },
+    "wifi-name": { box: "wifi-name-box", said: "wifi-name-said", check: function (value) {
+      if (!value) return "Type the network's name.";
+      if (new TextEncoder().encode(value).length > 32) return "A Wi-Fi name is at most 32 letters long.";
+      if (value !== value.trim()) return "The name cannot start or end with a space.";
+      return null;
+    }, next: function () { show("wifi-password"); } },
+    "wifi-password": { box: "wifi-password-box", said: "wifi-password-said", check: function (value) {
+      if (value.length < 8 || value.length > 63) return "A Wi-Fi password is 8 to 63 characters long.";
+      if (value !== value.trim()) return "The password cannot start or end with a space.";
+      return null;
+    }, next: function (value) {
+      change.wifi_name = $("wifi-name-box").value;
+      change.wifi_password = value;
+      show("wifi-country");
+    } },
+    "wifi-country": { box: "wifi-country-box", said: "wifi-country-said", check: function (value) {
+      return /^[A-Za-z]{2}$/.test(value) ? null : "Two letters, for example GB or US.";
+    }, next: function (value) {
+      change.wifi_country = value.toUpperCase();
+      show("confirm");
+    } },
+    server: { box: "server-box", said: "server-said", check: function (value) {
+      return value.trim() ? null : "Type the server's address.";
+    }, next: function (value) {
+      change.server = value.trim();
+      show("confirm");
+    } }
+  };
+
+  // The keys. "text" has every character a Wi-Fi name, a password or an
+  // address can hold, over three layers (small letters, capitals, and
+  // symbols); "code" capitals and numbers; "letters" capitals.
+  var LAYERS = {
+    abc: [
+      "1234567890".split(""), "qwertyuiop".split(""), "asdfghjkl-".split(""),
+      [["shift", "⇧ ABC", "mode"]].concat("zxcvbnm.".split("")).concat([["delete", "⌫", "mode"]]),
+      [["symbols", "#+=", "mode wide2"], ":", "/", ["space", "space", "wide3"], ["enter", "Next", "go wide3"]]
+    ],
+    ABC: [
+      "1234567890".split(""), "QWERTYUIOP".split(""), "ASDFGHJKL_".split(""),
+      [["shift", "⇧ abc", "mode on"]].concat("ZXCVBNM,".split("")).concat([["delete", "⌫", "mode"]]),
+      [["symbols", "#+=", "mode wide2"], "@", "'", ["space", "space", "wide3"], ["enter", "Next", "go wide3"]]
+    ],
+    sym: [
+      "1234567890".split(""), "!@#$%^&*()".split(""), "_=+[]{};'\"".split(""),
+      "`~\\|<>,?".split("").concat([["delete", "⌫", "mode wide2"]]),
+      [["letters", "abc", "mode wide2"], ".", "-", ["space", "space", "wide3"], ["enter", "Next", "go wide3"]]
+    ],
+    code: [
+      "1234567890".split(""), "QWERTYUIOP".split(""), "ASDFGHJKL".split("").concat([["delete", "⌫", "mode"]]),
+      "ZXCVBNM".split("").concat([["clear", "Clear", "mode wide3"]]),
+      [["enter", "OK", "go wide5"], ["spare", "", "wide5"]]
+    ],
+    letters: [
+      "QWERTYUIOP".split(""), "ASDFGHJKL".split("").concat([["delete", "⌫", "mode"]]),
+      "ZXCVBNM".split("").concat([["clear", "Clear", "mode wide3"]]),
+      [["enter", "Next", "go wide5"], ["spare", "", "wide5"]]
+    ]
+  };
+  var textLayer = "abc";
+
+  function typeKey(boxId, key) {
+    var box = $(boxId);
+    var start = box.selectionStart, end = box.selectionEnd;
+    if (start === null || end === null) { start = end = box.value.length; }
+    if (key === "delete") {
+      if (start === end && start > 0) start -= 1;
+      box.setRangeText("", start, end, "end");
+    } else if (key === "clear") {
+      box.value = "";
+    } else {
+      var max = box.maxLength > 0 ? box.maxLength : 200;
+      if (box.value.length - (end - start) + key.length > max) return;
+      box.setRangeText(key, start, end, "end");
+    }
+    box.focus();
+  }
+
+  function enter() {
+    var typed = TYPED[step];
+    if (!typed) return;
+    var value = $(typed.box).value;
+    var problem = typed.check(value);
+    $(typed.said).textContent = problem || "";
+    if (!problem) typed.next(value);
+  }
+
+  function drawKeys(holder) {
+    var layout = holder.getAttribute("data-layout");
+    var rows = LAYERS[layout === "text" ? textLayer : layout];
+    holder.textContent = "";
+    holder.style.gridTemplateRows = "repeat(" + rows.length + ", 1fr)";
+    rows.forEach(function (row) {
+      row.forEach(function (item) {
+        var key = typeof item === "string" ? item : item[0];
+        var label = typeof item === "string" ? item : item[1];
+        var b = document.createElement("button");
+        b.type = "button";
+        b.textContent = label;
+        b.className = typeof item === "string" ? "" : item[2];
+        if (key === "spare") { b.style.visibility = "hidden"; holder.appendChild(b); return; }
+        b.setAttribute("data-key", key === " " ? "space" : key);
+        // Pressing a key never takes the cursor out of the box.
+        b.addEventListener("mousedown", function (event) { event.preventDefault(); });
+        b.addEventListener("click", function () {
+          var section = holder.parentNode.id;
+          var boxId = TYPED[section].box;
+          if (key === "shift") { textLayer = textLayer === "ABC" ? "abc" : "ABC"; drawAllText(); return; }
+          if (key === "symbols") { textLayer = "sym"; drawAllText(); return; }
+          if (key === "letters") { textLayer = "abc"; drawAllText(); return; }
+          if (key === "enter") { enter(); return; }
+          typeKey(boxId, key === "space" ? " " : key);
+        });
+        holder.appendChild(b);
+      });
+    });
+  }
+  function drawAllText() {
+    var holders = document.querySelectorAll(".keys");
+    for (var i = 0; i < holders.length; i++) drawKeys(holders[i]);
+  }
+  drawAllText();
+
+  // A keyboard plugged in works too: Enter is Next.
+  ["code-box", "wifi-name-box", "wifi-password-box", "wifi-country-box", "server-box"].forEach(function (id) {
+    $(id).addEventListener("keydown", function (event) {
+      if (event.key === "Enter") { event.preventDefault(); enter(); }
+    });
+  });
+  $("show-password").addEventListener("mousedown", function (event) { event.preventDefault(); });
+  $("show-password").addEventListener("click", function () {
+    var box = $("wifi-password-box");
+    box.type = box.type === "password" ? "text" : "password";
+    $("show-password").textContent = box.type === "password" ? "Show" : "Hide";
+    box.focus();
+  });
+
+  // ---- Buttons ---------------------------------------------------------------------
+  document.querySelectorAll("[data-go]").forEach(function (b) {
+    b.addEventListener("click", function () { show(b.getAttribute("data-go")); });
+  });
+  $("back").addEventListener("click", back);
+  $("close").addEventListener("click", close);
+  $("done").addEventListener("click", close);
+  $("save").addEventListener("click", save);
+
+  // ---- What the kiosk says -----------------------------------------------------------
+  function readStation() {
+    if (!stationFile) return;
+    var old = document.getElementById("station-js");
+    if (old) old.remove();
+    var script = document.createElement("script");
+    script.id = "station-js";
+    script.src = "file://" + stationFile + "?" + Date.now();
+    script.onload = function () {
+      var first = station === null;
+      station = window.openringStation || null;
+      if (first || step === "home") draw(step);
+      showResult();
+    };
+    document.head.appendChild(script);
+  }
+  readStation();
+  setInterval(readStation, 2000);
+
+  // For the tests (installer/pi/test/settings-fit.py): show any step.
+  window.openringSettings = { show: function (name) { trail = []; step = "home"; show(name, false); }, steps: Object.keys(TITLES) };
+  show("home", false);
+</script>
+</body>
+</html>

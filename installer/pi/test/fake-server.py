@@ -14,6 +14,9 @@ And for the ring station update tests:
   FAKE_STATION_DIR   a folder whose manifest, manifest.sig and kiosk.tar.gz
                      are served at /station-update/...
   FAKE_BUSY          "yes" to say a match is running on the station
+And for the station's settings (POST /api/station/poll):
+  FAKE_POLL_LOG      a file where each ask's body is noted
+  FAKE_POLL_ANSWER   a file of JSON given as the answer once
 """
 import base64
 import email.utils
@@ -69,6 +72,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def do_POST(self):
+        # A station's helper asking for its settings: each body is noted, one
+        # JSON line each, in FAKE_POLL_LOG, and answered with FAKE_POLL_ANSWER
+        # once (the file is then renamed .sent), else with nothing to do.
+        if self.path.split("?")[0] != "/api/station/poll":
+            self.send_error(404)
+            return
+        length = int(self.headers.get("Content-Length") or "0")
+        asked = self.rfile.read(length).decode("utf-8", "replace")
+        if os.environ.get("FAKE_POLL_LOG"):
+            with open(os.environ["FAKE_POLL_LOG"], "a") as log:
+                log.write(asked.replace("\n", " ") + "\n")
+        answer = os.environ.get("FAKE_POLL_ANSWER", "")
+        if answer and os.path.isfile(answer):
+            with open(answer, "rb") as source:
+                body = source.read()
+            os.replace(answer, answer + ".sent")
+        else:
+            body = b'{"pollSeconds": 2, "settings": null, "eventCode": null, "openSettings": false}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def log_message(self, *args):
         if len(sys.argv) > 2:

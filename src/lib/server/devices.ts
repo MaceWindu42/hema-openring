@@ -6,7 +6,8 @@ import type { DeviceInfo } from "@/lib/ring-types";
 import { deviceFromRequest, getTournament, organiserFromRequest } from "./auth";
 import type { Db } from "./db";
 import { normaliseCode } from "./desk";
-import { HttpError } from "./http";
+import { HttpError, clientAddress } from "./http";
+import { noteJoinedAddress } from "./presence";
 
 // "Chrome on Linux" from a browser's description of itself.
 export function describeBrowser(userAgent: string): string {
@@ -64,6 +65,8 @@ export async function registerDevice(
   const device = await db.device.create({
     data: { label: await nextLabel(db, userAgent), userAgent, codeEpoch: tournament.codeEpoch },
   });
+  // A ring station at this address has joined the event (see stations.ts).
+  noteJoinedAddress(clientAddress(request), device.id, tournament.codeEpoch);
   return { device, isNew: true };
 }
 

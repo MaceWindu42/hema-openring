@@ -40,7 +40,7 @@ That is about $210 a ring with the 4 GB Pi, or up to about $240 with a Touch Dis
 
 ### Which touchscreen?
 
-The ring station image works with either. Tell each station which one it has with the `screen=` line in `openring.txt` (see [Ready-made images](0-easy-install.md#which-touchscreen)).
+The ring station image works with either of the two below, and with the original Raspberry Pi 7 inch display and the copies of it sold for the Pi (see the end of this section). Tell each station which one it has with the `screen=` line in `openring.txt` (see [Ready-made images](0-easy-install.md#which-touchscreen)), or on the station's own settings screen.
 
 | | Waveshare 10.1-DSI-TOUCH-A | Raspberry Pi Touch Display 2, 7 inch |
 |---|---|---|
@@ -59,6 +59,8 @@ Pick the Waveshare if you can get it in time: the bigger buttons are easier to h
 - **Touch Display 2 on a Pi 4:** the ribbon with two wide ends (15-way to 15-way). Into the Pi's DISPLAY connector.
 - **Waveshare on a Pi 5:** the 22-way ribbon cable (there are two in the box, one spare). Into the Pi's CAM/DISP 1 connector.
 - **Waveshare on a Pi 4:** the short MIPI-DSI cable (12 cm) from the box, into the Pi's DISPLAY connector.
+
+**A screen you already have: the original Raspberry Pi 7 inch display, or a copy of it.** The first Raspberry Pi Touch Display (7 inch, 800 by 480) and the many screens sold as copies of it for the Pi, for example Hosyond's 7 inch DSI screen, work with `screen=rpi-touch-7` and `touchscreen_rotation=normal` (they are landscape already). Buy one only if you have nothing else: at 800 by 480 the scorekeeper page is cramped, and only the Hosyond copy has been seen working with a station, not tested in full. Its cable goes into the Pi's DISPLAY connector on a Pi 4, or CAM/DISP 1 on a Pi 5 (a Pi 5 needs a 22-way to 15-way cable, which these screens often do not include).
 
 The gold contacts face the way the pictures in the screen's own instructions show. If the screen stays black, the cable is in the wrong way round or not pushed fully home far more often than anything else.
 
