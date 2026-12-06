@@ -163,7 +163,9 @@ export function Updates() {
   const offered = view.stationBundle?.version ?? null;
   const usbFiles = view.usb?.files ?? [];
   const usbFresh = view.status?.action === "usb-list" && view.status.state === "done";
-  const channel = server?.channel ?? "";
+  // The server's report from just after an update by an older updater
+  // (0.3.0) does not name the choice yet: it is releases only until chosen.
+  const channel: UpdateChannel = server?.channel || "releases";
   const onTest = isTestVersion(version);
 
   const choose = (next: UpdateChannel) => {
@@ -185,7 +187,7 @@ export function Updates() {
             {server?.appImage && server.appImage !== `openring-server:${version}` && <span className="text-soft"> (app {server.appImage.replace(/^openring-server:/, "")})</span>}
           </li>
           <li>Version before the last update: {server?.previous ? server.previous : "none kept yet"}</li>
-          {channel && <li>Updates: {channel === "test" ? "releases and test versions" : "releases only"}</li>}
+          <li>Updates: {channel === "test" ? "releases and test versions" : "releases only"}</li>
           <li>
             Last look for a newer version: {check ? whenText(check.checked) : "never"}
             {check && !check.online && " (there was no internet)"}
@@ -291,28 +293,21 @@ export function Updates() {
       )}
 
       <Card title="Which versions to offer" description="Releases are for events. Test versions are for trying new features before they are released, and telling us how they work.">
-        {channel ? (
-          <fieldset className="flex flex-col gap-2" disabled={working}>
-            <legend className="sr-only">Which versions to offer</legend>
-            <ChannelChoice checked={channel === "releases"} disabled={working} title="Releases only (recommended for events)" onChoose={() => choose("releases")}>
-              Only versions that have been released, tried and written up. The safe choice for a server used at events.
-            </ChannelChoice>
-            <ChannelChoice
-              checked={channel === "test"}
-              disabled={working}
-              title="Also test versions (to try new features and send feedback)"
-              onChoose={() => choose("test")}
-            >
-              Test versions are built from the newest work, often several a week. They are not for event days and may have bugs. Use them on a server
-              you can put back before an event, and switch back here in good time.
-            </ChannelChoice>
-          </fieldset>
-        ) : (
-          <p className="text-base">
-            This server&apos;s updater is older than this choice. Install the newest update file (from a USB stick, or Check for updates) and the choice
-            appears here.
-          </p>
-        )}
+        <fieldset className="flex flex-col gap-2" disabled={working}>
+          <legend className="sr-only">Which versions to offer</legend>
+          <ChannelChoice checked={channel === "releases"} disabled={working} title="Releases only (recommended for events)" onChoose={() => choose("releases")}>
+            Only versions that have been released, tried and written up. The safe choice for a server used at events.
+          </ChannelChoice>
+          <ChannelChoice
+            checked={channel === "test"}
+            disabled={working}
+            title="Also test versions (to try new features and send feedback)"
+            onChoose={() => choose("test")}
+          >
+            Test versions are built from the newest work, often several a week. They are not for event days and may have bugs. Use them on a server
+            you can put back before an event, and switch back here in good time.
+          </ChannelChoice>
+        </fieldset>
         <div className="mt-3">
           <HowThisWorks>
             <p>
