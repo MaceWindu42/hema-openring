@@ -110,7 +110,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
   }, [device, info, wantedRing, choosing, claim, router]);
 
   const frame = (children: React.ReactNode) => (
-    <main className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-center gap-6 px-4 py-6 sm:p-8">
+    <main className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-center gap-6 px-4 py-6 sm:p-8 compact:gap-3 compact:py-3">
       <BrandLine name={APP_NAME} />
       {children}
     </main>
@@ -242,7 +242,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
 
   return frame(
     <>
-      <h1 className="text-3xl font-bold tracking-tight sm:text-5xl">Which ring is this screen at?</h1>
+      <h1 className="text-3xl font-bold tracking-tight sm:text-5xl compact:text-4xl">Which ring is this screen at?</h1>
       <p className="text-xl text-soft">
         {heldRings.length > 1
           ? `This computer is scoring rings ${heldRings.slice(0, -1).join(", ")} and ${heldRings[heldRings.length - 1]}, each in its own window. Tapping a ring here makes it that ring only.`
@@ -268,14 +268,16 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           {error}
         </p>
       )}
-      {/* Up to twenty rings: smaller buttons, more to a row, when there are many. */}
-      <div className={`grid grid-cols-2 gap-4 sm:grid-cols-3 ${rings.length > 9 ? "lg:grid-cols-5" : ""}`}>
+      {/* Up to twenty rings: smaller buttons, more to a row, when there are
+          many. On a short screen (1280 by 720 and less) more to a row and
+          lower, so the page fits without scrolling. */}
+      <div className={`grid grid-cols-2 gap-4 sm:grid-cols-3 compact:gap-3 ${rings.length > 9 ? "lg:grid-cols-5 compact:grid-cols-6" : "compact:grid-cols-4"}`}>
         {rings.map((number) => (
           <button
             key={number}
             type="button"
             disabled={busy}
-            className={`btn digits font-black ${rings.length > 9 ? "min-h-24 text-3xl sm:min-h-28 sm:text-4xl" : "min-h-32 text-4xl sm:min-h-40 sm:text-5xl"} ${number === currentRing || heldRings.includes(number) ? "btn-on" : ""}`}
+            className={`btn digits font-black ${rings.length > 9 ? "min-h-24 text-3xl sm:min-h-28 sm:text-4xl compact:min-h-14 compact:text-2xl" : "min-h-32 text-4xl sm:min-h-40 sm:text-5xl compact:min-h-24 compact:text-4xl"} ${number === currentRing || heldRings.includes(number) ? "btn-on" : ""}`}
             onClick={() => void claim("ring", number)}
           >
             Ring {number}
@@ -284,7 +286,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
         <button
           type="button"
           disabled={busy}
-          className={`btn min-h-32 text-2xl font-bold sm:min-h-40 sm:text-3xl ${device?.role === "overview" ? "btn-on" : ""}`}
+          className={`btn min-h-32 text-2xl font-bold sm:min-h-40 sm:text-3xl ${rings.length > 9 ? "compact:min-h-14 compact:text-xl" : "compact:min-h-24 compact:text-2xl"} ${device?.role === "overview" ? "btn-on" : ""}`}
           onClick={() => void claim("overview")}
         >
           <Icon name="screen" className="h-8 w-8" />

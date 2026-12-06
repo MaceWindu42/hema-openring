@@ -180,6 +180,8 @@ The **event code** is on the desk's **Rings and screens** page. A screen cannot 
 
 On a touchscreen, such as a ring station, the start-up page shows its own keys for the code, with **Delete** and **Continue**, so no keyboard is needed. A keyboard still types in the box. **Hide the keypad** puts them away and **Show the keypad** brings them back (a laptop starts with them hidden); the screen remembers. Phones use their own keyboard.
 
+On the scorekeeper page, every step of entering something (which call, check then confirm, a penalty, Adjust clock, a medical hold, a final call, confirming the result, undo, the gear check list) fills the whole screen, with the two scores and the clock in a strip along the top and the way back (**Cancel**, **Go back**) at the top right. Nothing on the page needs scrolling, a mouse or a keyboard, on screens from 800 by 480 up.
+
 The desk's **Rings and screens** page lists every screen that has entered the code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring, and so does Today.
 
 ## Several rings at once
@@ -563,7 +565,7 @@ Some events check gear at a table by the door and put a sticker on it; the ring 
 Gear is checked at the start, before the ring's matches begin, not just before each fighter's match.
 
 - **When a division's matches are put on a ring** (its pool matches, or a bracket's first matches), the scorekeeper's screen opens **Gear check before the first match**: everyone due to fight in that division on that ring, each listed once, in the order of their first match. It shows how far it has got ("9 of 12 checked").
-- **Work it in any order.** People who are not there yet can be left for later. **Hide the list** folds it to one line with **Open the gear check list**, and it folds by itself while a match is under way.
+- **Work it in any order.** People who are not there yet can be left for later. While a match is waiting to start, the list takes over the scorekeeper's screen; **Back to the match** folds it to one line with **Open the gear check list** (with no match waiting it is the page itself, and **Hide the list** folds it). It folds by itself while a match is under way.
 - **A match can start as soon as both of its fighters are checked.** The ring does not wait for the whole list. Its next match is the first one whose fighters are both checked, the same way it passes over a fighter who is busy on another ring or resting. A match passed over says **Waiting for gear check:** and the name, with a button to open the list.
 - **One check per fighter per division.** Someone checked before their pool matches is not checked again before their bracket matches, or on another ring, in the same division. Each division checks its own gear, because each weapon has its own kit.
 - **People checked at the gear table before the event** are still checked at the ring when the division says so: with **Check the sticker**, the round is the sticker check. With **None**, nothing changes.

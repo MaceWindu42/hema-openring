@@ -1,267 +1,204 @@
-# Ring station stand
+# Ring station case and stand
 
-A 3D-printable desk stand and back cover for a HEMA OpenRing ring station: a Raspberry Pi screwed to the back of a DSI touchscreen, sitting on the scorekeeper's table at a ring. It holds the screen at a comfortable angle for someone sitting down, stays put when the screen is jabbed, keeps the cables gripped, and carries a large ring number on the back for the hall to see.
+A 3D-printable case and desk stand for a HEMA OpenRing ring station: a 7 inch touchscreen with a Raspberry Pi screwed to its back, on the scorekeeper's table at a ring.
 
-It is an original design, written from scratch in OpenSCAD (`stand.scad`), and fully parametric. It comes in four versions from the same file:
+There are only **two things**:
 
-| Screen | Board | Files |
-|---|---|---|
-| Waveshare 10.1-DSI-TOUCH-A (10.1 inch, 1280 x 800) | Raspberry Pi 5 | `stl/*.stl` without `-7in`, pod and fit test ending `-pi5` |
-| Waveshare 10.1-DSI-TOUCH-A | Raspberry Pi 4 Model B | the same, pod and fit test ending `-pi4` |
-| Raspberry Pi Touch Display 2, 7 inch | Raspberry Pi 5 | files with `-7in`, pod and fit test ending `-7in-pi5` |
-| Raspberry Pi Touch Display 2, 7 inch | Raspberry Pi 4 Model B | files with `-7in`, pod and fit test ending `-7in-pi4` |
+- the **screen case**: a front and a back that snap together round the screen and the Pi;
+- the **stand**: one printed piece.
+
+The case slides down into the stand and clicks in. To pack up, lift it out, turn it round so the screen faces the stand, and slide it back in: the screen is then protected inside a closed block that you carry by its handle.
+
+No glue, no heat-set inserts, and no screws other than the four that hold the Pi onto the screen (they come with the screen).
+
+It is designed first for the **Hosyond 7 inch DSI touchscreen (800 x 480) with a Raspberry Pi 4**. The same files also cover a Pi 5 on that screen, and the Raspberry Pi Touch Display 2 (7 inch) with a Pi 4 or Pi 5. The older, screwed stand for the Waveshare 10.1 inch screen is kept in [v1-waveshare-10.1](v1-waveshare-10.1/): that screen is too wide for a one-piece case on a 256 mm printer bed.
+
+It is an original design, written from scratch in OpenSCAD (`stand.scad`) and fully adjustable.
 
 ## Status: not printed yet
 
-**This stand was designed from the makers' published drawings and has never been printed or fitted to a real screen.** Several numbers it depends on were read off pictures rather than taken from a printed dimension; they are all listed as "unverified" in [DIMENSIONS.md](DIMENSIONS.md) and are named parameters at the top of `stand.scad`. Print the fit test first (below) and correct any parameter it shows to be wrong before printing the full stand.
+**Nothing here has been printed or fitted to a real screen yet.** The Hosyond numbers come from its user manual's drawing and the owner's own measurement; a few were read off photos. Every number and its source is in [DIMENSIONS.md](DIMENSIONS.md), with the uncertain ones marked "unverified". **Print the 40 minute fit test first** (below) and correct anything it shows before printing the big parts.
 
-The model has been checked in software: stand-in models of the screen, the Pi, its cooler, the SD card and straight plugs in every port were placed in the assembly, and no printed part touches them; the printed parts only meet each other at their mating faces; every STL is a closed solid (OpenSCAD's Manifold backend reports `NoError`); and every part fits the Bambu Lab A1 bed with at least 10 mm to spare.
+What has been checked, in software only: stand-in models of the screen, the Pi, its ribbon, a heatsink, and plugs and leads in the power, HDMI and USB ports were placed in the model, and no printed part touches any of them, in use or in storage; the printed parts touch each other only where they are meant to (seams, the case standing on the stand, the number plate in its pocket); every file is a closed solid; and every part fits the Bambu Lab A1 bed with at least 10 mm to spare.
 
 ## Pictures
 
-Front (scorekeeper's side), back (hall side), side and exploded, 10.1 inch screen with a Pi 5:
+In use, from the scorekeeper's side, from the hall, and from the side:
 
-![Front](images/front.png)
-![Back](images/back.png)
-![Side](images/side.png)
+![In use, front](images/front.png)
+![In use, back](images/back.png)
+![In use, side](images/side.png)
+
+Stored: the case is turned round and slid in screen first. The cut-away shows the glass facing the open windows of the stand, with nothing near it:
+
+![Stored](images/storage.png)
+![Stored, cut through](images/storage-section.png)
+
+The parts, pulled apart (case front, screen with the Pi on it, case back, stand with the ring number):
+
 ![Exploded](images/exploded.png)
 
-The 7 inch version:
+## What to print
 
-![Front, 7 inch](images/front-7in.png)
-![Back, 7 inch](images/back-7in.png)
-![Side, 7 inch](images/side-7in.png)
-![Exploded, 7 inch](images/exploded-7in.png)
+For the **Hosyond 7 inch screen with a Pi 4**:
 
-## How it works
-
-- **Bezel.** A frame with a 2 mm lip that wraps the edge of the glass. The lip covers only the black border (3.5 mm over a 5.5 mm border on the 10.1 inch screen, 6 mm over a 16.6 mm border on the 7 inch), never the picture. It is printed lip down, so the lip is the first layers and nothing overhangs.
-- **Deck.** A flat 4 mm back cover. It lies on the screen's back, is screwed into the bezel walls, and holds the screen with four M2.5 screws into the screen's own corner mounting holes. The screen is clamped between the lip and the deck. A cut-out lets the Pi, which is already screwed to the screen, come through.
-- **Pod.** A ventilated cover over the Pi and the display ribbon. Its walls have windows, open down to the deck, for:
-  - the power socket and both micro-HDMI ports on the bottom side (HDMI 0, next to the power socket, takes a normal straight or right-angle plug);
-  - the USB and Ethernet ports on the side, so a keyboard can be plugged in to type the event code;
-  - on the Pi 4, the audio jack too, with the bottom wall kept 4 mm off the board edge so the jack never presses on it.
-
-  The roof is slotted over the whole Pi for the Active Cooler, with more slots above the GPIO header. For a Pi 4 the roof also has four holes for a 30 mm fan over the processor.
-- **SD card access** without taking anything apart:
-  - 10.1 inch with a Pi 5: an open channel in the side of the pod reaches the card;
-  - 10.1 inch with a Pi 4: a short tunnel, because the Pi 4's display ribbon runs right over the card edge;
-  - 7 inch: a notch in the pod wall beside the card. On this screen the display ribbon wraps round the SD card edge of the Pi, so you may need to ease the ribbon aside, or use tweezers. The fit test lets you check this before printing the full stand.
-- **Ribbon protection.** The ribbon and the screen's power lead stay entirely under the pod.
-- **Stand.** Two side struts bolt to the deck and to a weighted base. The screen leans back 20 degrees from vertical, which suits a seated scorekeeper (`tilt` changes it). The struts are printed lying flat, so the force of a tap runs along the layers, not across them.
-- **Base.** Wide and low:
-  - a front ridge and a shaped seat hold the bottom edge of the bezel;
-  - underneath are cells for a steel weight or coins, closed by a screwed lid, and four recesses for rubber feet;
-  - two clips on top grip the USB-C power lead and the micro-HDMI lead with an S bend, so a tug on the cable does not reach the plug;
-  - a pocket stows a short micro-HDMI adapter.
-- **Carry handle.** A bar across the back of the struts, with finger grooves underneath.
-- **Ring number.** A plate slides down into a dovetail pocket on the back, facing the hall. A small bump on each edge holds it when the stand is carried. Plates for rings 1 to 12 are in `stl/`, in two sizes (10.1 inch and 7 inch). The number is raised 1.2 mm: change filament colour at that height for a bold number.
-
-### Does it need splitting?
-
-- **10.1 inch: yes.** The frame is 246 mm wide, which would leave only 5 mm on each side of the 256 mm bed. So:
-  - the bezel is two halves, joined in the top and bottom walls by 24 mm overlapping laps, each with two M3 countersunk screws into heat-set inserts;
-  - the deck is two pieces cut at a different place (150 mm from the left, seen from the back), so each deck piece bridges the bezel joint and the bezel bridges the deck joint;
-  - the pod also bolts across the deck joint;
-  - no joint relies on glue.
-- **7 inch: no.** Every part prints in one piece (the bezel is 196 x 135 mm).
-
-### Stability
-
-Rough hand estimate for the 10.1 inch stand without added weight, about 1.35 kg in all:
-
-- a hard poke in the middle of the screen, along the screen's surface normal, needs about 30 N (3 kg force) to start tipping it backwards;
-- a poke at the very top edge needs about 11 N;
-- 500 g of steel in the base raises those by about a third.
-
-Rubber feet stop it sliding. Add the weight if your scorekeepers are heavy-handed.
-
-## Fit test first
-
-Print the fit test for your screen and board before anything else. Use one of these:
-
-- `stl/fit-test.stl` (10.1 inch with a Pi 5);
-- `stl/fit-test-pi4.stl`;
-- `stl/fit-test-7in-pi5.stl`;
-- `stl/fit-test-7in-pi4.stl`.
-
-It takes about half an hour (estimated, see the parts table), and needs no supports. It has five small pieces:
-
-1. **Two bezel corners** (bottom left and bottom right of the screen, seen from the back), printed lip down.
-2. **Two deck corners** with the screen's corner screw holes, 2 mm thick.
-3. **A port gauge:** an L-shaped slice of the pod walls round the bottom and side ports. Its legs stand on the screen's metal back where the deck would be.
-
-![Fit test](images/fit-test.png)
-
-Check, with the Pi screwed to the screen as it will be in use:
-
-1. **Glass corner fit.** Press each bezel corner onto the matching bottom corner of the glass, lip on the front:
-   - the glass should drop in with a slight play (about 0.3 mm a side) and not rock;
-   - the lip should rest flat on the black border;
-   - the lip must not cover any lit pixels: turn the screen on and look.
-2. **Edge clearance.** The glass edge should not touch the bezel wall hard anywhere along the 20 mm of each side.
-3. **Corner screw holes.** Hold a bezel corner on the glass corner, then lay the matching deck corner on the back of the screen with its outer edges flush with the outside of the bezel corner's walls (both have the same outline). The hole must sit over the screen's threaded corner hole closely enough that an M2.5 screw starts by hand. Do this at **both** bottom corners.
-
-   On the 10.1 inch screen the two corners are different on purpose: the hole is about 7.7 mm from the glass edge on the side with the screen's connectors and about 13.2 mm on the other side. That reading of Waveshare's drawing is the one most worth confirming.
-4. **Pi height.** Stand the port gauge on the back of the screen round the Pi, legs down, with its windows over the ports. The legs should touch the screen's metal back (or, on the 7 inch screen, the top of a mounting clip) at the same moment the windows line up with the ports. If the windows are too high or too low:
-   - 10.1 inch: correct `pi_seat_z` (where the 25 mm pillars start);
-   - 7 inch: correct `pi_standoff`.
-5. **Port windows.** Plug the real leads through the gauge:
-   - your USB-C power plug;
-   - your micro-HDMI plug in HDMI 0 (straight or right-angle), and HDMI 1 if you use it;
-   - a USB keyboard plug in each USB port;
-   - on a Pi 4, an audio plug if you use one.
-
-   Every plug should seat fully without the gauge pushing on it.
-6. **Ribbon and SD card (7 inch especially).** With the ribbon fitted, check that you can get the microSD card out past it. The ribbon wraps round the card edge on this screen. If you cannot, note how far the ribbon stands off the board edge and raise `ribbon_room_7` in `stand.scad` to widen the pod on that side.
-
-If anything is off, change the parameter in `stand.scad`, run `build.sh`, and print the fit test again.
-
-## Parts and print estimates
-
-The figures below are **estimates**, not slicer output: no slicer was run. They come from each STL's volume and surface area (`tools/stl_report.py`), assuming:
-
-- 0.2 mm layers, 3 walls, 4 top and bottom layers, 15 % infill;
-- an average flow of 5.5 mm3/s;
-- 6 minutes of heating and levelling per plate;
-- PETG at 1.27 g/cm3.
-
-Expect the real times to differ by about 20 % either way. Every part fits the A1 bed with at least 10 mm to spare on each side.
-
-**10.1 inch**
-
-| Part | File | Size as printed (mm) | Est. PETG | Est. time |
+| | Part | File | Time | Filament |
 |---|---|---|---|---|
-| Bezel, left half | `stl/bezel-left.stl` | 135 x 162 x 13 | 26 g | 1 h 08 min |
-| Bezel, right half | `stl/bezel-right.stl` | 135 x 162 x 13 | 26 g | 1 h 07 min |
-| Deck, left piece | `stl/deck-left.stl` | 153 x 162 x 4 | 57 g | 2 h 21 min |
-| Deck, right piece | `stl/deck-right.stl` | 92 x 162 x 4 | 43 g | 1 h 47 min |
-| Pod, Pi 5 | `stl/pod-pi5.stl` | 130 x 90 x 45 | 67 g | 2 h 46 min |
-| Pod, Pi 4 (instead of the Pi 5 pod) | `stl/pod-pi4.stl` | 130 x 90 x 45 | 67 g | 2 h 45 min |
-| Strut, left | `stl/strut-left.stl` | 58 x 138 x 18 | 21 g | 56 min |
-| Strut, right | `stl/strut-right.stl` | 58 x 138 x 18 | 21 g | 56 min |
-| Base | `stl/base.stl` | 222 x 170 x 29 | 212 g | 8 h 32 min |
-| Weight lid | `stl/weight-lid.stl` | 166 x 116 x 2 | 51 g | 2 h 09 min |
-| Handle | `stl/handle.stl` | 194 x 14 x 12 | 16 g | 45 min |
-| Ring number plate (one of 01 to 12) | `stl/ring-number-01.stl` | 47 x 114 x 3 | 14 g | 39 min |
-| Fit test, Pi 5 | `stl/fit-test-pi5.stl` | 89 x 131 x 50 | 11 g | 33 min |
-| Fit test, Pi 4 | `stl/fit-test-pi4.stl` | 89 x 131 x 50 | 12 g | 34 min |
-| **Whole stand with a Pi 5 pod and one number plate** | | | **553 g** | **23 h 07 min** |
+| 1st | Fit test (3 small pieces, one plate) | `stl/fit-test-hosyond7-pi4.stl` | 39 min | 14 g |
+| 2 | Case front | `stl/front-hosyond7-pi4.stl` | 2 h 29 min | 60 g |
+| 3 | Case back | `stl/back-hosyond7.stl` | 2 h 16 min | 54 g |
+| 4 | Stand | `stl/stand-hosyond7.stl` | 12 h 59 min | 324 g |
+| 5 | Ring number plate (pick your number, 01 to 12) | `stl/ring-number-01.stl` | 35 min | 12 g |
+| | **Everything except the fit test** | | **about 18 h 20 min** | **about 450 g** |
 
-**7 inch**
+These are **estimates** from the size and surface of each part (`tools/stl_report.py`), not from a slicer: 0.2 mm layers, 3 walls, 15 % infill, PETG. Expect the slicer to differ by about 20 % either way.
 
-| Part | File | Size as printed (mm) | Est. PETG | Est. time |
+Other screens and boards use these files instead:
+
+| Screen and board | Case front | Case back | Stand | Fit test |
 |---|---|---|---|---|
-| Bezel | `stl/bezel-7in.stl` | 196 x 135 x 12 | 41 g | 1 h 43 min |
-| Deck | `stl/deck-7in.stl` | 196 x 135 x 4 | 62 g | 2 h 34 min |
-| Pod, Pi 5 | `stl/pod-7in-pi5.stl` | 101 x 90 x 25 | 37 g | 1 h 35 min |
-| Pod, Pi 4 (instead of the Pi 5 pod) | `stl/pod-7in-pi4.stl` | 101 x 90 x 25 | 37 g | 1 h 35 min |
-| Strut, left | `stl/strut-left-7in.stl` | 53 x 109 x 18 | 16 g | 44 min |
-| Strut, right | `stl/strut-right-7in.stl` | 53 x 109 x 18 | 16 g | 44 min |
-| Base | `stl/base-7in.stl` | 195 x 140 x 29 | 159 g | 6 h 26 min |
-| Weight lid | `stl/weight-lid-7in.stl` | 139 x 87 x 2 | 33 g | 1 h 24 min |
-| Handle | `stl/handle-7in.stl` | 167 x 14 x 12 | 14 g | 39 min |
-| Ring number plate (one of 01 to 12) | `stl/ring-number-7in-01.stl` | 43 x 97 x 3 | 11 g | 31 min |
-| Fit test, Pi 5 | `stl/fit-test-7in-pi5.stl` | 89 x 167 x 30 | 13 g | 37 min |
-| Fit test, Pi 4 | `stl/fit-test-7in-pi4.stl` | 89 x 167 x 30 | 13 g | 38 min |
-| **Whole stand with a Pi 5 pod and one number plate** | | | **388 g** | **16 h 20 min** |
+| Hosyond 7 inch, Pi 5 | `front-hosyond7-pi5.stl` | `back-hosyond7.stl` | `stand-hosyond7.stl` | `fit-test-hosyond7-pi5.stl` |
+| Touch Display 2, Pi 4 | `front-td2-pi4.stl` (3 h 20 min, 81 g) | `back-td2.stl` (2 h 57 min, 72 g) | `stand-td2.stl` (15 h 48 min, 395 g) | `fit-test-td2-pi4.stl` |
+| Touch Display 2, Pi 5 | `front-td2-pi5.stl` | `back-td2.stl` | `stand-td2.stl` | `fit-test-td2-pi5.stl` |
 
-Each time includes 6 minutes of heating, so several small parts on one plate take less than their sum. `stl/fit-test.stl` is the same file as `stl/fit-test-pi5.stl`.
+![The Touch Display 2 version](images/front-td2.png)
+
+The number plates fit every stand.
 
 ## Print settings (PETG on a Bambu Lab A1)
 
-Print everything in **PETG**, not PLA. PLA softens in a hot car.
+- **PETG**, not PLA: PLA goes soft in a hot car, and PETG bends without snapping, which the clips need.
+- 0.4 mm nozzle, 0.2 mm layers, at least 3 walls, 15 % gyroid infill, 4 top and bottom layers.
+- Textured PEI plate at 70 C (on a smooth plate use glue stick as a release layer). Nozzle 240 to 250 C, fan 30 to 50 %. Dry the filament if it has been out for a while.
+- **No supports.** Every file is already lying the right way up; do not turn it. The case front prints lip down, the case back outside face down, the stand standing on its base, the number plate face up.
+- Number plate: add a colour change (pause) at 2.0 mm for a bold number.
 
-- **Nozzle:** 0.4 mm.
-- **Layers:** 0.2 mm; 3 walls (4 for the struts and the handle); 4 top and 4 bottom layers.
-- **Infill:** 15 % gyroid; 30 % for the struts and the handle. More infill in the base only adds useful weight (and time).
-- **Temperatures:**
-  - nozzle 240 to 250 C;
-  - bed 70 C on the textured PEI plate. On a smooth plate use glue stick as a release layer: PETG can bond to smooth PEI hard enough to tear it.
-- **Fan:** 30 to 50 %.
-- **Orientation:** every STL is already in its print orientation. Do not rotate them:
-  - bezel: lip down;
-  - deck: inner face down;
-  - pod: roof down;
-  - struts: lying flat;
-  - base: bottom down;
-  - number plates: face up.
-- **Supports:**
-  - none, except **`pod-pi4.stl` on the 10.1 inch screen**: it needs support under the ceiling of the SD card tunnel. Use support on the build plate only, and paint it or use a support enforcer just there.
-  - The long windows in the pod are open at one end, so they do not need support.
-  - The number pocket in the deck is printed open side up and needs none.
-- **Number plates:** add a filament change (pause) at the height where the digits start (2.0 mm) for a contrasting number.
-- **Dry the PETG** if it has been out for a while; wet PETG strings and makes weak layers.
+The parts that bend are sized for PETG so that they bend by about 1 to 2 % of their thickness, well inside what PETG takes again and again (it yields at about 4 %):
 
-## Hardware
+| Bending part | Size | Bends by |
+|---|---|---|
+| Glass clips in the case side walls (8) | 24 long, 2.4 thick | 1.5 |
+| Catches on the case back (6) | 14 long, 1.8 thick | 1.4 |
+| Brightness push tab (9) | 18 long, 2.4 thick | about 1 |
+| Stand latch arm (A) | 32 long, 2.5 thick | 2 at the tooth |
 
-Quantities for the 10.1 inch stand; the 7 inch figure follows where it differs.
+All of them are 2.4 mm or thinner, so with 3 walls they print solid.
 
-| Item | Qty 10.1 in | Qty 7 in | Used for |
-|---|---|---|---|
-| M3 heat-set insert, short (M3 x 4 mm long, about 4.6 mm outside, 4.0 mm hole) | 34 | 26 | bezel walls (12 / 8), bezel lap joints (4 / 0), deck for the pod (4) and the struts (4), base for the struts (4) and the lid (4), handle ends (2) |
-| M3 x 8 countersunk screw (ISO 10642) | 12 | 8 | deck to bezel walls |
-| M3 x 6 countersunk screw | 8 | 4 | bezel lap joints (4 / 0), weight lid (4) |
-| M3 x 10 countersunk screw | 2 | 2 | handle, through the struts |
-| M3 x 8 button or pan head screw | 12 | 12 | pod tabs (4), struts to deck (4), struts to base (4) |
-| M2.5 x 8 countersunk screw | 4 | 4 | deck into the screen's corner holes. Check the thread depth first and use M2.5 x 6 if 8 bottoms out. Never force it |
-| Self-adhesive rubber feet, 12.7 mm round (they sit in 1.2 mm deep recesses) | 4 | 4 | base |
-| Steel flat bar offcuts, washers or coins | up to about 0.9 kg | up to about 0.5 kg | weight cells, optional |
-| 30 mm 5 V fan with 24 mm hole spacing, and 4 M3 x 10 screws | 1 | 1 | Pi 4 only, optional |
+## What to buy
 
-The Pi itself is mounted with whatever came with the screen: the four M2.5 x 25 pillars on the Waveshare screen, or the Touch Display 2's own standoffs and screws.
+- 4 self-adhesive rubber feet, 12.7 mm round.
+- 4 thin self-adhesive felt pads, about 10 mm round and 1 mm thick.
+- A stick-on heatsink for the Pi 4 (recommended: the case is vented but closed).
+- Optional: about 300 g of M12 steel washers (24 mm across) or 24 mm coins, for weight.
+- Optional: a short USB extension lead to leave in the Pi for a keyboard.
+
+## The screws
+
+There are **four**, and they come with the screen: the four M2.5 x 4 screws that hold the Pi on the screen's copper standoffs, exactly as the screen's manual shows. Nothing else is screwed. The screen's own corner holes are not used; the case holds the screen with clips and with four posts on the back that rest on its corner pillars.
+
+## Measure before you print
+
+Most numbers come from the Hosyond manual's drawing, and the owner has already measured the Pi's height (8 mm off the back of the screen). With a ruler or calipers, please check these few against your screen before the full print. If one is off, change the named setting at the top of `stand.scad` and run `sh build.sh`.
+
+| Check | Expected | Setting |
+|---|---|---|
+| The screen's circuit board, outside size | 164.9 x 102.0 | `gw`, `gh` |
+| Front of the glass to the back of the circuit board (the board's edge) | 8.25 | `hos_back_z` |
+| Where the brightness button is: it sits on the edge that the Pi's power and HDMI ports point at; measure from the corner on the Pi's USB side to the middle of the button | 20.5 | `hos_btn_x` (= 164.9 minus your number) |
+| Height of the brass corner pillars above the back of the board | 4 | the `lumps` line |
+| Where the picture starts: lit area to the board edge, along the short sides and the long sides | about 3 and 7 on the short sides, 4 and 11 on the long sides | `active` |
+
+## Fit test first
+
+`stl/fit-test-hosyond7-pi4.stl` (39 minutes, no supports) has three pieces:
+
+![Fit test](images/fit-test.png)
+
+1. **Corner piece** (front left): a bottom corner of the case front with the lip and one glass clip. Press it onto the matching corner of your screen, glass side into the lip.
+   - The screen should drop in with a little play (about 0.3 mm a side) and not rock.
+   - The clip should click over the back edge of the circuit board and hold it, without the screen rattling.
+   - Turn the screen on: the lip must not hide any of the picture.
+2. **Port gauge** (the long L): the bottom and side walls of the case round the Pi's ports, cut off at the front of the glass. Lay the screen face down on the table, Pi up, and stand the gauge on the table round the matching corner, its walls touching the screen's edges.
+   - Plug in your USB-C power lead and your micro-HDMI lead (HDMI 0, the one next to the power socket) through the big opening: both should go straight in without the gauge pushing on them.
+   - A USB plug should go into the upper USB port through the side window.
+   - The tab with the U-shaped slot should sit right in front of the brightness button: press it and the backlight should change (short press, 10 % brighter).
+3. **Latch piece** (middle): a slice of the stand with the latch. Slide the gauge's side wall down past the latch (like the case going in): the tooth should click into the small notch in the wall, and pressing the tab on top of the latch arm downwards should free it.
+
+If something is off, change the setting, run `sh build.sh`, and print the fit test again.
 
 ## Assembly
 
-You need a soldering iron with an insert tip (or a plain conical tip) at about 230 C for the inserts, and a 2.5 mm and a 2 mm hex key or the right screwdrivers.
+![Every hole in the case](images/holes-case.png)
 
-1. **Inserts.** Press the M3 inserts in while the parts are cool and clean:
-   - bezel: the holes on the back edge of the top and bottom walls; on the 10.1 inch left half, also the two holes in the inner lap tabs, from the side that faces the other half;
-   - deck: the four pod tab holes and the four strut holes, from the back;
-   - base: the four strut holes on top and the four lid holes underneath;
-   - handle: one in each end.
+The case, from behind and below. Every hole and opening:
 
-   Keep each insert square and flush, or slightly below the surface.
-2. **Pi on the screen.** Mount the Pi and connect it as the screen maker describes:
-   - **Waveshare 10.1 inch:** four 25 mm pillars, then the DSI ribbon and the 5 V and GND lead.
-   - **Pi 4 on the 10.1 inch:** route the ribbon up from the screen connector first, then over to the Pi, so it passes above the SD card tunnel and not through it.
-   - **Touch Display 2:** the Pi screws straight onto the display's standoffs, with USB and Ethernet towards the bottom of the portrait panel.
-3. **Bezel** (10.1 inch). Put the two halves together and fit the four M3 x 6 countersunk screws through the top and bottom walls into the lap inserts.
-4. **Screen in.** Lay the bezel lip down on a soft cloth and lower the screen into it, glass down.
-5. **Deck.**
-   - Lower the deck (both pieces on the 10.1 inch) over the back, with the Pi coming up through the opening.
-   - Fit the M3 x 8 countersunk screws into the bezel walls.
-   - Then fit the four M2.5 screws into the screen's corner holes, just snug: they only need to hold the screen against the lip.
-6. **Pod.** Check that the ribbon and the power lead lie flat and that the SD card is reachable. Then set the pod on the deck and fit its four M3 x 8 screws through the tabs.
-7. **Struts.** Screw each strut's front flange to the deck with two M3 x 8.
-8. **Handle.** Put the handle bar between the struts, its ends in the shallow recesses, and fit an M3 x 10 countersunk screw through each strut into it.
-9. **Base.**
-   - Stand the screen in the base, the bottom of the bezel in the seat behind the front ridge.
-   - Fit two M3 x 8 through each strut's foot into the base.
-   - Add any weight to the cells, fit the lid with four M3 x 6 countersunk screws, and stick on the rubber feet.
-10. **Ring number.** Slide the plate down into the pocket from the top edge until it clicks.
-11. **Cables.**
-    - Plug the USB-C power lead and the micro-HDMI lead (HDMI 0, next to the power socket) in through the bottom window.
-    - Lead both down behind the screen and press them into the two clips on the base with an S bend between the clips.
-    - A keyboard plugs into any USB port through the side window.
-12. **7 inch only: rotate the picture.** The Touch Display 2 is a portrait panel.
-    - In the Raspberry Pi desktop: Screen Configuration, choose Left or Right, whichever is upright in this stand.
-    - Without a desktop: add `video=DSI-1:720x1280@60,rotate=90` (or `270`) to `/boot/firmware/cmdline.txt` and set the touch overlay to match, as Raspberry Pi's Touch Display 2 documentation describes.
+| | This hole is for |
+|---|---|
+| 1 | The Pi's power (USB-C) and HDMI plugs. The leads go down from here into the stand. |
+| 2 | A USB keyboard, in the Pi's upper USB port. |
+| 3 | Reaching the microSD card (with tweezers; ease the display ribbon aside), and seeing the ribbon. |
+| 4 | Air: slots over the Pi, in the top wall and in the bottom wall. Warm air rises out of the top. |
+| 5 | The stand's latch clicks in here. There is one on each side, so the case latches either way round. |
+| 6 | The two catches that hold the back on. Press both in with a pen or fingernail to open the case. |
+| 7 | The two tongues of the back hook in here. |
+| 8 | The four glass clips that hold the screen in the front before the back goes on. |
+| 9 | Push tab for the screen's brightness button. |
+
+![The stand from the front](images/holes-stand-front.png)
+![The stand from behind](images/holes-stand-back.png)
+![The stand from underneath](images/holes-stand-under.png)
+
+| | This part or hole is for |
+|---|---|
+| A | The latch. It clicks into notch 5 on the case. Press its tab down to release the case. |
+| B | Four recesses for the felt pads. |
+| C | The leads drop down here and run back under the arch. |
+| D | The leads come out of the back of the stand here. Inside there are two grips that hold them. |
+| E | Weight pockets, open underneath: press in M12 washers or 24 mm coins. |
+| F | Recesses for the rubber feet. |
+| G | The handle: put your fingers in the gap and hold the top bar. |
+| H | Pocket for the ring number plate. |
+| I | Two big windows: air for the Pi in use, and nothing near the glass in storage. |
+| J | Finger notches, so you can reach the brightness tab (9) with the case in the stand. |
+
+1. **Pi on the screen**, as the screen's manual shows: the four copper standoffs, the Pi with its four M2.5 x 4 screws, and the short (5 cm) ribbon from the screen's display connector to the Pi's DISPLAY connector. No power wires: spring pins on the screen touch the Pi's 5 V pins from underneath. Peel off the screen's protective film (or at least its pull tab, which sticks out past the edge).
+2. **Screen into the case front.** Lay the front lip down on a soft cloth. Lower the screen in, glass down, with the Pi's power and HDMI ports towards the big opening (1). Press the edges of the board down until the four clips (8) click over it.
+3. **Back on.** Hook the two tongues on one long edge of the back into the slots (7), swing the back down, and press until both catches (6) click.
+4. **Stand.** Stick the rubber feet into (F) and the felt pads into (B). Press in any weights (E). Slide the number plate down into its pocket (H) from the handle gap (G) until it clicks.
+5. **Leads.** Plug the USB-C power lead and the micro-HDMI lead (HDMI 0, next to the power socket) into the Pi through the opening (1): push each plug straight in, it goes about 3 cm deep. Lay the leads into the stand: down into (C), back under the arch, through the two grips inside, and out at (D).
+6. **Case into the stand.** Screen towards you, slide the case down between the side walls until the latch (A) clicks.
+7. **Turn the picture over.** The case holds the screen upside down (so that the Pi's ports point down at the stand), so tell the station once: in `openring.txt` on the card's `bootfs` drive, set `touchscreen_rotation=inverted`. The ring station turns the picture and the touch together; tap a corner to check. (The Touch Display 2 is turned a quarter turn instead: `left` or `right`, whichever is upright.)
+
+## Using and storing it
+
+- **Take the case out:** press the latch tab (A) down with your thumb and lift the case up out of the stand.
+- **Store it:** unplug the leads, coil them and push them into the stand through the big windows (I), so they lie on the floor inside. Turn the case round so the screen faces the stand and slide it in exactly as before until the latch clicks. Only the case's rim rests on the felt pads; the glass faces the open windows. Carry it by the handle (G).
+- **Brightness:** press tab (9), on the bottom edge of the case, through the finger notch (J): a short press makes it 10 % brighter (it wraps round to 10 % after 100 %), holding it for 3 seconds turns the backlight off, and a short press turns it back on.
+- **microSD card:** through hole (3) with tweezers, or open the back (press the two catches 6).
+
+## How it works
+
+- **The case.** The front is a tray with a 2 mm lip that covers only the black border round the picture. The screen drops in glass down and four clips in the side walls click over the back edge of its circuit board. The back covers everything, including the Pi, the ribbon and the spring power pins; four posts on its inside stop just short of the screen's brass corner pillars, so a hard jab on the glass is carried straight into the back and the stand. The power and HDMI opening and the keyboard window are open towards the back edge and closed by the back, so they print without any overhang.
+- **Sliding in and latching.** The stand has a ledge the case stands on, a backboard it leans on at 20 degrees from vertical (comfortable for a seated scorekeeper; `tilt` changes it), and two short side walls with lips that hold the case's edges. The latch is a printed spring arm in the right-hand side wall with a small tooth; the case's rounded corner pushes it aside on the way in, and it clicks into notch 5. Pressing its tab down bends the arm outwards and lets the case go.
+- **Storage.** The case is the same thickness front to back and has a latch notch in both side walls, so it fits the same slot either way round. Turned round, its rim rests on four felt pads and the glass faces the two big windows: the nearest anything gets to the visible glass is the backboard's middle bar, about 2.7 mm away, and the check `check_id = 6` confirms nothing of the stand comes within 2.5 mm.
+- **Stability.** A rough estimate from the model (stand 0.32 kg, case 0.13 kg, screen about 0.25 kg, Pi 0.06 kg): a hard poke in the middle of the screen needs about 16 N (1.6 kg) to start tipping it backwards, and about 8 N at the very top edge. About 300 g of washers in the pockets raises that to about 24 N and 12 N. Rubber feet stop it sliding. If your scorekeepers are heavy handed, fill the pockets.
+- **Air.** Air comes in through the port opening and the bottom slots, rises past the Pi and leaves through the top slots and the back.
 
 ## Files
 
 | Path | What |
 |---|---|
-| `stand.scad` | The model. Key parameters are at the top: `screen`, `board`, `tilt`, `clr`, the wall thicknesses, the screen, Pi and cooler numbers, the screw and insert sizes |
+| `stand.scad` | The model. The main settings are at the top: `screen`, `board`, `tilt`, `clr` (0.3 mm sliding clearance per side), the wall thicknesses, the clip sizes, and the Hosyond measurements |
 | `DIMENSIONS.md` | Every dimension used, with its source, and which ones are unverified |
-| `build.sh` | Exports every STL and picture with OpenSCAD in Docker (`openscad/openscad:dev`, Manifold backend), runs the collision checks and prints the size and estimate table. Run it from Git Bash on Windows |
+| `build.sh` | Makes every STL and picture with OpenSCAD in Docker (`openscad/openscad:dev`), runs the collision checks and prints the size and estimate table. Run it from Git Bash on Windows: `sh build.sh` |
 | `tools/build-inside.sh` | The part of the build that runs inside the container |
 | `tools/stl_report.py` | Size, bed fit, volume and print estimates for STL files |
-| `stl/` | Every printable part, in print orientation |
-| `images/` | The preview pictures |
+| `stl/` | Every printable part, already the right way up |
+| `images/` | The pictures |
+| `v1-waveshare-10.1/` | The older screwed stand, kept for the Waveshare 10.1 inch screen |
 
-To change something, edit the parameter in `stand.scad` (or pass it with `-D`, for example `-D 'tilt=25'`) and run `sh build.sh`.
+To change something, edit the setting in `stand.scad` (or pass it with `-D`, for example `-D 'tilt=25'`) and run `sh build.sh`.
 
 ## Licence
 
-MIT, the same as the rest of HEMA OpenRing: see [LICENSE](../../LICENSE). This design was inspired by the general idea of Kbfly's "RPi-5 Touch Console Enclosure" on MakerWorld (a screen in a sleeve, ports open, a desk angle), but no part of that model was downloaded, copied or traced.
+MIT, the same as the rest of HEMA OpenRing: see [LICENSE](../../LICENSE).

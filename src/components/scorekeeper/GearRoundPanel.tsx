@@ -57,37 +57,54 @@ export function GearRoundPanel({
   round,
   record,
   onHide,
-  capped = false,
+  mode,
 }: {
   round: readonly GearRoundView[];
   record: (matchId: string, entry: NewEntry) => boolean;
   onHide: () => void;
-  // Under a match: the list scrolls inside a capped height, so the match
-  // and anything after it stay on the first screen.
-  capped?: boolean;
+  // "takeover": with a match offered, the list takes over the screen (see
+  // Takeover in Scorekeeper.tsx), with a large button back to the match.
+  // "page": with no match offered, it is the page. Either way it is never
+  // taller than the screen: the list of fighters scrolls inside it.
+  mode: "takeover" | "page";
 }) {
   const { checked, total } = gearRoundCounts(round);
+  const takeover = mode === "takeover";
   return (
-    <section className="rounded-2xl border-2 border-info bg-panel p-4 shadow-card md:p-5" data-gear-round>
+    <section
+      className={`flex min-h-0 flex-col rounded-2xl border-2 border-info bg-panel p-4 shadow-card md:p-5 compact:p-3 short:p-3 ${
+        takeover
+          ? "flex-1 border-4"
+          : "max-h-[calc(100dvh-7.5rem)] md:max-h-[calc(100dvh-6.75rem)] compact:max-h-[calc(100dvh-5.75rem)] short:max-h-[calc(100dvh-4.75rem)]"
+      }`}
+      data-gear-round
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h2 className="flex items-center gap-3 text-ring-title font-bold">
-            <Icon name="gear" className="h-7 w-7 text-info" />
+        <div className="min-w-0 flex-1 basis-64">
+          <h2 id={takeover ? "step-title" : undefined} className="flex items-center gap-3 text-ring-title font-bold short:text-ring-action">
+            <Icon name="gear" className="h-7 w-7 shrink-0 text-info" />
             Gear check before the first match
           </h2>
-          <p className="mt-1 text-ring-label text-soft">
+          <p className="mt-1 text-ring-label text-soft short:line-clamp-2 short:leading-snug">
             Check each fighter once, in any order. A match can start as soon as both of its fighters are checked. Anyone not here yet can be
             left for later.
           </p>
         </div>
-        <button type="button" className="btn btn-small text-ring-label" onClick={onHide}>
-          Hide the list
-        </button>
+        {takeover ? (
+          <button type="button" className="btn min-h-16 px-6 text-ring-body max-md:min-h-14 compact:min-h-[84px] short:min-h-[max(3.5rem,11.2vh)]" onClick={onHide} data-step-cancel>
+            <Icon name="close" className="h-5 w-5" />
+            Back to the match
+          </button>
+        ) : (
+          <button type="button" className="btn btn-small text-ring-label short:min-h-12" onClick={onHide}>
+            Hide the list
+          </button>
+        )}
       </div>
-      <p className="digits mt-3 text-ring-body font-bold" data-gear-round-progress>
+      <p className="digits mt-3 text-ring-body font-bold short:mt-1" data-gear-round-progress>
         {checked} of {total} checked
       </p>
-      <div className={capped ? "max-h-[40vh] overflow-y-auto overscroll-contain pr-1" : ""} data-gear-round-list>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1" data-gear-round-list data-scrolls-inside>
         {round.map((division) => (
           <Division key={division.divisionId} division={division} record={record} showName={round.length > 1} />
         ))}
