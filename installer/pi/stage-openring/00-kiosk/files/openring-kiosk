@@ -39,6 +39,31 @@
 # the server says so in its answer, and the station asks again every minute
 # until the match is over. See check_station_update.
 #
+# When the server stops answering: once the touchscreen shows the server's
+# pages, the main window is never closed (the scorekeeper page keeps what
+# is entered and sends it later), so the server's own Station settings
+# button, which needs the server, would be the only way in. So when the
+# server has not answered for OFFLINE_AFTER seconds (30) while the
+# touchscreen shows a page from it, the kiosk puts a small window of its
+# own in the touchscreen's top right corner, over the scorekeeper page's
+# Scoreboard and Change ring buttons (which need the server anyway):
+# offline.html, "Cannot reach the server" and Station settings, which
+# opens the station settings screen through the helper with no server, as
+# the waiting page's button does. It closes once the server answers again,
+# and while the station settings screen, the server address page or
+# "Updating this station" is open. Not on a TV, and not while the
+# touchscreen shows the waiting page, which has its own button. The kiosk
+# knows when the server last answered from the helper, which asks the
+# server every 5 seconds anyway (see openring-kiosk-helper, Poller) and
+# notes when it answered in $RUN/server-answered, in seconds since the
+# station started (/proc/uptime), so setting the clock from the server
+# never moves it. That costs the 3-second loop no waiting on the network.
+# While that window shows, the main window is maximized instead of full
+# screen: the window manager (openbox) lifts a full-screen window that has
+# the focus over every other, so the corner window would vanish at the
+# first tap on the scorekeeper page. Maximized, with no decorations, it
+# still fills the touchscreen. See offline_wanted.
+#
 # The OPENRING_KIOSK_* variables exist for the tests in installer/pi/test.
 set -u
 
@@ -104,11 +129,18 @@ UPDATE_BUSY_RETRY=${OPENRING_KIOSK_UPDATE_BUSY_RETRY:-60}
 STARTED_AFTER=${OPENRING_KIOSK_STARTED_AFTER:-30}
 # Seconds between the helper's asks for this station's settings.
 POLL_SECONDS=${OPENRING_KIOSK_POLL_SECONDS:-5}
+# The small window offered when the server stops answering (a local page),
+# after how many seconds without an answer, and the station's running
+# clock, which the helper's note of the last answer is on.
+OFFLINE_PAGE=${OPENRING_KIOSK_OFFLINE_PAGE:-/usr/local/share/openring-kiosk/offline.html}
+OFFLINE_AFTER=${OPENRING_KIOSK_OFFLINE_AFTER:-30}
+UPTIME_FILE=${OPENRING_KIOSK_UPTIME_FILE:-/proc/uptime}
 
 MAIN_WIN=""
 BOARD_WIN=""
 SETTINGS_WIN=""
 STATION_WIN=""
+OFFLINE_WIN=""
 HELPER_PID=""
 TOKEN=""
 # Where the pages are opened: the plain or the secure address of SERVER.
@@ -137,6 +169,9 @@ UPDATE_WANTED_FOR=""
 UPDATE_STATE=idle
 UPDATE_STATE_VERSION=""
 UPDATE_STATE_TEXT=""
+# When the pages were last opened, on the station's running clock: the
+# server gets OFFLINE_AFTER seconds from then before the corner window.
+QUIET_FROM=0
 
 log() {
   printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG"
@@ -803,6 +838,72 @@ watch_update() {
   UPDATE_WIN=""
 }
 
+# ---- When the server stops answering ---------------------------------------
+
+# Whole seconds since the station started (/proc/uptime). Setting the
+# clock from the server (openring-kiosk-boot --clock) never moves it.
+uptime_now() {
+  up=$(cut -d' ' -f1 "$UPTIME_FILE" 2>/dev/null)
+  up=${up%%.*}
+  case $up in ""|*[!0-9]*) up=0 ;; esac
+  echo "$up"
+}
+
+# Seconds since the server last answered the helper's ask
+# ($RUN/server-answered, see openring-kiosk-helper), or since the pages
+# were opened (QUIET_FROM) if that is later.
+server_quiet_for() {
+  now=$(uptime_now)
+  answered=$(head -n 1 "$RUN/server-answered" 2>/dev/null)
+  case $answered in ""|*[!0-9]*) answered=0 ;; esac
+  [ "$QUIET_FROM" -le "$answered" ] || answered=$QUIET_FROM
+  [ "$answered" -le "$now" ] || answered=$now
+  echo $((now - answered))
+}
+
+# True while a window shows the waiting page ("Looking for the OpenRing
+# server"), which has a Station settings button of its own.
+shows_waiting() {
+  case $(xdotool getwindowname "$1" 2>/dev/null) in
+    "OpenRing: looking for the server"*) return 0 ;;
+  esac
+  return 1
+}
+
+# True when the corner window with Station settings should show: there is
+# a touchscreen, its main window shows a page from the server (not the
+# waiting page), no station settings screen, server address page or
+# "Updating this station" is open, and the server has not answered for
+# OFFLINE_AFTER seconds.
+offline_wanted() {
+  [ -n "${TOUCH_NOW:-}" ] || return 1
+  [ "$UPDATING" = 0 ] || return 1
+  alive "$MAIN_WIN" || return 1
+  for other in "$STATION_WIN" "$SETTINGS_WIN" "$UPDATE_WIN"; do
+    if alive "$other"; then return 1; fi
+  done
+  if shows_waiting "$MAIN_WIN"; then return 1; fi
+  [ "$(server_quiet_for)" -ge "$OFFLINE_AFTER" ]
+}
+
+# Where the corner window goes on a screen at GEO (WIDTHxHEIGHT+X+Y): the
+# top right corner, 56 pixels tall (about the scorekeeper page's top bar),
+# 35 hundredths of the screen's width but from 200 to 300 pixels. On an
+# 800x480 touchscreen that is 280x56, over Scoreboard and Change ring; on
+# one turned upright (480x800), 200x56, over the end of the ring's title.
+offline_geometry() {
+  size=${1%%+*}
+  width=${size%x*}
+  pos=${1#*+}
+  x=${pos%+*}
+  y=${pos#*+}
+  w=$((width * 35 / 100))
+  [ "$w" -ge 200 ] || w=200
+  [ "$w" -le 300 ] || w=300
+  [ "$w" -le "$width" ] || w=$width
+  echo "${w}x56+$((x + width - w))+$y"
+}
+
 # ---- Windows -------------------------------------------------------------
 
 # Every window of the browser, shown or not. With --onlyvisible, the shown
@@ -812,7 +913,9 @@ browser_windows() {
 }
 
 # Each kind of window (main, board, settings, updating) opens the waiting
-# page under a name of its own: a link in $RUN, openring-KIND.html. The
+# page under a name of its own: a link in $RUN, openring-KIND.html (the
+# station settings screen, kind station, and the corner window when the
+# server stops answering, kind offline, are pages of their own). The
 # browser names an app window after its page's path (WM_CLASS, for example
 # "tmp_openring-kiosk_openring-board.html") and keeps that name when the
 # page moves on to the server, so the kiosk can tell the scorekeeper
@@ -826,8 +929,10 @@ make_page_links() {
   for kind in main board settings updating; do
     ln -sf "$WAITING" "$RUN/openring-$kind.html" || log "Could not make $RUN/openring-$kind.html"
   done
-  # The station settings screen is a page of its own.
+  # The station settings screen, and the corner window offered when the
+  # server stops answering, are pages of their own.
   ln -sf "$STATION_PAGE" "$RUN/openring-station.html" || log "Could not make $RUN/openring-station.html"
+  ln -sf "$OFFLINE_PAGE" "$RUN/openring-offline.html" || log "Could not make $RUN/openring-offline.html"
 }
 
 alive() {
@@ -838,14 +943,25 @@ is_fullscreen() {
   xprop -id "$1" _NET_WM_STATE 2>/dev/null | grep -q _NET_WM_STATE_FULLSCREEN
 }
 
+# True when a window is maximized both ways, and not full screen.
+is_maximized() {
+  win_state=$(xprop -id "$1" _NET_WM_STATE 2>/dev/null)
+  case $win_state in *_NET_WM_STATE_FULLSCREEN*) return 1 ;; esac
+  case $win_state in *_NET_WM_STATE_MAXIMIZED_VERT*) ;; *) return 1 ;; esac
+  case $win_state in *_NET_WM_STATE_MAXIMIZED_HORZ*) return 0 ;; esac
+  return 1
+}
+
 # waiting_url KIND NEXT: the waiting page for that kind of window, which
 # opens NEXT once the server answers. The settings and updating kinds show
-# the server address page and "Updating this station".
+# the server address page and "Updating this station". The station and
+# offline kinds are pages of their own, which only need station.js.
 waiting_url() {
-  if [ "$1" = station ]; then
-    echo "file://$RUN/openring-station.html?station=$STATION_JS"
-    return
-  fi
+  case $1 in
+    station|offline)
+      echo "file://$RUN/openring-$1.html?station=$STATION_JS"
+      return ;;
+  esac
   case $1 in settings|updating) flag="&$1=1" ;; *) flag="" ;; esac
   # Only the characters a page address can carry need care here, and the
   # server address has been checked when it was saved.
@@ -932,10 +1048,15 @@ open_window() {
   return 1
 }
 
-# Moves a window onto a screen and makes it fill that screen.
+# place WIN GEO [HOW]: moves a window to GEO (WIDTHxHEIGHT+X+Y) and makes
+# it fill it: full screen; or with HOW "maximized", maximized (the main
+# window while the corner window shows, see offline_wanted); or with HOW
+# "above", at that size and kept above the other windows (the corner
+# window itself).
 place() {
   win=$1
   geo=$2
+  how=${3:-fullscreen}
   [ -n "$win" ] && [ -n "$geo" ] || return 0
   size=${geo%%+*}
   width=${size%x*}
@@ -944,9 +1065,14 @@ place() {
   x=${pos%+*}
   y=${pos#*+}
   wmctrl -i -r "$win" -b remove,fullscreen 2>/dev/null
+  wmctrl -i -r "$win" -b remove,maximized_vert,maximized_horz 2>/dev/null
   xdotool windowmove "$win" "$x" "$y" 2>/dev/null
   xdotool windowsize "$win" "$width" "$height" 2>/dev/null
-  wmctrl -i -r "$win" -b add,fullscreen 2>/dev/null
+  case $how in
+    maximized) wmctrl -i -r "$win" -b add,maximized_vert,maximized_horz 2>/dev/null ;;
+    above) wmctrl -i -r "$win" -b add,above 2>/dev/null ;;
+    *) wmctrl -i -r "$win" -b add,fullscreen 2>/dev/null ;;
+  esac
 }
 
 close_window() {
@@ -957,11 +1083,12 @@ close_window() {
 # to the trusted certificates, waits for the browser to stop, so that it
 # reads them again when it starts.
 close_pages() {
-  for win in "$UPDATE_WIN" "$SETTINGS_WIN" "$BOARD_WIN" "$MAIN_WIN"; do close_window "$win"; done
+  for win in "$OFFLINE_WIN" "$UPDATE_WIN" "$SETTINGS_WIN" "$BOARD_WIN" "$MAIN_WIN"; do close_window "$win"; done
   MAIN_WIN=""
   BOARD_WIN=""
   SETTINGS_WIN=""
   UPDATE_WIN=""
+  OFFLINE_WIN=""
   # The station settings screen is a page on the station, which needs no
   # opening again at another address, so it stays unless the browser stops.
   if [ "$RESTART_BROWSER" = 1 ]; then
@@ -1002,7 +1129,7 @@ main() {
   make_page_links
   TOKEN=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
   (umask 077 && printf '%s\n' "$TOKEN" > "$RUN/token")
-  rm -f "${RUN:?}/settings-request" "${RUN:?}/station-request" "${RUN:?}/ca-accept" "${RUN:?}/started" "${RUN:?}/update-request" "${RUN:?}/update-offered"
+  rm -f "${RUN:?}/settings-request" "${RUN:?}/station-request" "${RUN:?}/ca-accept" "${RUN:?}/started" "${RUN:?}/update-request" "${RUN:?}/update-offered" "${RUN:?}/server-answered"
   mkdir -p "$UPDATE_DIR"
   rm -f "$UPDATE_DIR/ready"
   began=$(date +%s)
@@ -1014,6 +1141,7 @@ main() {
   last_devices=""
   last_conf=""
   BASE=$(first_base "$SERVER")
+  QUIET_FROM=$(uptime_now)
   while true; do
     keep_helper
     # A new address typed on the station: open the pages again there.
@@ -1052,6 +1180,8 @@ main() {
       if [ -n "$MAIN_WIN$BOARD_WIN$SETTINGS_WIN" ]; then close_pages; fi
       PAGES_AT=$BASE
       REOPEN=0
+      # The server at the new address gets its OFFLINE_AFTER seconds too.
+      QUIET_FROM=$(uptime_now)
       # A new certificate still waiting is shown again on the new pages.
       if [ -n "$CA_PENDING" ]; then CA_NOTICE=1; fi
     fi
@@ -1163,17 +1293,53 @@ main() {
       log "Showing that this station is updating (window ${UPDATE_WIN:-none})"
       replace=1
     fi
+    # The server has not answered for a while, and the touchscreen shows a
+    # page from it: the corner window with Station settings, over the main
+    # window, which stays open (see offline_wanted). Closed again once the
+    # server answers, or while another of the kiosk's own pages is open.
+    if offline_wanted; then
+      if ! alive "$OFFLINE_WIN"; then
+        log "The server has not answered for $(server_quiet_for) seconds: offering Station settings in the corner of the touchscreen"
+        OFFLINE_WIN=$(open_window offline "$BASE/start") || OFFLINE_WIN=""
+        log "Opened the corner window (window ${OFFLINE_WIN:-none})"
+        replace=1
+      fi
+    elif alive "$OFFLINE_WIN"; then
+      close_window "$OFFLINE_WIN"
+      OFFLINE_WIN=""
+      if [ "$(server_quiet_for)" -lt "$OFFLINE_AFTER" ]; then
+        log "The server answers again: closed the corner window"
+      else
+        log "Closed the corner window while another of the station's own pages is open"
+      fi
+      replace=1
+    fi
+    if [ -n "$OFFLINE_WIN" ] && ! alive "$OFFLINE_WIN"; then OFFLINE_WIN=""; fi
 
     # Put the windows back if the screens changed, or if one has stopped
-    # being full screen.
-    if alive "$MAIN_WIN" && ! is_fullscreen "$MAIN_WIN"; then replace=1; fi
+    # being full screen (the main window: maximized, while the corner
+    # window shows).
+    main_how=fullscreen
+    if alive "$OFFLINE_WIN"; then main_how=maximized; fi
+    if alive "$MAIN_WIN"; then
+      if [ "$main_how" = maximized ]; then
+        is_maximized "$MAIN_WIN" || replace=1
+      else
+        is_fullscreen "$MAIN_WIN" || replace=1
+      fi
+    fi
     if alive "$BOARD_WIN" && ! is_fullscreen "$BOARD_WIN"; then replace=1; fi
     if alive "$SETTINGS_WIN" && ! is_fullscreen "$SETTINGS_WIN"; then replace=1; fi
     if alive "$UPDATE_WIN" && ! is_fullscreen "$UPDATE_WIN"; then replace=1; fi
     if alive "$STATION_WIN" && ! is_fullscreen "$STATION_WIN"; then replace=1; fi
     if [ "$replace" = 1 ]; then
-      [ -n "$main_screen" ] && place "$MAIN_WIN" "$(geometry "$main_screen")"
+      [ -n "$main_screen" ] && place "$MAIN_WIN" "$(geometry "$main_screen")" "$main_how"
       [ -n "$touch" ] && [ -n "$tv" ] && place "$BOARD_WIN" "$(geometry "$tv")"
+      # The corner window is kept above, but the main window keeps the
+      # keyboard.
+      if alive "$OFFLINE_WIN"; then
+        place "$OFFLINE_WIN" "$(offline_geometry "$(geometry "$main_screen")")" above
+      fi
       alive "$MAIN_WIN" && xdotool windowactivate "$MAIN_WIN" 2>/dev/null
       if alive "$SETTINGS_WIN"; then
         place "$SETTINGS_WIN" "$(geometry "$main_screen")"
@@ -1187,7 +1353,7 @@ main() {
         place "$UPDATE_WIN" "$(geometry "$main_screen")"
         xdotool windowactivate "$UPDATE_WIN" 2>/dev/null
       fi
-      log "Placed: main=${MAIN_WIN:-none} on ${main_screen:-nothing} $(geometry "${main_screen:-none}"), board=${BOARD_WIN:-none} on ${tv:-nothing}"
+      log "Placed: main=${MAIN_WIN:-none} on ${main_screen:-nothing} $(geometry "${main_screen:-none}")${OFFLINE_WIN:+ maximized, corner window $OFFLINE_WIN}, board=${BOARD_WIN:-none} on ${tv:-nothing}"
     fi
     # Running for a little while: the kiosk has started, which the check
     # after an update waits for (openring-kiosk-update --trial).

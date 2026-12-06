@@ -9,7 +9,10 @@
 # the version order, the same in the server's and the station's scripts,
 # and what a 0.3.0 server or station makes of a test version; and a
 # restart and a diagnostics report asked for on the desk, through the
-# helper and root's request unit (openring-kiosk-boot --request).
+# helper and root's request unit (openring-kiosk-boot --request). And
+# Station settings in a corner of the touchscreen when the server stops
+# answering: the helper's note of when the server last answered, and when
+# the kiosk offers the corner window, where, and as which page.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
@@ -701,6 +704,45 @@ pollonce
 grep -q '"result": {"rev": "4", "ok": false' "$P/asked" && pass "what came of a change is reported by its number" || fail "result: $(tail -n 1 "$P/asked")"
 kill "$poll_pid" 2>/dev/null
 
+echo "== When the server last answered (the helper's note for the kiosk)"
+# The helper notes in RUN/server-answered the whole seconds the station has
+# been running each time the server answers, which the kiosk reads to
+# offer Station settings in a corner when the server stops answering.
+N=$T/answered
+mkdir -p "$N/home" "$N/run"
+python3 /work/installer/pi/test/fake-server.py 18473 &
+answer200_pid=$!
+FAKE_POLL_STATUS=404 python3 /work/installer/pi/test/fake-server.py 18471 &
+answer404_pid=$!
+FAKE_POLL_STATUS=503 python3 /work/installer/pi/test/fake-server.py 18472 &
+answer503_pid=$!
+for answering in 18471 18472 18473; do
+  for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$answering/favicon.ico" && break; sleep 0.3; done
+done
+# noted_after ADDRESS: asks once with the server at ADDRESS; true when the
+# helper noted an answer.
+noted_after() {
+  printf 'window.openringStation = {"plain": "%s", "secure": "", "list": []};\n' "$1" > "$N/run/station.js"
+  rm -f "$N/run/server-answered"
+  python3 "$HELPER" --poll-once --state "$N/home" --run "$N/run" --version 0.4.0 2>>"$N/helper.log"
+  [ -s "$N/run/server-answered" ]
+}
+if noted_after "http://127.0.0.1:18473"; then
+  noted=$(cat "$N/run/server-answered")
+  up=$(cut -d. -f1 /proc/uptime)
+  if printf '%s' "$noted" | grep -Eqx '[0-9]+' && [ "$noted" -le "$up" ] && [ $((up - noted)) -le 5 ]; then
+    pass "an answer from the server is noted, in seconds since the station started ($noted)"
+  else
+    fail "server-answered holds \"$noted\", the station has run $up seconds"
+  fi
+else
+  fail "an answer from the server was not noted: $(tail -n 3 "$N/helper.log")"
+fi
+noted_after "http://127.0.0.1:18471" && pass "an error page from the server (404, as from a server from before the poll) counts as an answer" || fail "a 404 was not noted as an answer"
+noted_after "http://127.0.0.1:18472" && fail "a 503 (a proxy whose server is down) was noted as an answer" || pass "a 503 from a proxy whose server is down is not an answer"
+noted_after "http://127.0.0.1:18479" && fail "no server at all was noted as an answer" || pass "no answer at all is not noted"
+kill "$answer404_pid" "$answer503_pid" "$answer200_pid" 2>/dev/null
+
 echo "== Restart and diagnostics from the desk"
 D=$T/desk
 mkdir -p "$D/home" "$D/run"
@@ -986,6 +1028,71 @@ got=$(KIOSK_CONF=$T/conf-tv OPENRING_KIOSK_SCREENS_COMMAND="cat $T/xrandr" kiosk
 [ "$got" = HDMI-A-1 ] && pass "tv=off: a station with no touchscreen still uses its TV" || fail "tv=off with no touchscreen gave $got"
 got=$(KIOSK_CONF=$T/conf-tv kiosk 'echo "$TV_SETTING"; printf "tv=on\n" > "$OPENRING_KIOSK_CONF"; read_screen_settings; echo "$TV_SETTING"' | tr '\n' ' ')
 [ "$got" = "off on " ] && pass "the kiosk reads its settings again when they change" || fail "read again: $got"
+
+echo "== When the server stops answering: Station settings in a corner of the touchscreen"
+printf '12345.67 99999.12\n' > "$T/uptime"
+got=$(OPENRING_KIOSK_UPTIME_FILE=$T/uptime kiosk 'uptime_now')
+[ "$got" = 12345 ] && pass "the station's running time is read in whole seconds" || fail "uptime_now gave $got"
+printf 'not a number\n' > "$T/uptime-bad"
+got=$(OPENRING_KIOSK_UPTIME_FILE=$T/uptime-bad kiosk 'uptime_now')
+[ "$got" = 0 ] && pass "an unreadable running time counts as 0" || fail "uptime_now with nonsense gave $got"
+# quiet ANSWERED QUIET_FROM: server_quiet_for with the station running 1000
+# seconds and the helper's note ANSWERED ("none" for no note).
+printf '1000.50 2000.00\n' > "$T/uptime"
+quiet() {
+  rm -f "$T/run/server-answered"
+  [ "$1" = none ] || printf '%s\n' "$1" > "$T/run/server-answered"
+  OPENRING_KIOSK_UPTIME_FILE=$T/uptime kiosk "QUIET_FROM=$2; server_quiet_for"
+}
+[ "$(quiet 990 0)" = 10 ] && pass "the server last answered 10 seconds ago" || fail "quiet 990: $(quiet 990 0)"
+[ "$(quiet 990 995)" = 5 ] && pass "pages opened since then count from when they opened" || fail "quiet 990 from 995: $(quiet 990 995)"
+[ "$(quiet none 400)" = 600 ] && pass "with no answer yet, it counts from when the pages opened" || fail "quiet none: $(quiet none 400)"
+[ "$(quiet '12; reboot' 400)" = 600 ] && pass "a note that is not a number is ignored" || fail "quiet nonsense: $(quiet '12; reboot' 400)"
+[ "$(quiet 5000 0)" = 0 ] && pass "a note from later than now (another start) counts as just now" || fail "quiet future: $(quiet 5000 0)"
+rm -f "$T/run/server-answered"
+# offline_wanted, with the windows and the server's silence made up: the
+# windows open are those in OPEN, and the main window's title is TITLE
+# (through a pretend xdotool, which shows_waiting asks).
+mkdir -p "$T/bin"
+printf '#!/bin/sh\n[ "$1" = getwindowname ] && printf "%%s\\n" "$TITLE"\n' > "$T/bin/xdotool"
+chmod +x "$T/bin/xdotool"
+# wanted QUIET OPEN [TITLE [SETTINGS...]]: "yes" or "no".
+wanted() {
+  local quiet_now=$1 open=$2 title=${3:-fake start page}
+  if [ $# -ge 3 ]; then shift 3; else shift $#; fi
+  PATH=$T/bin:$PATH TITLE=$title kiosk "alive() { case \" $open \" in *\" \$1 \"*) [ -n \"\$1\" ] ;; *) return 1 ;; esac; }
+    server_quiet_for() { echo $quiet_now; }
+    TOUCH_NOW=DSI-1; MAIN_WIN=11; STATION_WIN=12; SETTINGS_WIN=13; UPDATE_WIN=14; UPDATING=0; $*
+    if offline_wanted; then echo yes; else echo no; fi"
+}
+[ "$(wanted 31 11)" = yes ] && pass "the server silent for 31 seconds while the touchscreen shows its page: the corner window is wanted" || fail "silent 31: $(wanted 31 11)"
+[ "$(wanted 29 11)" = no ] && pass "not after only 29 seconds (a short Wi-Fi blip)" || fail "silent 29: $(wanted 29 11)"
+[ "$(wanted 3 11)" = no ] && pass "not once the server answers again" || fail "silent 3: $(wanted 3 11)"
+[ "$(wanted 31 11 'fake start page' 'TOUCH_NOW=')" = no ] && pass "not on a station with no touchscreen (only a TV)" || fail "no touchscreen: wanted"
+[ "$(wanted 31 '11 12')" = no ] && pass "not while the station settings screen is open" || fail "station settings open: wanted"
+[ "$(wanted 31 '11 13')" = no ] && pass "not while the server address page is open" || fail "server address page open: wanted"
+[ "$(wanted 31 '11 14')" = no ] && pass "not while \"Updating this station\" shows" || fail "updating window: wanted"
+[ "$(wanted 31 11 'fake start page' 'UPDATING=1')" = no ] && pass "not while an update is being installed" || fail "updating: wanted"
+[ "$(wanted 31 '')" = no ] && pass "not without a main window" || fail "no main window: wanted"
+[ "$(wanted 600 11 'OpenRing: looking for the server')" = no ] && pass "not while the touchscreen shows the waiting page, which has its own button" || fail "waiting page: wanted"
+[ "$(wanted 31 11 'Ring 1: HEMA OpenRing')" = yes ] && pass "but over any page of the server's, or the browser's own error page" || fail "server page: not wanted"
+expect_corner() {
+  local got
+  got=$(kiosk "offline_geometry $1")
+  [ "$got" = "$2" ] && pass "on a $1 screen the corner window is $2" || fail "offline_geometry $1 gave $got, wanted $2"
+}
+expect_corner 800x480+0+0 280x56+520+0
+expect_corner 480x800+0+0 200x56+280+0
+expect_corner 1280x720+0+0 300x56+980+0
+expect_corner 1280x800+0+0 300x56+980+0
+expect_corner 720x1280+0+0 252x56+468+0
+expect_corner 800x1280+0+0 280x56+520+0
+expect_corner 1024x600+1920+0 300x56+2644+0
+got=$(OPENRING_KIOSK_OFFLINE_PAGE=$FILES/offline.html kiosk 'make_page_links; readlink "$RUN/openring-offline.html"; waiting_url offline http://192.168.1.2:3400/start')
+want=$(printf '%s\nfile://%s/openring-offline.html?station=%s/station.js' "$FILES/offline.html" "$T/run" "$T/run")
+[ "$got" = "$want" ] && pass "the corner window opens offline.html under a name of its own, with only station.js" || fail "offline page: $got"
+grep -qx 'offline.html /usr/local/share/openring-kiosk/offline.html 644' "$FILES/kiosk-layout" \
+  && pass "offline.html is in the image and in ring station updates (kiosk-layout)" || fail "offline.html is not in kiosk-layout"
 
 echo "== The version order (installer/version-order-cases.txt)"
 # The block is the same, word for word, in the three scripts that cannot

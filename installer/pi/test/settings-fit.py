@@ -1,6 +1,7 @@
 """Checks that the station settings screen fits every touchscreen by touch.
 
 Usage: python3 settings-fit.py PAGE STATION_JS [PORT]
+       python3 settings-fit.py --offline PAGE STATION_JS [PORT]
 
 Starts the test's Chromium with no window (headless) and a debugging port,
 opens PAGE (station-settings.html) with STATION_JS as the kiosk's note
@@ -15,6 +16,14 @@ checks that:
 Prints PASS or FAIL for each size and step, and exits with the number of
 failures. Only the test's browser has a debugging port; the station's
 never does.
+
+With --offline, PAGE is offline.html, the small window the kiosk puts in
+the touchscreen's top right corner when the server stops answering. It is
+shown at the size the kiosk gives it on each touchscreen (offline_geometry
+in openring-kiosk: 280x56 on 800x480, 200x56 on 480x800, 300x56 on
+1280x720 and 1280x800, 252x56 on 720x1280), and checked the same way:
+nothing scrolls, the button is the whole window and at least 48 pixels
+tall, and each line of it is whole, not cut off at the side.
 """
 import base64
 import json
@@ -28,6 +37,32 @@ import urllib.request
 import websocket
 
 SIZES = [(800, 480), (1280, 720), (1280, 800), (720, 1280), (800, 1280)]
+# The corner window's size on each touchscreen (see offline_geometry in
+# openring-kiosk, which installer/pi/test/unit-test.sh checks gives these).
+OFFLINE_SIZES = [("800x480", 280, 56), ("480x800", 200, 56), ("1280x720", 300, 56), ("1280x800", 300, 56), ("720x1280", 252, 56)]
+
+OFFLINE_CHECK = """
+(async function () {
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const problems = [];
+  const width = window.innerWidth, height = window.innerHeight;
+  const root = document.scrollingElement || document.documentElement;
+  if (root.scrollHeight > height + 1) problems.push("scrolls down: " + root.scrollHeight + " > " + height);
+  if (root.scrollWidth > width + 1) problems.push("scrolls sideways: " + root.scrollWidth + " > " + width);
+  const button = document.querySelector("button[data-key='station-settings']");
+  if (!button) return JSON.stringify(["no Station settings button"]);
+  const b = button.getBoundingClientRect();
+  if (b.left > 1 || b.top > 1 || b.right < width - 1 || b.bottom < height - 1) problems.push("the button is not the whole window (" + Math.round(b.width) + "x" + Math.round(b.height) + ")");
+  if (b.height < 47.5 || b.width < 40) problems.push("the button is too small to tap (" + Math.round(b.width) + "x" + Math.round(b.height) + ")");
+  for (const line of button.querySelectorAll("span")) {
+    const r = line.getBoundingClientRect();
+    const name = line.id + " (" + line.textContent + ")";
+    if (r.left < -1 || r.top < -1 || r.right > width + 1 || r.bottom > height + 1) problems.push(name + " is off the window");
+    if (line.scrollWidth > line.clientWidth + 1) problems.push(name + " is cut off: " + line.scrollWidth + " > " + line.clientWidth);
+  }
+  return JSON.stringify(problems);
+})
+"""
 
 # Shows a step (and a layer of keys), then lists what does not fit.
 CHECK = """
@@ -61,18 +96,18 @@ CHECK = """
 """
 
 
-def page_target(port, timeout=30):
+def page_target(port, timeout=30, name="station-settings"):
     end = time.time() + timeout
     while time.time() < end:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/json") as answer:
                 for target in json.load(answer):
-                    if target.get("type") == "page" and "station-settings" in target.get("url", ""):
+                    if target.get("type") == "page" and name in target.get("url", ""):
                         return target["webSocketDebuggerUrl"]
         except OSError:
             pass
         time.sleep(0.5)
-    raise SystemExit("the test browser did not open the settings screen")
+    raise SystemExit(f"the test browser did not open {name}")
 
 
 class Page:
@@ -95,13 +130,51 @@ class Page:
         return result.get("result", {}).get("value")
 
 
-def main(page_file, station_js, port="9335"):
+def start_browser(page_file, station_js, port):
     profile = tempfile.mkdtemp()
-    browser = subprocess.Popen(
+    return subprocess.Popen(
         ["chromium", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", f"--remote-debugging-port={port}",
          f"--user-data-dir={profile}", "--allow-file-access-from-files", "--hide-scrollbars", "--force-device-scale-factor=1",
          f"file://{os.path.abspath(page_file)}?station={os.path.abspath(station_js)}"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def offline_main(page_file, station_js, port="9335"):
+    browser = start_browser(page_file, station_js, port)
+    failures = 0
+    try:
+        page = Page(page_target(port, name=os.path.basename(page_file)))
+        # Wait for the page to finish loading (it may still be starting
+        # when the browser first lists it).
+        for _ in range(40):
+            try:
+                if page.evaluate("document.readyState === 'complete' && Boolean(document.getElementById('open'))"):
+                    break
+            except RuntimeError:
+                pass
+            time.sleep(0.25)
+        for screen, width, height in OFFLINE_SIZES:
+            page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+            problems = json.loads(page.evaluate(f"({OFFLINE_CHECK})()"))
+            what = f"{width}x{height} (on a {screen} touchscreen)"
+            if problems:
+                failures += 1
+                print(f"FAIL: the corner window at {what}: " + "; ".join(problems[:6]))
+            else:
+                print(f"PASS: the corner window at {what} fits, one button of the whole window with every line whole")
+            folder = os.environ.get("SETTINGS_FIT_SHOTS")
+            if folder:
+                shot = page.call("Page.captureScreenshot", {"format": "png"})
+                with open(os.path.join(folder, f"test-offline-{width}x{height}.png"), "wb") as image:
+                    image.write(base64.b64decode(shot["data"]))
+    finally:
+        browser.terminate()
+        browser.wait(timeout=20)
+    return failures
+
+
+def main(page_file, station_js, port="9335"):
+    browser = start_browser(page_file, station_js, port)
     failures = 0
     try:
         page = Page(page_target(port))
@@ -144,4 +217,6 @@ def main(page_file, station_js, port="9335"):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--offline"]:
+        sys.exit(offline_main(*sys.argv[2:]))
     sys.exit(main(*sys.argv[1:]))

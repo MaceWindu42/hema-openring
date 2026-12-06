@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenRing: cannot reach the server</title>
+<style>
+  /* A small window in the touchscreen's top right corner, about 280 by 56
+     pixels (200 to 300 wide, see offline_geometry in openring-kiosk): the
+     whole window is one button. */
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0f14; }
+  button {
+    font-family: "DejaVu Sans", sans-serif; display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+    width: 100%; height: 100%; margin: 0; padding: 0 10px; box-sizing: border-box; overflow: hidden;
+    border: 3px solid #f5b83d; border-top-width: 0; border-right-width: 0; border-radius: 0 0 0 14px;
+    background: #0b0f14; color: #f2f4f7; text-align: left; touch-action: manipulation; cursor: pointer;
+  }
+  button:active { background: #3a4452; }
+  span { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; line-height: 1.2; }
+  #why { font-size: clamp(12px, 6.2vw, 15px); color: #f5b83d; }
+  #what { font-size: clamp(15px, 8vw, 20px); font-weight: bold; }
+</style>
+</head>
+<body>
+<button id="open" type="button" data-key="station-settings"><span id="why">Cannot reach the server</span><span id="what">Station settings</span></button>
+<script>
+  // Opened by the kiosk (openring-kiosk) as its "offline" kind of window,
+  //   openring-offline.html?station=<station.js>
+  // when the server has not answered for half a minute while the
+  // touchscreen shows a page from it (the scorekeeper page, say). The
+  // server's own Station settings button needs the server, so this one
+  // asks the station's helper (openring-kiosk-helper, POST /station/open
+  // with the token from station.js) to open the station settings screen,
+  // as the waiting page's button does, with no server. The kiosk closes
+  // this window once the server answers again, and while the station
+  // settings screen is open; the page under it stays open and keeps what
+  // was entered.
+  var query = new URLSearchParams(location.search);
+  var stationFile = query.get("station") || "";
+  var $ = function (id) { return document.getElementById(id); };
+  var WHY = $("why").textContent;
+
+  // What the kiosk says about this station, for the helper's address and
+  // token, read again every few seconds.
+  function readStation() {
+    if (!stationFile) return;
+    var old = document.getElementById("station-js");
+    if (old) old.remove();
+    var script = document.createElement("script");
+    script.id = "station-js";
+    script.src = "file://" + stationFile + "?" + Date.now();
+    document.head.appendChild(script);
+  }
+  readStation();
+  setInterval(readStation, 5000);
+
+  function helperAt(path) {
+    var station = window.openringStation;
+    return station && station.helper ? station.helper.replace(/\/server$/, path) : "";
+  }
+  var back = null;
+  function say(text) {
+    $("why").textContent = text;
+    if (back) clearTimeout(back);
+    back = setTimeout(function () { $("why").textContent = WHY; }, 8000);
+  }
+
+  $("open").addEventListener("mousedown", function (event) { event.preventDefault(); });
+  $("open").addEventListener("click", function () {
+    var station = window.openringStation;
+    if (!station || !helperAt("/station/open")) {
+      say("Wait, then tap again");
+      return;
+    }
+    say("Opening");
+    fetch(helperAt("/station/open"), { method: "POST", body: station.token + "\n" })
+      .then(function (response) { return response.json(); })
+      .then(function (answer) { if (!answer.ok) say("Tap again"); })
+      .catch(function () { say("Tap again"); });
+  });
+</script>
+</body>
+</html>
