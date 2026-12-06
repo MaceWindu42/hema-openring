@@ -119,7 +119,8 @@ export function StationsPage({ initial }: { initial: DeskData }) {
         <p>
           When a station cannot reach this server (the wrong Wi-Fi at a new venue, say), change it on the station itself: tap Station settings on its
           screen. That asks for the event code of the last event the station joined, so a passer-by cannot change it. Or change openring.txt on its
-          SD card on any computer.
+          SD card on any computer. A station that loses this server while showing the scorekeeper page offers Station settings itself, in the
+          top right corner of its screen, after about half a minute; the scorekeeper page stays open and keeps what was entered.
         </p>
         <p>
           Updates: each station hears within a few seconds that this server holds a newer ring station update, and updates itself within a minute

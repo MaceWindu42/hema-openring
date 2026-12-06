@@ -2,9 +2,10 @@
 """Saves what is decided on a ring station's own screen, and fetches the
 station's settings from the server.
 
-The "Looking for the OpenRing server" page and the station settings screen
-are files on the station, so they cannot save anything themselves. This
-small helper does that for them:
+The "Looking for the OpenRing server" page, the station settings screen
+and the corner window offered when the server stops answering
+(offline.html) are files on the station, so they cannot save anything
+themselves. This small helper does that for them:
 
   openring-kiosk-helper --serve --port 3499 --token-file FILE --state DIR --run DIR [--poll]
       Listens on 127.0.0.1 only, and accepts only these, each a POST whose
@@ -26,6 +27,9 @@ small helper does that for them:
         POST /close           TOKEN: closes the server address page
                               (RUN/settings-request, as Ctrl+Alt+S does).
         POST /station/open    TOKEN: opens the station settings screen
+                              (from the waiting page's button, or the
+                              corner window offered when the server
+                              stops answering, offline.html)
         POST /station/close   TOKEN: closes it (RUN/station-request).
         POST /station/code    TOKEN, CODE: whether CODE is the event code
                               the station last joined (see check_code).
@@ -40,7 +44,9 @@ small helper does that for them:
 
       With --poll it also asks the server for this station's settings every
       few seconds (see Poller), at the address the kiosk says in
-      RUN/station.js.
+      RUN/station.js, and notes in RUN/server-answered when the server last
+      answered, for the kiosk's Station settings in the corner of the
+      touchscreen when the server stops answering.
 
   openring-kiosk-helper --poll-once --state DIR --run DIR
       Asks the server once, as the poller does. For the tests.
@@ -110,6 +116,9 @@ WAIT_AFTER_WRONG = 60
 CAN = ["update-now", "restart", "diagnostics"]
 VERSION = re.compile(r"^[A-Za-z0-9.+-]{1,40}$")
 UPDATE_STATES = ("idle", "current", "waiting", "updating", "failed")
+# What a proxy in front of the server answers when the server behind it is
+# down: not an answer from the server (see Poller).
+GATEWAY_ERRORS = (502, 503, 504)
 # Diagnostics: the largest report sent, how long to wait for root's part,
 # and where root leaves it.
 DIAGNOSTICS_MAX_BYTES = 256 * 1024
@@ -565,6 +574,17 @@ class Poller:
     With each ask it also says what it can be asked to do ("can"), how its
     update is going ("update", from station.js) and how long the station
     has been running ("up").
+
+    Each time the server answers, whatever it says, the helper notes when
+    in RUN/server-answered: the whole seconds the station has been running
+    (/proc/uptime), which setting the clock from the server never moves.
+    An error from the server counts as an answer (a server from before the
+    poll answers 404, and its pages still work), but not 502, 503 or 504,
+    which a proxy in front of the server gives when the server behind it
+    is down. The kiosk reads the note every few seconds: when the server
+    has not answered for half a minute while the touchscreen shows its
+    page, it offers Station settings in a corner of the touchscreen (see
+    openring-kiosk, offline_wanted).
     See src/lib/server/stations.ts for the server's side."""
 
     def __init__(self, state, run, version="0", seconds=5):
@@ -616,8 +636,25 @@ class Poller:
             bundle = os.path.join(self.run, "ca-bundle.pem")
             context = ssl.create_default_context(cafile=bundle if os.path.exists(bundle) else None)
         request = urllib.request.Request(address + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
+        try:
+            response = urllib.request.urlopen(request, timeout=timeout, context=context)
+        except urllib.error.HTTPError as problem:
+            if problem.code not in GATEWAY_ERRORS:
+                self.answered()
+            raise
+        with response:
+            self.answered()
             return json.load(response)
+
+    def answered(self):
+        """Notes that the server answered just now (RUN/server-answered)."""
+        up = uptime_seconds()
+        if up is None:
+            return
+        try:
+            leave(self.run, "server-answered", str(int(up)))
+        except OSError:
+            pass
 
     def to_root(self, what):
         """Hands a restart or diagnostics to root: one line, WHAT and a

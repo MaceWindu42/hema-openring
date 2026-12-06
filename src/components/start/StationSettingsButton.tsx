@@ -7,10 +7,13 @@
 // the station asks for its settings (within a few seconds), and the
 // station opens its own settings screen over this page. A page from the
 // server cannot open the station's screen itself: see
-// src/lib/server/stations.ts.
+// src/lib/server/stations.ts. So it needs the server: when the server
+// does not answer, the station itself offers Station settings in the top
+// right corner of its touchscreen (see station-settings-text.ts).
 import { useEffect, useState } from "react";
-import { ApiError, api } from "@/lib/client/api";
+import { api } from "@/lib/client/api";
 import { Icon } from "../ui/icons";
+import { openSettingsProblem } from "./station-settings-text";
 
 // Whether this page is shown by a ring station's own browser, as the server
 // sees it (its address is a station's). False until the server says.
@@ -47,7 +50,7 @@ export function StationSettingsButton({ className = "", station: known }: { clas
       const answer = await api<{ withinSeconds: number }>("/api/station/open-settings", { body: {} });
       setSaid(`Opening the station settings. This takes up to ${answer.withinSeconds} seconds.`);
     } catch (problem) {
-      setSaid(problem instanceof ApiError ? problem.message : "That did not work. Try again.");
+      setSaid(openSettingsProblem(problem));
     } finally {
       setBusy(false);
     }

@@ -3,12 +3,15 @@
      and one keyboard shortcut. It puts windows full screen on the screen
      the kiosk script asks for, and lets a tap or click choose a window.
      Ctrl+Alt+S asks the kiosk (openring-kiosk) for the server address page,
-     through a file in its folder in memory; pressed again, it closes it. -->
+     through a file in its folder in memory; pressed again, it closes it.
+     No border even on a window that is not full screen, so the small
+     window the kiosk puts in the touchscreen's corner when the server
+     stops answering (offline.html) sits flush in the corner. -->
 <openbox_config xmlns="http://openbox.org/3.4/rc">
   <resistance><strength>0</strength><screen_edge_strength>0</screen_edge_strength></resistance>
   <focus><focusNew>yes</focusNew><followMouse>no</followMouse></focus>
   <placement><policy>Smart</policy><center>yes</center><monitor>Mouse</monitor></placement>
-  <theme><name>Clearlooks</name><titleLayout></titleLayout></theme>
+  <theme><name>Clearlooks</name><titleLayout></titleLayout><keepBorder>no</keepBorder></theme>
   <desktops><number>1</number><firstdesk>1</firstdesk></desktops>
   <keyboard>
     <keybind key="C-A-s">

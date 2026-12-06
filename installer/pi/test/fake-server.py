@@ -21,6 +21,8 @@ And for the station's settings (POST /api/station/poll):
                      answer (updateVersion), when there is no FAKE_POLL_ANSWER
   FAKE_BUSY_FILE     a file: while it holds "yes", a match is running on
                      the station (for tests that end the match part way)
+  FAKE_POLL_STATUS   answer each ask with this status (404, or 503 as a
+                     proxy does when the server behind it is down) instead
 And for diagnostics (POST /api/station/diagnostics):
   FAKE_DIAGNOSTICS_LOG  a file where the report sent is kept
 """
@@ -104,6 +106,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            return
+        if os.environ.get("FAKE_POLL_STATUS"):
+            self.send_error(int(os.environ["FAKE_POLL_STATUS"]))
             return
         if os.environ.get("FAKE_POLL_LOG"):
             with open(os.environ["FAKE_POLL_LOG"], "a") as log:

@@ -16,7 +16,13 @@
 # it opens from its button on the waiting page and when the server says a
 # page asked for it, that the event code, a new Wi-Fi and the screens are
 # chosen with taps only and left for root to apply, and that tv=off takes
-# the scoreboard off the TV with no restart.
+# the scoreboard off the TV with no restart. Part 11 checks Station
+# settings in the touchscreen's corner when the server stops answering
+# under the scorekeeper page: that the corner window fits at every
+# touchscreen's size, comes only after the server has been silent for a
+# while, stays on top of the scorekeeper page when that is tapped, opens
+# the settings screen with no server, and goes when the server answers
+# again, the scorekeeper window never closing.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
@@ -133,6 +139,8 @@ EOF
   OPENRING_KIOSK_HOME=$T/home \
   OPENRING_KIOSK_WAITING=$FILES/waiting.html \
   OPENRING_KIOSK_STATION_PAGE=$FILES/station-settings.html \
+  OPENRING_KIOSK_OFFLINE_PAGE=$FILES/offline.html \
+  OPENRING_KIOSK_OFFLINE_AFTER=${OFFLINE_AFTER:-30} \
   OPENRING_KIOSK_HELPER=$FILES/openring-kiosk-helper \
   OPENRING_KIOSK_SCREENS_COMMAND="cat $T/screens" \
   OPENRING_KIOSK_SET_UP_SCREENS=0 \
@@ -293,7 +301,7 @@ tap save || typed=no
 if wait_for 20 grep -qx "http://$address:$port" "$T/home/server-address"; then
   pass "the address typed on the keys is saved, with http:// added"
 else
-  fail "the address typed on the keys was not saved: $(cat "$T/home/server-address" 2>/dev/null)"
+  fail "the address typed on the keys was not saved: $(cat "$T/home/server-address" 2>/dev/null); the kiosk log ends: $(tail -n 6 "$T/home/kiosk.log" | tr '\n' ' ')"
 fi
 expect_at "fake start page" "0 0 1280 800" "the start page opens at that address on the touchscreen"
 # Close, also by a click: the server address page goes away unchanged.
@@ -566,6 +574,76 @@ expect_at "fake start page" "0 0 800 480" "the scorekeeper page stays on the tou
 wait_for 30 grep -q "The station's settings changed" "$T/home/kiosk.log" && pass "the kiosk's log says the settings changed" || fail "nothing in the log about the settings"
 stop_kiosk
 rm -f "$T/debug" "$T/home/event-code"
+
+echo "== 11. The server stops answering under the scorekeeper page: Station settings in the corner"
+# The corner window (offline.html) at the size the kiosk gives it on each
+# touchscreen, with nothing cut off.
+SETTINGS_FIT_SHOTS=/work/installer/out python3 /work/installer/pi/test/settings-fit.py --offline "$FILES/offline.html" /work/installer/pi/test/settings-station.js 9336 > "$T/fit-offline.log" 2>&1 \
+  && grep -q '^PASS' "$T/fit-offline.log" && pass "the corner window fits at every touchscreen's size: $(grep -c '^PASS' "$T/fit-offline.log") sizes" \
+  || fail "the corner window does not fit: $(grep -v '^PASS' "$T/fit-offline.log" | head -n 5)"
+# Then live, on an 800x480 touchscreen with a TV, by clicks only: the
+# server goes away while the scorekeeper page shows (after 8 seconds here,
+# 30 on a station), the corner window offers Station settings, which opens
+# the settings screen with no server, the scorekeeper page staying open
+# under it all; then the server comes back and the corner window goes.
+kill "$server_pid" 2>/dev/null
+sleep 1
+python3 /work/installer/pi/test/fake-server.py "$port" "$T/offline-server.log" &
+server_pid=$!
+wait_for 30 curl -fs -o /dev/null "http://$address:$port/favicon.ico" || fail "the stand-in server did not start"
+monitors "DSI-1=800/154x480/86+0+0" "HDMI-A-1=1920/510x1080/290+800+0" "SPARE=800/154x600/100+0+480" "SPARE2=480/80x1080/290+2720+0"
+screens "DSI-1 connected primary 800x480+0+0 (normal left inverted right x axis y axis) 154mm x 86mm" \
+        "HDMI-A-1 connected 1920x1080+800+0 (normal left inverted right x axis y axis) 510mm x 290mm"
+touch "$T/debug"
+OFFLINE_AFTER=8 start_kiosk
+expect_at "fake start page" "0 0 800 480" "the scorekeeper page fills the 800x480 touchscreen"
+expect_at "fake board page" "800 0 1920 1080" "the scoreboard fills the TV"
+main_win=$(xdotool search --onlyvisible --name "fake start page" | head -n 1)
+wait_for 20 test -s /tmp/openring-kiosk/server-answered && pass "the helper notes when the server last answered" || fail "no note of the server's last answer"
+sleep 10
+if xdotool search --onlyvisible --name "cannot reach the server" >/dev/null 2>&1; then
+  fail "the corner window shows while the server answers"
+else
+  pass "no corner window while the server answers"
+fi
+kill "$server_pid" 2>/dev/null
+expect_at "OpenRing: cannot reach the server" "520 0 280 56" "the server silent: Station settings in the touchscreen's top right corner, 280x56"
+corner_win=$(xdotool search --onlyvisible --name "cannot reach the server" | head -n 1)
+[ "$(xdotool search --onlyvisible --name 'cannot reach the server' | wc -l)" = 1 ] && pass "one corner window, on the touchscreen only, not the TV" || fail "corner windows: $(xdotool search --onlyvisible --name 'cannot reach the server' | wc -l)"
+[ "$(xdotool getwindowname "$main_win" 2>/dev/null)" = "fake start page" ] && pass "the scorekeeper window stays open under it" || fail "the scorekeeper window is gone: $main_win"
+expect_at "fake start page" "0 0 800 480" "and still fills the touchscreen"
+xprop -id "$main_win" _NET_WM_STATE | grep -q MAXIMIZED_VERT && ! xprop -id "$main_win" _NET_WM_STATE | grep -q FULLSCREEN \
+  && pass "maximized, not full screen, while the corner window shows" || fail "the scorekeeper window: $(xprop -id "$main_win" _NET_WM_STATE)"
+# above A B: true when window A is stacked above window B.
+above() {
+  xprop -root _NET_CLIENT_LIST_STACKING | sed 's/^[^#]*#//' | tr ',' '\n' | tr -d ' ' \
+    | awk -v a="$(printf '0x%x' "$1")" -v b="$(printf '0x%x' "$2")" '$0 == a { ia = NR } $0 == b { ib = NR } END { exit !(ia > ib && ib > 0) }'
+}
+xdotool mousemove 300 300 click 1
+sleep 2
+above "$corner_win" "$main_win" && pass "a tap on the scorekeeper page leaves the corner window on top" || fail "the corner window went under the scorekeeper page: $(xprop -root _NET_CLIENT_LIST_STACKING)"
+import -window root "$T/offline-corner.png" 2>/dev/null && cp "$T/offline-corner.png" /work/installer/out/test-offline-corner.png
+grep -q "The server has not answered for" "$T/home/kiosk.log" && pass "the kiosk's log says why the corner window opened" || fail "nothing in the log about the corner window"
+if wait_for 20 sh -c "python3 /work/installer/pi/test/key-places.py 9333 'cannot reach the server' > '$T/keys' && grep -q '^station-settings ' '$T/keys'" && tap station-settings; then
+  pass "Station settings is tapped in the corner window"
+else
+  fail "no Station settings to tap in the corner window: $(head -n 3 "$T/keys")"
+fi
+expect_at "OpenRing: station settings" "0 0 800 480" "the station settings screen opens with no server, filling the touchscreen"
+wait_for 20 sh -c "! xdotool search --onlyvisible --name 'cannot reach the server'" && pass "the corner window closes while the settings screen is open" || fail "the corner window stayed over the settings screen"
+[ "$(xdotool getwindowname "$main_win" 2>/dev/null)" = "fake start page" ] && pass "the scorekeeper window is still open under the settings screen" || fail "the scorekeeper window closed"
+sleep 3
+tap_on close || true
+wait_for 20 sh -c "! xdotool search --onlyvisible --name 'OpenRing: station settings'" && pass "Close shuts the settings screen" || fail "the settings screen is still open after Close"
+expect_at "OpenRing: cannot reach the server" "520 0 280 56" "the server still silent: the corner window comes back"
+python3 /work/installer/pi/test/fake-server.py "$port" "$T/offline-server.log" &
+server_pid=$!
+wait_for 30 sh -c "! xdotool search --onlyvisible --name 'cannot reach the server'" && pass "the server answers again: the corner window goes by itself" || fail "the corner window stayed after the server came back"
+wait_for 20 sh -c "xprop -id '$main_win' _NET_WM_STATE | grep -q FULLSCREEN" && pass "and the scorekeeper window is full screen again" || fail "the scorekeeper window is not full screen again: $(xprop -id "$main_win" _NET_WM_STATE)"
+[ "$(xdotool getwindowname "$main_win" 2>/dev/null)" = "fake start page" ] && pass "the same scorekeeper window all along, never opened again" || fail "the scorekeeper window was replaced"
+grep -q "The server answers again: closed the corner window" "$T/home/kiosk.log" && pass "the kiosk's log says the server answers again" || fail "nothing in the log about the server answering again"
+stop_kiosk
+rm -f "$T/debug"
 
 kill "$server_pid" 2>/dev/null
 echo

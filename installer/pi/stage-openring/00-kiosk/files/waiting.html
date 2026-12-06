@@ -109,6 +109,11 @@
   // when the server offers a new certificate for its secure address: then
   // it shows the old and new fingerprints, and the new one is only trusted
   // by pressing Enter on a keyboard, never by a tap.
+  // The kiosk tells this page from one of the server's by its title,
+  // "OpenRing: looking for the server" (see shows_waiting in
+  // openring-kiosk): while the touchscreen shows it, the kiosk offers no
+  // corner window when the server stops answering, as this page has its
+  // own Station settings button.
   var query = new URLSearchParams(location.search);
   var next = query.get("next") || "";
   var stationFile = query.get("station") || "";
