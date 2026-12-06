@@ -624,16 +624,30 @@ open_window() {
     --autoplay-policy=no-user-gesture-required \
     --app="$(waiting_url "$1" "$2")" >/dev/null 2>&1 &
   tries=0
+  unnamed=""
+  unnamed_seen=0
   while [ $tries -lt 120 ]; do
     sleep 0.5
     # A new window of this kind. Only if after 10 seconds the browser
     # has no window named for a page of ours at all (a browser that names
-    # its windows some other way) is any new window taken, as before.
+    # its windows some other way) is any new window taken, as before. A
+    # window can show for a moment before the browser names it (seen on a
+    # slow start), so the unnamed window is taken only once it has stayed
+    # unnamed for 3 seconds.
     new=$(kind_windows "$1" | comm -13 "$before_file" - | head -n 1)
     if [ -z "$new" ] && [ $tries -ge 20 ] \
         && [ -z "$(xdotool search --onlyvisible --classname 'openring-[a-z]*[.]html$' 2>/dev/null)" ]; then
-      new=$(browser_windows --onlyvisible | comm -13 "$before_file" - | head -n 1)
-      [ -n "$new" ] && log "The browser does not name its windows by page: took the new window $new for $1"
+      candidate=$(browser_windows --onlyvisible | comm -13 "$before_file" - | head -n 1)
+      if [ -n "$candidate" ] && [ "$candidate" = "$unnamed" ]; then
+        unnamed_seen=$((unnamed_seen + 1))
+      else
+        unnamed=$candidate
+        unnamed_seen=0
+      fi
+      if [ -n "$unnamed" ] && [ $unnamed_seen -ge 6 ]; then
+        new=$unnamed
+        log "The browser does not name its windows by page: took the new window $new for $1"
+      fi
     fi
     if [ -n "$new" ]; then
       echo "$new"

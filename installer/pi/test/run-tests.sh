@@ -31,7 +31,7 @@ docker run --rm --name "$image" --shm-size=1g -v "$repo_for_docker:/work" \
       pc/rootfs/usr/local/sbin/openring-* \
       pc/rootfs/usr/local/lib/openring/common.sh \
       pc/test/*.sh \
-      pi/stage-openring/prerun.sh pi/stage-openring/00-kiosk/01-run.sh \
+      pi/stage-openring/prerun.sh pi/stage-openring/00-kiosk/00-run-chroot.sh pi/stage-openring/00-kiosk/01-run.sh \
       pi/stage-openring/00-kiosk/files/openring-kiosk \
       pi/stage-openring/00-kiosk/files/openring-kiosk-session \
       pi/stage-openring/00-kiosk/files/openring-kiosk-boot \
