@@ -12,6 +12,7 @@ import { useCallback, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
 import { StillWorking } from "@/lib/client/still-working";
 import { MINUTE_MS } from "@/lib/planner";
+import { clockText } from "@/lib/event-days";
 import { clockTime } from "@/lib/queue";
 import { itemParts, itemTitle, ringsText, type ScheduleItem } from "@/lib/schedule";
 import type { ScheduleData, ScheduleDivisionRow } from "@/lib/server/schedule";
@@ -166,7 +167,7 @@ function dayLine(data: ScheduleData, dayId: string, endsAt: number | null): stri
   const day = data.days.find((item) => item.id === dayId);
   if (!day) return "";
   const rings = day.rings.length === data.ringCount ? (data.ringCount === 1 ? "1 ring" : `All ${data.ringCount} rings`) : ringsText(day.rings);
-  const closes = day.hallCloses ? ` The hall closes at ${day.hallCloses}.` : "";
+  const closes = day.hallCloses ? ` The hall closes at ${clockText(day.hallCloses)}.` : "";
   const ends = endsAt !== null ? ` The last division is expected to end at about ${clockTime(endsAt)}.` : "";
   return `${rings} in use.${closes}${ends}`;
 }
@@ -284,7 +285,7 @@ function Editor({
             Planned start
           </label>
           <TimeField id={id("start")} value={startTime} onChange={setStartTime} />
-          <p className="hint">On the 24-hour clock, such as 09:30.</p>
+          <p className="hint">Such as {clockText("09:30")}.</p>
         </div>
         <div>
           <label className="label" htmlFor={id("expected")}>

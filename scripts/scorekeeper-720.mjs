@@ -33,6 +33,13 @@
 // button, and checks that nothing scrolls and
 // every button is on the screen and at least 48px tall: a station has no
 // keyboard or mouse, so it cannot scroll.
+// Then, with rest between fights switched on, a fighter resting on a fifth
+// ring: "Nothing on this ring can start yet" with Start anyway beside them,
+// the warning above an offered match with Start anyway in it, and Start
+// anyway's step taking over the screen from each (it must say who rests,
+// until when on the 12-hour clock, and how long of the event's 5 minutes).
+// Confirmed once, the resting match must become the ring's next one and
+// the desk's Recent activity must say so.
 // It prints PASS or FAIL for each check and exits non-zero on any failure.
 // With --pictures it also saves screenshots of the main states (see
 // PICTURED) on every screen but the 1280 by 800 one (npm run screenshots
@@ -40,7 +47,8 @@
 // every state on every screen to that folder instead, to look through.
 //
 // Run it only against a freshly started copy with an EMPTY data folder: it
-// sets up the made-up tournament and adds two matches to ring 1. Never point
+// sets up the made-up tournament, adds two matches to ring 1, and adds two
+// more rings, four people and three matches on ring 5. Never point
 // it at a real event.
 //
 //   node scripts/scorekeeper-720.mjs http://localhost:3510 [--pictures]
@@ -185,7 +193,7 @@ function measure() {
     stripScores: [...document.querySelectorAll("[data-score-strip] [data-strip-score]")].map(box),
     corners: [...document.querySelectorAll("[data-scoring] button")].map(box),
     clock: box(named(/^(Start|Stop) clock$/)[0]),
-    confirm: box(named(/^(Confirm|Confirm result|Confirm the forfeit|Undo it|Set the clock.*)$/)[0]),
+    confirm: box(named(/^(Confirm|Confirm result|Confirm the forfeit|Undo it|Set the clock.*|Start anyway)$/)[0]),
     cancel: box(takeover?.querySelector("[data-step-cancel]")),
     others: ["Double", "No exchange", "Ring-out", "Undo"].map((label) => box(named(new RegExp(`^${label}$`))[0])).filter(Boolean),
     cards: [...document.querySelectorAll("[data-corner]")].map(box),
@@ -455,6 +463,69 @@ for (const screen of SCREENS) {
   else fail(`${sizeName(screen)} station-idle: no Station settings button on the idle scorekeeper page`);
   await fitsByTouch(idle, screen, "station-idle");
   await idle.context().close();
+}
+
+// Rest between fights, on a fifth ring: rest is switched back on (5
+// minutes), four new people are added, and two of them fight a match there,
+// so both rest. Their next match waits, with Start anyway beside it: first
+// with nothing else to start ("Nothing on this ring can start yet"), then
+// with a match that can start offered under the warning. Start anyway's
+// step takes over the screen on each. Last, it is confirmed once, and the
+// resting match becomes the ring's next one and the desk says so.
+await org("/api/desk", { action: "updateSettings", ringCount: 5, restSeconds: 300 });
+const RESTERS = ["Wren Hollis", "Ada Merrow", "Bram Ostler", "Cleo Varga"];
+for (const name of RESTERS) await org("/api/desk", { action: "addFighter", name, club: "Short Screen Club", eventId: "demo-division" });
+const fighterId = async (name) => (await org("/api/desk")).json.fighters.find((person) => person.name === name)?.id;
+const [wren, ada, bram, cleo] = await Promise.all(RESTERS.map(fighterId));
+const ringFive = async () => (await org("/api/desk")).json.rings.find((item) => item.number === 5)?.matches ?? [];
+await org("/api/desk", { action: "addMatch", ringNumber: 5, eventId: "demo-division", redFighterId: wren, blueFighterId: ada });
+const fought = (await ringFive())[0]?.id;
+await send(5, [entry(fought, "clock_start", {}, 60_000), entry(fought, "hit", { side: "red", categoryId: "high", clockMs: 3000 }), entry(fought, "clock_stop", { clockMs: 5000 }), entry(fought, "result", { clockMs: 5000 })]);
+await org("/api/desk", { action: "addMatch", ringNumber: 5, eventId: "demo-division", redFighterId: wren, blueFighterId: bram });
+const resting = (await ringFive()).find((match) => match.status !== "finished")?.id;
+
+async function openStartAnyway(page, screen, state) {
+  await page.locator("[data-start-anyway]").first().click();
+  await page.locator("[data-start-anyway-step]").waitFor({ timeout: 10000 });
+  await check(page, screen, state, ["takeover", "confirm"]);
+  const words = await page.locator("[data-takeover]").innerText();
+  if (/resting until \d{1,2}:\d{2} [ap]m/.test(words) && /has rested .* of the 5 minutes/.test(words)) pass(`${sizeName(screen)} ${state}: says who rests, until when and how long of the 5 minutes`);
+  else fail(`${sizeName(screen)} ${state}: the step does not say who rests, until when and for how long`);
+  await page.locator("[data-takeover] [data-step-cancel]").click();
+  await sleep(300);
+}
+for (const screen of SCREENS) {
+  const page = await open(screen, 5);
+  if (await page.locator("[data-nothing-can-start] [data-start-anyway]").waitFor({ timeout: 30000 }).then(() => true, () => false)) pass(`${sizeName(screen)} resting-wait: Start anyway is beside the resting fighter`);
+  else fail(`${sizeName(screen)} resting-wait: no Start anyway on "Nothing on this ring can start yet"`);
+  await fitsByTouch(page, screen, "resting-wait");
+  await openStartAnyway(page, screen, "start-anyway-wait");
+  await page.context().close();
+}
+await org("/api/desk", { action: "addMatch", ringNumber: 5, eventId: "demo-division", redFighterId: bram, blueFighterId: cleo });
+for (const screen of SCREENS) {
+  const page = await openScorekeeper(screen, 5);
+  if (await page.locator("[data-resting] [data-start-anyway]").waitFor({ timeout: 30000 }).then(() => true, () => false)) pass(`${sizeName(screen)} resting-offered: Start anyway is in the warning above the offered match`);
+  else fail(`${sizeName(screen)} resting-offered: no Start anyway above the offered match`);
+  await check(page, screen, "resting-offered", everything);
+  await openStartAnyway(page, screen, "start-anyway");
+  await page.context().close();
+}
+{
+  const screen = SCREENS[0];
+  const page = await openScorekeeper(screen, 5);
+  await page.locator("[data-start-anyway]").first().click();
+  await page.locator("[data-takeover] [data-step-confirm]").click();
+  await page.locator("[data-start-anyway-step]").waitFor({ state: "detached", timeout: 10000 }).catch(() => undefined);
+  await sleep(500);
+  if ((await currentOn(5)) === resting) pass(`${sizeName(screen)} start-anyway-done: the resting fighter's match is next on ring 5`);
+  else fail(`${sizeName(screen)} start-anyway-done: ring 5 did not move on to the resting fighter's match`);
+  const said = (await org("/api/desk")).json.activity.some((item) => item.text === "Ring 5 started Wren Hollis against Bram Ostler before the rest was over");
+  if (said) pass(`${sizeName(screen)} start-anyway-done: the desk's Recent activity says ring 5 started it before the rest was over`);
+  else fail(`${sizeName(screen)} start-anyway-done: nothing about it in the desk's Recent activity`);
+  if ((await page.locator("[data-resting]").count()) === 0) pass(`${sizeName(screen)} start-anyway-done: no fighter is shown resting any more`);
+  else fail(`${sizeName(screen)} start-anyway-done: a resting line is still shown`);
+  await page.context().close();
 }
 
 await browser.close();

@@ -7,6 +7,7 @@
 // the browser itself, with no internet and nothing added to the app.
 import { useState } from "react";
 import { APP_NAME } from "@/lib/app";
+import { shownClockHour24 } from "@/lib/event-days";
 import { clockTime } from "@/lib/queue";
 import { dayDateText, itemParts, itemTitle, ringsText, type ScheduleItem } from "@/lib/schedule";
 import type { ScheduleData } from "@/lib/server/schedule";
@@ -83,7 +84,7 @@ export function SchedulePrint({ data }: { data: ScheduleData }) {
               <ul className="mt-2 flex flex-col divide-y divide-[#d5dae2] border-y border-[#d5dae2]">
                 {day.items.map((item) => (
                   <li key={`${item.divisionId}-${day.id}`} className="flex flex-wrap items-baseline gap-x-6 gap-y-0.5 py-2.5">
-                    <span className="digits w-36 shrink-0 text-lg font-bold">{timeOf(item)}</span>
+                    <span className={`digits shrink-0 whitespace-nowrap text-lg font-bold ${shownClockHour24() ? "w-36" : "w-56"}`}>{timeOf(item)}</span>
                     <span className="min-w-0 flex-1 basis-48">
                       <span className="block break-words text-lg font-semibold">{itemTitle(item)}</span>
                       {partsLine(item) && <span className="block text-base text-[#3b4454]">{partsLine(item)}</span>}
@@ -130,6 +131,11 @@ async function drawSchedule(data: ScheduleData, days: ScheduleData["schedule"]["
     ctx.fillText(shown, x, y);
   };
 
+  // The times' column is as wide as the widest time ("10:30 am to 12:00
+  // pm" on the 12-hour clock), and never narrower than before.
+  ctx.font = `700 24px ${family}`;
+  const timesWidth = Math.max(240, ...days.flatMap((day) => day.items.map((item) => Math.ceil(ctx.measureText(timeOf(item)).width) + 28)));
+
   let y = pad + 40;
   text(data.tournamentName, pad, y, 44, 800, "#10131a", width - pad * 2);
   y += 40;
@@ -151,8 +157,8 @@ async function drawSchedule(data: ScheduleData, days: ScheduleData["schedule"]["
       const middle = y + rowHeight / 2 + 9;
       text(timeOf(item), pad, middle, 24, 700, "#10131a");
       const parts = partsLine(item);
-      text(itemTitle(item), pad + 240, parts ? middle - 8 : middle, 24, 600, "#10131a", width - pad * 2 - 240 - 200);
-      if (parts) text(parts, pad + 240, middle + 16, 17, 400, "#3b4454", width - pad * 2 - 240 - 200);
+      text(itemTitle(item), pad + timesWidth, parts ? middle - 8 : middle, 24, 600, "#10131a", width - pad * 2 - timesWidth - 200);
+      if (parts) text(parts, pad + timesWidth, middle + 16, 17, 400, "#3b4454", width - pad * 2 - timesWidth - 200);
       text(ringsText(item.rings), width - pad, middle, 20, 600, "#3b4454", 190, "right");
       y += rowHeight;
     }

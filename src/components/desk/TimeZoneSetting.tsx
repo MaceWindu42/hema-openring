@@ -1,6 +1,6 @@
 "use client";
 
-// The event's time zone, under Settings, Event. Clock times on the desk and
+// The event's time zone, under Settings, Event. Clock times on every screen and
 // which day is running are worked out in it, so a server that keeps another
 // time (a Docker container on UTC, say) still agrees with the hall. A new
 // event takes the zone of the browser it was set up on.
@@ -15,7 +15,7 @@ export function TimeZoneSetting({ data, act, busy }: DeskSection) {
   const changed = zone.trim() !== saved;
   const known = isTimeZone(zone.trim());
   return (
-    <Card title="Time zone" description="Clock times on the desk, and which day is running, follow this time zone.">
+    <Card title="Time zone" description="Clock times on every screen, and which day is running, follow this time zone.">
       <form
         className="flex flex-col gap-2"
         onSubmit={(event) => {

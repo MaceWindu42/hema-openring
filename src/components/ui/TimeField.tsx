@@ -1,10 +1,14 @@
 "use client";
 
-// A time of day typed as 24-hour "09:30", the way every time is shown in
-// the app. A browser's own time field follows the computer's region and
-// can show "09:30 AM" beside a page that says 14:30, so this is a plain
-// field that tidies what is typed ("930" or "9.30" becomes "09:30") when
-// the person leaves it.
+// A time of day, shown and typed the way the event writes times: "9:30 am"
+// on the 12-hour clock or "09:30" on the 24-hour clock (see clockText in
+// src/lib/event-days.ts). A browser's own time field follows the
+// computer's region and can show "09:30 AM" beside a page that says
+// 14:30, so this is a plain field. Whatever is typed ("930", "9.30",
+// "2 pm") is tidied into the "09:30" the event keeps, which is what the
+// page is given, and shown in the event's way when the person leaves it.
+import { useState } from "react";
+import { clockText, shownClockHour24 } from "@/lib/event-days";
 import { tidyTime } from "@/lib/time-text";
 
 export function TimeField({
@@ -16,28 +20,43 @@ export function TimeField({
   className = "",
 }: {
   id: string;
+  // "09:30", empty, or what was typed when it is not a time yet.
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
   disabled?: boolean;
   className?: string;
 }) {
+  const hour24 = shownClockHour24();
+  const [text, setText] = useState(() => clockText(value));
+  const [kept, setKept] = useState(value);
+  // The page changed the value itself (Undo, or the saved one came back):
+  // show that. This is the documented way to follow a prop.
+  if (value !== kept) {
+    setKept(value);
+    setText(clockText(value));
+  }
   return (
     <input
       id={id}
       className={`field digits ${className}`}
       type="text"
-      inputMode="numeric"
+      inputMode={hour24 ? "numeric" : "text"}
       autoComplete="off"
-      placeholder="09:30"
-      pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
-      title="A 24-hour time, such as 09:30 or 14:00"
-      maxLength={5}
-      value={value}
+      placeholder={hour24 ? "09:30" : "9:30 am"}
+      title={hour24 ? "A time on the 24-hour clock, such as 09:30 or 14:00" : "A time such as 9:30 am or 2:00 pm"}
+      maxLength={10}
+      value={text}
       required={required}
       disabled={disabled}
-      onChange={(event) => onChange(event.target.value)}
-      onBlur={(event) => onChange(tidyTime(event.target.value))}
+      onChange={(event) => {
+        const typed = event.target.value;
+        const tidy = tidyTime(typed);
+        setText(typed);
+        setKept(tidy);
+        onChange(tidy);
+      }}
+      onBlur={() => setText(clockText(kept))}
     />
   );
 }
