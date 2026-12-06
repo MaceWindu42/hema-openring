@@ -167,7 +167,7 @@ The case, from behind and below. Every hole and opening:
 4. **Stand.** Stick the rubber feet into (F) and the felt pads into (B). Press in any weights (E). Slide the number plate down into its pocket (H) from the handle gap (G) until it clicks.
 5. **Leads.** Plug the USB-C power lead and the micro-HDMI lead (HDMI 0, next to the power socket) into the Pi through the opening (1): push each plug straight in, it goes about 3 cm deep. Lay the leads into the stand: down into (C), back under the arch, through the two grips inside, and out at (D).
 6. **Case into the stand.** Screen towards you, slide the case down between the side walls until the latch (A) clicks.
-7. **Turn the picture over.** The case holds the screen upside down (so that the Pi's ports point down at the stand), so turn the picture once in Raspberry Pi OS: Screen Configuration, choose the screen, Orientation, Inverted. On Raspberry Pi OS from December 2023 on, touch turns with it; tap a corner to check. (The Touch Display 2 is turned a quarter turn instead, left or right, whichever is upright.)
+7. **Turn the picture over.** The case holds the screen upside down (so that the Pi's ports point down at the stand), so tell the station once: in `openring.txt` on the card's `bootfs` drive, set `touchscreen_rotation=inverted`. The ring station turns the picture and the touch together; tap a corner to check. (The Touch Display 2 is turned a quarter turn instead: `left` or `right`, whichever is upright.)
 
 ## Using and storing it
 

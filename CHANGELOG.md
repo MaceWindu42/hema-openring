@@ -31,7 +31,7 @@ What changed in each release of HEMA OpenRing, in plain words. The newest is fir
 
 ### Ring stations
 - **The Raspberry Pi Touch Display 2 (7 inch)** works as well as the Waveshare 10.1 inch, on a Pi 5 or a Pi 4: set `screen=rpi-touch-2-7` in `openring.txt` and the station turns the screen on at its first start. The scorekeeper page lays itself out for the smaller size.
-- **A printable ring station stand** for either screen with a Pi 5 or Pi 4, in `hardware/ring-station-stand/`, with a fit test to print first. Not printed yet.
+- **A printable ring station case and stand**, in `hardware/ring-station-stand/`: a two-piece case that clicks together round the screen and the Pi, and a one-piece stand it slides into and latches, with no inserts and no glue (the only screws hold the Pi on the screen). For storage the case turns round and latches face down into the stand. For the Hosyond 7 inch DSI screen or the Touch Display 2, with a Pi 4 or Pi 5; the older screwed stand for the Waveshare 10.1 inch is kept. A fit test to print first. Not printed yet.
 
 ### Server and network
 - **An optional status screen** on the front of the rack: a small e-paper screen on a USB board that always shows the server's address. Not run on a real board yet.
