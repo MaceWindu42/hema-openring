@@ -6,6 +6,19 @@
 @source "../";
 
 /*
+  Short ring station screens, used by the scorekeeper page (see the notes
+  at the top of src/components/scorekeeper/Scorekeeper.tsx). Both need a
+  landscape screen at least 768 wide. Written in this order on purpose: a
+  class marked short: comes later in the CSS than the same class marked
+  compact:, so on a screen that is both, short: wins.
+    compact:  720 pixels tall or less (the 7 inch Touch Display 2, 1280 by 720)
+    short:    640 pixels tall or less (cheap 7 inch screens, 800 by 480 and
+              1024 by 600)
+*/
+@custom-variant compact (@media (min-width: 768px) and (max-height: 720px));
+@custom-variant short (@media (min-width: 768px) and (max-height: 640px));
+
+/*
   The design rules behind every value here are written down in
   docs/DESIGN.md. Change a value there and here together.
 
