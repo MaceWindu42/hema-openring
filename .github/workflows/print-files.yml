@@ -1,0 +1,80 @@
+# 3D print files: on every push to main that changes hardware/ (and by
+# hand), zips each print folder (sh hardware/print-zips.sh) and puts the
+# zips on one fixed GitHub pre-release, tag "print-files", titled
+# "3D print files", so the READMEs can link a whole folder:
+#   https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-NAME.zip
+# The zips are replaced each time (--clobber), a zip for a folder that is no
+# longer made is removed, and the tag is moved to the commit the files came
+# from (so the page's "Source code" matches).
+#
+# This release can never be taken for a version of OpenRing:
+#   - it is a pre-release and never "latest", so the server updater's
+#     releases-only look (releases/latest) never sees it;
+#   - its tag does not start with "v" and it has no openring-server-update
+#     file, so the updater's test-versions look skips it
+#     (installer/pc/test/update-unit-test.sh checks that);
+#   - test-versions.yml only ever deletes tags shaped vX.Y.Z-test.N, and
+#     installers.yml only runs for tags starting with "v";
+#   - the desk and the ring stations never ask GitHub themselves.
+name: Print files
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "hardware/**"
+      - ".github/workflows/print-files.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One at a time, so two runs never upload over each other.
+concurrency:
+  group: print-files
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: print-files
+
+jobs:
+  zips:
+    # Only main's files: a run by hand on another branch would put
+    # unfinished files where everyone downloads them.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the zips
+        run: |
+          sh hardware/print-zips.sh "$RUNNER_TEMP/zips"
+          ls -l "$RUNNER_TEMP/zips"
+      - name: Write the notes
+        run: |
+          {
+            echo "**Not a version of OpenRing.** This page only holds the 3D print files, one zip per folder, so a whole folder can be downloaded in one go. It is updated by itself whenever the print files change on main (last from ${GITHUB_SHA:0:7} on $(date -u +%Y-%m-%d))."
+            echo
+            echo "**Which zip do I need?** See [Things to 3D print](https://github.com/$GITHUB_REPOSITORY/blob/main/hardware/README.md#which-folder-do-i-need). Each zip unpacks to one folder with the files, numbered in the order to print them, and a README with the times, filament and settings."
+          } > "$RUNNER_TEMP/notes.md"
+      - name: Put the zips on the print-files pre-release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Move the tag to this commit (a tag pushed with this token
+            # starts no workflow).
+            git push --force origin "$GITHUB_SHA:refs/tags/$TAG" \
+              || echo "::warning::Could not move the $TAG tag; the zips are still replaced."
+            gh release edit "$TAG" --prerelease --latest=false --title "3D print files" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "3D print files" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          gh release upload "$TAG" --clobber "$RUNNER_TEMP"/zips/*.zip
+          # Remove a zip for a folder that is no longer made.
+          gh release view "$TAG" --json assets --jq '.assets[].name' | while read -r name; do
+            [ -f "$RUNNER_TEMP/zips/$name" ] && continue
+            echo "Removing $name"
+            gh release delete-asset "$TAG" "$name" --yes
+          done
+          echo "Done: $(gh release view "$TAG" --json url --jq .url)"

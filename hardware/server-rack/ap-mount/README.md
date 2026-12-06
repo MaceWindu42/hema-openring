@@ -24,14 +24,16 @@ The same puck screws onto anything with a 1/4 inch camera thread:
 
 ## Print
 
+The four files are in [stl/](stl/), numbered in the order to print them. **[Download them as one zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-ap-mount.zip)**, or open a file and use the download button.
+
 PETG, flat side down, no supports. 3 walls, 15% infill.
 
 | File | Part | About |
 |---|---|---|
-| [stl/fit_test.stl](stl/fit_test.stl) | Thin copy of the puck's top. **Print this first** | 35 g, about an hour |
-| [stl/nut_test.stl](stl/nut_test.stl) | Checks the 1/4 inch nut, the 1/4 inch bolt head and an M3 nut fit | 5 g |
-| [stl/puck.stl](stl/puck.stl) | The puck | 80 g |
-| [stl/rack_base.stl](stl/rack_base.stl) | Base for the top of the rack | 25 g |
+| [stl/1-fit-test.stl](stl/1-fit-test.stl) | Thin copy of the puck's top. **Print this first** | 35 g, about an hour |
+| [stl/2-nut-test.stl](stl/2-nut-test.stl) | Checks the 1/4 inch nut, the 1/4 inch bolt head and an M3 nut fit | 5 g |
+| [stl/3-puck.stl](stl/3-puck.stl) | The puck | 80 g |
+| [stl/4-rack-base.stl](stl/4-rack-base.stl) | Base for the top of the rack | 25 g |
 
 Weights are estimates.
 
@@ -56,10 +58,10 @@ Weights are estimates.
 Every size is a named number at the top of [ap-mount.scad](ap-mount.scad). To build the parts again, from this folder:
 
 ```
-openscad -D 'part="puck"' -o stl/puck.stl ap-mount.scad
+openscad -D 'part="puck"' -o stl/3-puck.stl ap-mount.scad
 ```
 
-Parts are `puck`, `rack_base`, `fit_test`, `nut_test`, and `all` for a preview.
+Parts are `fit_test` (saved as `stl/1-fit-test.stl`), `nut_test` (`stl/2-nut-test.stl`), `puck` (`stl/3-puck.stl`), `rack_base` (`stl/4-rack-base.stl`), and `all` for a preview.
 
 ## Not checked yet
 

@@ -2,7 +2,8 @@
 #   app      the type check, lint, unit tests and a production build
 #   scripts  shellcheck on every installer script, and the ring station's
 #            unit and update tests, and the server updater's own tests
-#            (installer/pi/test/run-tests.sh)
+#            (installer/pi/test/run-tests.sh); and that every 3D print
+#            folder zips (hardware/print-zips.sh)
 #
 # The ready-made images are not built here: that takes hours and happens in
 # installers.yml when a version is tagged. The server stick's VM tests and the
@@ -53,3 +54,5 @@ jobs:
         env:
           OPENRING_PI_TESTS: unit,update,server
         run: sh installer/pi/test/run-tests.sh
+      - name: The print folders zip (every print folder listed, none empty)
+        run: sh hardware/print-zips.sh "$RUNNER_TEMP/print-zips"
