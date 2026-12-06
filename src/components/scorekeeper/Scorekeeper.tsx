@@ -47,6 +47,7 @@ import {
 import { gearStates, type CurrentMatch, type RingView } from "@/lib/ring-view";
 import { OpenRingMark } from "../OpenRingMark";
 import { Icon, type IconName } from "../ui/icons";
+import { StationSettingsButton } from "../start/StationSettingsButton";
 import { Skeleton } from "../ui/parts";
 import { ClockAdjust } from "./ClockAdjust";
 import { GearRoundBar, GearRoundPanel, gearRoundCounts } from "./GearRoundPanel";
@@ -291,6 +292,8 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
                 {ring.snapshot.lastResult.score.blue}).
               </p>
             )}
+            {/* Only on a ring station, and only while no match is on. */}
+            <StationSettingsButton className="mt-8 justify-center" />
           </div>
         )}
       </div>

@@ -15,6 +15,7 @@ import { BrandLine } from "../OpenRingMark";
 import { Icon } from "../ui/icons";
 import { Skeleton } from "../ui/parts";
 import { CodeKeypad, useKeypad } from "./CodeKeypad";
+import { StationSettingsButton } from "./StationSettingsButton";
 
 export function StartScreen({ change, wantedRing }: { change: boolean; wantedRing: number | null }) {
   const router = useRouter();
@@ -220,8 +221,9 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           <Link className="btn btn-small" href="/">
             See the list of screens
           </Link>
+          <StationSettingsButton className="ml-auto" />
           {keypad === "open" && (
-            <button type="button" className="btn btn-small btn-quiet ml-auto" onClick={() => toggleKeypad(false)}>
+            <button type="button" className="btn btn-small btn-quiet" onClick={() => toggleKeypad(false)}>
               <Icon name="keypadOff" className="h-4 w-4" />
               Hide the keypad
             </button>
@@ -300,6 +302,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
         Each ring&apos;s scoreboard has its own page: open Scoreboard for that ring on the desk&apos;s Rings and screens page. An overview
         screen shows every ring at once.
       </p>
+      <StationSettingsButton />
     </>,
   );
 }

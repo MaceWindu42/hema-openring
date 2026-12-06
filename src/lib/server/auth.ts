@@ -6,7 +6,7 @@
 import type { Device, Tournament } from "@/generated/prisma/client";
 import { getDb, type DbOrTx } from "./db";
 import { HttpError, clientAddress } from "./http";
-import { deviceSeenAt, noteDeviceSeen, noteRingSeen } from "./presence";
+import { deviceSeenAt, noteDeviceSeen, noteJoinedAddress, noteRingSeen } from "./presence";
 import { getSecret } from "./secret";
 import { signToken, verifyToken } from "./tokens";
 import { noteRingAddress } from "./updates";
@@ -82,8 +82,12 @@ export function organiserFromRequest(request: Request) {
   return organiserFromToken(readCookie(request, ORGANISER_COOKIE));
 }
 
-export function deviceFromRequest(request: Request, touch = true) {
-  return deviceFromToken(readCookie(request, DEVICE_COOKIE), touch);
+export async function deviceFromRequest(request: Request, touch = true) {
+  const device = await deviceFromToken(readCookie(request, DEVICE_COOKIE), touch);
+  // A ring station's own program finds out from this which screen it is,
+  // and that it has joined the event (see stations.ts). In memory only.
+  if (device && touch) noteJoinedAddress(clientAddress(request), device.id, device.codeEpoch);
+  return device;
 }
 
 export async function requireOrganiser(request: Request): Promise<{ id: string; name: string }> {
