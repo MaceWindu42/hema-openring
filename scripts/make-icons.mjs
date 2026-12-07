@@ -180,6 +180,9 @@ for (const size of [512, 1024]) {
 // The ring station's start-up screen (Plymouth, installer/pi), scaled down
 // on the station to fit each screen. A plain RGBA PNG, the kind Plymouth's
 // own themes use, rather than one with a colour table.
+// The ring station's waiting page shows the same badge, faint, behind its
+// words: the 512 WebP, beside the page on the station.
+await save(path.join(kioskFiles, "openring-logo.webp"), await logoAt(512).webp({ quality: 88, alphaQuality: 90, effort: 6 }).toBuffer());
 await save(path.join(kioskFiles, "plymouth-openring", "openring-logo.png"), await logoAt(640).png({ compressionLevel: 9, palette: false }).toBuffer());
 
 if (process.argv.includes("--preview")) {
