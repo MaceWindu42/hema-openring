@@ -703,12 +703,17 @@ class Poller:
             return json.load(response)
 
     def answered(self):
-        """Notes that the server answered just now (RUN/server-answered)."""
-        up = uptime_seconds()
-        if up is None:
+        """Notes that the server answered just now (RUN/server-answered), in
+        whole seconds cut down as the kiosk cuts /proc/uptime (not
+        uptime_seconds, which rounds to a tenth and so can be a second
+        ahead of the kiosk)."""
+        try:
+            with open("/proc/uptime", encoding="utf-8") as source:
+                up = int(float(source.read().split()[0]))
+        except (OSError, ValueError, IndexError):
             return
         try:
-            leave(self.run, "server-answered", str(int(up)))
+            leave(self.run, "server-answered", str(up))
         except OSError:
             pass
 
