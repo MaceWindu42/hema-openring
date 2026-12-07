@@ -20,7 +20,11 @@
 # the helper's "wifi-scan" request (its gap, never in place of another),
 # and root's part (the request word and nothing else, the country set
 # before the radio is unblocked and before the search, its rate limit,
-# Imager's country, a radio blocked by a switch), and open networks.
+# Imager's country, a radio blocked by a switch), and open networks. And
+# the quiet start-up with the OpenRing logo: disable_splash=1 in
+# config.txt, the words added to cmdline.txt once (at the build and on an
+# earlier station, with a copy first, never to a cmdline.txt that does not
+# look right), and the icon and Plymouth theme files.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
@@ -332,7 +336,7 @@ setting_line() {
 cp "$FILES/openring.txt" "$T/screen/openring.txt"
 cp "$T/config.base" "$T/screen/config.txt"
 screenboot pi5 --config-txt
-want=$(printf '[all]\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a')
+want=$(printf '[all]\ndisable_splash=1\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a')
 [ "$(block)" = "$want" ] && pass "the build writes the Waveshare's overlay, and no guessed one" || fail "build block: $(block)"
 head -n "$(wc -l < "$T/config.base")" "$T/screen/config.txt" | cmp -s - "$T/config.base" && pass "the rest of config.txt is kept" || fail "config.txt was spoiled: $(cat "$T/screen/config.txt")"
 ! restarted && pass "the build never restarts anything" || fail "the build asked for a restart"
@@ -345,7 +349,7 @@ grep -qx 'screen=waveshare-10.1' "$T/screen/boot.conf" && pass "the kiosk's sett
 setting_line screen rpi-touch-2-7
 sed -i 's/$/\r/' "$T/screen/openring.txt"
 screenboot pi5
-want=$(printf '[all]\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-ili9881-7inch')
+want=$(printf '[all]\ndisable_splash=1\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-ili9881-7inch')
 [ "$(block)" = "$want" ] && pass "screen=rpi-touch-2-7 writes the Touch Display 2's overlay (Windows line endings are fine)" || fail "Touch Display 2 block: $(block)"
 [ "$(grep -c 'waveshare' "$T/screen/config.txt")" = 0 ] && pass "and the Waveshare's line is gone" || fail "the Waveshare's line is still there"
 [ "$(grep -c 'HEMA OpenRing touchscreen: start' "$T/screen/config.txt")" = 1 ] && pass "OpenRing's lines are there once" || fail "OpenRing's lines are there more than once"
@@ -357,7 +361,7 @@ screenboot pi5
 # Connector 0 on a Pi 5; a Pi 4 has only one connector.
 setting_line screen_connector 0
 screenboot pi5
-want=$(printf '[all]\ndisplay_auto_detect=0\n[pi5]\ndtoverlay=vc4-kms-dsi-ili9881-7inch,dsi0\n[pi4]\ndtoverlay=vc4-kms-dsi-ili9881-7inch\n[all]')
+want=$(printf '[all]\ndisable_splash=1\ndisplay_auto_detect=0\n[pi5]\ndtoverlay=vc4-kms-dsi-ili9881-7inch,dsi0\n[pi4]\ndtoverlay=vc4-kms-dsi-ili9881-7inch\n[all]')
 [ "$(block)" = "$want" ] && pass "screen_connector=0 gives a Pi 5 the dsi0 line and a Pi 4 its only connector" || fail "connector 0 block: $(block)"
 restarted && pass "a Pi 5 restarts for the other connector" || fail "a Pi 5 did not restart for the other connector"
 setting_line screen_connector 1
@@ -379,20 +383,20 @@ rm -f "$T/screen/state/screen-restarted"
 setting_line screen rpi-touch-7
 setting_line screen_connector 1
 screenboot pi4
-want=$(printf '[all]\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-7inch')
+want=$(printf '[all]\ndisable_splash=1\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-7inch')
 [ "$(block)" = "$want" ] && pass "screen=rpi-touch-7 writes the original 7 inch display's overlay" || fail "rpi-touch-7 block: $(block)"
 restarted && pass "and a Pi 4 restarts once to load it" || fail "no restart for rpi-touch-7"
 grep -qx 'screen=rpi-touch-7' "$T/screen/boot.conf" && pass "the kiosk's settings name rpi-touch-7" || fail "boot.conf: $(cat "$T/screen/boot.conf")"
 setting_line screen_connector 0
 screenboot pi5
-want=$(printf '[all]\ndisplay_auto_detect=0\n[pi5]\ndtoverlay=vc4-kms-dsi-7inch,dsi0\n[pi4]\ndtoverlay=vc4-kms-dsi-7inch\n[all]')
+want=$(printf '[all]\ndisable_splash=1\ndisplay_auto_detect=0\n[pi5]\ndtoverlay=vc4-kms-dsi-7inch,dsi0\n[pi4]\ndtoverlay=vc4-kms-dsi-7inch\n[all]')
 [ "$(block)" = "$want" ] && pass "rpi-touch-7 on a Pi 5's connector 0 gets dsi0, and a Pi 4 its only connector" || fail "rpi-touch-7 connector 0 block: $(block)"
 setting_line screen_connector 1
 
 # auto: no line, the firmware looks by itself.
 setting_line screen auto
 screenboot pi5
-[ "$(block)" = "$(printf '[all]\ndisplay_auto_detect=1')" ] && ! grep -q '^dtoverlay=vc4-kms-dsi' "$T/screen/config.txt" \
+[ "$(block)" = "$(printf '[all]\ndisable_splash=1\ndisplay_auto_detect=1')" ] && ! grep -q '^dtoverlay=vc4-kms-dsi' "$T/screen/config.txt" \
   && pass "screen=auto leaves the overlay to the Pi's own detection" || fail "auto block: $(block)"
 restarted && pass "and restarts once for it" || fail "no restart for auto"
 
@@ -412,7 +416,7 @@ rm -f "$T/screen/state/screen-restarted"
   printf '# ---- HEMA OpenRing ring station ----\n# The Waveshare 10.1-DSI-TOUCH-A touchscreen, on the display\n# connector marked 1 (CAM/DISP 1).\ndtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a\n'
 } > "$T/screen/config.txt"
 screenboot pi5
-[ "$(block)" = "$(printf '[all]\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a')" ] \
+[ "$(block)" = "$(printf '[all]\ndisable_splash=1\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a')" ] \
   && [ "$(grep -c '^dtoverlay=vc4-kms-dsi-waveshare' "$T/screen/config.txt")" = 1 ] && ! grep -q 'ring station ----' "$T/screen/config.txt" \
   && pass "the first builds' lines are replaced by OpenRing's marked ones" || fail "old lines: $(cat "$T/screen/config.txt")"
 ! restarted && pass "with no restart, since the overlay is the same" || fail "it restarted for the same overlay"
@@ -422,6 +426,139 @@ screenboot pi5
 screenboot pi5
 block | grep -qx 'dtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a,dsi0' && ! restarted \
   && pass "an old card set to connector 0 by hand keeps connector 0, with no restart" || fail "old connector 0: $(block)"
+# A card from before disable_splash=1: OpenRing's lines get it, with no
+# restart, as the overlay is the same.
+cp "$FILES/openring.txt" "$T/screen/openring.txt"
+rm -f "$T/screen/state/screen-restarted"
+{ cat "$T/config.base"
+  printf '\n# ---- HEMA OpenRing touchscreen: start ----\n# A note.\n[all]\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a\n# ---- HEMA OpenRing touchscreen: end ----\n'
+} > "$T/screen/config.txt"
+screenboot pi5
+[ "$(grep -c '^disable_splash=1$' "$T/screen/config.txt")" = 1 ] && ! restarted \
+  && pass "a card from before gets disable_splash=1 (no rainbow square) once, with no restart" || fail "disable_splash on an old card: $(block)"
+screenboot pi5
+[ "$(grep -c '^disable_splash=1$' "$T/screen/config.txt")" = 1 ] && pass "and only once" || fail "disable_splash is there more than once"
+
+echo "== A quiet start-up: cmdline.txt"
+Q=$T/quiet
+mkdir -p "$Q"
+# A Raspberry Pi OS cmdline.txt, and one from an earlier OpenRing image.
+pios='console=serial0,115200 console=tty1 root=PARTUUID=4e639091-02 rootfstype=ext4 fsck.repair=yes rootwait cfg80211.ieee80211_regdom=GB'
+earlier="$pios consoleblank=0 logo.nologo vt.global_cursor_default=0"
+words='quiet splash plymouth.ignore-serial-consoles logo.nologo vt.global_cursor_default=0 loglevel=3 consoleblank=0'
+# quietboot [ARGS]: a start (or the build's --cmdline-txt) with cmdline.txt
+# in $Q/cmdline.txt and the kiosk's folder in $Q/state.
+quietboot() {
+  cp "$FILES/openring.txt" "$Q/openring.txt"
+  [ -f "$Q/config.txt" ] || cp "$T/config.base" "$Q/config.txt"
+  OPENRING_TXT=$Q/openring.txt OPENRING_KIOSK_CONF=$Q/boot.conf OPENRING_KIOSK_STATE=$Q/state \
+  OPENRING_KIOSK_HELPER=$HELPER OPENRING_CONFIG_TXT=$Q/config.txt OPENRING_CMDLINE_TXT=$Q/cmdline.txt \
+  OPENRING_KIOSK_MODEL_FILE=$T/screen/pi5 OPENRING_KIOSK_REBOOT_COMMAND="touch $Q/restarted" \
+    sh "$FILES/openring-kiosk-boot" "$@" >"$Q/log" 2>&1
+}
+# has_words LINE: true when every quiet word is in LINE once.
+has_words() {
+  for word in $words; do
+    [ "$(printf ' %s ' "$1" | grep -o " $word " | wc -l)" = 1 ] || return 1
+  done
+}
+
+# The image build.
+printf '%s\n' "$pios" > "$Q/cmdline.txt"
+quietboot --cmdline-txt
+line=$(head -n 1 "$Q/cmdline.txt")
+[ "$(grep -c '' "$Q/cmdline.txt")" = 1 ] && has_words "$line" && [ "${line#"$pios" }" != "$line" ] \
+  && pass "the build adds every quiet start-up word to cmdline.txt's one line, keeping what was there first" || fail "build cmdline: $(cat "$Q/cmdline.txt")"
+[ ! -e "$Q/cmdline.txt.openring-backup" ] && [ ! -e "$Q/state/quiet-start" ] \
+  && pass "the build leaves no copy and no note" || fail "the build left a copy or a note"
+cp "$Q/cmdline.txt" "$Q/before"
+quietboot --cmdline-txt
+cmp -s "$Q/cmdline.txt" "$Q/before" && pass "the build a second time changes nothing" || fail "a second build changed cmdline.txt: $(cat "$Q/cmdline.txt")"
+
+# A station from an earlier image, at its first start after the update:
+# its config.txt has OpenRing's lines from before disable_splash=1.
+rm -rf "$Q/state"
+printf '%s\n' "$earlier" > "$Q/cmdline.txt"
+{ cat "$T/config.base"
+  printf '\n# ---- HEMA OpenRing touchscreen: start ----\n[all]\ndisplay_auto_detect=0\ndtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a\n# ---- HEMA OpenRing touchscreen: end ----\n'
+} > "$Q/config.txt"
+quietboot
+[ "$(cat "$Q/cmdline.txt")" = "$earlier quiet splash plymouth.ignore-serial-consoles loglevel=3" ] \
+  && pass "an earlier station gets only the words it lacked, at the end of the line" || fail "earlier station: $(cat "$Q/cmdline.txt")"
+[ "$(cat "$Q/cmdline.txt.openring-backup" 2>/dev/null)" = "$earlier" ] && pass "after a copy of cmdline.txt as it was" || fail "no copy of the old cmdline.txt"
+[ -s "$Q/state/quiet-start" ] && grep -q "Added quiet splash" "$Q/log" && pass "it notes that it is done, and says so in its journal" || fail "no note: $(cat "$Q/log")"
+[ -e "$Q/state/.hushlogin" ] && pass "and the kiosk's sign-in shows no notes (.hushlogin)" || fail "no .hushlogin"
+grep -qx 'disable_splash=1' "$Q/config.txt" && [ ! -e "$Q/restarted" ] && pass "config.txt gets disable_splash=1 at the same start, with no restart" || fail "config.txt: $(cat "$Q/config.txt")"
+cp "$Q/cmdline.txt" "$Q/before"
+rm -f "$Q/cmdline.txt.openring-backup"
+quietboot
+cmp -s "$Q/cmdline.txt" "$Q/before" && [ ! -e "$Q/cmdline.txt.openring-backup" ] && pass "the next start changes nothing" || fail "the next start changed cmdline.txt"
+# Taken out by hand, to see the start-up text: not put back.
+sed -i 's/ quiet / /' "$Q/cmdline.txt"
+cp "$Q/cmdline.txt" "$Q/before"
+quietboot
+cmp -s "$Q/cmdline.txt" "$Q/before" && pass "\"quiet\" taken out by hand stays out (the words are added once)" || fail "quiet was put back: $(cat "$Q/cmdline.txt")"
+
+# Words already there, one with another value.
+rm -rf "$Q/state"
+printf '%s quiet loglevel=7\n' "$pios" > "$Q/cmdline.txt"
+quietboot
+line=$(cat "$Q/cmdline.txt")
+[ "$(printf ' %s ' "$line" | grep -o ' quiet ' | wc -l)" = 1 ] && printf ' %s ' "$line" | grep -q ' loglevel=7 ' && ! printf ' %s ' "$line" | grep -q ' loglevel=3 ' \
+  && printf ' %s ' "$line" | grep -q ' splash ' && pass "a word already there is not added twice, and loglevel=7 is kept" || fail "words already there: $line"
+
+# cmdline.txt that does not look right is never touched.
+refused() {
+  rm -rf "$Q/state" "$Q/cmdline.txt.openring-backup"
+  cp "$Q/cmdline.txt" "$Q/before"
+  quietboot
+  if cmp -s "$Q/cmdline.txt" "$Q/before" && [ ! -e "$Q/state/quiet-start" ] && [ ! -e "$Q/cmdline.txt.openring-backup" ] \
+    && grep -q "cmdline.txt is left as it is: $2" "$Q/log"; then
+    pass "a cmdline.txt $1 is left as it is, saying why"
+  else
+    fail "a cmdline.txt $1: $(cat "$Q/cmdline.txt") / $(cat "$Q/log")"
+  fi
+}
+printf '%s\n%s\n' "$pios" "quiet" > "$Q/cmdline.txt"; refused "of two lines" "it has 2 lines"
+printf '%s\n\n' "$pios" > "$Q/cmdline.txt"; refused "with a blank line after it" "it has 2 lines"
+printf 'console=tty1 rootwait\n' > "$Q/cmdline.txt"; refused "with no root=" "it has no root="
+printf '%s\r\n' "$pios" > "$Q/cmdline.txt"; refused "with Windows line endings" "it has characters"
+: > "$Q/cmdline.txt"; refused "that is empty" "it is empty"
+{ printf '%s' "$pios"; head -c 1100 /dev/zero | tr '\0' 'x'; printf '\n'; } > "$Q/cmdline.txt"; refused "that is too long" "it is empty or too long"
+rm -f "$Q/cmdline.txt"
+printf '%s\n' "$pios" > "$Q/elsewhere.txt"
+ln -s "$Q/elsewhere.txt" "$Q/cmdline.txt"
+rm -rf "$Q/state"
+quietboot
+[ "$(cat "$Q/elsewhere.txt")" = "$pios" ] && [ -L "$Q/cmdline.txt" ] && [ ! -e "$Q/state/quiet-start" ] \
+  && pass "a cmdline.txt that is a link is left as it is" || fail "a linked cmdline.txt was changed"
+rm -f "$Q/cmdline.txt"
+rm -rf "$Q/state"
+quietboot
+[ ! -e "$Q/cmdline.txt" ] && [ ! -e "$Q/state/quiet-start" ] && grep -q "there is no cmdline.txt" "$Q/log" \
+  && pass "no cmdline.txt at all: nothing is made, and the start carries on" || fail "no cmdline.txt: $(cat "$Q/log")"
+grep -q '^server=' "$Q/boot.conf" && pass "and the kiosk's settings are written all the same" || fail "boot.conf missing after a refused cmdline.txt"
+# Refused once, done later: a fixed cmdline.txt gets the words.
+printf '%s\n' "$pios" > "$Q/cmdline.txt"
+quietboot
+has_words "$(cat "$Q/cmdline.txt")" && pass "once cmdline.txt looks right again, the words are added" || fail "after a refusal: $(cat "$Q/cmdline.txt")"
+
+echo "== The OpenRing logo and icon on the station"
+grep -qx 'openring-icon.png /usr/local/share/openring-kiosk/openring-icon.png 644' "$FILES/kiosk-layout" \
+  && pass "the icon is in the image and in ring station updates (kiosk-layout)" || fail "openring-icon.png is not in kiosk-layout"
+got=$(OPENRING_KIOSK_WAITING=$FILES/waiting.html kiosk 'make_page_links; readlink "$RUN/openring-icon.png"')
+[ "$got" = "$FILES/openring-icon.png" ] && [ -s "$got" ] && pass "the kiosk links the icon beside its pages" || fail "icon link: $got"
+grep -q 'src="openring-icon.png"' "$FILES/waiting.html" && grep -q 'src="openring-icon.png"' "$FILES/station-settings.html" \
+  && pass "the waiting page and the settings screen show it" || fail "a page does not show the icon"
+grep -q "xsetroot -solid '#0a0c10'" "$FILES/openring-kiosk-session" && grep -q 'SetBackgroundTopColor(0.039, 0.047, 0.063)' "$FILES/plymouth-openring/openring.script" \
+  && pass "the start-up screen and the kiosk's background are the same dark colour" || fail "the background colours differ"
+for file in openring.plymouth openring.script openring-logo.png plymouth-quit-openring.conf; do
+  [ -s "$FILES/plymouth-openring/$file" ] || fail "plymouth-openring/$file is missing"
+done
+grep -q '^ModuleName=script$' "$FILES/plymouth-openring/openring.plymouth" && grep -q 'Image("openring-logo.png")' "$FILES/plymouth-openring/openring.script" \
+  && pass "the Plymouth theme names its script and the logo" || fail "the Plymouth theme is incomplete"
+grep -q -- '--retain-splash' "$FILES/plymouth-openring/plymouth-quit-openring.conf" && pass "Plymouth leaves the logo up until the kiosk starts" || fail "no --retain-splash"
+grep -qw plymouth "$FILES/../00-packages" && pass "the image installs Plymouth" || fail "plymouth is not in 00-packages"
 
 echo "== The secure address: plain and secure forms of an address"
 expect_form() {

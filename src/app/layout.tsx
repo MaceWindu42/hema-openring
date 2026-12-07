@@ -17,10 +17,11 @@ const inter = localFont({
 export const metadata: Metadata = {
   title: { default: APP_NAME, template: `%s | ${APP_NAME}` },
   description: "Tournament scoring for historical fencing.",
-  // The OpenRing mark (public/openring-mark.svg). favicon.ico beside this
-  // file and the PNG icons are made from it by scripts/make-icons.mjs.
+  // The OpenRing icon. favicon.ico beside this file (which Next.js links by
+  // itself) and the PNG icons are made from branding/source by
+  // scripts/make-icons.mjs.
   icons: {
-    icon: [{ url: "/openring-mark.svg", type: "image/svg+xml" }],
+    icon: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }],
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
   },
 };

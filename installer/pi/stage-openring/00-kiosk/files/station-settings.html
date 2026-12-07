@@ -20,6 +20,10 @@
   button.on { background: #1f6f43; outline: 3px solid #6fdc9f; outline-offset: -3px; }
   header { display: flex; align-items: center; gap: 10px; flex: none; }
   header h1 { flex: 1; margin: 0; font-size: clamp(18px, 4.4vh, 34px); text-align: center; line-height: 1.15; }
+  /* The OpenRing icon before the title, on a screen wide enough for it.
+     It is a link the kiosk makes beside this page (make_page_links). */
+  header h1 .mark { height: 1.3em; width: 1.3em; vertical-align: -0.3em; margin-right: 0.35em; }
+  @media (orientation: portrait) { header h1 .mark { display: none; } }
   header button { height: clamp(48px, 10vh, 72px); min-width: clamp(96px, 14vw, 170px); font-size: clamp(16px, 3.6vh, 26px); }
   #back.hidden { visibility: hidden; }
   section { display: none; flex: 1; min-height: 0; flex-direction: column; gap: clamp(6px, 1.4vh, 14px); }
@@ -83,7 +87,7 @@
 <body>
 <header>
   <button id="back" type="button" data-key="back">Back</button>
-  <h1 id="title">Station settings</h1>
+  <h1><img class="mark" src="openring-icon.png" alt=""><span id="title">Station settings</span></h1>
   <button id="close" type="button" data-key="close">Close</button>
 </header>
 

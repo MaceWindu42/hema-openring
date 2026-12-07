@@ -13,9 +13,11 @@ export default function manifest(): MetadataRoute.Manifest {
     background_color: "#0a0c10",
     theme_color: "#0a0c10",
     icons: [
-      { src: "/openring-mark.svg", sizes: "any", type: "image/svg+xml" },
       { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      // For phones that cut icons to their own shape: the icon in the middle
+      // of a dark square (scripts/make-icons.mjs).
+      { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
 }

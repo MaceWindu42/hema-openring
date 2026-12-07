@@ -144,6 +144,14 @@ What to check on a new station, whichever screen:
 
 The scorekeeper page also fits other screens with no scrolling: cheap 7 inch screens at 800 by 480 or 1024 by 600, and 800 by 480 turned to portrait (480 by 800). The ready-made card has no `screen=` setting for them, so they need their own `config.txt` lines; only the page itself has been checked at those sizes, in a desktop browser, not on a Pi.
 
+## What you see at start-up
+
+A station made from the ready-made card shows the OpenRing logo on a dark screen while it starts, with no rainbow square and no lines of computer text, and then goes straight to the "Looking for the OpenRing server" screen (with the OpenRing icon) or the scorekeeper page. On a touchscreen that is upright by nature, such as the Waveshare 10.1 inch, the logo shows turned on its side, as the Pi's own start-up pictures did, because the picture is only turned the right way once the kiosk starts. A TV shows the same logo.
+
+A station written from an older card gets part of this from its next update: from the start after the update, no rainbow square and no start-up text, just a dark screen until the kiosk starts. The logo itself needs a newer card, because it is shown by a program (Plymouth) that an update cannot add without the internet. Write the newer card when it suits you; nothing else changes.
+
+To see the start-up text again, for example to find out why a station does not start: on the card's **bootfs** drive, open `cmdline.txt` in Notepad or TextEdit and take out the word `quiet` (keep everything on its one line). The station never puts it back. The file as it was before the station changed it is kept beside it as `cmdline.txt.openring-backup`.
+
 ## Changing a station's settings
 
 A station made from the ready-made card keeps its settings in `openring.txt` on the card: the Wi-Fi, the server address, the touchscreen and how the screens are used. There are three ways to change them, and all three end up in that file:

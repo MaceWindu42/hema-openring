@@ -62,7 +62,7 @@ export function SetupForm({ suggestedCode, today }: { suggestedCode: string; tod
 
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-6 sm:p-8">
-      <BrandLine name={APP_NAME} />
+      <BrandLine name={APP_NAME} big />
       <h1 className="mt-6 text-3xl font-bold tracking-tight sm:text-4xl">Set up your event</h1>
       <p className="mt-3 text-lg text-soft">
         This takes a minute and happens once. Everything is saved on this computer. You can change the event name, the days, the code

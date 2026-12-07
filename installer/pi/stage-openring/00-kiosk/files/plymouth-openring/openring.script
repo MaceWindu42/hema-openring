@@ -1,0 +1,26 @@
+# The ring station's start-up screen (Plymouth's script theme): the OpenRing
+# logo in the middle of a dark screen, the colour of the app's background
+# (#0a0c10). Installed by installer/pi/stage-openring/00-kiosk/01-run.sh;
+# the picture is made by scripts/make-icons.mjs.
+#
+# Plymouth puts every screen (the touchscreen and a TV) in the middle of the
+# largest, so the middle of the smallest is the middle of each. The logo is
+# sized for the smallest: at most 70% of its shorter side, and never larger
+# than the picture itself. Nothing else is drawn: no progress, no text.
+
+Window.SetBackgroundTopColor(0.039, 0.047, 0.063);
+Window.SetBackgroundBottomColor(0.039, 0.047, 0.063);
+
+logo.image = Image("openring-logo.png");
+logo.side = Math.Int(Math.Min(Window.GetWidth(), Window.GetHeight()) * 0.7);
+if (logo.side > logo.image.GetWidth()) {
+  logo.side = logo.image.GetWidth();
+}
+if (logo.side < 1) {
+  logo.side = logo.image.GetWidth();
+}
+logo.scaled = logo.image.Scale(logo.side, logo.side);
+logo.sprite = Sprite(logo.scaled);
+logo.sprite.SetX(Window.GetX() + Math.Int((Window.GetWidth() - logo.side) / 2));
+logo.sprite.SetY(Window.GetY() + Math.Int((Window.GetHeight() - logo.side) / 2));
+logo.sprite.SetZ(1);

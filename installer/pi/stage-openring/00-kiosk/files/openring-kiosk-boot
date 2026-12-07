@@ -9,7 +9,9 @@
 #  - sets the station's network name, if one is given,
 #  - writes the touchscreen's lines into config.txt from screen= and
 #    screen_connector=, and restarts the station once if they changed
-#    (the Pi reads config.txt only when it is switched on).
+#    (the Pi reads config.txt only when it is switched on),
+#  - once, adds the words for a quiet start-up with the OpenRing logo to
+#    cmdline.txt (see "A quiet start-up" below).
 #
 #   openring-kiosk-boot --config-txt
 #      Only writes the touchscreen's lines into config.txt, and never
@@ -157,6 +159,10 @@ screen_block() {
   echo "# Written at every start from screen=$1 and screen_connector=$2 in"
   echo "# openring.txt. Change those, not these lines, which are replaced."
   echo "[all]"
+  # No rainbow square at start-up: the OpenRing logo shows instead (see
+  # "A quiet start-up" below). A card from before this line gets it at its
+  # next start, with no restart, as the overlays are the same.
+  echo "disable_splash=1"
   if [ -z "$overlay" ]; then
     echo "display_auto_detect=1"
   else
@@ -626,8 +632,101 @@ apply_hostname() {
   return 0
 }
 
+# ---- A quiet start-up --------------------------------------------------------
+# What the station shows while it starts. disable_splash=1 in OpenRing's
+# lines in config.txt (above) takes away the firmware's rainbow square. The
+# words below, at the end of cmdline.txt's one line, hide the kernel's and
+# the system's start-up text, the Raspberry Pi logos and the text cursor,
+# and ask Plymouth for its start-up screen ("splash"). Images that have
+# Plymouth show the OpenRing logo there (the openring theme, installed by
+# installer/pi/stage-openring/00-kiosk/01-run.sh); a station from an older
+# image has no Plymouth, so it shows a dark screen until the kiosk starts.
+# plymouth.ignore-serial-consoles: the Pi's cmdline.txt also names a serial
+# console, and with it Plymouth would show text instead of its picture.
+#
+# cmdline.txt is what the Pi needs to find its system at all: one line,
+# with root= in it. A file that does not look like that is never touched.
+# Otherwise the words it lacks are added once, at the end of the line,
+# with everything already there kept. A word with "=" already there with
+# another value (loglevel=7, say) is left as it is. Before the change the
+# file is copied to cmdline.txt.openring-backup, and the new file is
+# checked before and after it takes the old one's place. On a station the
+# change is made once ($state/quiet-start), so anyone who takes "quiet" out
+# by hand, to see the start-up text, keeps it that way.
+cmdline=${OPENRING_CMDLINE_TXT:-/boot/firmware/cmdline.txt}
+quiet_words="quiet splash plymouth.ignore-serial-consoles logo.nologo vt.global_cursor_default=0 loglevel=3 consoleblank=0"
+quiet_done=$state/quiet-start
+
+# The reason cmdline.txt ($1) does not look like a working one, or nothing.
+cmdline_problem() {
+  if [ -L "$1" ]; then echo "it is a link, not a file"; return; fi
+  if [ ! -f "$1" ]; then echo "there is no cmdline.txt at $1"; return; fi
+  c_size=$(wc -c < "$1")
+  { [ "$c_size" -gt 0 ] && [ "$c_size" -le 1024 ]; } || { echo "it is empty or too long ($c_size bytes)"; return; }
+  c_lines=$(grep -c '' "$1")
+  [ "$c_lines" = 1 ] || { echo "it has $c_lines lines, not one"; return; }
+  if LC_ALL=C grep -q '[^ -~]' "$1"; then echo "it has characters that do not belong in it"; return; fi
+  case " $(head -n 1 "$1") " in
+    *" root="*) ;;
+    *) echo "it has no root=" ;;
+  esac
+}
+
+# The words of $quiet_words that the line $1 lacks, each after a space.
+quiet_missing() {
+  for q_word in $quiet_words; do
+    case $q_word in
+      *=*) case " $1 " in *" ${q_word%%=*}="*) continue ;; esac ;;
+      *) case " $1 " in *" $q_word "*) continue ;; esac ;;
+    esac
+    printf ' %s' "$q_word"
+  done
+}
+
+# Adds the missing words to cmdline.txt. With "backup", copies it first.
+# Answers 1, saying why, when cmdline.txt does not look right (it is then
+# left as it is) or could not be written (it is then put back).
+quiet_start() {
+  q_problem=$(cmdline_problem "$cmdline")
+  if [ -n "$q_problem" ]; then
+    echo "cmdline.txt is left as it is: $q_problem" >&2
+    return 1
+  fi
+  q_line=$(head -n 1 "$cmdline" | sed 's/[[:space:]]*$//')
+  q_missing=$(quiet_missing "$q_line")
+  [ -n "$q_missing" ] || return 0
+  if [ "${1:-}" = backup ]; then
+    if ! cp "$cmdline" "$cmdline.openring-backup"; then
+      echo "Could not copy cmdline.txt, so it is left as it is" >&2
+      return 1
+    fi
+    sync
+  fi
+  printf '%s%s\n' "$q_line" "$q_missing" > "$cmdline.openring-new"
+  if [ -n "$(cmdline_problem "$cmdline.openring-new")" ] || [ "$(head -n 1 "$cmdline.openring-new")" != "$q_line$q_missing" ]; then
+    rm -f "$cmdline.openring-new"
+    echo "Could not write the new cmdline.txt, so it is left as it is" >&2
+    return 1
+  fi
+  mv "$cmdline.openring-new" "$cmdline" && sync
+  if [ "$(head -n 1 "$cmdline" 2>/dev/null)" != "$q_line$q_missing" ]; then
+    if [ -f "$cmdline.openring-backup" ]; then cp "$cmdline.openring-backup" "$cmdline" && sync; fi
+    echo "cmdline.txt did not take the change, so it was put back" >&2
+    return 1
+  fi
+  echo "Added$q_missing to cmdline.txt, for a quiet start-up with the OpenRing logo"
+}
+
 if [ "${1:-}" = "--config-txt" ]; then
   apply_screen
+  exit $?
+fi
+
+#   openring-kiosk-boot --cmdline-txt
+#      Only adds the quiet start-up words to cmdline.txt, with no copy and no
+#      note that it was done. Used by the image build.
+if [ "${1:-}" = "--cmdline-txt" ]; then
+  quiet_start
   exit $?
 fi
 
@@ -957,6 +1056,19 @@ name=$(get hostname)
 if printf '%s' "$name" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$'; then
   apply_hostname "$name"
   write_conf "$server"
+fi
+
+# ---- A quiet start-up --------------------------------------------------------
+# cmdline.txt, once (see "A quiet start-up" above); it takes effect at the
+# next start. And no "last login" or system notes on the screen when the
+# kiosk's user signs in by itself (.hushlogin in its home, $state).
+if [ ! -e "$quiet_done" ] && quiet_start backup; then
+  mkdir -p "$state"
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$quiet_done"
+  sync
+fi
+if [ -d "$state" ] && [ ! -e "$state/.hushlogin" ]; then
+  : > "$state/.hushlogin"
 fi
 
 # ---- The touchscreen ---------------------------------------------------------

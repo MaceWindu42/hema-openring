@@ -150,9 +150,9 @@ A fold (`Disclosure` in `ui/parts.tsx`, which **How this works** also uses) has 
 
 ## The mark
 
-The OpenRing mark is a ring with two crossed blades on a dark tile: [`public/openring-mark.svg`](../public/openring-mark.svg), drawn for this project. It is the browser tab icon, the phone home screen icon and the web app manifest's icon, and it sits in the desk header and on the setup, sign-in and start pages. A scoreboard shows it where an event or division has no logo of its own (`LogoOrMark` in [`src/components/OpenRingMark.tsx`](../src/components/OpenRingMark.tsx)). After changing the SVG, run `node scripts/make-icons.mjs` to remake `src/app/favicon.ico` and the PNG icons.
+OpenRing has two pictures, kept as originals in [`branding/source`](../branding/source) (see [`branding/README.md`](../branding/README.md)). The icon is a navy shield with a gold "OR" and two crossed longswords: [`public/openring-icon.png`](../public/openring-icon.png). It is the browser tab icon, the phone home screen icon and the web app manifest's icon, and it sits in the desk header, the scorekeeper's header and the ring screen start-up. A scoreboard shows it where an event or division has no logo of its own (`LogoOrMark` in [`src/components/OpenRingMark.tsx`](../src/components/OpenRingMark.tsx)). The logo is the round badge with the name on a red ribbon: [`public/openring-logo-512.webp`](../public/openring-logo-512.webp), at the top of the front page, the first setup, the sign-in and the password reset (`BrandLine` with `big`), and on the ring station's start-up screen. After changing an original, run `node scripts/make-icons.mjs` to remake every copy.
 
-The name is never drawn into the mark; it is written beside it from `APP_NAME` in [`src/lib/app.ts`](../src/lib/app.ts).
+The name is written beside either picture from `APP_NAME` in [`src/lib/app.ts`](../src/lib/app.ts).
 
 ## States
 

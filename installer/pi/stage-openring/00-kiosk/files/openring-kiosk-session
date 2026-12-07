@@ -1,8 +1,9 @@
 #!/bin/sh
-# The X session of the OpenRing kiosk: a black background, a window
-# manager with nothing to click, no screen blanking, a pointer that hides
-# itself, and the script that puts each page on its screen.
-xsetroot -solid black 2>/dev/null
+# The X session of the OpenRing kiosk: a dark background (the colour of the
+# start-up screen behind the OpenRing logo, and of the app's pages), a
+# window manager with nothing to click, no screen blanking, a pointer that
+# hides itself, and the script that puts each page on its screen.
+xsetroot -solid '#0a0c10' 2>/dev/null
 xset s off
 xset s noblank
 xset -dpms
