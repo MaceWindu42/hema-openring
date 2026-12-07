@@ -198,6 +198,13 @@ The page shows each station's progress: up to date, behind, waiting for its matc
 - Unplug the access point for half a minute. The scorekeeper page should say **Offline** and count waiting entries, then send them when it comes back.
 - Pull the Pi's power and plug it back in. Both pages should come back by themselves on the same ring.
 
+## When something goes wrong
+
+- **The touchscreen goes completely dark (no glow at all), but the TV and the station carry on.** The screen's backlight has been switched off. Many 7 inch screens, the Hosyond DSI screen among them, have a small brightness button on the board's top edge: a short press makes the picture brighter, and **holding it for about 3 seconds switches the backlight off**. It is easy to press by accident while holding the screen or tapping near its edge. Give the button one short press and the picture comes back; nothing on the station needs restarting. In the printed case it is pressed through the tab on the case's bottom edge (see the stand's README). If that does not bring it back, press **Diagnostics** for the station on the desk's **Ring stations** page: "Screen power and backlight" says whether the backlight is on and whether the screen was put to sleep.
+- **The station forgot its Wi-Fi after a restart.** Join it again with **Station settings**, then press **Diagnostics**: "Saved networks when the station started" shows what the station had kept, which helps find the cause.
+- **The TV does not show the scoreboard.** Check that `tv=on` in the station's settings, then restart the station from the desk. If it still does not, press **Diagnostics** while it is wrong: "Screens" shows whether the station sees the TV, and the kiosk's log where it put the scoreboard.
+- **Anything else odd.** **Diagnostics** from the desk shows the station's screens, network, settings and recent log, with passwords taken out.
+
 ## On the desk
 
 The organiser desk lists every screen that has entered the event code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring. **Ring stations**, under Set up, lists the Raspberry Pi stations themselves, with their settings (see [Changing a station's settings](#changing-a-stations-settings)), and older stations and other ring screens it knows of (see [Updating and restarting a station from the desk](#updating-and-restarting-a-station-from-the-desk)).
