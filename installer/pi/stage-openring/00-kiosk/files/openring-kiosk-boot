@@ -1055,7 +1055,7 @@ if command -v "$NMCLI" >/dev/null 2>&1; then
   {
     echo "Taken at start-up: $(date -Iseconds 2>/dev/null)"
     $NMCLI -f NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY,ACTIVE,FILENAME connection show 2>&1 | head -n 30
-    ls -l /etc/NetworkManager/system-connections /run/NetworkManager/system-connections /etc/netplan 2>&1 | head -n 30
+    find /etc/NetworkManager/system-connections /run/NetworkManager/system-connections /etc/netplan -maxdepth 1 -type f -printf '%p %s bytes, changed %TY-%Tm-%Td %TH:%TM\n' 2>&1 | head -n 30
   } > "$state/wifi-at-start" 2>/dev/null || true
   promote_wifi
   wifi_name=$(get wifi_name)
