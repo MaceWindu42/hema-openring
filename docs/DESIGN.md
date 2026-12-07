@@ -75,14 +75,16 @@ TV (`text-tv-*`), sized to the screen so 1080p and 720p show the same picture. P
 
 | Step | Size | Use |
 | --- | --- | --- |
-| `tv-caption` | about 29px | corner names, labels, on deck |
-| `tv-body` | about 40px | the last action, club names, notices |
-| `tv-name` | about 67px | fighter names |
-| `tv-title` | about 95px | "Get ready", "Gear check", a state's headline |
+| `tv-caption` | about 29px | corner names, labels, the club after an on-deck name, the one "On deck" line when no pair is on deck |
+| `tv-body` | about 40px | the last action, club names, notices, who is on deck under each corner |
+| `tv-name` | about 67px | fighter names (up to two lines on the score panels) |
+| `tv-title` | about 95px | "Get ready", "Gear check", a state's headline, a winner's name too long for `tv-hero` |
 | `tv-clock` | about 162px | the clock |
 | `tv-hero` | about 184px | the winner's name |
 | `tv-score` | about 410px | a score: the digits stand about 300px tall at 1080p, readable from 15 m on a 50 inch TV |
 | `tv-score-compact` | about 302px | a score while the sudden death band is showing |
+
+A name is never shortened with an ellipsis on the scoreboard. Where a name is shown large (the winner, the pair getting ready), it takes the largest step at which no word is broken in the middle and it needs at most two lines (`fittingSize` in `BoardScreen.tsx`). A club may be shortened, and after an on-deck name it is left out when there is no room for a useful part of it.
 
 Weights: 400 for sentences, 600 for labels and buttons, 700 for titles and names, 800 to 900 only for TV numbers and the winner.
 

@@ -46,7 +46,7 @@
 // and nothing needs a scroll bar, a keyboard or a mouse.
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { callUpLines, idleRingWords } from "@/lib/on-deck";
+import { callUpLines, idleRingWords, nextInCorner, nextUpShort } from "@/lib/on-deck";
 import { gearReady, gearWaitText } from "@/lib/gear-at-ring";
 import type { EventClock } from "@/lib/event-days";
 import { noCallText, restingText, restSoFarText, waitingForText, type Busy, type Rest } from "@/lib/queue";
@@ -65,11 +65,14 @@ import {
   resolveRecorded,
   suddenDeathProblem,
   suddenDeathRules,
+  type LogEntry,
+  type MatchState,
   type Recorded,
   type ScoringEntry,
   type Side,
 } from "@/lib/scoring/score";
 import { gearStates, type CurrentMatch, type RingView } from "@/lib/ring-view";
+import type { SnapshotMatch } from "@/lib/ring-types";
 import { OpenRingMark } from "../OpenRingMark";
 import { Icon, type IconName } from "../ui/icons";
 import { StationSettingsButton, useIsStation } from "../start/StationSettingsButton";
@@ -104,7 +107,8 @@ type Flow =
   | { step: "stop-side" }
   | { step: "stop-winner"; side: Side }
   | { step: "stop-confirm"; side: Side; winner?: Side | "draw" }
-  | { step: "referee-confirm"; winner: Side };
+  | { step: "referee-confirm"; winner: Side }
+  | { step: "record" };
 
 const IDLE: Flow = { step: "idle" };
 
@@ -301,6 +305,8 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
               record={record}
               beginCall={beginCall}
               callUp={callUpLines(view, current.match.division)}
+              onDeck={view.onDeck}
+              nextShort={nextUpShort(view)}
               gearChecksHere={view.gearChecksHere}
               onOpenGear={() => setGearListChoice(true)}
               afterScores={gearListOpen ? null : gearRound}
@@ -631,6 +637,8 @@ function MatchPanel({
   record,
   beginCall,
   callUp,
+  onDeck,
+  nextShort,
   gearChecksHere,
   onOpenGear,
   afterScores,
@@ -646,6 +654,10 @@ function MatchPanel({
   beginCall: () => void;
   // Who is on deck and who is after that, as lines of text.
   callUp: string[];
+  // The next match that could start here, for the "Next" line in each
+  // corner card, and the short reason when there is none.
+  onDeck: SnapshotMatch | null;
+  nextShort: readonly [string, string] | null;
   gearChecksHere?: ReadonlyMap<string, boolean>;
   onOpenGear: () => void;
   // Shown just under the scores: the gear check round folded to one line.
@@ -1177,6 +1189,13 @@ function MatchPanel({
         </Step>
       );
     }
+    if (flow.step === "record") {
+      return (
+        <Step title="This match and what's next" onCancel={() => setFlow(IDLE)} cancelLabel="Back">
+          <MatchRecord lines={recordLines(rules, entries, state, corners)} doubles={state.doubles} callUp={callUp} />
+        </Step>
+      );
+    }
     if (call && flow.step === "idle") {
       return (
         <Step
@@ -1218,6 +1237,7 @@ function MatchPanel({
     return null;
   })();
   const takeover = step ?? gearPanel ?? null;
+  const lastText = state.last ? `Last: ${describeScored(rules, state.last, corners)}` : "Nothing entered yet.";
 
   return (
     <div className="contents" style={lookStyle(look)}>
@@ -1231,9 +1251,10 @@ function MatchPanel({
           score={state.score.red}
           penalties={state.penalties.red}
           onNotHere={canMarkNotHere ? () => notHere("red") : undefined}
+          next={nextLine(onDeck, nextShort, "red")}
         />
         <div className="order-last col-span-2 flex flex-row items-center justify-between gap-3 rounded-2xl border border-line bg-panel p-2 shadow-card md:order-none md:col-span-1 md:flex-col md:justify-center md:gap-2 md:p-3 compact:justify-between compact:p-2 short:gap-1.5 short:p-1.5">
-          <div className="text-left md:text-center short:flex short:w-full short:items-center short:justify-center short:gap-2 short:text-left">
+          <div className="flex items-center gap-2 text-left md:block md:text-center short:flex short:w-full short:items-center short:justify-center short:gap-2 short:text-left">
             <p
               className={`digits text-[3rem] font-black leading-none md:text-ring-clock compact:text-[4rem] short:text-[2.75rem] ${clockDigitsTone}`}
               aria-label="Match clock"
@@ -1241,7 +1262,7 @@ function MatchPanel({
             >
               {formatClock(shown)}
             </p>
-            <p className={`mt-1 text-ring-label leading-tight short:mt-0 ${clockLabelTone}`}>{clockLabel}</p>
+            <p className={`text-ring-label leading-tight md:mt-1 short:mt-0 ${clockLabelTone}`}>{clockLabel}</p>
           </div>
           {state.clock.running ? (
             <button type="button" className={`btn min-h-14 flex-1 whitespace-nowrap text-ring-action md:min-h-16 md:w-full md:flex-none compact:min-h-[84px] short:text-ring-body ${TEN_MM}`} onClick={() => record({ kind: "clock_stop" })}>
@@ -1268,6 +1289,7 @@ function MatchPanel({
           score={state.score.blue}
           penalties={state.penalties.blue}
           onNotHere={canMarkNotHere ? () => notHere("blue") : undefined}
+          next={nextLine(onDeck, nextShort, "blue")}
         />
       </section>
 
@@ -1357,7 +1379,7 @@ function MatchPanel({
                   <Icon name="done" className="h-7 w-7 shrink-0 text-accent" />
                   {describeFinish(rules, state.finish, names, corners)}
                 </p>
-                <button type="button" className={`btn btn-primary attention min-h-16 px-8 text-ring-action compact:min-h-[84px] ${TEN_MM}`} onClick={() => setFlow({ step: "finish" })}>
+                <button type="button" className={`btn btn-primary attention min-h-16 shrink-0 px-4 text-ring-body md:px-8 md:text-ring-action compact:min-h-[84px] ${TEN_MM}`} onClick={() => setFlow({ step: "finish" })}>
                   Confirm result
                 </button>
               </div>
@@ -1457,21 +1479,23 @@ function MatchPanel({
                 )}
               </div>
 
-              {/* On a short or narrow screen only two lines: the last entry and
-                  who is on deck. */}
-              <div className="min-w-0 text-ring-label leading-snug text-soft md:min-w-52 md:flex-1 short:leading-tight" data-last-entry>
-                <p className="md:truncate">
-                  <span className="font-semibold text-white">{state.last ? `Last: ${describeScored(rules, state.last, corners)}` : "Nothing entered yet."}</span>
+              {/* The last entry, one line. Tapping it shows every entry of
+                  this match and who is on deck and after that, full length
+                  (the "record" step). Who is next in each corner is always
+                  under the corner cards. */}
+              <button
+                type="button"
+                className="btn btn-quiet min-w-0 justify-start px-2 text-left text-ring-label font-normal text-soft md:min-w-52 md:flex-1"
+                onClick={() => setFlow({ step: "record" })}
+                aria-label={`This match and what's next. ${lastText}`}
+                data-last-entry
+              >
+                <Icon name="activity" className="h-5 w-5 shrink-0" />
+                <span className="min-w-0 truncate">
+                  <span className="font-semibold text-white">{lastText}</span>
                   {state.doubles > 0 ? <span className="digits"> Doubles so far: {state.doubles}.</span> : ""}
-                </p>
-                <div data-call-up>
-                  {callUp.map((line, index) => (
-                    <p key={line} className={`md:truncate ${index > 0 ? "max-md:hidden short:hidden" : ""}`} title={line}>
-                      {line}
-                    </p>
-                  ))}
-                </div>
-              </div>
+                </span>
+              </button>
             </div>
             {rules.notes && <p className="text-ring-label text-soft short:truncate">Notes: {rules.notes}</p>}
           </>
@@ -1654,6 +1678,124 @@ function ScoreStrip({
   );
 }
 
+// Who fights in a corner in the next match on this ring, for the last line
+// of that corner's card, so the table can call them up without leaving the
+// match. With nobody on deck the two cards share the short reason: "Next:
+// nobody yet" in the first, why in the second (see nextUpShort). The full
+// lines are behind the last entry button (the "record" step).
+type NextLine = { name: string; club: string } | { text: string };
+
+function nextLine(onDeck: SnapshotMatch | null, short: readonly [string, string] | null, side: Side): NextLine | null {
+  const next = nextInCorner(onDeck, side);
+  if (next) return next;
+  return short ? { text: short[side === "red" ? 0 : 1] } : null;
+}
+
+// Where the line sits in the card's grid: under the name and club, beside
+// the score, on a landscape screen that is not short (the score stands
+// taller than the name and club there, so the line costs no height);
+// across the whole card on a short screen (under the score, where the
+// clock beside the cards leaves room) and on a narrow one (so a name has
+// the card's width).
+const NEXT_PLACE = "row-start-3 col-span-2 md:col-span-1 short:col-span-2";
+
+// The next fighter's name is never cut short (it wraps if it must). Their
+// club follows when there is room for a useful part of it, shortened with
+// an ellipsis; when there is not, it is left out rather than shown as a
+// letter or two: it drops to a second line that is hidden.
+function NextInCard({ next, mirror }: { next: NextLine; mirror: boolean }) {
+  if ("text" in next) {
+    return (
+      <p className={`${NEXT_PLACE} ${mirror ? "text-right md:col-start-2" : "md:col-start-1"} short:col-start-1 mt-0.5 min-w-0 text-ring-label leading-tight`} data-next-side={mirror ? "blue" : "red"} data-next-reason>
+        {next.text}
+      </p>
+    );
+  }
+  return (
+    <p
+      className={`${NEXT_PLACE} ${mirror ? "flex-row-reverse text-right md:col-start-2" : "md:col-start-1"} short:col-start-1 mt-0.5 flex min-w-0 items-start gap-1.5 text-ring-label leading-tight`}
+      title={`Next: ${next.name}${next.club ? `, ${next.club}` : ""}`}
+      data-next-side={mirror ? "blue" : "red"}
+    >
+      <span className="min-w-0 break-words">
+        <span className="opacity-80">Next: </span>
+        <span className="font-bold" data-next-name>
+          {next.name}
+        </span>
+      </span>
+      {next.club && (
+        <span className={`flex h-[1.25em] min-w-0 flex-1 flex-wrap overflow-hidden opacity-80 ${mirror ? "flex-row-reverse" : ""}`} data-club>
+          <span className="h-full w-0" />
+          <span className="min-w-24 flex-1 truncate">{next.club}</span>
+        </span>
+      )}
+    </p>
+  );
+}
+
+// Every entry of the match so far, newest first, in the words used
+// everywhere else, with the score after it. An entry taken back by Undo
+// stays in the list, struck through, as it stays in the match record.
+interface RecordLine {
+  id: string;
+  text: string;
+  score: string | null;
+  takenBack: boolean;
+}
+
+function recordLines(rules: RuleSet, entries: readonly LogEntry[], state: MatchState, corners: CornerNames): RecordLine[] {
+  const scored = new Map(state.log.map((item) => [item.entry.id, item]));
+  const lines: RecordLine[] = [];
+  for (const entry of entries) {
+    const item = scored.get(entry.id);
+    if (item) {
+      lines.push({ id: entry.id, text: describeScored(rules, item, corners), score: `${item.scoreAfter.red} to ${item.scoreAfter.blue}`, takenBack: item.voided });
+    } else if (entry.kind === "sudden_death_start" && state.suddenDeath?.id === entry.id) {
+      lines.push({ id: entry.id, text: "Level at time: sudden death", score: null, takenBack: false });
+    }
+  }
+  return lines.reverse();
+}
+
+// The "record" step: what has happened in this match, and who is on deck
+// and after that, in full. Side by side on a landscape screen; on a narrow
+// one what is next comes first, as it is short, and the entries follow.
+// Only the list of entries scrolls, inside itself, when it is long.
+function MatchRecord({ lines, doubles, callUp }: { lines: RecordLine[]; doubles: number; callUp: string[] }) {
+  return (
+    <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:grid-rows-1 compact:gap-3 short:gap-2" data-match-record>
+      <section className="flex min-h-0 flex-col md:order-last" data-record-next>
+        <h3 className="text-ring-label font-bold uppercase tracking-label text-soft">What&apos;s next</h3>
+        {callUp.map((line) => (
+          <p key={line} className="mt-1 text-ring-body leading-snug short:text-ring-label">
+            {line}
+          </p>
+        ))}
+      </section>
+      <section className="flex min-h-0 flex-col">
+        <h3 className="text-ring-label font-bold uppercase tracking-label text-soft">
+          This match so far{doubles > 0 ? <span className="digits normal-case tracking-normal">, doubles: {doubles}</span> : null}
+        </h3>
+        {lines.length === 0 ? (
+          <p className="mt-1 text-ring-body text-soft short:text-ring-label">Nothing entered yet.</p>
+        ) : (
+          <ol className="mt-1 min-h-0 flex-1 overflow-y-auto pr-1" data-scrolls-inside data-record-entries>
+            {lines.map((line) => (
+              <li key={line.id} className="flex items-baseline justify-between gap-3 border-b border-line py-1.5 text-ring-body leading-snug short:py-1 short:text-ring-label">
+                <span className={`min-w-0 ${line.takenBack ? "text-soft line-through" : ""}`}>
+                  {line.text}
+                  {line.takenBack && <span> (taken back)</span>}
+                </span>
+                {line.score && <span className="digits shrink-0 text-soft">{line.score}</span>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}
+
 function FighterCard({
   side,
   corner,
@@ -1662,6 +1804,7 @@ function FighterCard({
   score,
   penalties,
   onNotHere,
+  next,
 }: {
   side: Side;
   // What the corner is called: "Red", "Gold".
@@ -1671,12 +1814,16 @@ function FighterCard({
   score: number;
   penalties: { calls: number; lastLabel: string | null };
   onNotHere?: () => void;
+  // Who fights in this corner next, for the card's last line.
+  next: NextLine | null;
 }) {
   // The second corner is drawn as a mirror of the first, so both scores sit
   // next to the clock in the middle. The corner's name, Not here and the
   // penalties go along the top, the fighter's name and club under them,
   // and the score beside the name; on a short screen the score stands the
-  // whole height of the card, so the card needs only three lines.
+  // height of those, so they need only three lines. Last, across the whole
+  // card, who fights in this corner next: on a short screen that line uses
+  // the room the clock beside the cards leaves below the club anyway.
   const mirror = side === "blue";
   const penaltyText = `Penalties: ${penalties.calls}${penalties.lastLabel ? ` (last: ${penalties.lastLabel})` : ""}`;
   return (
@@ -1719,20 +1866,31 @@ function FighterCard({
           </p>
         )}
       </div>
-      <div className={`row-start-2 flex min-w-0 flex-col justify-end ${mirror ? "col-start-2 items-end text-right" : "col-start-1 items-start"}`}>
+      {/* The name, and the club under it. On a short screen the club
+          follows the name on its line instead, when there is room for it,
+          to leave a line for who is next. */}
+      <div
+        className={`row-start-2 flex min-w-0 flex-col justify-end short:flex-row short:items-end short:justify-start short:gap-2 ${mirror ? "col-start-2 items-end text-right short:flex-row-reverse" : "col-start-1 items-start"}`}
+      >
         <p className="line-clamp-2 max-w-full break-words text-xl font-bold leading-tight md:text-ring-name short:text-xl" title={name}>
           {name}
         </p>
-        <p className="max-w-full truncate text-ring-label" title={club || undefined}>
-          {club || " "}
-        </p>
+        <span
+          className={`flex h-[1.4em] w-full min-w-0 flex-wrap overflow-hidden text-ring-label short:h-[1.25em] short:w-auto short:flex-1 short:leading-tight ${mirror ? "flex-row-reverse" : ""}`}
+          title={club || undefined}
+          data-club
+        >
+          <span className="h-full w-0" />
+          <span className="min-w-24 flex-1 truncate">{club || " "}</span>
+        </span>
       </div>
       <p
-        className={`digits row-start-2 self-end text-6xl font-black leading-none md:text-ring-score compact:text-[6rem] short:row-span-2 short:row-start-1 short:text-[4.5rem] ${mirror ? "col-start-1" : "col-start-2"}`}
+        className={`digits row-start-2 self-end text-6xl font-black leading-none md:text-ring-score compact:text-[6rem] short:row-span-2 short:row-start-1 short:text-[4.5rem] ${next ? "md:row-span-2" : ""} ${mirror ? "col-start-1" : "col-start-2"}`}
         data-score
       >
         {score}
       </p>
+      {next && <NextInCard next={next} mirror={mirror} />}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_MORE_MATCHES, callUpLines, idleRingWords, pairText, scoreboardOnDeck } from "./on-deck";
+import { NO_MORE_MATCHES, callUpLines, idleRingWords, nextInCorner, nextUpShort, pairText, pairWhere, scoreboardOnDeck } from "./on-deck";
 
 const pair = (red: string, blue: string, stage: string | null = null, division = "Open longsword") => ({ division, stage, red: { name: red }, blue: { name: blue } });
 const PIKE = pair("Rowan Pike", "Kaveh Darzi", "Pool B");
@@ -92,5 +92,56 @@ describe("a ring whose list is empty while bracket matches are still to come", (
   it("words an empty ring's screen", () => {
     expect(idleRingWords(toCome)).toEqual({ title: "More matches to come", detail: "Still to come here: the final and the bronze match. Each appears once its fighters are known." });
     expect(idleRingWords([])).toEqual({ title: NO_MORE_MATCHES, detail: null });
+  });
+});
+
+describe("where a pair fights", () => {
+  it("gives the pool or round, with the division only when it is not the one being fought", () => {
+    expect(pairWhere(PIKE, "Open longsword")).toBe("Pool B");
+    expect(pairWhere(PIKE, "Sabre")).toBe("Open longsword, Pool B");
+    expect(pairWhere(pair("A", "B"), "Open longsword")).toBeNull();
+  });
+});
+
+describe("who is next in each corner", () => {
+  const clubbed = {
+    division: "Open longsword",
+    stage: "Pool B",
+    red: { name: "Rowan Pike", club: "Ironwood Fencing Guild" },
+    blue: { name: "Kaveh Darzi", club: "  " },
+  };
+
+  it("gives the name and club of the fighter in that corner of the pair on deck", () => {
+    expect(nextInCorner(clubbed, "red")).toEqual({ name: "Rowan Pike", club: "Ironwood Fencing Guild" });
+  });
+
+  it("gives no club for a fighter with none, and nothing with no pair on deck", () => {
+    expect(nextInCorner(clubbed, "blue")).toEqual({ name: "Kaveh Darzi", club: "" });
+    expect(nextInCorner(PIKE, "blue")).toEqual({ name: "Kaveh Darzi", club: "" });
+    expect(nextInCorner(null, "red")).toBeNull();
+  });
+});
+
+describe("the corner cards' words on the scorekeeper's screen when nobody is on deck", () => {
+  const rest = { side: "blue" as const, name: "Wren Hollis", until: 0 };
+
+  it("say nothing when a pair is on deck: the cards name them", () => {
+    expect(nextUpShort({ onDeck: PIKE, afterThat: null, upcoming: [{}] })).toBeNull();
+  });
+
+  it("say why nobody is on deck, in the overview's short words", () => {
+    expect(nextUpShort({ onDeck: null, afterThat: null, upcoming: [{ busy }] })).toEqual(["Next: nobody yet", "Ines Carvalho is on ring 2"]);
+    expect(nextUpShort({ onDeck: null, afterThat: null, upcoming: [{}], resting: [{ rest }] })).toEqual(["Next: nobody yet", "Wren Hollis is resting"]);
+    expect(nextUpShort({ onDeck: null, afterThat: null, upcoming: [{}] })).toEqual(["Next: nobody yet", "The others cannot start yet"]);
+  });
+
+  it("name the bracket matches still to come, or say there are no more matches", () => {
+    expect(nextUpShort({ onDeck: null, afterThat: null, upcoming: [], toCome: ["Final"] })).toEqual(["Next: to be decided", "Still to come: the final"]);
+    expect(nextUpShort({ onDeck: null, afterThat: null, upcoming: [] })).toEqual(["Next: nobody", "No more matches here"]);
+  });
+
+  it("give the same reason as the full lines behind the last entry button", () => {
+    const view = { onDeck: null, afterThat: null, upcoming: [{}], resting: [{ rest }] };
+    expect(callUpLines(view, "Open longsword")[0]).toContain("Waiting for Wren Hollis, resting between fights");
   });
 });

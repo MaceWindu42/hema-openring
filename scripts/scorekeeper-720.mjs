@@ -10,9 +10,10 @@
 // For each screen and each state (a match offered, a match under way with a
 // hit and a penalty entered, every step of entering something: which call,
 // check then confirm, a penalty, the clock adjust panel, a medical hold,
-// finishing early, undo, then time up with Confirm result and the result to
-// confirm, a final call, the gear check round open under an offered match,
-// and the Change ring page) it checks that:
+// finishing early, undo, the last entry's "This match and what's next",
+// then time up with Confirm result, the result to confirm and the next
+// match after confirming it, a final call, the gear check round open under
+// an offered match, and the Change ring page) it checks that:
 //   - the page does not scroll, up and down or sideways: everything that
 //     matters is on the first screen (the gear check list may scroll inside
 //     itself, and must start on the first screen);
@@ -23,8 +24,25 @@
 //   - the corner scoring buttons are at least 15 by 25 mm on the glass, and
 //     Start or Stop clock, Confirm, Cancel and the other scoring buttons at
 //     least 9.5 mm tall (10 mm wanted, half a millimetre for rounding);
-//   - the penalties badge stays on one line, and the last entry and on deck
-//     lines are not squeezed into a narrow column.
+//   - the penalties badge stays on one line, and the last entry is not
+//     squeezed into a narrow column;
+//   - with a match offered, under way, at time up and after a result, the
+//     last line of each corner card names who fights in that corner next,
+//     as the desk has it, whole (not cut short, inside the card, on the
+//     screen and not covered), or with nobody on deck says why;
+//   - the last entry opens "This match and what's next": every entry of the
+//     match, newest first, then the full On deck and After that lines.
+// With the match under way on the first screen it also opens ring 1's
+// scoreboard at 1920 by 1080 and 1280 by 720: who is on deck under each
+// corner, as the desk has it, whole. And last, the scoreboard in every
+// state a result or a match can be in (under way, sudden death, a result
+// to confirm, a medical hold, nobody on deck, the winner in either corner,
+// a draw, a forfeit, getting ready with a final call, and no match on with
+// the last result), drawn by the real page from a changed copy of the
+// server's answer with very long names and clubs: nothing may scroll, be
+// off the screen or be cut off by its box (a score is measured by its
+// digits), and no name may be shortened; only clubs and the top band's
+// division may end in an ellipsis.
 // It also opens, as a ring station's own browser would (a pretend station
 // asks the server for its settings from a made-up address, and the pages
 // are asked for from that address), the event code page with its keypad
@@ -203,10 +221,50 @@ function measure() {
     pill: pill ? { height: pill.getBoundingClientRect().height, line: pillLine, text: pill.title || pill.textContent.trim() } : null,
     lastEntry: box(document.querySelector("[data-last-entry]")),
     title: title ? { clipped: title.scrollWidth > title.clientWidth + 1, text: title.textContent.trim(), shown: shown(title) } : null,
+    // A club that is shown at all shows a useful part of itself: at least
+    // 80px of it, not a letter or two (it drops out when there is no room).
+    clubStubs: [...document.querySelectorAll("[data-corner] [data-club]")]
+      .map((el) => {
+        const wrap = el.getBoundingClientRect();
+        const club = el.lastElementChild?.getBoundingClientRect();
+        return club && club.top < wrap.bottom - 1 && club.width < 80 ? el.textContent.trim() : null;
+      })
+      .filter(Boolean),
+    nextUp: (() => {
+      // Who is next in each corner, the last line of each corner card: each
+      // name must be whole, on the screen, inside its card and not covered
+      // (looked at its two ends and its middle).
+      const lines = [...document.querySelectorAll("[data-corner] [data-next-side]")];
+      if (lines.length === 0 || takeover) return null;
+      const onTop = (el, x, y) => {
+        const hit = document.elementFromPoint(x, y);
+        return Boolean(hit && (hit === el || el.contains(hit)));
+      };
+      const names = [...document.querySelectorAll("[data-corner] [data-next-name]")].map((el) => {
+        const r = box(el);
+        const card = box(el.closest("[data-corner]"));
+        const y = (r.top + r.bottom) / 2;
+        return {
+          text: el.textContent.trim(),
+          ...r,
+          inLine: r.left >= card.left - 0.5 && r.right <= card.right + 0.5 && r.top >= card.top - 0.5 && r.bottom <= card.bottom + 0.5,
+          onTop: onTop(el, r.left + 2, y) && onTop(el, (r.left + r.right) / 2, y) && onTop(el, r.right - 2, y),
+        };
+      });
+      const reasons = [...document.querySelectorAll("[data-corner] [data-next-reason]")];
+      const area = lines.map(box).reduce((a, b) => ({ top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom), left: Math.min(a.left, b.left), right: Math.max(a.right, b.right) }));
+      return {
+        kind: names.length ? "pair" : "none",
+        ...area,
+        names,
+        clipped: reasons.some((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1),
+        text: reasons.map((el) => el.textContent.trim()).join(" | "),
+      };
+    })(),
   };
 }
 
-async function check(page, screen, state, needs) {
+async function check(page, screen, state, needs, expected = {}) {
   await sleep(700);
   const m = await page.evaluate(measure);
   const mm = mmPerPx(screen);
@@ -273,6 +331,21 @@ async function check(page, screen, state, needs) {
   if (needs.includes("last")) {
     if (m.lastEntry && m.lastEntry.width >= 200) pass(`${label}: the last entry and on deck lines are ${Math.round(m.lastEntry.width)}px wide`);
     else fail(`${label}: the last entry and on deck lines are ${m.lastEntry ? `squeezed to ${Math.round(m.lastEntry.width)}px` : "missing"}`);
+  }
+  if (needs.includes("next")) {
+    const want = expected.next;
+    const n = m.nextUp;
+    if (!n) fail(`${label}: nothing about who is next under the corner cards`);
+    else if (want) {
+      const whole = n.kind === "pair" && n.names.length === 2 && n.names.every((name, index) => name.text === want[index] && inView(name) && name.inLine && name.onTop);
+      if (whole) pass(`${label}: next in each corner, whole and in view: "${n.names[0].text}" and "${n.names[1].text}"`);
+      else fail(`${label}: next in each corner should be "${want.join('" and "')}", got ${n.kind === "pair" ? n.names.map((name) => `"${name.text}"${inView(name) ? "" : " out of view"}${name.inLine ? "" : " spilling out of its line"}${name.onTop ? "" : " covered"}`).join(", ") : `"${n.text}"`}`);
+    } else if (n.kind === "none" && inView(n) && !n.clipped && n.text.length > 0) pass(`${label}: nobody on deck, and the line says why: "${n.text}"`);
+    else fail(`${label}: the line about who is next is ${n.kind === "pair" ? "naming a pair when none was expected" : "cut off or out of view"}`);
+  }
+  if (needs.includes("next")) {
+    if (m.clubStubs.length === 0) pass(`${label}: every club in the cards is shown usefully or left out`);
+    else fail(`${label}: clubs shown as a stub: ${m.clubStubs.map((text) => `"${text}"`).join(", ")}`);
   }
   if (needs.includes("header")) {
     if (!m.title || !m.title.shown || !m.title.clipped) pass(`${label}: the header is not cut short${m.title?.shown ? ` ("${m.title.text}")` : ""}`);
@@ -352,6 +425,284 @@ async function fitsByTouch(page, screen, state) {
 }
 const stepButtons = (page) => page.locator("[data-takeover] [data-step-choices] button");
 
+// ---------------------------------------------------------------------------
+// The ring scoreboard, on a TV at 1920 by 1080 and 1280 by 720
+// ---------------------------------------------------------------------------
+
+const BOARDS = [
+  { tag: "1080p", width: 1920, height: 1080 },
+  { tag: "720p", width: 1280, height: 720 },
+];
+
+// A scoreboard page. With "mutate", every answer from the server is changed
+// by it before the page sees it, to draw a state that is hard to reach
+// (sudden death, very long names, a result just confirmed) on the real page.
+async function openBoard(size, ringNumber, mutate) {
+  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: 1, colorScheme: "dark", reducedMotion: "reduce" });
+  const page = await context.newPage();
+  if (mutate) {
+    await page.route(`**/api/rings/${ringNumber}/board`, async (route) => {
+      // A poll still on its way when the page is closed is simply dropped.
+      try {
+        const response = await route.fetch();
+        const board = await response.json();
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(mutate(board)) });
+      } catch {
+        // The page has gone.
+      }
+    });
+  }
+  await page.goto(`${base}/ring/${ringNumber}/board`, { waitUntil: "domcontentloaded" });
+  await page.locator("[data-board-clock], [data-winner], [data-board-idle], [data-get-ready-info], [data-final-call]").first().waitFor({ timeout: 30000 }).catch(() => undefined);
+  return page;
+}
+
+// Nothing on the scoreboard may be off the screen or cut off by the box it
+// is in (the page never scrolls: it is exactly the screen's size and hides
+// the rest, so anything too big would simply vanish). Text is measured by
+// its letters, so a score too tall for its panel counts. Only clubs and
+// the division in the top band may be shortened with an ellipsis; a name
+// never.
+function measureBoard() {
+  const vw = innerWidth;
+  const vh = innerHeight;
+  const rectOf = (el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const text = range.getBoundingClientRect();
+    return text.width > 0 && text.height > 0 ? text : el.getBoundingClientRect();
+  };
+  const cutBy = (el, r) => {
+    for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      const style = getComputedStyle(a);
+      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+      const ar = a.getBoundingClientRect();
+      if (r.top < ar.top - 1 || r.bottom > ar.bottom + 1 || r.left < ar.left - 1 || r.right > ar.right + 1) return a.tagName.toLowerCase() + (a.getAttribute("data-corner") ? ` ${a.getAttribute("data-corner")} panel` : "");
+    }
+    return null;
+  };
+  const problems = [];
+  // The full screen button hides itself after 4 seconds and is not part of
+  // the picture. A club may be shortened or left out (see ClubIfRoom).
+  if (!document.getElementById("board-check-hide")) {
+    const hide = document.createElement("style");
+    hide.id = "board-check-hide";
+    hide.textContent = "[data-full-screen], [data-full-screen] * { display: none !important; }";
+    document.head.append(hide);
+  }
+  const leaves = [...document.querySelectorAll("body *")].filter((el) => {
+    if (el.closest("[data-full-screen], [data-close-board], .sr-only, [data-club]")) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return false;
+    return [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+  });
+  for (const el of leaves) {
+    const shortened = getComputedStyle(el).textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1;
+    let r = shortened ? el.getBoundingClientRect() : rectOf(el);
+    // A score's digits stand about 0.73 of the type size tall, centred in
+    // the line box the measurement gives.
+    if (el.matches("[data-score]")) {
+      const half = parseFloat(getComputedStyle(el).fontSize) * 0.37;
+      const middle = (r.top + r.bottom) / 2;
+      r = { top: middle - half, bottom: middle + half, left: r.left, right: r.right };
+    }
+    const text = el.textContent.trim().slice(0, 50);
+    if (r.top < -0.5 || r.bottom > vh + 0.5 || r.left < -0.5 || r.right > vw + 0.5) problems.push(`"${text}" is off the screen`);
+    else {
+      const by = cutBy(el, r);
+      if (by) problems.push(`"${text}" is cut off by its ${by}`);
+    }
+    const style = getComputedStyle(el);
+    const allowed = el.closest("[data-club], header");
+    if (!allowed && style.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1) problems.push(`"${text}" is shortened with an ellipsis`);
+    if (!allowed && style.webkitLineClamp !== "none" && el.scrollHeight > el.clientHeight + parseFloat(style.lineHeight) / 2) problems.push(`"${text}" is cut after ${style.webkitLineClamp} lines`);
+  }
+  for (const el of document.querySelectorAll("[data-club]")) {
+    const inner = el.lastElementChild;
+    if (!inner || el.children.length < 2) continue;
+    const wrap = el.getBoundingClientRect();
+    const club = inner.getBoundingClientRect();
+    if (club.top < wrap.bottom - 1 && club.width < vw * 0.06) problems.push(`the club "${el.textContent.trim()}" is shown as a stub ${Math.round(club.width)}px wide`);
+  }
+  const names = [...document.querySelectorAll("[data-on-deck-name]")].map((el) => {
+    const r = el.getBoundingClientRect();
+    const line = el.closest("[data-on-deck-side]").getBoundingClientRect();
+    const y = (r.top + r.bottom) / 2;
+    const onTop = (x) => {
+      const hit = document.elementFromPoint(x, y);
+      return Boolean(hit && (hit === el || el.contains(hit)));
+    };
+    const covered = [r.left + 2, (r.left + r.right) / 2, r.right - 2].filter((x) => !onTop(x)).map((x) => {
+      const hit = document.elementFromPoint(x, y);
+      return `${Math.round(x)},${Math.round(y)} by ${hit ? `${hit.tagName.toLowerCase()} "${(hit.textContent ?? "").trim().slice(0, 20)}"` : "nothing"}`;
+    });
+    const inside = r.left >= line.left - 0.5 && r.right <= line.right + 0.5 && r.top >= 0 && r.bottom <= vh + 0.5;
+    const whole = inside && covered.length === 0;
+    return { text: el.textContent.trim(), whole, side: el.closest("[data-on-deck-side]").getAttribute("data-on-deck-side"), ...(whole ? {} : { inside, covered }) };
+  });
+  const sides = [...document.querySelectorAll("[data-on-deck-side]")].map((el) => ({ side: el.getAttribute("data-on-deck-side"), left: el.getBoundingClientRect().left, chip: getComputedStyle(el.querySelector("[data-corner-chip]") ?? el).backgroundColor }));
+  return {
+    scroll: document.documentElement.scrollHeight > vh + 1 || document.documentElement.scrollWidth > vw + 1,
+    problems,
+    names,
+    sides,
+    noPair: document.querySelector("p[data-on-deck]")?.textContent.trim() ?? null,
+    winner: document.querySelector("[data-winner]")?.getAttribute("data-winner") ?? null,
+  };
+}
+
+async function checkBoard(page, size, state, expected = {}) {
+  await sleep(1500);
+  const m = await page.evaluate(measureBoard);
+  const label = `board ${size.width}x${size.height} ${state}`;
+  if (!m.scroll) pass(`${label}: the page fits, no scrolling`);
+  else fail(`${label}: the page scrolls`);
+  if (m.problems.length === 0) pass(`${label}: nothing is off the screen or cut off`);
+  else fail(`${label}: ${m.problems.join("; ")}`);
+  if (expected.onDeck) {
+    const ok = m.names.length === 2 && m.names.every((name, index) => name.text === expected.onDeck[index] && name.whole) && m.names[0].side === "red" && (expected.stacked || m.sides[0].left < m.sides[1].left);
+    if (ok) pass(`${label}: on deck under each corner, whole: "${m.names[0].text}" on the left, "${m.names[1].text}" on the right`);
+    else fail(`${label}: on deck should be "${expected.onDeck.join('" and "')}", got ${JSON.stringify(m.names)}`);
+    if (expected.chips) {
+      if (m.sides.length === 2 && m.sides.every((side, index) => side.chip === expected.chips[index])) pass(`${label}: each corner's line is in the next match's corner colours`);
+      else fail(`${label}: the corner colours under the panels are ${m.sides.map((side) => side.chip).join(" and ")}, want ${expected.chips.join(" and ")}`);
+    }
+  }
+  if (expected.noPair) {
+    if (m.noPair && expected.noPair.test(m.noPair) && m.names.length === 0) pass(`${label}: no pair on deck, one line says why: "${m.noPair}"`);
+    else fail(`${label}: the line with no pair on deck says "${m.noPair}"`);
+  }
+  if (expected.winner) {
+    if (m.winner === expected.winner) pass(`${label}: shows the result (${m.winner})`);
+    else fail(`${label}: shows ${m.winner ?? "no result"}, want ${expected.winner}`);
+  }
+  if (everyPicture) await page.screenshot({ path: path.join(OUT, `board-${state}-${size.tag}.png`), animations: "disabled", caret: "hide" });
+}
+
+// Ring 1's real scoreboard during the live match: who is on deck, under
+// each corner.
+async function checkLiveBoards(ringNumber, names) {
+  for (const size of BOARDS) {
+    const page = await openBoard(size, ringNumber);
+    await checkBoard(page, size, "live", names ? { onDeck: names } : { noPair: /./ });
+    await page.context().close();
+  }
+}
+
+// Every result and match state on the scoreboard with very long names and
+// clubs, a division with its own corners (Gold and Black) and the next
+// match in the event's own red and blue.
+const LONG = {
+  red: { name: "Maximiliana Featherstonehaugh-Oyelaran", club: "Northern Federation of Historical Fencing Societies" },
+  blue: { name: "Bartholomew Achterberg-Vandersloot", club: "Royal Borough Longsword and Messer Academy" },
+};
+const LONG_NEXT = {
+  red: { name: "Seraphina Okonkwo-Lindgren", club: "Saltmarsh Company of the Sword and Buckler" },
+  blue: { name: "Cornelius Wetherby-Ashdown", club: "Old Quarry Historical Martial Arts Guild" },
+};
+const GOLD_BLACK = { red: { name: "Gold", colour: "#f2c200" }, blue: { name: "Black", colour: "#111111" }, logo: null };
+const RED_BLUE = { red: { name: "Red", colour: "#c8102e" }, blue: { name: "Blue", colour: "#1d5fd6" }, logo: null };
+function longMatch(extra = {}) {
+  return {
+    id: "board-check",
+    division: "Open longsword",
+    stage: "Quarter-final",
+    ...LONG,
+    look: GOLD_BLACK,
+    started: true,
+    score: { red: 12, blue: 10 },
+    doubles: 2,
+    penalties: { red: { calls: 2, lastLabel: "Warning" }, blue: { calls: 1, lastLabel: "Point deduction" } },
+    clock: { running: false, elapsedMs: 95_000, anchorAt: null },
+    timeLimitMs: 180_000,
+    suddenDeathFromMs: null,
+    lastExchange: "Gold: thrust to the mask, 3 points",
+    lastAction: { id: "board-check-1", text: `${LONG.red.name}: thrust to the mask. Afterblow by ${LONG.blue.name}: cut to the arm. Gold 2, Black 1` },
+    clockNotice: null,
+    finishText: null,
+    phase: "regular",
+    onHold: false,
+    call: null,
+    ...extra,
+  };
+}
+const nextPair = { division: "Open longsword", stage: "Quarter-final", ...LONG_NEXT, look: RED_BLUE };
+function result(extra = {}) {
+  return {
+    matchId: "board-check",
+    ...LONG,
+    score: { red: 12, blue: 5 },
+    winner: "red",
+    reason: "lead",
+    finishedAt: Date.now() - 1000,
+    text: `${LONG.red.name} wins by a 7 point lead`,
+    look: GOLD_BLACK,
+    ...extra,
+  };
+}
+const RED_RGB = "rgb(200, 16, 46)";
+const BLUE_RGB = "rgb(29, 95, 214)";
+const BOARD_STATES = [
+  ["long-live", () => ({ current: longMatch(), onDeck: nextPair, queued: 3 }), { onDeck: [LONG_NEXT.red.name, LONG_NEXT.blue.name], chips: [RED_RGB, BLUE_RGB] }],
+  ["long-sudden-death", () => ({ current: longMatch({ phase: "suddenDeath", timeLimitMs: null, suddenDeathFromMs: 180_000, clock: { running: false, elapsedMs: 191_000, anchorAt: null }, score: { red: 10, blue: 10 } }), onDeck: nextPair, queued: 3 }), { onDeck: [LONG_NEXT.red.name, LONG_NEXT.blue.name] }],
+  ["long-to-confirm", () => ({ current: longMatch({ clock: { running: false, elapsedMs: 180_000, anchorAt: null }, finishText: `${LONG.red.name} (Gold) wins by a 7 point lead. Time is up: Gold 12, Black 5` }), onDeck: nextPair, queued: 3 }), { onDeck: [LONG_NEXT.red.name, LONG_NEXT.blue.name] }],
+  ["long-medical-hold", () => ({ current: longMatch({ onHold: true }), onDeck: nextPair, queued: 3 }), { onDeck: [LONG_NEXT.red.name, LONG_NEXT.blue.name] }],
+  ["long-no-pair", () => ({ current: longMatch(), onDeck: null, queued: 2 }), { noPair: /waiting for a fighter who is on another ring/ }],
+  ["long-winner", () => ({ current: { ...longMatch(), ...LONG_NEXT, look: RED_BLUE, started: false, score: { red: 0, blue: 0 }, doubles: 0 }, onDeck: null, queued: 0, lastResult: result() }), { winner: "red" }],
+  ["long-winner-blue", () => ({ current: null, onDeck: null, queued: 0, lastResult: result({ winner: "blue", score: { red: 5, blue: 12 }, text: `${LONG.blue.name} wins by a 7 point lead` }) }), { winner: "blue" }],
+  ["long-draw", () => ({ current: null, onDeck: null, queued: 0, lastResult: result({ winner: "draw", reason: "time", score: { red: 8, blue: 8 }, text: "Draw at time" }) }), { winner: "draw" }],
+  ["long-forfeit", () => ({ current: null, onDeck: null, queued: 0, lastResult: result({ reason: "forfeit", text: `${LONG.red.name} wins: ${LONG.blue.name} did not appear for the final call` }) }), { winner: "plain" }],
+  ["long-get-ready-call", () => ({ current: { ...longMatch({ started: false, score: { red: 0, blue: 0 }, doubles: 0, lastAction: null, lastExchange: null, penalties: { red: { calls: 0, lastLabel: null }, blue: { calls: 0, lastLabel: null } } }), call: { side: "blue", name: LONG.blue.name, startedAt: Date.now(), endsAt: Date.now() + 120_000 } }, onDeck: nextPair, queued: 3, lastResult: result({ finishedAt: Date.now() - 60_000 }) }), { onDeck: [LONG_NEXT.red.name, LONG_NEXT.blue.name], stacked: true }],
+  ["long-idle-last", () => ({ current: null, onDeck: null, queued: 0, lastResult: result({ finishedAt: Date.now() - 60_000 }) }), {}],
+];
+async function checkLongBoards() {
+  for (const size of BOARDS) {
+    console.log(`\n== the ring scoreboard, ${size.width} by ${size.height}, very long names`);
+    for (const [state, make, expected] of BOARD_STATES) {
+      const fixed = make();
+      const page = await openBoard(size, 1, (board) => ({ ...board, serverNow: Date.now(), splashUntil: null, scorekeeperConnected: true, waitingFor: null, toCome: [], lastResult: null, ...fixed }));
+      await checkBoard(page, size, state, expected);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await page.context().close();
+    }
+  }
+}
+
+// Who the desk says is on deck on a ring: the first match not started that
+// is not being passed over, as [red, blue] names, or null.
+async function onDeckNames(ringNumber) {
+  const ring = (await org("/api/desk")).json.rings.find((item) => item.number === ringNumber);
+  const list = ring?.matches ?? [];
+  const onNow = list.some((match) => match.status === "on now");
+  const next = list.filter((match) => match.status === "waiting" || (onNow && match.status === "next")).find((match) => !match.waitingFor && !match.restingUntil);
+  return next ? [next.red, next.blue] : null;
+}
+
+// The step behind the last entry: the entries of this match, newest first,
+// then who is on deck and after that, and a way back.
+async function checkRecord(page, screen) {
+  const label = `${sizeName(screen)} record`;
+  const facts = await page.evaluate(() => {
+    const step = document.querySelector("[data-takeover]");
+    const entries = [...(step?.querySelectorAll("[data-record-entries] li") ?? [])].map((li) => li.textContent.trim());
+    const next = step?.querySelector("[data-record-next]");
+    const r = next?.getBoundingClientRect();
+    return {
+      title: step?.querySelector("h2")?.textContent.trim() ?? "",
+      entries,
+      next: next?.textContent.trim() ?? "",
+      nextInView: Boolean(r && r.top >= 0 && r.bottom <= innerHeight + 0.5 && r.left >= 0 && r.right <= innerWidth + 0.5),
+      nextClipped: next ? next.scrollHeight > next.clientHeight + 1 : true,
+    };
+  });
+  if (facts.title === "This match and what's next") pass(`${label}: titled "${facts.title}"`);
+  else fail(`${label}: the step is titled "${facts.title}"`);
+  if (facts.entries.length >= 2 && /^Penalty/.test(facts.entries[0])) pass(`${label}: ${facts.entries.length} entries, newest first ("${facts.entries[0]}")`);
+  else fail(`${label}: the entries are missing or not newest first: ${JSON.stringify(facts.entries)}`);
+  if (/On deck: /.test(facts.next) && /After that: /.test(facts.next) && facts.nextInView && !facts.nextClipped) pass(`${label}: who is on deck and after that are in full and in view`);
+  else fail(`${label}: who is on deck and after that are missing, cut off or out of view ("${facts.next}")`);
+}
+
 // Ring 3: Oscar Whitlow is not here, so his match gets a final call.
 await send(3, [entry("demo-match-9", "call_start", { side: "blue" })]);
 // Ring 2 checks gear stickers at the ring: two fighters are checked, so
@@ -371,7 +722,7 @@ for (const screen of SCREENS) {
 
   // Ring 1: offered, then under way, then each step of entering something.
   const page = await openScorekeeper(screen, 1);
-  await check(page, screen, "ready", everything);
+  await check(page, screen, "ready", [...everything, "next"], { next: await onDeckNames(1) });
   await tap(page, /^Start clock$/);
   await sleep(500);
   await page.locator("[data-scoring] button").first().click();
@@ -388,7 +739,16 @@ for (const screen of SCREENS) {
   if (await page.locator("[data-takeover] h2", { hasText: /which one\?/ }).count()) await stepButtons(page).first().click();
   await tap(page, /^Confirm$/);
   await sleep(300);
-  await check(page, screen, "live", [...everything, "pill", "last"]);
+  const nextHere = await onDeckNames(1);
+  await check(page, screen, "live", [...everything, "pill", "last", "next"], { next: nextHere });
+  // The scoreboards beside it, once: who is on deck under each corner.
+  if (screen === SCREENS[0]) await checkLiveBoards(1, nextHere);
+  // The last entry opens the match so far and who is next, in full.
+  await page.locator("[data-last-entry]").click();
+  await check(page, screen, "record", ["takeover"]);
+  await checkRecord(page, screen);
+  await page.locator("[data-takeover] [data-step-cancel]").click();
+  await sleep(300);
   await tap(page, /^Stop clock$/);
   await sleep(300);
   await tap(page, /^Adjust clock$/);
@@ -410,12 +770,18 @@ for (const screen of SCREENS) {
   await send(1, [entry(matchId, "clock_start"), entry(matchId, "clock_stop", { clockMs: 120000 })]);
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("[data-finish-offer]").waitFor({ timeout: 30000 });
-  await check(page, screen, "time-up", [...everything, "confirm"]);
+  await check(page, screen, "time-up", [...everything, "confirm", "next"], { next: await onDeckNames(1) });
   await page.locator("[data-finish-offer] button").click();
   await check(page, screen, "confirm-result", ["takeover", "confirm"]);
+  // The match ends here, so the next screen starts from a fresh one. The
+  // next match then comes up, offered, with its own pair on deck.
+  await tap(page, /^Confirm result$/);
+  await page.locator("[data-takeover]").waitFor({ state: "detached", timeout: 10000 }).catch(() => undefined);
+  await sleep(800);
+  if ((await currentOn(1)) !== matchId) pass(`${sizeName(screen)} result-confirmed: the result is confirmed and ring 1 moved on`);
+  else fail(`${sizeName(screen)} result-confirmed: ring 1 is still on the same match`);
+  await check(page, screen, "result-confirmed", [...everything, "next"], { next: await onDeckNames(1) });
   await page.context().close();
-  // The match ends, so the next screen starts from a fresh one.
-  await send(1, [entry(matchId, "result")]);
 
   // Ring 2: the gear check round open under the offered match.
   const gear = await openScorekeeper(screen, 2);
@@ -507,7 +873,9 @@ for (const screen of SCREENS) {
   const page = await openScorekeeper(screen, 5);
   if (await page.locator("[data-resting] [data-start-anyway]").waitFor({ timeout: 30000 }).then(() => true, () => false)) pass(`${sizeName(screen)} resting-offered: Start anyway is in the warning above the offered match`);
   else fail(`${sizeName(screen)} resting-offered: no Start anyway above the offered match`);
-  await check(page, screen, "resting-offered", everything);
+  // Nobody can be on deck after the offered match: the other one waits for
+  // a resting fighter, and the corner cards say so.
+  await check(page, screen, "resting-offered", [...everything, "next"]);
   await openStartAnyway(page, screen, "start-anyway");
   await page.context().close();
 }
@@ -547,6 +915,9 @@ for (const screen of SCREENS) {
   }
   await page.context().close();
 }
+
+// The scoreboard in every result and match state, with very long names.
+await checkLongBoards();
 
 await browser.close();
 console.log(failures ? `\n${failures} check(s) failed.` : "\nAll checks passed.");
