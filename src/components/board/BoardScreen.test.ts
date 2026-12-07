@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CORNERS, type Look } from "@/lib/look";
 import type { BoardMatch, BoardState } from "@/lib/ring-types";
-import { BoardScreen, LAST_ACTION_MS, ScorePanels } from "./BoardScreen";
+import { BoardScreen, LAST_ACTION_MS, ScorePanels, fittingSize } from "./BoardScreen";
 
 const GOLD_AND_BLACK: Look = { red: { name: "Gold", colour: "#f2c200" }, blue: { name: "Black", colour: "#111111" }, logo: null };
 const NOW = 1_000_000;
@@ -135,5 +135,83 @@ describe("the scoreboard's words", () => {
     expect(draw(board(match(GOLD_AND_BLACK)), 0)).toContain("Pool B");
     const handMade = draw(board(match(GOLD_AND_BLACK, { stage: null })), 0);
     expect(handMade).not.toContain("Spring Open");
+  });
+});
+
+describe("who is on deck on the scoreboard", () => {
+  const next = {
+    division: "Open longsword",
+    stage: "Pool B",
+    red: { name: "Linnea Storm", club: "Three Rivers Sword School" },
+    blue: { name: "Oscar Whitlow", club: "" },
+    look: { ...DEFAULT_CORNERS, logo: null },
+  };
+
+  it("names the next fighter under each corner, red on the left, in the next match's own colours", () => {
+    const html = draw(board(match(GOLD_AND_BLACK), { onDeck: next, queued: 2 }));
+    const red = html.indexOf('data-on-deck-side="red"');
+    const blue = html.indexOf('data-on-deck-side="blue"');
+    expect(red).toBeGreaterThan(-1);
+    expect(blue).toBeGreaterThan(red);
+    expect(html).toContain(">Linnea Storm<");
+    expect(html).toContain(">Three Rivers Sword School<");
+    expect(html).toContain(">Oscar Whitlow<");
+    // The current match is Gold and Black; the next one is red and blue.
+    expect(html).toMatch(new RegExp(`--color-red:${DEFAULT_CORNERS.red.colour}[^"]*"[^>]*data-on-deck="true">`));
+    expect(html).not.toContain("Linnea Storm against Oscar Whitlow");
+  });
+
+  it("keeps one line in the middle when no pair is on deck", () => {
+    const html = draw(board(match(GOLD_AND_BLACK), { onDeck: null, queued: 2 }));
+    expect(html).not.toContain("data-on-deck-side");
+    expect(html).toContain("On deck: the next match here is waiting for a fighter who is on another ring");
+  });
+
+  it("names the pair on deck per corner while the fighters get ready", () => {
+    const html = draw(board(match(GOLD_AND_BLACK, { started: false }), { onDeck: next, queued: 2 }));
+    expect(html).toContain("data-on-deck-panel");
+    expect(html).toContain("On deck: Pool B");
+    expect(html).toContain('data-on-deck-side="red"');
+    expect(html).toContain(">Linnea Storm<");
+  });
+});
+
+describe("a long name on the scoreboard", () => {
+  const sizes = [["big", 9.5], ["smaller", 5]] as const;
+
+  it("keeps the largest size when the name fits in two lines with no word broken", () => {
+    expect(fittingSize("Freya Lindqvist", 88, 2, sizes)).toBe("big");
+  });
+
+  it("takes a smaller size when a word would be broken in the middle or it needs three lines", () => {
+    expect(fittingSize("Maximiliana Featherstonehaugh-Oyelaran", 88, 2, sizes)).toBe("smaller");
+    expect(fittingSize("Anna Maria Lena Rosa Viktoria Bell", 88, 2, sizes)).toBe("smaller");
+  });
+
+  it("breaks a double name after its hyphen rather than in a word", () => {
+    expect(fittingSize("Bartholomew Achterberg-Vandersloot", 88, 3, sizes)).toBe("big");
+  });
+
+  it("falls back to the smallest size when nothing fits", () => {
+    expect(fittingSize("Supercalifragilisticexpialidociously-Longname", 20, 1, sizes)).toBe("smaller");
+  });
+
+  it("shows the winner's very long name smaller rather than broken in the middle of a word", () => {
+    const html = draw(
+      board(null, {
+        lastResult: {
+          matchId: "m1",
+          red: { name: "Maximiliana Featherstonehaugh-Oyelaran", club: "" },
+          blue: { name: "Rowan Pike", club: "" },
+          score: { red: 7, blue: 4 },
+          winner: "red",
+          reason: "lead",
+          finishedAt: NOW - 1000,
+          text: "Maximiliana Featherstonehaugh-Oyelaran wins",
+          look: GOLD_AND_BLACK,
+        },
+      }),
+    );
+    expect(html).toMatch(/text-tv-title"[^>]*data-winner-name/);
   });
 });

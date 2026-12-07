@@ -5,12 +5,13 @@
 // Broadcast style for a TV across a hall: a band along the top with the
 // logo, the division, the stage, the clock and the ring; two large panels
 // in the corners' colours with the names and scores; a slim bar under them
-// with the last action in plain words. Sizes are the TV steps in
+// with the last action in plain words; and along the bottom, under each
+// corner, who fights in that corner next ("On deck"). Sizes are the TV steps in
 // docs/DESIGN.md (text-tv-*), so 1920 by 1080 and 1280 by 720 match.
 import type { ReactNode } from "react";
 import type { LinkStatus } from "@/lib/client/link-health";
 import { lookOr, lookStyle, type Look } from "@/lib/look";
-import { idleRingWords, pairText, scoreboardOnDeck } from "@/lib/on-deck";
+import { idleRingWords, nextInCorner, pairWhere, scoreboardOnDeck } from "@/lib/on-deck";
 import { WINNER_VIEW_MS, type BoardMatch, type BoardState, type FighterInfo, type LastResult } from "@/lib/ring-types";
 import { formatClock } from "@/lib/scoring/describe";
 import { FullScreenButton } from "../FullScreenButton";
@@ -250,7 +251,7 @@ function GetReady({ board, match, serverNow, marks }: { board: BoardState; match
               </span>
             </InfoPanel>
           )}
-          {board.onDeck && <InfoPanel label="On deck">{pairText(board.onDeck, match.division)}</InfoPanel>}
+          {board.onDeck && <OnDeckPanel onDeck={board.onDeck} currentDivision={match.division} />}
         </div>
       )}
     </Frame>
@@ -266,11 +267,79 @@ function InfoPanel({ label, children }: { label: string; children: ReactNode }) 
   );
 }
 
+// The pair on deck while the fighters get ready, one line per corner with
+// the corner's colour, so it reads the same way as the lines under the
+// corners during a match.
+function OnDeckPanel({ onDeck, currentDivision }: { onDeck: NonNullable<BoardState["onDeck"]>; currentDivision: string }) {
+  const where = pairWhere(onDeck, currentDivision);
+  return (
+    <section className="flex min-h-0 min-w-0 flex-col justify-center gap-[0.8vh] rounded-tv border border-line bg-panel px-[2vw] py-[1.2vh]" style={lookStyle(onDeck.look)} data-on-deck-panel>
+      <p className="text-tv-caption font-semibold text-soft">On deck{where ? `: ${where}` : ""}</p>
+      {(["red", "blue"] as const).map((side) => (
+        <p key={side} className="flex min-w-0 items-center gap-[0.8vw] text-tv-body font-semibold" data-on-deck-side={side}>
+          <CornerChip side={side} corner={onDeck.look[side].name} />
+          <span className="min-w-0 break-words" data-on-deck-name>
+            {onDeck[side].name}
+          </span>
+          {onDeck[side].club && <ClubIfRoom club={onDeck[side].club} mirror={false} />}
+        </p>
+      ))}
+    </section>
+  );
+}
+
+// A club after a name on one line: shortened with an ellipsis when it is
+// long, and left out when there is no room for a useful part of it (it
+// drops to a second line that is hidden), rather than shown as a letter
+// or two. The name before it is never shortened.
+function ClubIfRoom({ club, mirror }: { club: string; mirror: boolean }) {
+  return (
+    <span className={`flex h-[1.25em] min-w-0 flex-1 flex-wrap self-center overflow-hidden text-tv-caption font-normal leading-[1.25] text-soft ${mirror ? "flex-row-reverse" : ""}`} data-club>
+      <span className="h-full w-0" />
+      <span className="min-w-[10vw] flex-1 truncate">{club}</span>
+    </span>
+  );
+}
+
+// The largest of the TV sizes at which a name fits in a box without a word
+// broken in the middle and in at most "lines" lines. "width" is the box's
+// width as a share of the screen's (vw); each size is given with its
+// height in vw, and a letter is taken as about 0.62 of that (Inter, bold).
+export function fittingSize<T extends string>(name: string, width: number, lines: number, sizes: readonly (readonly [T, number])[]): T {
+  const words = name.trim().split(/\s+|(?<=-)/).filter(Boolean);
+  for (const [size, vw] of sizes) {
+    const perLine = Math.floor(width / (vw * 0.62));
+    if (words.some((word) => word.length > perLine)) continue;
+    let used = 1;
+    let line = 0;
+    for (const word of words) {
+      const add = line === 0 ? word.length : line + 1 + word.length;
+      if (add <= perLine) line = add;
+      else {
+        used += 1;
+        line = word.length;
+      }
+    }
+    if (used <= lines) return size;
+  }
+  return sizes[sizes.length - 1][0];
+}
+
+// A corner's name on its colour, small: which end of the ring a name
+// belongs to. The colour comes from the look set on a parent (lookStyle).
+function CornerChip({ side, corner }: { side: "red" | "blue"; corner: string }) {
+  return (
+    <span className={`shrink-0 rounded-full px-[0.9vw] py-[0.2vh] text-tv-caption font-bold uppercase leading-tight tracking-label ${side === "red" ? "corner-red" : "corner-blue"}`} data-corner-chip>
+      {corner}
+    </span>
+  );
+}
+
 function NextFighter({ side, corner, fighter }: { side: "red" | "blue"; corner: string; fighter: FighterInfo }) {
   return (
     <section className={`flex min-w-0 flex-col items-center justify-center gap-[1.2vh] rounded-tv p-[2vw] text-center ${side === "red" ? "corner-red" : "corner-blue"}`} data-corner={side}>
       <p className="text-tv-caption font-bold uppercase tracking-label">{corner}</p>
-      <p className="max-w-full break-words text-tv-title font-bold">{fighter.name}</p>
+      <p className={`max-w-full break-words font-bold ${fittingSize(fighter.name, 38, 2, [["text-tv-title", 5], ["text-tv-name", 3.5]] as const)}`}>{fighter.name}</p>
       <p className="max-w-full break-words text-tv-body">{fighter.club}</p>
     </section>
   );
@@ -347,11 +416,52 @@ function LiveMatch({
         </p>
       )}
       <ScorePanels match={match} compact={suddenDeath} />
+      <OnDeckRow board={board} match={match} />
       <ActionBar match={match} serverNow={serverNow} actionAgeMs={actionAgeMs} />
+    </Frame>
+  );
+}
+
+// Just under the panels, under each corner: who fights in that corner in
+// the next match, in that corner's colour, so each end of the ring can see
+// who to get ready. (Not along the very bottom: the full screen button
+// shows in the bottom right corner for a few seconds and would cover the
+// right-hand name.) The colours and corner names are the next match's own (its
+// division may look different). With no pair on deck, one line in the
+// middle says why: the next match is waiting for a fighter on another
+// ring, matches still to come, or no more matches.
+function OnDeckRow({ board, match }: { board: BoardState; match: BoardMatch }) {
+  const onDeck = board.onDeck;
+  if (!onDeck) {
+    return (
       <p className="truncate px-[16vw] text-center text-tv-caption text-soft" data-on-deck>
         {scoreboardOnDeck(board, match.division)}
       </p>
-    </Frame>
+    );
+  }
+  return (
+    <div className="grid shrink-0 grid-cols-2 gap-[1.4vh]" style={lookStyle(onDeck.look)} data-on-deck>
+      {(["red", "blue"] as const).map((side) => {
+        const next = nextInCorner(onDeck, side);
+        if (!next) return null;
+        return (
+          <p
+            key={side}
+            className={`flex min-w-0 items-center gap-[0.8vw] rounded-tv border border-line bg-panel px-[1vw] py-[0.6vh] text-tv-body ${side === "blue" ? "flex-row-reverse text-right" : ""}`}
+            data-on-deck-side={side}
+          >
+            <CornerChip side={side} corner={onDeck.look[side].name} />
+            <span className="min-w-0 break-words">
+              <span className="text-soft">On deck: </span>
+              <span className="font-bold" data-on-deck-name>
+                {next.name}
+              </span>
+            </span>
+            {next.club && <ClubIfRoom club={next.club} mirror={side === "blue"} />}
+          </p>
+        );
+      })}
+    </div>
   );
 }
 
@@ -387,11 +497,23 @@ function ScorePanel({
       data-corner={side}
     >
       <p className="shrink-0 text-tv-caption font-bold uppercase tracking-label">{corner}</p>
-      <p className="max-w-full shrink-0 truncate text-tv-name font-bold">{fighter.name}</p>
-      <p className="max-w-full shrink-0 truncate text-tv-body">{fighter.club || " "}</p>
-      <p className={`digits grid min-h-0 flex-1 place-items-center font-black ${compact ? "text-tv-score-compact" : "text-tv-score"}`} data-score>
-        {score}
+      <p className={`line-clamp-2 max-w-full shrink-0 break-words font-bold ${fittingSize(fighter.name, 45, 2, [["text-tv-name", 3.5], ["text-tv-body", 2.1]] as const)}`} title={fighter.name}>
+        {fighter.name}
       </p>
+      <p className="max-w-full shrink-0 truncate text-tv-body" data-club>{fighter.club || " "}</p>
+      {/* The score fills what is left of the panel. A long name on two
+          lines, or the sudden death band, can leave less than the score's
+          usual size: it is then drawn smaller (118% of the room's height,
+          which its digits, about 0.73 of that, fit in) rather than cut off. */}
+      <div className="grid min-h-0 w-full flex-1 place-items-center [container-type:size]">
+        <p
+          className={`digits font-black ${compact ? "text-tv-score-compact" : "text-tv-score"}`}
+          style={{ fontSize: `min(var(--text-tv-score${compact ? "-compact" : ""}), 118cqh)` }}
+          data-score
+        >
+          {score}
+        </p>
+      </div>
       <div className="flex min-h-[min(2.6vw,4.6vh)] shrink-0 items-center justify-center">
         {penalties.calls > 0 && (
           <p className="flex items-center gap-[0.6vw] rounded-full bg-ink/85 px-[1vw] py-[0.3vh] text-tv-caption font-semibold text-white" data-penalties>
@@ -448,7 +570,7 @@ function ActionBar({ match, serverNow, actionAgeMs }: { match: BoardMatch; serve
       {...(quiet ? { "data-action-quiet": true } : {})}
     >
       {icon && <Icon name={icon} className="h-[min(2.4vw,4.2vh)] w-[min(2.4vw,4.2vh)]" />}
-      {label && <span className="text-tv-body font-bold">{label}:</span>}
+      {label && <span className="shrink-0 whitespace-nowrap text-tv-body font-bold">{label}:</span>}
       <span className="min-w-0 text-tv-body font-semibold">{text ?? " "}</span>
     </div>
   );
@@ -497,7 +619,9 @@ function WinnerView({ last, fallback }: { last: LastResult; fallback: Look | und
         <Icon name="winner" className="h-[0.9em] w-[0.9em]" />
         Winner
       </p>
-      <p className="max-w-full break-words text-tv-hero font-black">{winner.name}</p>
+      <p className={`max-w-full break-words font-black ${fittingSize(winner.name, 88, 2, [["text-tv-hero", 9.5], ["text-tv-title", 5]] as const)}`} data-winner-name>
+        {winner.name}
+      </p>
       {winner.club && <p className="max-w-full break-words text-tv-body">{winner.club}</p>}
       <p className="digits text-tv-title font-black">
         {own} to {other}
