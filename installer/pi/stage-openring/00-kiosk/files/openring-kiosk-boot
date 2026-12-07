@@ -995,6 +995,17 @@ if [ "${1:-}" = "--request" ]; then
     echo "country: $(wifi_country_now) (openring.txt: $(get wifi_country), system: $(system_country))"
     echo "last search: $({ tr '\n' ' ' < "$wifi_out"; } 2>/dev/null)"
     echo
+    # Which networks the station keeps, whether each joins by itself, and
+    # the file it is kept in (never a password: these fields have none).
+    echo "Saved networks (nmcli connection show):"
+    $NMCLI -f NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY,ACTIVE,FILENAME connection show 2>&1 | head -n 30
+    echo
+    echo "Saved networks when the station started:"
+    cat "$state/wifi-at-start" 2>/dev/null || echo "(not noted)"
+    echo
+    echo "NetworkManager since the station started (journal, Wi-Fi lines, last 80):"
+    $JOURNALCTL -b --no-pager -o short-iso -u NetworkManager.service 2>&1 | grep -i -E 'wlan0|wifi|openring|activat|connection|supplicant|netplan|keyfile' | tail -n 80
+    echo
     echo "The station's own services and its screen session (journal, last 150 lines):"
     $JOURNALCTL -n 150 --no-pager -o short-iso -u 'openring-kiosk-*' -u getty@tty1.service 2>&1 | tail -n 150
   } | redact_lines | head -c 65536 > "$work"
@@ -1036,6 +1047,16 @@ elif [ -z "$country" ]; then
 fi
 
 if command -v "$NMCLI" >/dev/null 2>&1; then
+  # What the station had saved when it started, before anything here
+  # changes it, for the diagnostics report: the networks (names, whether
+  # each joins by itself, the file it is in; never a password) and where
+  # NetworkManager and netplan keep them.
+  mkdir -p "$state" 2>/dev/null
+  {
+    echo "Taken at start-up: $(date -Iseconds 2>/dev/null)"
+    $NMCLI -f NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY,ACTIVE,FILENAME connection show 2>&1 | head -n 30
+    ls -l /etc/NetworkManager/system-connections /run/NetworkManager/system-connections /etc/netplan 2>&1 | head -n 30
+  } > "$state/wifi-at-start" 2>/dev/null || true
   promote_wifi
   wifi_name=$(get wifi_name)
   wifi_password=$(get wifi_password)

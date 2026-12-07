@@ -1,6 +1,6 @@
 # OpenRing's icon and logo
 
-The originals, as supplied by the project's owner, are in `source/`. Every other copy is made from them by one script, so it can be made again after a change:
+The originals, as supplied by the project's owner, are in `source/`. Like the rest of OpenRing, the originals and every copy made from them are under the MIT licence (see [LICENSE](../LICENSE)): anyone may use them, change them or make their own. Every other copy is made from them by one script, so it can be made again after a change:
 
 ```
 node scripts/make-icons.mjs
