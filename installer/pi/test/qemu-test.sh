@@ -13,7 +13,9 @@
 # rewrite config.txt and restart once by itself. QEMU cannot show a DSI
 # panel, so only that part is checked, not the panel.
 #
-# Checks: the card's config.txt has the Waveshare's lines, the station
+# Checks: the card's config.txt has the Waveshare's lines, the quiet
+# start-up's files are in place (disable_splash=1, cmdline.txt's words,
+# the OpenRing Plymouth theme set), the station
 # rewrites them for the Touch Display 2 and restarts once (and only once),
 # the kiosk starts by itself, picks the screens, shows the waiting page and
 # then asks the server for /start (and /board if QEMU shows a second
@@ -93,6 +95,20 @@ if grep -qx 'dtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a' /vm/boot/conf
 else
   fail "the card's config.txt does not have the Waveshare's lines: $(tail -n 12 /vm/boot/config.txt)"
 fi
+# The quiet start-up with the OpenRing logo. Only the files are checked:
+# this test starts the system with its own kernel line, not cmdline.txt,
+# and QEMU's screens show no Plymouth.
+grep -qx 'disable_splash=1' /vm/boot/config.txt && pass "the card's config.txt turns off the rainbow square" || fail "no disable_splash=1 in config.txt"
+cmdline_words=" $(head -n 1 /vm/boot/cmdline.txt) "
+missing_words=""
+for word in quiet splash plymouth.ignore-serial-consoles logo.nologo vt.global_cursor_default=0 loglevel=3 consoleblank=0 root=; do
+  case $cmdline_words in *" $word"*) ;; *) missing_words="$missing_words $word" ;; esac
+done
+[ -z "$missing_words" ] && [ "$(grep -c '' /vm/boot/cmdline.txt)" = 1 ] \
+  && pass "the card's cmdline.txt is one line with the quiet start-up words" || fail "cmdline.txt lacks$missing_words: $(cat /vm/boot/cmdline.txt)"
+[ -s /vm/root/usr/share/plymouth/themes/openring/openring-logo.png ] && grep -q '^Theme=openring' /vm/root/etc/plymouth/plymouthd.conf 2>/dev/null \
+  && [ -s /vm/root/etc/systemd/system/plymouth-quit.service.d/openring.conf ] \
+  && pass "Plymouth's theme is OpenRing's, and it keeps the logo up until the kiosk starts" || fail "the Plymouth theme is not set up"
 # For this test copy only: keep Chromium's own messages, to see what it
 # did, and give the kiosk this browser instead of the plain one. Under full
 # emulation Chromium's helper processes start too slowly to connect within

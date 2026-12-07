@@ -1,3 +1,5 @@
+<p align="center"><img src="public/openring-logo-512.webp" alt="The OpenRing badge: crossed longswords, a fencing mask and a shield" width="240"></p>
+
 # HEMA OpenRing
 
 Tournament scoring for historical fencing (HEMA) that a club can run by itself, in the hall, with no internet.

@@ -66,7 +66,7 @@ export function ResetPasswordForm({ onStick }: { onStick: boolean }) {
 
   return (
     <main className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center px-4 py-6 sm:p-8">
-      <BrandLine name={APP_NAME} />
+      <BrandLine name={APP_NAME} big />
       <h1 className="mt-6 text-3xl font-bold tracking-tight sm:text-4xl">Forgot the password?</h1>
       <p className="mt-2 text-lg text-soft">
         Someone at the server itself can make a reset code. It works once, for {RESET_CODE_MINUTES} minutes, and lets you choose a new password

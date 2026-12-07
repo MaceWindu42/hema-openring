@@ -31,7 +31,7 @@ export function SignInForm({ notice = null }: { notice?: string | null }) {
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-6 sm:p-8">
-      <BrandLine name={APP_NAME} />
+      <BrandLine name={APP_NAME} big />
       <h1 className="mt-6 text-3xl font-bold tracking-tight sm:text-4xl">Organiser sign-in</h1>
       <p className="mt-2 text-lg text-soft">For the organiser desk: fighters, matches, rings and backups.</p>
       {notice && (

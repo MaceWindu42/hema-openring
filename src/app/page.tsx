@@ -17,7 +17,7 @@ export default async function Home() {
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-8">
       <div>
-        <BrandLine name={APP_NAME} />
+        <BrandLine name={APP_NAME} big />
         <h1 className="mt-4 break-words text-3xl font-bold tracking-tight sm:text-4xl">{tournament.name}</h1>
       </div>
 

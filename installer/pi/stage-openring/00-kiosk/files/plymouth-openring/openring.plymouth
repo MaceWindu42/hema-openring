@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=OpenRing
+Description=The OpenRing logo in the middle of a dark screen while a ring station starts.
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/openring
+ScriptFile=/usr/share/plymouth/themes/openring/openring.script
