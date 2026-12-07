@@ -6,13 +6,17 @@ Usage: python3 settings-fit.py PAGE STATION_JS [PORT]
 Starts the test's Chromium with no window (headless) and a debugging port,
 opens PAGE (station-settings.html) with STATION_JS as the kiosk's note
 about the station, and for each screen size a station can have (800x480,
-the smallest, then 1280x720, 1280x800, and upright 720x1280 and 800x1280)
-shows every step of the screen, and each layer of the on-screen keys, and
-checks that:
+the smallest, then 1280x720, 1280x800, and upright 480x800, 720x1280 and
+800x1280) shows every step of the screen, and each layer of the on-screen
+keys, and the Wi-Fi step as it is while searching, with none found and
+with the radio off by a switch, and checks that:
   - nothing scrolls, up and down or sideways;
   - every button, box and line of text is on the screen, whole;
   - every button that shows is at least 48 pixels tall and 40 wide;
-  - the box being typed into is in view above its keys.
+  - the box being typed into is in view above its keys;
+  - on the Wi-Fi step, the list shows as many networks as fit (more than
+    7 where there is room), strongest first, then "Another: type its
+    name", and no network is cut off below the list.
 Prints PASS or FAIL for each size and step, and exits with the number of
 failures. Only the test's browser has a debugging port; the station's
 never does.
@@ -36,7 +40,7 @@ import urllib.request
 
 import websocket
 
-SIZES = [(800, 480), (1280, 720), (1280, 800), (720, 1280), (800, 1280)]
+SIZES = [(800, 480), (1280, 720), (1280, 800), (480, 800), (720, 1280), (800, 1280)]
 # The corner window's size on each touchscreen (see offline_geometry in
 # openring-kiosk, which installer/pi/test/unit-test.sh checks gives these).
 OFFLINE_SIZES = [("800x480", 280, 56), ("480x800", 200, 56), ("1280x720", 300, 56), ("1280x800", 300, 56), ("720x1280", 252, 56)]
@@ -66,8 +70,9 @@ OFFLINE_CHECK = """
 
 # Shows a step (and a layer of keys), then lists what does not fit.
 CHECK = """
-(async function (step, layer) {
+(async function (step, layer, wifi) {
   window.openringSettings.show(step);
+  if (wifi) window.openringSettings.wifi(wifi);
   if (layer) {
     const key = document.querySelector("section.shown [data-key='" + layer + "']");
     if (key) key.click();
@@ -91,6 +96,20 @@ CHECK = """
   const box = document.querySelector("section.shown input");
   const keys = document.querySelector("section.shown .keys");
   if (box && keys && box.getBoundingClientRect().bottom > keys.getBoundingClientRect().top + 1) problems.push("the box is under its keys");
+  const list = document.querySelector("section.shown .networks");
+  if (list) {
+    const edge = list.getBoundingClientRect().bottom;
+    const items = [...list.querySelectorAll("button")];
+    for (const item of items) {
+      if (item.getBoundingClientRect().bottom > edge + 1) problems.push((item.getAttribute("data-key") || "a network") + " is cut off below the list");
+    }
+    const last = items[items.length - 1];
+    if (!last || last.getAttribute("data-key") !== "type-name") problems.push("no Another: type its name at the end of the list");
+    const networks = items.filter((item) => (item.getAttribute("data-key") || "").startsWith("network-"));
+    const want = (window.openringStation.networks || []).length;
+    if (!wifi && networks.length < Math.min(want, 8) && height >= 480 && width >= 480) problems.push("only " + networks.length + " networks shown");
+    window.openringSettingsShown = networks.length;
+  }
   return JSON.stringify(problems);
 })
 """
@@ -191,24 +210,35 @@ def main(page_file, station_js, port="9335"):
                 layers = [""]
                 if step in ("wifi-name", "wifi-password", "server"):
                     layers = ["", "shift", "symbols"]
+                variants = [""]
+                if step == "wifi-pick":
+                    variants = ["", "searching", "none", "hard"]
                 for layer in layers:
-                    problems = json.loads(page.evaluate(f"({CHECK})({json.dumps(step)}, {json.dumps(layer)})"))
-                    # Back to small letters for the next step.
-                    page.evaluate("(function () { const key = document.querySelector(\"section.shown [data-key='letters']\"); if (key) key.click(); })()")
-                    what = f"{width}x{height} {step}{' (' + layer + ' keys)' if layer else ''}"
-                    if problems:
-                        failures += 1
-                        print(f"FAIL: the settings screen at {what}: " + "; ".join(problems[:6]))
-                    else:
-                        print(f"PASS: the settings screen at {what} fits, with nothing to scroll and every button big enough to tap")
+                    for wifi in variants:
+                        problems = json.loads(page.evaluate(f"({CHECK})({json.dumps(step)}, {json.dumps(layer)}, {json.dumps(wifi)})"))
+                        # Back to small letters for the next step.
+                        page.evaluate("(function () { const key = document.querySelector(\"section.shown [data-key='letters']\"); if (key) key.click(); })()")
+                        what = f"{width}x{height} {step}{' (' + layer + ' keys)' if layer else ''}{' (' + wifi + ')' if wifi else ''}"
+                        if step == "wifi-pick" and not wifi:
+                            what += f", {page.evaluate('window.openringSettingsShown')} networks shown"
+                        if problems:
+                            failures += 1
+                            print(f"FAIL: the settings screen at {what}: " + "; ".join(problems[:6]))
+                        else:
+                            print(f"PASS: the settings screen at {what} fits, with nothing to scroll and every button big enough to tap")
             # Pictures of the smallest screen, for a person to look at.
             folder = os.environ.get("SETTINGS_FIT_SHOTS")
-            if folder and (width, height) == (800, 480):
-                for step in ("home", "wifi-pick", "wifi-password", "screen-model", "screen-use", "code"):
-                    page.evaluate(f"window.openringSettings.show({json.dumps(step)})")
+            if folder and (width, height) in ((800, 480), (480, 800)):
+                for step in ("home", "wifi-pick", "wifi-pick:none", "wifi-country", "wifi-password", "screen-model", "screen-use"):
+                    if (width, height) == (480, 800) and not step.startswith("wifi"):
+                        continue
+                    name, _, wifi = step.partition(":")
+                    page.evaluate(f"window.openringSettings.show({json.dumps(name)})")
+                    if wifi:
+                        page.evaluate(f"window.openringSettings.wifi({json.dumps(wifi)})")
                     time.sleep(0.2)
                     shot = page.call("Page.captureScreenshot", {"format": "png"})
-                    with open(os.path.join(folder, f"test-settings-800x480-{step}.png"), "wb") as image:
+                    with open(os.path.join(folder, f"test-settings-{width}x{height}-{step.replace(':', '-')}.png"), "wb") as image:
                         image.write(base64.b64decode(shot["data"]))
     finally:
         browser.terminate()

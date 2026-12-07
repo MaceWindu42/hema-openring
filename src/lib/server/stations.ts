@@ -23,13 +23,14 @@
 // never sent back to the desk. If the server restarts first, the organiser
 // types it again.
 //
-// The event code. A station's own settings screen asks for the code of the
-// event it last joined. So that it can check it with no server, the
-// server gives each station a salted hash of the event code
+// The event code. A station's own settings screen asked for the code of
+// the event it last joined, up to 0.4.0-test.6; from then on it asks for
+// none (a station that cannot reach the server may not know the current
+// code, and then nobody could fix its Wi-Fi). For those older stations the
+// server still gives each station a salted hash of the event code
 // (pbkdf2-sha256, so a short code is slow to guess from it), but only once
 // the station has joined: when a screen admitted with the current code
-// has been heard from at the station's address. The station keeps the
-// last one it was given.
+// has been heard from at the station's address. Newer stations ignore it.
 //
 // Opening the station's settings screen from a page the server serves (the
 // ring start page): such a page cannot reach the station's own helper,
@@ -39,8 +40,7 @@
 // which marks every station at the page's own address, and the station
 // sees the mark the next time it asks (within a few seconds) and opens its
 // settings screen itself. A page can only do this for the address it is
-// at, and the settings screen still asks for the event code before
-// anything changes.
+// at, and nothing changes until someone at the station taps Save.
 //
 // Updates, restarts and diagnostics. The answer also names the ring
 // station update this server holds (updateVersion), so a station on an

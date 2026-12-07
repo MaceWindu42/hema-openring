@@ -31,15 +31,22 @@ themselves. This small helper does that for them:
                               corner window offered when the server
                               stops answering, offline.html)
         POST /station/close   TOKEN: closes it (RUN/station-request).
-        POST /station/code    TOKEN, CODE: whether CODE is the event code
-                              the station last joined (see check_code).
-        POST /station/save    TOKEN, then JSON {"code": ..., "settings":
-                              {...}}: the event code is checked, then the
-                              settings (see check_settings): a server
+        POST /station/save    TOKEN, then JSON {"settings": {...}}: the
+                              settings are checked (see check_settings),
+                              with no event code (see below): a server
                               address is saved as /server does, and the rest
                               is left in DIR/settings-wanted for
                               openring-kiosk-settings.service, which applies
-                              it as root.
+                              it as root. A Wi-Fi country chosen on the
+                              screen is saved this way straight away, and
+                              root then searches for Wi-Fi.
+        POST /station/wifi-scan
+                              TOKEN: asks root to search for Wi-Fi networks
+                              ("wifi-scan ID" in DIR/root-request, see
+                              ask_wifi_scan), at most once every 10
+                              seconds; answers the ID, which root's answer
+                              (/run/openring-kiosk-wifi, put in station.js
+                              by the kiosk) carries when the search is done.
       Anything else is refused.
 
       With --poll it also asks the server for this station's settings every
@@ -64,12 +71,15 @@ It runs as the kiosk's own user. Writing into openring.txt on the card's
 FAT partition is done by root (openring-kiosk-server.service and
 openring-kiosk-settings.service), which check everything again.
 
-The event code. The settings screen is protected by the code of the event
-the station last joined: the server gives the station a salted hash of it
-(pbkdf2-sha256) once the station's screen has entered it, kept in
-DIR/event-code, so the code can be checked with no server. A station that
-has never joined an event has no such file, and its settings open with no
-code. Five wrong codes in a row wait a minute.
+No event code. The settings screen asks for none: a station that cannot
+reach the server may not know the current event's code, and then nobody
+could fix its Wi-Fi. Being at the touchscreen is the protection (anyone
+there could change openring.txt on the card), with the token, which only
+the station's own local pages can read, and this helper listening on
+127.0.0.1 only. Up to 0.4.0-test.6 the screen asked for the code of the
+last event the station joined, kept as a hash in DIR/event-code; the
+server still sends that hash (eventCode) for those stations, and this
+version ignores it, and any DIR/event-code left from before.
 
 Requests from the organiser desk, carried in the poll's answer (see
 Poller): the version of the ring station update the server holds and Update
@@ -77,11 +87,12 @@ now are left in RUN for the kiosk, which fetches and checks the update
 itself (openring-kiosk check_station_update); a restart and diagnostics are
 handed to root as one line in DIR/root-request, which
 openring-kiosk-request.path sees and openring-kiosk-boot --request checks
-strictly. Nothing from the server is ever run as a command.
+strictly. Nothing from the server is ever run as a command. The settings
+screen's Search again for Wi-Fi goes to root the same way ("wifi-scan ID"),
+but never in place of a restart or diagnostics waiting there.
 """
 import argparse
 import datetime
-import hashlib
 import hmac
 import ipaddress
 import json
@@ -110,8 +121,6 @@ ROTATIONS = ("right", "left", "normal", "inverted")
 # order they are written. The server address is not among them: the kiosk
 # itself takes that (DIR/server-address).
 ROOT_SETTINGS = ("wifi_name", "wifi_password", "wifi_country", "screen", "screen_connector", "touchscreen", "touchscreen_rotation", "tv", "hostname")
-WRONG_CODES = 5
-WAIT_AFTER_WRONG = 60
 # What this station's program can be asked to do from the desk.
 CAN = ["update-now", "restart", "diagnostics"]
 VERSION = re.compile(r"^[A-Za-z0-9.+-]{1,40}$")
@@ -124,6 +133,16 @@ GATEWAY_ERRORS = (502, 503, 504)
 DIAGNOSTICS_MAX_BYTES = 256 * 1024
 DIAGNOSTICS_ROOT_WAIT = float(os.environ.get("OPENRING_KIOSK_DIAGNOSTICS_WAIT", "15"))
 DIAGNOSTICS_ROOT = os.environ.get("OPENRING_KIOSK_DIAGNOSTICS_OUT", "/run/openring-kiosk-diagnostics")
+# Searching for Wi-Fi: root's last answer, the fewest seconds between two
+# asks from the screen, and how old a request in DIR/root-request may be
+# before it counts as left over (root never took it).
+WIFI_ROOT = os.environ.get("OPENRING_KIOSK_WIFI_OUT", "/run/openring-kiosk-wifi")
+WIFI_SCAN_GAP = float(os.environ.get("OPENRING_KIOSK_WIFI_SCAN_GAP", "10"))
+ROOT_REQUEST_STALE = 30
+RFKILL_DIR = os.environ.get("OPENRING_KIOSK_RFKILL_DIR", "/sys/class/rfkill")
+# One request for root at a time: the poller and the pages' requests run in
+# threads of the same helper.
+ROOT_LOCK = threading.Lock()
 
 
 def normalise(text):
@@ -186,6 +205,9 @@ def check_settings(given):
                 raise ValueError("A Wi-Fi name is 1 to 32 letters long, with no unusual characters.")
             if value != value.strip():
                 raise ValueError("The Wi-Fi name cannot start or end with a space.")
+            out[key] = value
+        elif key == "wifi_password" and value == "":
+            # An open network, chosen from the list on the settings screen.
             out[key] = value
         elif key == "wifi_password":
             if not 8 <= len(value) <= 63 or not re.fullmatch(r"[\x20-\x7e]+", value):
@@ -274,6 +296,48 @@ def hand_to_root(state, change_id, source, settings):
     write_private(os.path.join(state, "settings-wanted"), "\n".join(lines) + "\n")
 
 
+def hand_request(state, what, keep_pending=False):
+    """Hands root one request, WHAT and a number, in DIR/root-request (see
+    openring-kiosk-boot --request), and answers the number. With
+    keep_pending, a request still waiting there (written less than
+    ROOT_REQUEST_STALE seconds ago) is kept, and None answered."""
+    run_id = str(time.time_ns() // 1_000_000)
+    path = os.path.join(state, "root-request")
+    with ROOT_LOCK:
+        if keep_pending:
+            try:
+                if time.time() - os.stat(path).st_mtime < ROOT_REQUEST_STALE:
+                    return None
+            except OSError:
+                pass
+        write_private(path, f"{what} {run_id}\n")
+    return run_id
+
+
+class WifiScan:
+    """The screen's asks for a Wi-Fi search, at most one every
+    WIFI_SCAN_GAP seconds: sooner, the last one's number is answered, so
+    the screen waits for that search."""
+
+    def __init__(self, state):
+        self.state = state
+        self.last = 0.0
+        self.last_id = None
+        self.lock = threading.Lock()
+
+    def ask(self):
+        with self.lock:
+            now = time.monotonic()
+            if self.last_id and now - self.last < WIFI_SCAN_GAP:
+                return self.last_id
+            run_id = hand_request(self.state, "wifi-scan", keep_pending=True)
+            if run_id is None:
+                return None
+            self.last = now
+            self.last_id = run_id
+            return run_id
+
+
 def apply_settings(state, run, change_id, source, settings):
     """A checked change: the server address for the kiosk, the rest for root.
     Answers what to tell the person (or the server) straight away."""
@@ -284,57 +348,6 @@ def apply_settings(state, run, change_id, source, settings):
         hand_to_root(state, change_id, source, rest)
         return "Saved. The station is applying it."
     return f"Saved. The station now uses {settings['server']}."
-
-
-# ---- The event code ---------------------------------------------------------------
-
-def code_hash(state):
-    """The hash of the event code the station last joined, or None."""
-    try:
-        with open(os.path.join(state, "event-code"), encoding="utf-8") as source:
-            stored = source.read().strip()
-    except OSError:
-        return None
-    return stored or None
-
-
-def code_matches(code, stored):
-    """True when CODE is the code in STORED (pbkdf2-sha256$ROUNDS$SALT$HASH).
-    The code is tidied as the server tidies it: no spaces, capitals."""
-    parts = stored.split("$")
-    if len(parts) != 4 or parts[0] != "pbkdf2-sha256" or not parts[1].isdigit() or not re.fullmatch(r"[0-9a-f]{32}", parts[2]) or not re.fullmatch(r"[0-9a-f]{64}", parts[3]):
-        return False
-    tidy = re.sub(r"\s+", "", code or "").upper()
-    again = hashlib.pbkdf2_hmac("sha256", tidy.encode("utf-8"), bytes.fromhex(parts[2]), int(parts[1])).hex()
-    return hmac.compare_digest(again, parts[3])
-
-
-class CodeCheck:
-    """Checks event codes, slowing down wrong ones."""
-
-    def __init__(self, state):
-        self.state = state
-        self.wrong = 0
-        self.until = 0.0
-        self.lock = threading.Lock()
-
-    def check(self, code):
-        """None when the code is right (or none is needed), else a reason."""
-        stored = code_hash(self.state)
-        if stored is None:
-            return None
-        with self.lock:
-            if time.time() < self.until:
-                return "Too many wrong codes. Wait a minute, then try again."
-            if code_matches(code, stored):
-                self.wrong = 0
-                return None
-            self.wrong += 1
-            if self.wrong >= WRONG_CODES:
-                self.wrong = 0
-                self.until = time.time() + WAIT_AFTER_WRONG
-                return "Too many wrong codes. Wait a minute, then try again."
-            return "That is not the event code. It is the code of the last event this station joined, from the tournament desk."
 
 
 # ---- Asking the server --------------------------------------------------------------
@@ -496,6 +509,27 @@ def os_name():
     return text.splitlines()[0] if text else "(not known)"
 
 
+def wifi_radio_text():
+    """The Wi-Fi radio's state (NetworkManager's switch and the kernel's
+    rfkill blocks) and the Wi-Fi country, for the diagnostics report."""
+    lines = [f"NetworkManager (WIFI-HW, WIFI): {run_command(['nmcli', '-t', '-f', 'WIFI-HW,WIFI', 'radio'])}"]
+    try:
+        devices = sorted(os.listdir(RFKILL_DIR))
+    except OSError:
+        devices = []
+    for device in devices:
+        folder = os.path.join(RFKILL_DIR, device)
+        values = {name: read_file(os.path.join(folder, name), limit=100).strip() for name in ("type", "name", "soft", "hard")}
+        lines.append(f"rfkill {device}: {values['type']} {values['name']}, soft block {values['soft']}, hard block {values['hard']}")
+    if not devices:
+        lines.append(f"rfkill: nothing in {RFKILL_DIR}")
+    country = re.search(r"cfg80211\.ieee80211_regdom=(\S+)", read_file(os.environ.get("OPENRING_KIOSK_CMDLINE", "/boot/firmware/cmdline.txt")))
+    lines.append(f"Country in cmdline.txt: {country.group(1) if country else '(none)'}")
+    lines.append("Country in use (iw reg get): " + " / ".join(run_command(["iw", "reg", "get"]).splitlines()[:2]))
+    lines.append("Root's last search for Wi-Fi: " + " ".join(read_file(WIFI_ROOT, limit=400).split()))
+    return "\n".join(lines)
+
+
 def diagnostics_report(state, run, version, root_text, key="", token=""):
     """The report the desk asked for, as plain text, with no password, the
     station's key or the helper's token, at most 256 KB."""
@@ -512,7 +546,8 @@ def diagnostics_report(state, run, version, root_text, key="", token=""):
         ("Running for", uptime_text()),
         ("Disk space", run_command(["df", "-h", "/", "/boot/firmware"])),
         ("Network addresses", run_command(["ip", "-4", "-o", "addr", "show"])),
-        ("Wi-Fi in range (in use marked *, with its signal)", run_command(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,CHAN", "device", "wifi", "list", "--rescan", "no"], limit=4000)),
+        ("Wi-Fi in range (in use marked *, with its signal)", run_command(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,CHAN,SECURITY", "device", "wifi", "list", "--rescan", "no"], limit=4000)),
+        ("Wi-Fi radio and country", wifi_radio_text()),
         ("Screens (xrandr --current)", run_command(["xrandr", "--current"])),
         ("Touch and other input devices (xinput list --long, first 150 lines)", "\n".join(run_command(["xinput", "list", "--long"]).splitlines()[:150])),
         ("How the kiosk sees the station (station.js)", json.dumps({k: v for k, v in station.items() if k not in ("token", "helper")}, indent=1)[:8000] if station else "(not there)"),
@@ -558,8 +593,8 @@ class Poller:
       settings    a change from the organiser desk, numbered: checked
                   (check_settings), then applied as on the station's own
                   screen, and its number kept in DIR/settings-rev;
-      eventCode   the salted hash of the event code, kept in
-                  DIR/event-code for the settings screen;
+      eventCode   the event code's hash, for stations up to
+                  0.4.0-test.6; ignored here (no code is asked for);
       openSettings  a page on the server asked for the settings screen:
                   RUN/station-request says "open";
       updateVersion  the ring station update the server holds: kept in
@@ -659,9 +694,7 @@ class Poller:
     def to_root(self, what):
         """Hands a restart or diagnostics to root: one line, WHAT and a
         number, in DIR/root-request (see openring-kiosk-boot --request)."""
-        run_id = str(time.time_ns() // 1_000_000)
-        write_private(os.path.join(self.state, "root-request"), f"{what} {run_id}\n")
-        return run_id
+        return hand_request(self.state, what)
 
     def send_diagnostics(self, station):
         """Puts the report together, with root's part, and sends it."""
@@ -732,9 +765,6 @@ class Poller:
         seconds = answer.get("pollSeconds")
         if isinstance(seconds, int) and 2 <= seconds <= 60:
             self.seconds = seconds
-        stored = answer.get("eventCode")
-        if isinstance(stored, str) and re.fullmatch(r"pbkdf2-sha256\$[0-9]+\$[0-9a-f]{32}\$[0-9a-f]{64}", stored) and stored != code_hash(self.state):
-            write_private(os.path.join(self.state, "event-code"), stored + "\n")
         if answer.get("openSettings") is True:
             leave(self.run, "station-request", "open")
         self.requests(station, answer)
@@ -776,7 +806,7 @@ class Poller:
 # ---- The pages' requests ---------------------------------------------------------------
 
 def serve(port, token, state, run):
-    codes = CodeCheck(state)
+    scans = WifiScan(state)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "openring-kiosk-helper"
@@ -802,7 +832,7 @@ def serve(port, token, state, run):
         def do_POST(self):
             # Only these addresses, only by its number (a page from elsewhere
             # cannot rename itself 127.0.0.1), and only a short body.
-            paths = ("/server", "/certificate", "/close", "/station/open", "/station/close", "/station/code", "/station/save")
+            paths = ("/server", "/certificate", "/close", "/station/open", "/station/close", "/station/save", "/station/wifi-scan")
             if self.path not in paths or self.headers.get("Host") != f"127.0.0.1:{port}":
                 self.answer(403, {"ok": False, "error": "Refused."})
                 return
@@ -865,9 +895,17 @@ def serve(port, token, state, run):
                     return
                 self.answer(200, {"ok": True})
                 return
-            if what == "code":
-                problem = codes.check(rest.strip())
-                self.answer(200 if problem is None else 403, {"ok": problem is None, "error": problem or ""})
+            if what == "wifi-scan":
+                # Root takes only the one fixed word.
+                try:
+                    scan_id = scans.ask()
+                except OSError:
+                    self.answer(500, {"ok": False, "error": "This station cannot search for Wi-Fi just now. Restart it and try again."})
+                    return
+                if scan_id is None:
+                    self.answer(200, {"ok": False, "error": "The station is busy. Wait a moment and tap Search again."})
+                    return
+                self.answer(200, {"ok": True, "id": scan_id})
                 return
             try:
                 given = json.loads(rest)
@@ -876,10 +914,6 @@ def serve(port, token, state, run):
                 return
             if not isinstance(given, dict):
                 self.answer(400, {"ok": False, "error": "Something sent could not be read."})
-                return
-            problem = codes.check(str(given.get("code", "")))
-            if problem is not None:
-                self.answer(403, {"ok": False, "error": problem})
                 return
             try:
                 settings = check_settings(given.get("settings"))

@@ -118,7 +118,7 @@ export function StationsPage({ initial }: { initial: DeskData }) {
         </p>
         <p>
           When a station cannot reach this server (the wrong Wi-Fi at a new venue, say), change it on the station itself: tap Station settings on its
-          screen. That asks for the event code of the last event the station joined, so a passer-by cannot change it. Or change openring.txt on its
+          screen. It asks for no code, so a station that has lost this server can always be fixed by whoever is at it. Or change openring.txt on its
           SD card on any computer. A station that loses this server while showing the scorekeeper page offers Station settings itself, in the
           top right corner of its screen, after about half a minute; the scorekeeper page stays open and keeps what was entered.
         </p>
@@ -308,7 +308,7 @@ function StationCard({ station, offered, now, send, busy }: { station: DeskStati
         </dd>
         <dt className="font-semibold text-soft">Its own settings screen</dt>
         <dd className="min-w-0 break-words">
-          {station.hasEventCode ? "Asks for this event's code before changing anything." : "Has not joined this event yet: it asks for the code of the last event it joined, or none if it never joined one."}
+          Opens by touch on the station, with no code. Test versions up to 0.4.0-test.6 ask for the code of the last event the station joined.
         </dd>
       </dl>
 

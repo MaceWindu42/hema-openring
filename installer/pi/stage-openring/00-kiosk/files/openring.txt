@@ -69,6 +69,5 @@ tv=on
 
 # All of these can also be changed without taking the card out: on the
 # organiser desk's "Ring stations" page while the station reaches the
-# server, or on the station itself with "Station settings" on its screen
-# (it asks for the event code of the last event it joined). What is
-# changed there is written into this file.
+# server, or on the station itself with "Station settings" on its screen.
+# What is changed there is written into this file.

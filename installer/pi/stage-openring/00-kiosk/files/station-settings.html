@@ -8,7 +8,8 @@
      touchscreen and never scrolls: each step shows everything it needs at
      once, with a large Back and Close. Made for the smallest screen a
      station has, 800 by 480, and checked at 1280 by 720, 1280 by 800 and
-     upright 720 by 1280 and 800 by 1280 (installer/pi/test/settings-fit.py). */
+     upright 480 by 800, 720 by 1280 and 800 by 1280
+     (installer/pi/test/settings-fit.py). */
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0f14; color: #f2f4f7; font-family: "DejaVu Sans", sans-serif; }
   body { display: flex; flex-direction: column; padding: clamp(6px, 1.5vh, 16px) clamp(8px, 1.5vw, 20px); gap: clamp(6px, 1.4vh, 14px); font-size: clamp(15px, 3.4vh, 24px); }
@@ -40,16 +41,32 @@
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(6px, 1.2vw, 12px); }
   .grid2 button { min-height: clamp(48px, 11vh, 80px); font-size: clamp(14px, 3vh, 22px); line-height: 1.15; padding: 4px 10px; text-align: left; }
   .grid2 button small { display: block; font-weight: normal; color: #d6dbe3; font-size: 0.8em; }
-  .networks { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(48px, 1fr); gap: clamp(6px, 1.2vw, 12px); flex: 1; min-height: 0; }
-  .networks button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(15px, 3.4vh, 24px); }
+  /* The Wi-Fi networks: as many as fit, strongest first (drawNetworks). */
+  .networks { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: clamp(48px, 10vh, 72px); align-content: start; gap: clamp(6px, 1.2vw, 12px); flex: 1; min-height: 0; overflow: hidden; }
+  .networks button { display: flex; align-items: center; gap: 0.45em; min-width: 0; text-align: left; font-size: clamp(15px, 3.2vh, 24px); padding: 0 12px; }
+  .networks .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .networks .tag { flex: none; font-size: 0.7em; font-weight: normal; color: #d6dbe3; }
+  .meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 0.95em; flex: none; }
+  .meter i { display: block; width: 0.22em; background: #5b6880; border-radius: 1px; }
+  .meter i.lit { background: #6fdc9f; }
+  .lock { flex: none; width: 0.75em; height: 0.95em; fill: #d6dbe3; }
+  @media (min-width: 1000px) { .networks { grid-template-columns: repeat(3, 1fr); } }
+  /* Upright on a narrow screen, smaller names so more of each shows. */
+  @media (orientation: portrait) and (max-width: 600px) { .networks button { font-size: clamp(15px, 3.8vw, 24px); padding: 0 8px; } }
+  /* The common countries, then Other. */
+  .countries { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; gap: clamp(6px, 1.2vw, 12px); }
+  .countries button { min-height: 48px; font-size: clamp(16px, 3.6vh, 26px); line-height: 1.1; padding: 2px 6px; overflow-wrap: anywhere; }
+  .countries button small { display: block; font-weight: normal; color: #d6dbe3; font-size: 0.62em; }
+  @media (orientation: portrait) { .countries { grid-template-columns: repeat(3, 1fr); } }
   .bottom { margin-top: auto; display: flex; justify-content: flex-end; gap: 12px; flex: none; }
   .bottom button { min-height: clamp(48px, 11vh, 80px); min-width: clamp(140px, 22vw, 280px); font-size: clamp(17px, 4vh, 28px); }
   /* A field above the keys, always in view. */
   .field { display: flex; gap: 10px; align-items: stretch; flex: none; }
   .field input { flex: 1; min-width: 0; font: inherit; font-size: clamp(18px, 4.6vh, 34px); height: clamp(48px, 10vh, 72px); padding: 0 14px; border-radius: 10px; border: 2px solid #b8c0cc; background: #f2f4f7; color: #0b0f14; }
   .field button { min-width: clamp(80px, 12vw, 140px); }
-  .keys { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(10, 1fr); grid-auto-rows: 1fr; gap: clamp(4px, 0.9vh, 8px); }
-  .keys button { min-height: 48px; padding: 0; font-size: clamp(17px, 4.2vh, 32px); font-weight: normal; }
+  .keys { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: clamp(4px, 0.9vh, 8px) clamp(3px, 0.8vw, 8px); }
+  .keys button { min-height: 48px; padding: 0; font-size: clamp(17px, 4.2vh, 32px); font-weight: normal; min-width: 0; line-height: 1.05; overflow-wrap: anywhere; }
+  /* Ten equal columns, also upright on 480 by 800, where a key such as "⇧ ABC" goes onto two lines. */
   .keys button.wide2 { grid-column: span 2; }
   .keys button.wide3 { grid-column: span 3; }
   .keys button.wide4 { grid-column: span 4; }
@@ -80,16 +97,14 @@
   </div>
 </section>
 
-<section id="code">
-  <p class="hint">Changing settings needs the event code of the last event this station joined. It is at the tournament desk.</p>
-  <div class="field"><input id="code-box" autocomplete="off" spellcheck="false" inputmode="none" aria-label="Event code"></div>
-  <p class="said" id="code-said" role="status"></p>
-  <div class="keys" data-layout="code"></div>
-</section>
-
 <section id="wifi-pick">
   <p class="hint">Tap the scoring Wi-Fi. The station keeps the network it is on until it has joined the new one.</p>
+  <p class="said" id="wifi-pick-said" role="status"></p>
   <div class="networks" id="networks"></div>
+  <div class="bottom">
+    <button type="button" id="country-now" data-key="country">Country</button>
+    <button type="button" class="primary" id="search-again" data-key="search-again">Search again</button>
+  </div>
 </section>
 
 <section id="wifi-name">
@@ -110,9 +125,15 @@
 </section>
 
 <section id="wifi-country">
-  <p class="hint">The country you are in, as two letters: GB, US, DE, AU, FR, NL, SE and so on. The Wi-Fi uses only the channels allowed there.</p>
-  <div class="field"><input id="wifi-country-box" autocomplete="off" spellcheck="false" inputmode="none" maxlength="2" aria-label="Country"></div>
+  <p class="hint" id="wifi-country-hint">The country this station is in.</p>
   <p class="said" id="wifi-country-said" role="status"></p>
+  <div class="countries" id="countries"></div>
+</section>
+
+<section id="country-type">
+  <p class="hint">The country's two letters, for example ES for Spain or JP for Japan. It is set straight away.</p>
+  <div class="field"><input id="wifi-country-box" autocomplete="off" spellcheck="false" inputmode="none" maxlength="2" aria-label="Country"></div>
+  <p class="said" id="country-type-said" role="status"></p>
   <div class="keys" data-layout="letters"></div>
 </section>
 
@@ -176,19 +197,29 @@
   // waiting page, or when a page on the server asked for it (the server
   // tells the station's helper). station.js is the kiosk's note about this
   // station, read again every two seconds: its version, addresses, Wi-Fi,
-  // screens and settings, whether the event code is needed, what came of
-  // the last change, and how to reach the helper (openring-kiosk-helper),
-  // which checks the event code and saves the change. Root then applies
-  // it and writes it into openring.txt (openring-kiosk-boot
-  // --apply-settings).
+  // screens and settings, what came of the last change, and how to reach
+  // the helper (openring-kiosk-helper), which checks the change and saves
+  // it. Root then applies it and writes it into openring.txt
+  // (openring-kiosk-boot --apply-settings). No event code is asked for:
+  // a station that cannot reach the server may not know the current one,
+  // and then nobody could fix its Wi-Fi. Being at the touchscreen is the
+  // protection, as anyone there could change openring.txt on the card.
+  //
+  // Wi-Fi: the Wi-Fi step lists the networks in station.js (the kiosk's
+  // copy of NetworkManager's list, strongest first), as many as fit, and
+  // asks root for a new search through the helper when it opens and with
+  // Search again (POST /station/wifi-scan), showing "Searching" until
+  // root's answer for that search is in station.js (wifiScan). Raspberry
+  // Pi OS keeps the Wi-Fi off until the country is set, so with no country
+  // known the step asks for it first; a country chosen is saved at once
+  // (as a change of settings, which root applies and then searches). An
+  // open network (no password) skips the password step.
   var query = new URLSearchParams(location.search);
   var stationFile = query.get("station") || "";
   var $ = function (id) { return document.getElementById(id); };
   var station = null;
   var step = "home";
   var trail = [];
-  var code = "";
-  var codeOk = false;
   var change = {};
   var waitingFor = "";
   var MODELS = [
@@ -198,13 +229,17 @@
     { value: "auto", label: "Let the Pi find it", detail: "Official screens only", rotation: "" }
   ];
   var ROTATIONS = [["right", "Turned right"], ["left", "Turned left"], ["normal", "As it comes"], ["inverted", "Upside down"]];
+  // The countries most stations are in, as buttons; any other is typed.
+  var COUNTRIES = [
+    ["US", "United States"], ["GB", "United Kingdom"], ["CA", "Canada"], ["AU", "Australia"],
+    ["NZ", "New Zealand"], ["IE", "Ireland"], ["DE", "Germany"], ["FR", "France"],
+    ["NL", "Netherlands"], ["SE", "Sweden"], ["IT", "Italy"]
+  ];
   var TITLES = {
-    home: "Station settings", code: "Event code", "wifi-pick": "Wi-Fi network", "wifi-name": "Wi-Fi name",
-    "wifi-password": "Wi-Fi password", "wifi-country": "Country", server: "Server address",
+    home: "Station settings", "wifi-pick": "Wi-Fi network", "wifi-name": "Wi-Fi name",
+    "wifi-password": "Wi-Fi password", "wifi-country": "Country", "country-type": "Country", server: "Server address",
     "screen-model": "Touchscreen", "screen-use": "Screens", confirm: "Save?", saving: "Saving"
   };
-  // Which section each first step belongs to, so the code is asked first.
-  var NEEDS_CODE = { "wifi-pick": 1, server: 1, "screen-model": 1 };
 
   function helper(path) {
     return station && station.helper ? station.helper.replace(/\/server$/, path) : "";
@@ -219,15 +254,10 @@
   }
 
   // ---- Steps ---------------------------------------------------------------
-  var afterCode = "home";
   function show(name, remember) {
-    if (NEEDS_CODE[name] && station && station.codeNeeded && !codeOk) {
-      trail.push(step);
-      afterCode = name;
-      name = "code";
-    } else if (remember !== false && name !== step) {
-      trail.push(step);
-    }
+    // No country yet: the Wi-Fi is off until there is one, so it comes first.
+    if (name === "wifi-pick" && station && !countryNow()) name = "wifi-country";
+    if (remember !== false && name !== step) trail.push(step);
     step = name;
     var sections = document.querySelectorAll("section");
     for (var i = 0; i < sections.length; i++) sections[i].classList.toggle("shown", sections[i].id === name);
@@ -236,6 +266,9 @@
     draw(name);
     var box = document.querySelector("#" + name + " input");
     if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
+    // A fresh search each time the Wi-Fi step opens (root allows one every
+    // 10 seconds, and answers at once when asked sooner).
+    if (name === "wifi-pick" && !scan.searching) askScan();
   }
   function back() {
     var previous = trail.pop() || "home";
@@ -249,11 +282,12 @@
 
   function draw(name) {
     if (name === "home") drawStatus();
-    if (name === "wifi-pick") drawNetworks();
+    if (name === "wifi-pick") drawNetworks(true);
+    if (name === "wifi-country") drawCountries();
     if (name === "screen-model") drawModels();
     if (name === "screen-use") drawUse();
     if (name === "confirm") drawSummary();
-    if (name === "wifi-country" && !$("wifi-country-box").value) $("wifi-country-box").value = settingNow("wifi_country", "");
+    if (name === "country-type" && !$("wifi-country-box").value) $("wifi-country-box").value = countryNow();
     if (name === "server" && !$("server-box").value) $("server-box").value = bare((station && station.server) || "");
   }
   function bare(address) { return address.replace(/^http:\/\//, "").replace(/:3400$/, ""); }
@@ -263,7 +297,8 @@
     var rows = [
       ["Version", s.version || "not known"],
       ["Address", s.addresses || "none yet: check the Wi-Fi or the cable"],
-      ["Wi-Fi", s.wifi || "not on Wi-Fi"],
+      ["Wi-Fi", s.wifi || (s.wifiRadio === "hard" ? "off, by a switch" :
+        s.wifiRadio === "blocked" ? (countryNow() ? "off: tap Wi-Fi to turn it on" : "off until the country is set: tap Wi-Fi") : "not on Wi-Fi")],
       ["Server", s.server || "not set"],
       ["Screens", (s.screens && s.screens.length ? s.screens.join(", ") : "none found") +
         (s.touchscreen ? " (touch: " + s.touchscreen + ")" : "")]
@@ -277,9 +312,7 @@
       dd.textContent = row[1];
       list.append(dt, dd);
     });
-    $("home-hint").textContent = s.codeNeeded
-      ? "Tap what to change. It asks for the event code first. Nothing changes until you tap Save."
-      : "Tap what to change. Nothing changes until you tap Save at the end.";
+    $("home-hint").textContent = "Tap what to change. Nothing changes until you tap Save at the end.";
   }
 
   function button(label, key, chosen, action, detail) {
@@ -299,20 +332,189 @@
     return b;
   }
 
-  function drawNetworks() {
-    var box = $("networks");
-    box.textContent = "";
-    var seen = ((station && station.networks) || []).slice(0, 7);
-    seen.forEach(function (name) {
-      box.appendChild(button(name, "network-" + name, name === (station && station.wifi), function () {
-        $("wifi-name-box").value = name;
-        show("wifi-password");
-      }));
+  // ---- Wi-Fi ---------------------------------------------------------------
+  var countryChosen = "";
+  // The search asked for: its id (root's answer carries it), since when, and
+  // what came of the last one.
+  var scan = { searching: false, id: "", since: 0, state: "", problem: "" };
+  var SCAN_WAIT = 40000;
+  var networksDrawn = "";
+  var testWifi = "";
+
+  function countryNow() {
+    var s = station || {};
+    return countryChosen || (s.settings && s.settings.wifi_country) || (s.wifiScan && s.wifiScan.country) || "";
+  }
+
+  // The networks, strongest first, from station.js (a station from before
+  // 0.4 listed names only).
+  function networkList() {
+    if (testWifi === "none" || testWifi === "hard") return [];
+    return ((station && station.networks) || []).map(function (n) {
+      return typeof n === "string" ? { name: n, signal: -1, secure: true, inUse: n === station.wifi } : n;
+    }).filter(function (n) { return n && n.name; });
+  }
+  function bars(signal) { return signal >= 70 ? 4 : signal >= 50 ? 3 : signal >= 30 ? 2 : signal >= 0 ? 1 : 0; }
+
+  function askScan() {
+    scan.problem = "";
+    scan.state = "";
+    if (!helper("/station/wifi-scan")) { scan.searching = false; drawNetworks(true); return; }
+    scan.searching = true;
+    scan.id = "";
+    scan.since = Date.now();
+    drawNetworks(true);
+    post("/station/wifi-scan", "").then(function (answer) {
+      if (!answer.ok) { scan.searching = false; scan.problem = answer.error || "The station could not search just now. Tap Search again."; }
+      else scan.id = answer.id;
+      checkScan();
+      drawNetworks(true);
+    }).catch(function () {
+      scan.searching = false;
+      scan.problem = "The station could not search just now. Tap Search again.";
+      drawNetworks(true);
     });
-    box.appendChild(button(seen.length ? "Another: type its name" : "Type the name", "type-name", false, function () {
+  }
+  // Whether root has answered the search asked for, or it took too long.
+  function checkScan() {
+    if (!scan.searching) return;
+    var answer = station && station.wifiScan;
+    var result = station && station.result;
+    if (scan.id && result && result.id === scan.id && !result.ok) {
+      // A country root refused: no search follows.
+      scan.searching = false;
+      scan.problem = result.text;
+    } else if (scan.id && answer && answer.id === scan.id) {
+      scan.searching = false;
+      scan.state = answer.state;
+      if (answer.state === "no-country" && !countryChosen && step === "wifi-pick") show("wifi-country", false);
+    } else if (Date.now() - scan.since > SCAN_WAIT) {
+      scan.searching = false;
+      scan.problem = "The search took too long. Tap Search again.";
+    }
+  }
+
+  // What the Wi-Fi step says above the list.
+  function wifiSaid(count) {
+    if (testWifi === "searching" || scan.searching) return "Searching for Wi-Fi...";
+    if (scan.problem) return scan.problem;
+    var radio = (station && station.wifiRadio) || "";
+    if (testWifi === "hard" || scan.state === "hard" || radio === "hard") return "This station's Wi-Fi is switched off by a switch, and cannot be turned on from here. Use a network cable.";
+    if (scan.state === "none") return "This station has no Wi-Fi. Use a network cable.";
+    if (count) return "";
+    if (radio === "blocked") return "The Wi-Fi is off. Tap Search again to turn it on and search.";
+    return "No Wi-Fi found. Check that the network is on and near, then Search again.";
+  }
+
+  // The list, redrawn only when what it shows changes (not each time the
+  // signal moves a little), so a button never jumps under a finger.
+  function drawNetworks(force) {
+    if (step !== "wifi-pick") return;
+    var list = networkList();
+    var said = wifiSaid(list.length);
+    $("wifi-pick-said").textContent = said;
+    var country = countryNow();
+    $("country-now").textContent = country ? "Country: " + country : "Country";
+    var box = $("networks");
+    // As many rows as fit, the last place for "Another".
+    var style = getComputedStyle(box);
+    var columns = style.gridTemplateColumns.split(" ").length || 2;
+    var row = parseFloat(style.gridAutoRows) || 48;
+    var gap = parseFloat(style.rowGap) || 0;
+    var rows = Math.max(1, Math.floor((box.clientHeight + gap) / (row + gap)));
+    var shown = list.slice(0, Math.max(0, rows * columns - 1));
+    var drawn = JSON.stringify([said, rows, columns, shown.map(function (n) { return [n.name, bars(n.signal), n.secure !== false, !!n.inUse]; })]);
+    if (!force && drawn === networksDrawn) return;
+    networksDrawn = drawn;
+    box.textContent = "";
+    shown.forEach(function (n) { box.appendChild(networkButton(n)); });
+    box.appendChild(button(list.length ? "Another: type its name" : "Type the name", "type-name", false, function () {
       $("wifi-name-box").value = "";
       show("wifi-name");
     }));
+  }
+
+  function networkButton(n) {
+    var level = bars(n.signal);
+    var b = button("", "network-" + n.name, !!n.inUse, function () { pickNetwork(n); });
+    b.textContent = "";
+    if (level) {
+      var meter = document.createElement("span");
+      meter.className = "meter";
+      meter.setAttribute("aria-label", "signal " + level + " of 4");
+      for (var i = 1; i <= 4; i++) {
+        var bar = document.createElement("i");
+        bar.style.height = (i * 25) + "%";
+        if (i <= level) bar.className = "lit";
+        meter.appendChild(bar);
+      }
+      b.appendChild(meter);
+    }
+    var name = document.createElement("span");
+    name.className = "name";
+    name.textContent = n.name;
+    b.appendChild(name);
+    if (n.inUse) {
+      var tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = "in use";
+      b.appendChild(tag);
+    }
+    if (n.secure !== false) {
+      var lock = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      lock.setAttribute("class", "lock");
+      lock.setAttribute("viewBox", "0 0 12 16");
+      lock.setAttribute("aria-label", "needs a password");
+      var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", "M3 7V5a3 3 0 0 1 6 0v2h1.5A1.5 1.5 0 0 1 12 8.5v6A1.5 1.5 0 0 1 10.5 16h-9A1.5 1.5 0 0 1 0 14.5v-6A1.5 1.5 0 0 1 1.5 7H3zm1.6 0h2.8V5a1.4 1.4 0 0 0-2.8 0v2z");
+      lock.appendChild(path);
+      b.appendChild(lock);
+    }
+    return b;
+  }
+
+  function pickNetwork(n) {
+    $("wifi-name-box").value = n.name;
+    if (n.secure === false) {
+      // An open network: no password to ask for.
+      change.wifi_name = n.name;
+      change.wifi_password = "";
+      $("wifi-password-box").value = "";
+      show("confirm");
+    } else {
+      show("wifi-password");
+    }
+  }
+
+  function drawCountries() {
+    var now = countryNow();
+    $("wifi-country-hint").textContent = now
+      ? "The country this station is in, so its Wi-Fi uses only the channels allowed there. A country tapped is set straight away."
+      : "The Wi-Fi stays off until this station knows which country it is in. Tap yours: it is set straight away, then the station searches for Wi-Fi.";
+    var grid = $("countries");
+    grid.textContent = "";
+    COUNTRIES.forEach(function (item) {
+      grid.appendChild(button(item[0], "country-" + item[0], now === item[0], function () { setCountry(item[0], "wifi-country-said"); }, item[1]));
+    });
+    grid.appendChild(button("Other", "country-other", false, function () {
+      $("wifi-country-box").value = "";
+      show("country-type");
+    }, "type its letters"));
+  }
+
+  // Saves the country at once (root sets it, turns the Wi-Fi on and
+  // searches), then shows the Wi-Fi step, waiting for that search.
+  function setCountry(country, saidId) {
+    if (!helper("/station/save")) { $(saidId).textContent = "This station cannot save just now. Wait a moment and try again."; return; }
+    $(saidId).textContent = "Setting the country.";
+    post("/station/save", JSON.stringify({ settings: { wifi_country: country } })).then(function (answer) {
+      if (!answer.ok) { $(saidId).textContent = answer.error || "That could not be saved."; return; }
+      $(saidId).textContent = "";
+      countryChosen = country;
+      scan = { searching: true, id: answer.id, since: Date.now(), state: "", problem: "" };
+      trail = ["home"];
+      show("wifi-pick", false);
+    }).catch(function () { $(saidId).textContent = "This station could not save that just now. Try again."; });
   }
 
   function drawModels() {
@@ -393,7 +595,7 @@
     keys.forEach(function (key) {
       var li = document.createElement("li");
       var value = wanted[key];
-      if (key === "wifi_password") value = "•••••••• (hidden)";
+      if (key === "wifi_password") value = value ? "•••••••• (hidden)" : "none, it is an open network";
       if (key === "screen") value = (MODELS.filter(function (m) { return m.value === value; })[0] || { label: value }).label;
       if (key === "touchscreen_rotation") value = (ROTATIONS.filter(function (r) { return r[0] === value; })[0] || [0, value])[1];
       if (key === "tv") value = value === "on" ? "shows the scoreboard" : "off";
@@ -417,7 +619,7 @@
     if (!helper("/station/save")) { $("confirm-said").textContent = "This station cannot save just now. Wait a moment and try again."; return; }
     $("save").disabled = true;
     $("confirm-said").textContent = "Saving.";
-    post("/station/save", JSON.stringify({ code: code, settings: wanted }))
+    post("/station/save", JSON.stringify({ settings: wanted }))
       .then(function (answer) {
         $("save").disabled = false;
         if (!answer.ok) { $("confirm-said").textContent = answer.error || "That could not be saved."; return; }
@@ -455,21 +657,6 @@
   // goes. Each checks what it can before moving on; the helper and root
   // check everything again.
   var TYPED = {
-    code: { box: "code-box", said: "code-said", check: function (value) {
-      if (!value.trim()) return "Type the event code.";
-      return null;
-    }, next: function (value) {
-      $("code-said").textContent = "Checking.";
-      post("/station/code", value.trim()).then(function (answer) {
-        if (!answer.ok) { $("code-said").textContent = answer.error || "That is not the event code."; return; }
-        code = value.trim();
-        codeOk = true;
-        $("code-said").textContent = "";
-        // On to what was tapped; Back from there goes home.
-        trail = ["home"];
-        show(afterCode, false);
-      }).catch(function () { $("code-said").textContent = "This station cannot check the code just now. Try again."; });
-    } },
     "wifi-name": { box: "wifi-name-box", said: "wifi-name-said", check: function (value) {
       if (!value) return "Type the network's name.";
       if (new TextEncoder().encode(value).length > 32) return "A Wi-Fi name is at most 32 letters long.";
@@ -483,13 +670,12 @@
     }, next: function (value) {
       change.wifi_name = $("wifi-name-box").value;
       change.wifi_password = value;
-      show("wifi-country");
-    } },
-    "wifi-country": { box: "wifi-country-box", said: "wifi-country-said", check: function (value) {
-      return /^[A-Za-z]{2}$/.test(value) ? null : "Two letters, for example GB or US.";
-    }, next: function (value) {
-      change.wifi_country = value.toUpperCase();
       show("confirm");
+    } },
+    "country-type": { box: "wifi-country-box", said: "country-type-said", check: function (value) {
+      return /^[A-Za-z]{2}$/.test(value) ? null : "Two letters, for example ES or JP.";
+    }, next: function (value) {
+      setCountry(value.toUpperCase(), "country-type-said");
     } },
     server: { box: "server-box", said: "server-said", check: function (value) {
       return value.trim() ? null : "Type the server's address.";
@@ -501,7 +687,7 @@
 
   // The keys. "text" has every character a Wi-Fi name, a password or an
   // address can hold, over three layers (small letters, capitals, and
-  // symbols); "code" capitals and numbers; "letters" capitals.
+  // symbols); "letters" capitals.
   var LAYERS = {
     abc: [
       "1234567890".split(""), "qwertyuiop".split(""), "asdfghjkl-".split(""),
@@ -517,11 +703,6 @@
       "1234567890".split(""), "!@#$%^&*()".split(""), "_=+[]{};'\"".split(""),
       "`~\\|<>,?".split("").concat([["delete", "⌫", "mode wide2"]]),
       [["letters", "abc", "mode wide2"], ".", "-", ["space", "space", "wide3"], ["enter", "Next", "go wide3"]]
-    ],
-    code: [
-      "1234567890".split(""), "QWERTYUIOP".split(""), "ASDFGHJKL".split("").concat([["delete", "⌫", "mode"]]),
-      "ZXCVBNM".split("").concat([["clear", "Clear", "mode wide3"]]),
-      [["enter", "OK", "go wide5"], ["spare", "", "wide5"]]
     ],
     letters: [
       "QWERTYUIOP".split(""), "ASDFGHJKL".split("").concat([["delete", "⌫", "mode"]]),
@@ -594,7 +775,7 @@
   drawAllText();
 
   // A keyboard plugged in works too: Enter is Next.
-  ["code-box", "wifi-name-box", "wifi-password-box", "wifi-country-box", "server-box"].forEach(function (id) {
+  ["wifi-name-box", "wifi-password-box", "wifi-country-box", "server-box"].forEach(function (id) {
     $(id).addEventListener("keydown", function (event) {
       if (event.key === "Enter") { event.preventDefault(); enter(); }
     });
@@ -615,6 +796,9 @@
   $("close").addEventListener("click", close);
   $("done").addEventListener("click", close);
   $("save").addEventListener("click", save);
+  $("search-again").addEventListener("mousedown", function (event) { event.preventDefault(); });
+  $("search-again").addEventListener("click", askScan);
+  $("country-now").addEventListener("click", function () { show("wifi-country"); });
 
   // ---- What the kiosk says -----------------------------------------------------------
   function readStation() {
@@ -628,6 +812,7 @@
       var first = station === null;
       station = window.openringStation || null;
       if (first || step === "home") draw(step);
+      if (step === "wifi-pick") { checkScan(); drawNetworks(false); }
       showResult();
     };
     document.head.appendChild(script);
@@ -636,7 +821,13 @@
   setInterval(readStation, 2000);
 
   // For the tests (installer/pi/test/settings-fit.py): show any step.
-  window.openringSettings = { show: function (name) { trail = []; step = "home"; show(name, false); }, steps: Object.keys(TITLES) };
+  // wifi(STATE) shows the Wi-Fi step as it is while searching, with none
+  // found, or with the radio off by a switch ("" for as it is).
+  window.openringSettings = {
+    show: function (name) { trail = []; step = "home"; testWifi = ""; show(name, false); },
+    steps: Object.keys(TITLES),
+    wifi: function (state) { testWifi = state || ""; scan.searching = false; scan.problem = ""; drawNetworks(true); }
+  };
   show("home", false);
 </script>
 </body>

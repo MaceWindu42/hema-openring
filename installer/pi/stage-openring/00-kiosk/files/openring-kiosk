@@ -64,6 +64,16 @@
 # first tap on the scorekeeper page. Maximized, with no decorations, it
 # still fills the touchscreen. See offline_wanted.
 #
+# Wi-Fi for the station settings screen: station.js lists the networks in
+# range, strongest first, each once (a network on 2.4 and 5 GHz is one),
+# with its signal, whether it has a password and whether it is in use, but
+# never a hidden one (no name). The kiosk only reads NetworkManager's list
+# (--rescan no): the kiosk's user may not ask for a search, so the screen
+# asks root through the helper, and root's answer (/run/openring-kiosk-wifi:
+# done, no country, radio blocked) is in station.js too, with the radio's
+# state (rfkill). See wifi_networks and openring-kiosk-boot's "Searching
+# for Wi-Fi".
+#
 # The OPENRING_KIOSK_* variables exist for the tests in installer/pi/test.
 set -u
 
@@ -83,8 +93,13 @@ HELPER_PORT=${OPENRING_KIOSK_HELPER_PORT:-3499}
 # Commands that list this station's addresses and its Wi-Fi network.
 ADDRESSES_COMMAND=${OPENRING_KIOSK_ADDRESSES_COMMAND:-ip -4 -o addr show scope global}
 WIFI_COMMAND=${OPENRING_KIOSK_WIFI_COMMAND:-nmcli -t -f IN-USE,SSID device wifi list --rescan no}
-# The Wi-Fi networks in range, one name per line, for the settings screen.
-WIFI_SCAN_COMMAND=${OPENRING_KIOSK_WIFI_SCAN_COMMAND:-nmcli -t -f SSID device wifi list --rescan no}
+# The Wi-Fi networks in range, for the settings screen: in use (*), signal
+# (0 to 100), security (empty or -- when open) and name, as nmcli's terse
+# form gives them (a colon or backslash in a name escaped with a backslash).
+WIFI_SCAN_COMMAND=${OPENRING_KIOSK_WIFI_SCAN_COMMAND:-nmcli -t -f IN-USE,SIGNAL,SECURITY,SSID device wifi list --rescan no}
+# Root's answer to the last search for Wi-Fi, and the radios' state.
+WIFI_RESULT=${OPENRING_KIOSK_WIFI_RESULT:-/run/openring-kiosk-wifi}
+RFKILL_DIR=${OPENRING_KIOSK_RFKILL_DIR:-/sys/class/rfkill}
 # The station settings screen (a local page, like the waiting page).
 STATION_PAGE=${OPENRING_KIOSK_STATION_PAGE:-/usr/local/share/openring-kiosk/station-settings.html}
 INTERVAL=${OPENRING_KIOSK_INTERVAL:-3}
@@ -575,10 +590,80 @@ js_list() {
   printf ']'
 }
 
-# The Wi-Fi networks this station can see, at most 8, for the settings
-# screen's list.
+# The Wi-Fi networks this station can see, for the settings screen's list:
+# at most 16, one line each, SIGNAL<tab>SECURE (1 or 0)<tab>IN USE (1 or
+# 0)<tab>NAME, strongest first. A network seen more than once (2.4 and
+# 5 GHz, or several access points) is one line, with its best signal; one
+# with no name (hidden) is left out.
 wifi_networks() {
-  $WIFI_SCAN_COMMAND 2>/dev/null | sed 's/\\:/:/g' | grep . | awk '!seen[$0]++' | head -n 8
+  $WIFI_SCAN_COMMAND 2>/dev/null | awk '
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      # IN-USE:SIGNAL:SECURITY:SSID. Only the name can hold a colon, and
+      # nmcli escapes it (and a backslash) with a backslash.
+      i = index(line, ":"); if (!i) next; use = substr(line, 1, i - 1); line = substr(line, i + 1)
+      i = index(line, ":"); if (!i) next; signal = substr(line, 1, i - 1); line = substr(line, i + 1)
+      i = index(line, ":"); if (!i) next; security = substr(line, 1, i - 1); raw = substr(line, i + 1)
+      if (signal !~ /^[0-9]+$/) next
+      name = ""
+      for (k = 1; k <= length(raw); k++) {
+        c = substr(raw, k, 1)
+        if (c == "\\" && k < length(raw)) { k++; c = substr(raw, k, 1) }
+        name = name c
+      }
+      if (name == "" || name == "--") next
+      if (!(name in best)) { order[++count] = name; best[name] = -1 }
+      if (signal + 0 > best[name]) best[name] = signal + 0
+      if (security != "" && security != "--") secure[name] = 1
+      if (use ~ /\*/) inuse[name] = 1
+    }
+    END {
+      for (n = 1; n <= count; n++) {
+        name = order[n]
+        printf "%d\t%d\t%d\t%s\n", best[name], (name in secure) ? 1 : 0, (name in inuse) ? 1 : 0, name
+      }
+    }' | sort -t "$(printf '\t')" -k1,1nr -k4 | head -n 16
+}
+
+# The networks as a JSON list: [{"name": ..., "signal": 80, "secure":
+# true, "inUse": false}, ...].
+wifi_networks_js() {
+  printf '['
+  sep=""
+  wifi_networks | while IFS="$(printf '\t')" read -r signal secure used name; do
+    [ -n "$name" ] || continue
+    printf '%s{"name": "%s", "signal": %d, "secure": %s, "inUse": %s}' "$sep" "$(js_text "$name")" "$signal" \
+      "$([ "$secure" = 1 ] && echo true || echo false)" "$([ "$used" = 1 ] && echo true || echo false)"
+    sep=", "
+  done
+  printf ']'
+}
+
+# The Wi-Fi radio as the kernel has it: hard (blocked by a switch), blocked
+# (rfkill, as Raspberry Pi OS keeps it until a country is set), on, or
+# nothing when there is no Wi-Fi radio to see.
+wifi_radio() {
+  radio=""
+  for device in "$RFKILL_DIR"/*; do
+    [ "$(cat "$device/type" 2>/dev/null)" = wlan ] || continue
+    if [ "$(cat "$device/hard" 2>/dev/null)" = 1 ]; then echo hard; return; fi
+    if [ "$(cat "$device/soft" 2>/dev/null)" = 1 ]; then radio=blocked; elif [ -z "$radio" ]; then radio=on; fi
+  done
+  echo "$radio"
+}
+
+# Root's answer to the last search for Wi-Fi (openring-kiosk-boot
+# wifi_scan), as JSON, or null.
+wifi_scan_js() {
+  [ -s "$WIFI_RESULT" ] || { printf 'null'; return; }
+  scan_id=$(sed -n 's/^id=//p' "$WIFI_RESULT" | head -n 1)
+  scan_state=$(sed -n 's/^state=//p' "$WIFI_RESULT" | head -n 1)
+  scan_country=$(sed -n 's/^country=//p' "$WIFI_RESULT" | head -n 1)
+  printf '%s' "$scan_id" | grep -Eq '^[A-Za-z0-9]{1,40}$' || { printf 'null'; return; }
+  case $scan_state in done|recent|no-country|hard|none) ;; *) printf 'null'; return ;; esac
+  printf '%s' "$scan_country" | grep -Eq '^[A-Z]{2}$' || scan_country=""
+  printf '{"id": "%s", "state": "%s", "country": "%s"}' "$scan_id" "$scan_state" "$scan_country"
 }
 
 # What came of the last change of settings, as root said (see
@@ -611,14 +696,12 @@ write_station() {
   network=$($WIFI_COMMAND 2>/dev/null | sed -n 's/^\*://p' | head -n 1 | sed 's/\\:/:/g')
   secure=""
   case $BASE in https://*) secure=$BASE ;; esac
-  code_needed=false
-  [ -s "$STATE/event-code" ] && code_needed=true
   settings=""
   for key in screen screen_connector touchscreen touchscreen_rotation tv wifi_name wifi_country hostname; do
     settings="$settings${settings:+, }\"$key\": \"$(js_text "$(setting "$key")")\""
   done
   update="{\"state\": \"$UPDATE_STATE\", \"version\": \"$(js_text "$UPDATE_STATE_VERSION")\", \"text\": \"$(js_text "$UPDATE_STATE_TEXT")\"}"
-  js="window.openringStation = {\"server\": \"$(js_text "${BASE:-$SERVER}")\", \"addresses\": \"$(js_text "$text")\", \"otherNetwork\": $other, \"helper\": \"http://127.0.0.1:$HELPER_PORT/server\", \"token\": \"$TOKEN\", \"certificate\": {\"trusted\": \"$(js_text "$(fingerprint_of "$CA_DIR/trusted.pem")")\", \"offered\": \"$(js_text "$CA_PENDING")\"}, \"version\": \"$(js_text "$MY_VERSION")\", \"plain\": \"$(js_text "$(plain_address "$SERVER")")\", \"secure\": \"$(js_text "$secure")\", \"list\": [$listed], \"wifi\": \"$(js_text "$network")\", \"networks\": $(wifi_networks | js_list), \"screens\": $(connected | js_list), \"touchscreen\": \"$(js_text "${TOUCH_NOW:-}")\", \"tvScreen\": \"$(js_text "${TV_NOW:-}")\", \"touchDevices\": $(touch_device_list | cut -f 2 | js_list), \"settings\": {$settings}, \"codeNeeded\": $code_needed, \"result\": $(result_js), \"update\": $update};"
+  js="window.openringStation = {\"server\": \"$(js_text "${BASE:-$SERVER}")\", \"addresses\": \"$(js_text "$text")\", \"otherNetwork\": $other, \"helper\": \"http://127.0.0.1:$HELPER_PORT/server\", \"token\": \"$TOKEN\", \"certificate\": {\"trusted\": \"$(js_text "$(fingerprint_of "$CA_DIR/trusted.pem")")\", \"offered\": \"$(js_text "$CA_PENDING")\"}, \"version\": \"$(js_text "$MY_VERSION")\", \"plain\": \"$(js_text "$(plain_address "$SERVER")")\", \"secure\": \"$(js_text "$secure")\", \"list\": [$listed], \"wifi\": \"$(js_text "$network")\", \"networks\": $(wifi_networks_js), \"wifiRadio\": \"$(wifi_radio)\", \"wifiScan\": $(wifi_scan_js), \"screens\": $(connected | js_list), \"touchscreen\": \"$(js_text "${TOUCH_NOW:-}")\", \"tvScreen\": \"$(js_text "${TV_NOW:-}")\", \"touchDevices\": $(touch_device_list | cut -f 2 | js_list), \"settings\": {$settings}, \"result\": $(result_js), \"update\": $update};"
   if [ "$js" != "$(cat "$STATION_JS" 2>/dev/null)" ]; then
     printf '%s\n' "$js" > "$STATION_JS.new" && mv -f "$STATION_JS.new" "$STATION_JS"
   fi

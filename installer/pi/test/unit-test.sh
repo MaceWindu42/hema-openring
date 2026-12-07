@@ -10,9 +10,17 @@
 # and what a 0.3.0 server or station makes of a test version; and a
 # restart and a diagnostics report asked for on the desk, through the
 # helper and root's request unit (openring-kiosk-boot --request). And
-# Station settings in a corner of the touchscreen when the server stops
+# The settings screen asks for no event code: saving needs only the token,
+# also with an old event code stored. Station settings in a corner of the
+# touchscreen when the server stops
 # answering: the helper's note of when the server last answered, and when
-# the kiosk offers the corner window, where, and as which page.
+# the kiosk offers the corner window, where, and as which page. And
+# searching for Wi-Fi from the settings screen: the kiosk's list (strongest
+# first, merged, hidden ones dropped, escaped names), the radio's state,
+# the helper's "wifi-scan" request (its gap, never in place of another),
+# and root's part (the request word and nothing else, the country set
+# before the radio is unblocked and before the search, its rate limit,
+# Imager's country, a radio blocked by a switch), and open networks.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
@@ -586,8 +594,8 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: null' --data-binary "w
 " "http://127.0.0.1:$sport/station/open")
 [ "$code" = 403 ] && pass "without the token, nothing opens" || fail "a wrong token answered $code"
 code=$(spost code "anything")
-[ "$code" = 200 ] && pass "a station that never joined an event needs no code" || fail "no code needed answered $code"
-code=$(spost save '{"code": "", "settings": {"touchscreen_rotation": "normal", "tv": "off", "screen": "rpi-touch-7"}}')
+[ "$code" = 403 ] && pass "there is no event code to check any more (/station/code is refused)" || fail "/station/code answered $code"
+code=$(spost save '{"settings": {"touchscreen_rotation": "normal", "tv": "off", "screen": "rpi-touch-7"}}')
 if [ "$code" = 200 ] && grep -qx 'from=station' "$S/home/settings-wanted" && grep -qx 'touchscreen_rotation=normal' "$S/home/settings-wanted" \
     && grep -qx 'tv=off' "$S/home/settings-wanted" && grep -qx 'screen=rpi-touch-7' "$S/home/settings-wanted" && grep -q '^id=s[0-9]*$' "$S/home/settings-wanted"; then
   pass "settings saved on the screen are left for root to apply"
@@ -616,18 +624,18 @@ code=$(spost save '{"settings": {"wifi_name": "Hall network", "wifi_password": "
 grep -qx 'wifi_password=a secret hall pass' "$S/home/settings-wanted" && grep -qx 'wifi_country=GB' "$S/home/settings-wanted" && pass "a new Wi-Fi is left for root with its password" || fail "Wi-Fi answered $code: $(cat "$S/home/settings-wanted" 2>/dev/null)"
 ! grep -q 'secret hall pass' "$S/helper.log" && pass "the password is never in the helper's log" || fail "the password is in the helper's log"
 rm -f "$S/home/settings-wanted"
+# A station that kept an event code's hash from an older version (up to
+# 0.4.0-test.6 the screen asked for it) still saves with no code.
 code_hash RING42 > "$S/home/event-code"
-code=$(spost code "ring 42")
-[ "$code" = 200 ] && pass "the event code of the last event joined opens the settings, in any capitals and spacing" || fail "the right code answered $code: $(cat "$T/answer")"
-code=$(spost code "SWORD7")
-[ "$code" = 403 ] && grep -q "not the event code" "$T/answer" && pass "another code is refused, with a reason" || fail "a wrong code answered $code"
-code=$(spost save '{"code": "", "settings": {"tv": "off"}}')
-[ "$code" = 403 ] && [ ! -e "$S/home/settings-wanted" ] && pass "saving without the code is refused" || fail "saving without the code answered $code"
-code=$(spost save '{"code": "RING42", "settings": {"tv": "off"}}')
-[ "$code" = 200 ] && grep -qx 'tv=off' "$S/home/settings-wanted" && pass "saving with the code works" || fail "saving with the code answered $code"
-for _ in 1 2 3 4 5; do spost code "WRONG1" >/dev/null; done
-code=$(spost code "RING42")
-[ "$code" = 403 ] && grep -q "Wait a minute" "$T/answer" && pass "after five wrong codes even the right one waits a minute" || fail "after five wrong codes: $code $(cat "$T/answer")"
+code=$(spost save '{"settings": {"tv": "off"}}')
+[ "$code" = 200 ] && grep -qx 'tv=off' "$S/home/settings-wanted" && pass "with an old event code stored, saving needs no code" || fail "saving with an old code stored answered $code: $(cat "$T/answer")"
+rm -f "$S/home/settings-wanted"
+code=$(spost save '{"code": "WRONG1", "settings": {"tv": "on"}}')
+[ "$code" = 200 ] && grep -qx 'tv=on' "$S/home/settings-wanted" && pass "and a code sent by an older page is ignored, right or wrong" || fail "a code sent answered $code: $(cat "$T/answer")"
+rm -f "$S/home/settings-wanted"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: null' --data-binary "wrong
+{\"settings\": {\"tv\": \"off\"}}" "http://127.0.0.1:$sport/station/save")
+[ "$code" = 403 ] && [ ! -e "$S/home/settings-wanted" ] && pass "saving still needs the token only the station's own pages can read" || fail "save with a wrong token answered $code"
 kill "$shelper" 2>/dev/null
 wait "$shelper" 2>/dev/null
 
@@ -639,7 +647,7 @@ FAKE_POLL_LOG=$P/asked FAKE_POLL_ANSWER=$P/answer python3 /work/installer/pi/tes
 poll_pid=$!
 for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$poll_port/favicon.ico" && break; sleep 0.3; done
 # What the kiosk writes about the station, made by the kiosk's own function.
-printf '#!/bin/sh\necho "Hall"\necho "Club"\necho "Hall"\n' > "$P/scan"
+printf '#!/bin/sh\necho " :70:WPA2:Hall"\necho "*:40:WPA2:Club"\necho " :20:WPA2:Hall"\n' > "$P/scan"
 chmod +x "$P/scan"
 printf 'server=http://127.0.0.1:%s\ntouchscreen=auto\ntouchscreen_rotation=normal\ntv=on\nscreen=rpi-touch-7\nscreen_connector=1\nwifi_name=Club\nwifi_country=GB\nhostname=ring1\n' "$poll_port" > "$P/conf"
 KIOSK_CONF=$P/conf OPENRING_KIOSK_XINPUT_LIST=$T/xinput/ft5x06 OPENRING_KIOSK_SCREENS_COMMAND="cat $T/xrandr" OPENRING_KIOSK_WIFI_SCAN_COMMAND=$P/scan \
@@ -651,9 +659,9 @@ text = open(sys.argv[1]).read().strip()
 station = json.loads(re.sub(r"^window\.openringStation\s*=\s*", "", text).rstrip(";"))
 assert station["screens"] == ["DSI-1", "HDMI-A-1"], station["screens"]
 assert station["touchDevices"] == ["10-0038 generic ft5x06 (79)"], station["touchDevices"]
-assert station["networks"] == ["Hall", "Club"], station["networks"]
+assert [n["name"] for n in station["networks"]] == ["Hall", "Club"] and station["networks"][1]["inUse"] is True, station["networks"]
 assert station["settings"]["touchscreen_rotation"] == "normal" and station["settings"]["screen"] == "rpi-touch-7"
-assert station["touchscreen"] == "DSI-1" and station["tvScreen"] == "HDMI-A-1" and station["codeNeeded"] is False
+assert station["touchscreen"] == "DSI-1" and station["tvScreen"] == "HDMI-A-1" and "codeNeeded" not in station
 assert station["list"][0]["how"] == "cable" and station["version"] == "0.4.0"
 EOF
 then
@@ -690,7 +698,7 @@ else
 fi
 [ "$(cat "$P/home/settings-rev")" = 3 ] && grep -q '"got": 3' "$P/asked" && pass "and the server is told at once that the station has it" || fail "got: $(tail -n 1 "$P/asked")"
 [ "$(cat "$P/home/server-address")" = "http://192.168.1.77:3400" ] && pass "a new server address is used after telling the old server" || fail "server-address: $(cat "$P/home/server-address" 2>/dev/null)"
-[ "$(cat "$P/home/event-code")" = "$stored" ] && pass "the event code's hash is kept for the settings screen" || fail "event-code: $(cat "$P/home/event-code" 2>/dev/null)"
+[ ! -e "$P/home/event-code" ] && pass "the event code's hash the server still sends (for older stations) is not kept: the screen asks for no code" || fail "event-code was kept: $(cat "$P/home/event-code" 2>/dev/null)"
 [ "$(cat "$P/run/station-request" 2>/dev/null)" = open ] && pass "a page on the server asking for the settings screen opens it" || fail "no request to open the settings screen"
 [ "$(head -n 1 "$P/home/station-id")" = "$first_id" ] && pass "the station keeps the same id" || fail "the id changed"
 ! grep -q 'hall password' "$P/helper.log" "$P/asked" && pass "the password is never in the helper's log or sent back" || fail "the password was logged or sent back"
@@ -905,7 +913,8 @@ rootapply() {
   OPENRING_CONFIG_TXT=$A/config.txt OPENRING_KIOSK_MODEL_FILE=$T/screen/pi5 OPENRING_KIOSK_REBOOT_COMMAND="touch $A/restarted" \
   OPENRING_KIOSK_NMCLI=$A/nmcli FAKE_NM=$A/nm OPENRING_KIOSK_WIFI_WAIT=1 OPENRING_KIOSK_SERVER_WAIT=4 \
   OPENRING_KIOSK_SERVER_CHECK=$A/server-check OPENRING_KIOSK_SET_HOSTNAME=$A/sethost OPENRING_KIOSK_HOSTS=$A/hosts \
-  OPENRING_KIOSK_SYNCED_COMMAND="echo yes" \
+  OPENRING_KIOSK_SYNCED_COMMAND="echo yes" OPENRING_KIOSK_WIFI_OUT=$A/wifi-out OPENRING_KIOSK_RFKILL=$A/no-rfkill \
+  OPENRING_KIOSK_RFKILL_DIR=$A/no-rfkill OPENRING_KIOSK_RASPI_CONFIG=$A/no-raspi-config OPENRING_KIOSK_WIFI_SCAN_TIME=5 \
     sh "$FILES/openring-kiosk-boot" "$@" > "$A/log" 2>&1
 }
 wanted_lines() { printf '%s\n' "$@" > "$A/state/settings-wanted"; }
@@ -1019,6 +1028,227 @@ echo "Hall 2" >> "$A/nm/visible"
 rootapply
 [ "$(active)" = openring-wifi ] && [ "$(txt wifi_password)" = wrong-password ] && [ ! -d "$A/nm/profiles/openring-wifi-new" ] \
   && pass "a card changed to a network that does not connect leaves the station on the one it had" || fail "card wrong password: active=$(active) $(profiles)"
+
+echo "== Searching for Wi-Fi: the list for the settings screen (the kiosk)"
+# nmcli's terse list (IN-USE:SIGNAL:SECURITY:SSID): a network on 2.4 and
+# 5 GHz, an escaped colon and backslash, an open one, a hidden one (no
+# name), unicode, spaces around a name, and a line that is not a network.
+cat > "$T/wifi-list" <<'EOF'
+ :80:WPA2:Riverside Hall
+*:65:WPA2:Riverside Hall
+ :40::Open Lobby
+ :90:WPA1 WPA2:Club\:Upstairs
+ :30:--:Café Ünïcode ☕
+ :55:WPA2:
+ :20:WPA2:  spaced name
+ :70:WPA2 802.1X:back\\slash
+ :xx:WPA2:Bad signal line
+just a line
+EOF
+printf '#!/bin/sh\ncat %s\n' "$T/wifi-list" > "$T/wifi-scan"
+chmod +x "$T/wifi-scan"
+got=$(OPENRING_KIOSK_WIFI_SCAN_COMMAND=$T/wifi-scan kiosk 'wifi_networks' | tr '\t' '|')
+want=$(printf '90|1|0|Club:Upstairs\n80|1|1|Riverside Hall\n70|1|0|back\\slash\n40|0|0|Open Lobby\n30|0|0|Café Ünïcode ☕\n20|1|0|  spaced name')
+[ "$got" = "$want" ] && pass "networks are listed strongest first, each once with its best signal, hidden ones and broken lines left out, colons and backslashes unescaped" \
+  || fail "wifi_networks: $(printf '%s' "$got" | tr '\n' '/')"
+if OPENRING_KIOSK_WIFI_SCAN_COMMAND=$T/wifi-scan kiosk 'wifi_networks_js' | python3 -c '
+import json, sys
+networks = json.loads(sys.stdin.read())
+assert [n["name"] for n in networks] == ["Club:Upstairs", "Riverside Hall", "back\\slash", "Open Lobby", "Café Ünïcode ☕", "  spaced name"], networks
+assert networks[1] == {"name": "Riverside Hall", "signal": 80, "secure": True, "inUse": True}, networks[1]
+assert networks[3]["secure"] is False and networks[4]["secure"] is False and networks[0]["secure"] is True
+'; then
+  pass "station.js gets them as JSON: name, signal, whether it has a password, whether it is in use"
+else
+  fail "wifi_networks_js: $(OPENRING_KIOSK_WIFI_SCAN_COMMAND=$T/wifi-scan kiosk 'wifi_networks_js')"
+fi
+seq 1 30 | sed 's/^\(.*\)$/ :\1:WPA2:Hall \1/' > "$T/wifi-list"
+[ "$(OPENRING_KIOSK_WIFI_SCAN_COMMAND=$T/wifi-scan kiosk 'wifi_networks' | wc -l)" = 16 ] && pass "at most 16 networks, the strongest" || fail "too many networks listed"
+printf '#!/bin/sh\nexit 1\n' > "$T/wifi-scan"
+[ "$(OPENRING_KIOSK_WIFI_SCAN_COMMAND=$T/wifi-scan kiosk 'wifi_networks_js')" = "[]" ] && pass "no Wi-Fi to list: an empty list" || fail "no Wi-Fi: $(OPENRING_KIOSK_WIFI_SCAN_COMMAND=$T/wifi-scan kiosk 'wifi_networks_js')"
+# The radio, as the kernel has it, and root's answer to the last search.
+mkdir -p "$T/rfkill/rfkill0" "$T/rfkill/rfkill1"
+printf 'bluetooth\n' > "$T/rfkill/rfkill0/type"; printf '1\n' > "$T/rfkill/rfkill0/soft"; printf '0\n' > "$T/rfkill/rfkill0/hard"
+printf 'wlan\n' > "$T/rfkill/rfkill1/type"; printf '1\n' > "$T/rfkill/rfkill1/soft"; printf '0\n' > "$T/rfkill/rfkill1/hard"
+radio() { OPENRING_KIOSK_RFKILL_DIR=$T/rfkill kiosk 'wifi_radio'; }
+[ "$(radio)" = blocked ] && pass "a Wi-Fi radio blocked by rfkill (as before a country is set) is seen as blocked" || fail "radio: $(radio)"
+printf '0\n' > "$T/rfkill/rfkill1/soft"
+[ "$(radio)" = on ] && pass "and unblocked as on (the Bluetooth radio does not count)" || fail "radio: $(radio)"
+printf '1\n' > "$T/rfkill/rfkill1/hard"
+[ "$(radio)" = hard ] && pass "and blocked by a switch as hard" || fail "radio: $(radio)"
+[ -z "$(OPENRING_KIOSK_RFKILL_DIR=$T/nothing kiosk 'wifi_radio')" ] && pass "with no radio to see, nothing" || fail "no radio"
+printf 'id=1733500000000\nstate=done\ncountry=GB\nradio=on\nat=1733500000\n' > "$T/wifi-result"
+[ "$(OPENRING_KIOSK_WIFI_RESULT=$T/wifi-result kiosk 'wifi_scan_js')" = '{"id": "1733500000000", "state": "done", "country": "GB"}' ] \
+  && pass "root's answer to the last search goes into station.js" || fail "wifi_scan_js: $(OPENRING_KIOSK_WIFI_RESULT=$T/wifi-result kiosk 'wifi_scan_js')"
+printf 'id=1"; alert(1)\nstate=done\n' > "$T/wifi-result"
+[ "$(OPENRING_KIOSK_WIFI_RESULT=$T/wifi-result kiosk 'wifi_scan_js')" = null ] && pass "an answer that is not root's form is left out" || fail "a bad answer was used"
+
+echo "== Searching for Wi-Fi: asking from the settings screen (the helper)"
+W=$T/wscan
+mkdir -p "$W/home" "$W/run" "$W/sys-rfkill/rfkill0"
+printf '%s\n' "$token" > "$W/run/token"
+wport=18497
+OPENRING_KIOSK_WIFI_SCAN_GAP=2 python3 "$HELPER" --serve --port "$wport" --token-file "$W/run/token" --state "$W/home" --run "$W/run" 2>>"$W/helper.log" &
+whelper=$!
+for _ in $(seq 1 60); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$wport/server")" = 405 ] && break
+  sleep 0.5
+done
+wpost() {
+  curl -s -o "$T/answer" -w '%{http_code}' -H 'Origin: null' --data-binary "${2:-$token}
+$1" "http://127.0.0.1:$wport/station/$3"
+}
+scan_id() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("id", ""))' "$T/answer"; }
+code=$(wpost "" wrong wifi-scan)
+[ "$code" = 403 ] && [ ! -e "$W/home/root-request" ] && pass "without the token, no search is asked for" || fail "a wrong token answered $code"
+code=$(wpost "" "" wifi-scan)
+first=$(scan_id)
+if [ "$code" = 200 ] && [ -n "$first" ] && [ "$(cat "$W/home/root-request")" = "wifi-scan $first" ] && [ "$(stat -c %a "$W/home/root-request")" = 600 ]; then
+  pass "Search again hands root one line, \"wifi-scan\" and a number, readable only by the kiosk's user and root"
+else
+  fail "wifi-scan answered $code: $(cat "$T/answer") $(cat "$W/home/root-request" 2>&1)"
+fi
+rm -f "$W/home/root-request"
+wpost "" "" wifi-scan >/dev/null
+[ "$(scan_id)" = "$first" ] && [ ! -e "$W/home/root-request" ] && pass "asked again within the gap, the screen waits for the same search and root is not asked twice" || fail "asked twice: $(cat "$T/answer")"
+sleep 2.2
+printf 'diagnostics 5\n' > "$W/home/root-request"
+code=$(wpost "" "" wifi-scan)
+[ "$(cat "$W/home/root-request")" = "diagnostics 5" ] && grep -q '"ok": false' "$T/answer" && grep -q 'busy' "$T/answer" \
+  && pass "a search never takes the place of a diagnostics or restart request waiting for root" || fail "pending request: $(cat "$W/home/root-request") $(cat "$T/answer")"
+touch -d '1 minute ago' "$W/home/root-request"
+code=$(wpost "" "" wifi-scan)
+second=$(scan_id)
+[ -n "$second" ] && [ "$second" != "$first" ] && [ "$(cat "$W/home/root-request")" = "wifi-scan $second" ] && pass "but one left over that root never took is replaced" || fail "stale request: $(cat "$W/home/root-request") $(cat "$T/answer")"
+rm -f "$W/home/root-request"
+code=$(wpost '{"code": "", "settings": {"wifi_name": "Open Lobby", "wifi_password": ""}}' "" save)
+if [ "$code" = 200 ] && grep -qx 'wifi_name=Open Lobby' "$W/home/settings-wanted" && grep -qx 'wifi_password=' "$W/home/settings-wanted"; then
+  pass "an open network chosen on the screen is left for root with an empty password"
+else
+  fail "open network answered $code: $(cat "$T/answer") $(cat "$W/home/settings-wanted" 2>/dev/null)"
+fi
+rm -f "$W/home/settings-wanted"
+code=$(wpost '{"code": "", "settings": {"wifi_name": "Hall", "wifi_password": "short"}}' "" save)
+[ "$code" = 400 ] && [ ! -e "$W/home/settings-wanted" ] && pass "a password of 1 to 7 characters is still refused" || fail "short password answered $code"
+kill "$whelper" 2>/dev/null
+wait "$whelper" 2>/dev/null
+
+echo "== Searching for Wi-Fi: root sets the country, unblocks the radio, then searches"
+mkdir -p "$W/nm/profiles"
+cp /work/installer/pi/test/fake-nmcli.sh "$W/nmcli"
+cp "$FILES/openring.txt" "$W/openring.txt"
+printf 'server=http://192.168.1.2:3400\n' > "$W/conf"
+printf 'Riverside Hall\nOpen Lobby\n' > "$W/nm/visible"
+# A pretend raspi-config (the country it set, or none) and rfkill, writing
+# into the same log as the pretend nmcli, and the Pi 4's Wi-Fi radio,
+# blocked as Raspberry Pi OS keeps it until a country is set.
+cat > "$W/raspi-config" <<EOF
+#!/bin/sh
+echo "raspi-config \$*" >> "$W/nm/calls"
+case "\$2" in
+  do_wifi_country) echo "\$3" > "$W/country" ;;
+  get_wifi_country) cat "$W/country" 2>/dev/null || exit 1 ;;
+esac
+EOF
+cat > "$W/rfkill" <<EOF
+#!/bin/sh
+echo "rfkill \$*" >> "$W/nm/calls"
+[ "\$*" = "unblock wifi" ] && echo 0 > "$W/sys-rfkill/rfkill0/soft"
+exit 0
+EOF
+chmod +x "$W/nmcli" "$W/raspi-config" "$W/rfkill"
+printf 'wlan\n' > "$W/sys-rfkill/rfkill0/type"; printf '1\n' > "$W/sys-rfkill/rfkill0/soft"; printf '0\n' > "$W/sys-rfkill/rfkill0/hard"
+echo disabled > "$W/nm/radio"
+wroot() {
+  OPENRING_TXT=$W/openring.txt OPENRING_KIOSK_CONF=$W/conf OPENRING_KIOSK_STATE=$W/home OPENRING_KIOSK_HELPER=$HELPER \
+  OPENRING_CONFIG_TXT=$W/config.txt OPENRING_KIOSK_NMCLI=$W/nmcli FAKE_NM=$W/nm OPENRING_KIOSK_WIFI_OUT=$W/wifi-out \
+  OPENRING_KIOSK_RASPI_CONFIG=$W/raspi-config OPENRING_KIOSK_RFKILL=$W/rfkill OPENRING_KIOSK_RFKILL_DIR=$W/sys-rfkill \
+  OPENRING_KIOSK_WIFI_SCAN_GAP=${GAP:-10} OPENRING_KIOSK_WIFI_SCAN_TIME=5 OPENRING_KIOSK_COUNTRIES=$W/iso3166.tab \
+  OPENRING_KIOSK_SYNCED_COMMAND="echo yes" \
+    sh "$FILES/openring-kiosk-boot" "$@" > "$W/log" 2>&1
+}
+printf '#\n#code\tname\nGB\tBritain (UK)\nUS\tUnited States\nDE\tGermany\nNZ\tNew Zealand\n' > "$W/iso3166.tab"
+out() { sed -n "s/^$1=//p" "$W/wifi-out"; }
+calls() { cat "$W/nm/calls" 2>/dev/null; }
+rescans() { if [ -e "$W/nm/calls" ]; then grep -c 'device wifi list --rescan yes' "$W/nm/calls"; else echo 0; fi; }
+wtxt() { tr -d '\r' < "$W/openring.txt" | sed -n "s/^$1=//p"; }
+printf 'wifi-scan 101\n' > "$W/home/root-request"
+wroot --request
+if [ "$(out id)" = 101 ] && [ "$(out state)" = no-country ] && ! calls | grep -q 'unblock\|radio wifi on\|rescan'; then
+  pass "with no country known, root leaves the radio off as Raspberry Pi OS keeps it, and says no-country so the screen asks for it"
+else
+  fail "no country: $(cat "$W/wifi-out" 2>&1) $(calls | tr '\n' '/')"
+fi
+[ "$(stat -c %a "$W/wifi-out")" = 644 ] && [ ! -e "$W/home/root-request" ] && pass "root's answer can be read by the kiosk's user, and the request is taken" || fail "wifi-out mode $(stat -c %a "$W/wifi-out")"
+rm -f "$W/wifi-out" "$W/nm/calls"
+for bad in 'wifi-scan' 'wifi-scan 1; reboot' 'wifi-scan $(reboot)' 'wifiscan 3' 'wifi-scan 1 2' 'wifi-scan ../../etc' 'wifi-scan 12 GB'; do
+  printf '%s\n' "$bad" > "$W/home/root-request"
+  wroot --request
+  [ ! -e "$W/wifi-out" ] && [ ! -e "$W/home/root-request" ] && ! calls | grep -q . && pass "root refuses \"$bad\", running nothing" || fail "root and \"$bad\": $(cat "$W/wifi-out" 2>&1) $(calls)"
+done
+printf '%s\n' "id=s200" "from=station" "wifi_country=gb" > "$W/home/settings-wanted"
+wroot --apply-settings
+order=$(calls | grep -n 'do_wifi_country GB\|rfkill unblock wifi\|nmcli radio wifi on\|nmcli device wifi rescan\|device wifi list --rescan yes' | cut -d: -f1 | tr '\n' ' ')
+first_of() { calls | grep -n -m 1 "$1" | cut -d: -f1; }
+if [ -n "$(first_of 'do_wifi_country GB')" ] && [ "$(first_of 'do_wifi_country GB')" -lt "$(first_of 'rfkill unblock wifi')" ] \
+    && [ "$(first_of 'rfkill unblock wifi')" -lt "$(first_of 'nmcli radio wifi on')" ] && [ "$(first_of 'nmcli radio wifi on')" -lt "$(first_of 'nmcli device wifi rescan')" ] \
+    && [ "$(first_of 'nmcli device wifi rescan')" -lt "$(first_of 'device wifi list --rescan yes')" ]; then
+  pass "a country from the screen: root sets it, then unblocks the radio, then searches, in that order"
+else
+  fail "order ($order): $(calls | tr '\n' '/')"
+fi
+if [ "$(out id)" = s200 ] && [ "$(out state)" = "done" ] && [ "$(out country)" = GB ] && [ "$(wtxt wifi_country)" = GB ] && grep -q '^ok=yes' "$W/home/settings-result" \
+    && [ "$(cat "$W/sys-rfkill/rfkill0/soft")" = 0 ] && [ "$(cat "$W/nm/radio")" = enabled ]; then
+  pass "and answers with the change's number, so the screen knows the search is done, with the country in openring.txt"
+else
+  fail "country then search: $(cat "$W/wifi-out" 2>&1) $(cat "$W/home/settings-result") $(wtxt wifi_country)"
+fi
+before=$(rescans)
+printf 'wifi-scan 102\n' > "$W/home/root-request"
+wroot --request
+[ "$(out id)" = 102 ] && [ "$(out state)" = recent ] && [ "$(rescans)" = "$before" ] && pass "asked again within 10 seconds, root answers at once with no new search" || fail "rate limit: $(cat "$W/wifi-out") rescans $(rescans) was $before"
+sleep 1.1
+printf 'wifi-scan 103\n' > "$W/home/root-request"
+GAP=1 wroot --request
+[ "$(out id)" = 103 ] && [ "$(out state)" = "done" ] && [ "$(rescans)" = $((before + 1)) ] && pass "and searches again once the gap is over" || fail "after the gap: $(cat "$W/wifi-out") rescans $(rescans)"
+printf '%s\n' "id=s201" "from=station" "wifi_country=QQ" > "$W/home/settings-wanted"
+wroot --apply-settings
+grep -q '^ok=no' "$W/home/settings-result" && grep -q "not a country" "$W/home/settings-result" && [ "$(wtxt wifi_country)" = GB ] \
+  && pass "two letters that are not a country are refused, and the country stays" || fail "QQ: $(cat "$W/home/settings-result")"
+# A country Raspberry Pi Imager set, with none in openring.txt.
+sed -i 's/^wifi_country=.*/wifi_country=/' "$W/openring.txt"
+echo NZ > "$W/country"
+echo 1 > "$W/sys-rfkill/rfkill0/soft"
+printf 'wifi-scan 104\n' > "$W/home/root-request"
+GAP=0 wroot --request
+[ "$(out state)" = "done" ] && [ "$(out country)" = NZ ] && [ "$(wtxt wifi_country)" = NZ ] && grep -qx 'wifi_country=NZ' "$W/conf" && [ "$(cat "$W/sys-rfkill/rfkill0/soft")" = 0 ] \
+  && pass "a country set by Imager counts, is written into openring.txt for the screen, and the blocked radio is turned on" || fail "Imager's country: $(cat "$W/wifi-out") $(wtxt wifi_country)"
+sed -i 's/^wifi_country=.*/wifi_country=/' "$W/openring.txt"
+echo US > "$W/country"
+wroot
+[ "$(wtxt wifi_country)" = US ] && grep -qx 'wifi_country=US' "$W/conf" && pass "at start-up, too, Imager's country is written into an empty wifi_country= line" || fail "start-up: $(wtxt wifi_country) $(cat "$W/log")"
+echo 1 > "$W/sys-rfkill/rfkill0/hard"
+rm -f "$W/nm/calls"
+printf 'wifi-scan 105\n' > "$W/home/root-request"
+GAP=0 wroot --request
+[ "$(out state)" = hard ] && [ "$(rescans)" = 0 ] && pass "a radio blocked by a switch is reported as such, with no search" || fail "hard block: $(cat "$W/wifi-out")"
+echo 0 > "$W/sys-rfkill/rfkill0/hard"
+printf 'restart 106\n' > "$W/home/root-request"
+OPENRING_KIOSK_REBOOT_COMMAND="touch $W/rebooted" OPENRING_KIOSK_SYSTEMCTL=/bin/false wroot --request
+[ -e "$W/rebooted" ] && pass "a restart still works beside the new word" || fail "restart: $(cat "$W/log")"
+# An open network from the list: no password, no security.
+printf '%s\n' "id=s300" "from=station" "wifi_name=Open Lobby" "wifi_password=" > "$W/home/settings-wanted"
+wroot --apply-settings
+if grep -q '^ok=yes' "$W/home/settings-result" && [ "$(cat "$W/nm/active")" = openring-wifi ] && [ "$(cat "$W/nm/profiles/openring-wifi/ssid")" = "Open Lobby" ] \
+    && calls | grep 'connection add' | grep -q 'Open Lobby' && ! calls | grep 'connection add' | grep 'Open Lobby' | grep -q 'wifi-sec' \
+    && [ "$(wtxt wifi_name)" = "Open Lobby" ] && [ -z "$(wtxt wifi_password)" ]; then
+  pass "an open network is joined with no security, and openring.txt keeps no password for it"
+else
+  fail "open network: $(cat "$W/home/settings-result") $(calls | grep 'connection add')"
+fi
+printf '%s\n' "id=s301" "from=station" "wifi_name=Open Lobby" > "$W/home/settings-wanted"
+wroot --apply-settings
+grep -q '^ok=no' "$W/home/settings-result" && pass "a Wi-Fi name with no password line at all is still refused" || fail "name alone: $(cat "$W/home/settings-result")"
 
 echo "== The kiosk and its settings"
 printf 'server=http://192.168.1.2:3400\ntouchscreen=auto\ntv=off\n' > "$T/conf-tv"
