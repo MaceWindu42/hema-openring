@@ -548,8 +548,14 @@ grep -qx 'openring-icon.png /usr/local/share/openring-kiosk/openring-icon.png 64
   && pass "the icon is in the image and in ring station updates (kiosk-layout)" || fail "openring-icon.png is not in kiosk-layout"
 got=$(OPENRING_KIOSK_WAITING=$FILES/waiting.html kiosk 'make_page_links; readlink "$RUN/openring-icon.png"')
 [ "$got" = "$FILES/openring-icon.png" ] && [ -s "$got" ] && pass "the kiosk links the icon beside its pages" || fail "icon link: $got"
-grep -q 'src="openring-icon.png"' "$FILES/waiting.html" && grep -q 'src="openring-icon.png"' "$FILES/station-settings.html" \
-  && pass "the waiting page and the settings screen show it" || fail "a page does not show the icon"
+grep -q 'src="openring-icon.png"' "$FILES/station-settings.html" \
+  && pass "the settings screen shows it" || fail "the settings screen does not show the icon"
+grep -qx 'openring-logo.webp /usr/local/share/openring-kiosk/openring-logo.webp 644' "$FILES/kiosk-layout" \
+  && pass "the badge is in the image and in ring station updates (kiosk-layout)" || fail "openring-logo.webp is not in kiosk-layout"
+got=$(OPENRING_KIOSK_WAITING=$FILES/waiting.html kiosk 'make_page_links; readlink "$RUN/openring-logo.webp"')
+[ "$got" = "$FILES/openring-logo.webp" ] && [ -s "$got" ] && pass "the kiosk links the badge beside its pages" || fail "badge link: $got"
+grep -q 'url("openring-logo.webp")' "$FILES/waiting.html" && grep -q 'id="backdrop"' "$FILES/waiting.html" \
+  && pass "the waiting page shows the badge faint behind its words" || fail "the waiting page does not show the badge"
 grep -q "xsetroot -solid '#0a0c10'" "$FILES/openring-kiosk-session" && grep -q 'SetBackgroundTopColor(0.039, 0.047, 0.063)' "$FILES/plymouth-openring/openring.script" \
   && pass "the start-up screen and the kiosk's background are the same dark colour" || fail "the background colours differ"
 for file in openring.plymouth openring.script openring-logo.png plymouth-quit-openring.conf; do

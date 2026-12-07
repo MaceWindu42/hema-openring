@@ -138,6 +138,20 @@ body {
   font-optical-sizing: auto;
   /* Stops a double tap from zooming the scorekeeper's screen. */
   touch-action: manipulation;
+}
+
+/* The OpenRing badge, large and faint, behind the whole page on the front
+   page, the first setup, the sign-in and the password reset (BrandBackdrop
+   in src/components/OpenRingMark.tsx marks them). It is part of the page's
+   own background, under everything, taking no room and no taps: the badge,
+   with the background colour laid over it at 88 per cent so it stays
+   faint. */
+body:has([data-brand-backdrop]) {
+  background:
+    linear-gradient(rgb(10 12 16 / 0.88), rgb(10 12 16 / 0.88)),
+    url("/openring-logo-1024.webp") center / min(92vw, 92vh) no-repeat,
+    var(--color-ink);
+  background-attachment: fixed;
   overflow-x: hidden;
 }
 

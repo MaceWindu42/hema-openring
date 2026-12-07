@@ -7,11 +7,13 @@
   html, body { margin: 0; height: 100%; background: #0b0f14; color: #f2f4f7; font-family: "DejaVu Sans", sans-serif; }
   main { min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 4vh 6vw; box-sizing: border-box; }
   h1 { font-size: clamp(28px, 5vw, 72px); margin: 0 0 3vh; }
-  /* The OpenRing icon above the title. It is a link the kiosk makes beside
-     this page (make_page_links). Not while typing, nor with a changed
-     certificate, which need the room. */
-  #mark { width: clamp(64px, 16vh, 160px); height: clamp(64px, 16vh, 160px); margin-bottom: 2vh; }
-  body.typing #mark, body.certificate #mark { display: none; }
+  /* The OpenRing badge, faint, behind everything, as on the start-up
+     screen before it. It is a link the kiosk makes beside this page
+     (make_page_links). Fainter still while typing or with a changed
+     certificate, so the words stay easy to read. */
+  #backdrop { position: fixed; inset: 0; z-index: 0; pointer-events: none; background: url("openring-logo.webp") center / min(92vw, 92vh) no-repeat; opacity: 0.16; }
+  body.typing #backdrop, body.certificate #backdrop { opacity: 0.07; }
+  main { position: relative; z-index: 1; }
   p { font-size: clamp(18px, 2.6vw, 36px); color: #b8c0cc; max-width: 60em; margin: 1vh 0; }
   #help, #box, #other, #ca { display: none; }
   #ca { border: 3px solid #f5b83d; border-radius: 16px; padding: 2vh 3vw; margin: 2vh 0; max-width: 60em; }
@@ -64,8 +66,8 @@
 </head>
 <body>
 <button id="station-settings" type="button" data-key="station-settings">Station settings</button>
+<div id="backdrop" aria-hidden="true"></div>
 <main>
-  <img id="mark" src="openring-icon.png" alt="">
   <h1 id="title">Looking for the OpenRing server</h1>
   <p id="at">at <code id="server"></code></p>
   <p id="opens">This screen opens by itself when it finds it.</p>

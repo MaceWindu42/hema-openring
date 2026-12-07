@@ -1016,9 +1016,11 @@ make_page_links() {
   # server stops answering, are pages of their own.
   ln -sf "$STATION_PAGE" "$RUN/openring-station.html" || log "Could not make $RUN/openring-station.html"
   ln -sf "$OFFLINE_PAGE" "$RUN/openring-offline.html" || log "Could not make $RUN/openring-offline.html"
-  # The OpenRing icon the waiting page and the settings screen show, from
-  # beside the waiting page, where the pages look for it.
+  # The OpenRing icon the settings screen shows and the badge behind the
+  # waiting page, from beside the waiting page, where the pages look for
+  # them.
   ln -sf "$(dirname "$WAITING")/openring-icon.png" "$RUN/openring-icon.png" || log "Could not make $RUN/openring-icon.png"
+  ln -sf "$(dirname "$WAITING")/openring-logo.webp" "$RUN/openring-logo.webp" || log "Could not make $RUN/openring-logo.webp"
 }
 
 alive() {

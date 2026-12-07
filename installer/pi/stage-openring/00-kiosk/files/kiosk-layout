@@ -11,6 +11,7 @@ waiting.html /usr/local/share/openring-kiosk/waiting.html 644
 station-settings.html /usr/local/share/openring-kiosk/station-settings.html 644
 offline.html /usr/local/share/openring-kiosk/offline.html 644
 openring-icon.png /usr/local/share/openring-kiosk/openring-icon.png 644
+openring-logo.webp /usr/local/share/openring-kiosk/openring-logo.webp 644
 openbox-rc.xml /usr/local/share/openring-kiosk/openbox-rc.xml 644
 enabled-units /usr/local/share/openring-kiosk/enabled-units 644
 openring-kiosk-boot.service /etc/systemd/system/openring-kiosk-boot.service 644
