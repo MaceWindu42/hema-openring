@@ -5,15 +5,22 @@
 #                    priority
 #   active           the name of the profile in use, if any
 #   visible          the networks in range, one name per line
-#   calls            every command line it was given
+#   radio            "disabled" when NetworkManager's Wi-Fi is off
+#   calls            every command line it was given (and, in the same
+#                    file, the pretend raspi-config and rfkill's)
 # A network connects when it is in range and its password is not
 # "wrong-password".
 set -u
 F=${FAKE_NM:?}
 mkdir -p "$F/profiles"
-echo "$*" >> "$F/calls"
-if [ "${1:-}" = -g ]; then shift 2; fi
-if [ "${1:-}" = --wait ]; then shift 2; fi
+echo "nmcli $*" >> "$F/calls"
+while :; do
+  case ${1:-} in
+    -g|-f|--wait) shift 2 ;;
+    -t) shift ;;
+    *) break ;;
+  esac
+done
 active=$(cat "$F/active" 2>/dev/null)
 
 # The profile named after "id NAME" or "uuid uuid-NAME".
@@ -35,7 +42,18 @@ case "${1:-} ${2:-}" in
     fi
     ;;
   "device wifi")
-    cat "$F/visible" 2>/dev/null
+    # list (with --rescan yes or no) or rescan; both see what is in range.
+    [ "${3:-}" = rescan ] || cat "$F/visible" 2>/dev/null
+    ;;
+  "device ")
+    echo wifi
+    ;;
+  "radio wifi")
+    case ${3:-} in
+      on) echo enabled > "$F/radio" ;;
+      off) echo disabled > "$F/radio" ;;
+      *) cat "$F/radio" 2>/dev/null || echo enabled ;;
+    esac
     ;;
   "connection add")
     shift 2

@@ -35,9 +35,19 @@
 #
 #   openring-kiosk-boot --request
 #      Run by openring-kiosk-request.path whenever the kiosk's helper
-#      leaves a request from the organiser desk in the kiosk's folder
-#      (root-request): one line, "restart ID" or "diagnostics ID", and
-#      nothing else is ever done. See "Restart and diagnostics" below.
+#      leaves a request in the kiosk's folder (root-request): one line,
+#      "restart ID" or "diagnostics ID" from the organiser desk, or
+#      "wifi-scan ID" from the station's own settings screen, and nothing
+#      else is ever done. See "Restart and diagnostics" and "Searching for
+#      Wi-Fi" below.
+#
+# The Wi-Fi radio: Raspberry Pi OS keeps every radio blocked (rfkill, and
+# NetworkManager's Wi-Fi switched off) until the Wi-Fi country is set.
+# raspi-config's do_wifi_country sets it and unblocks the radio. The
+# station sets it from openring.txt's wifi_country= at every start, and
+# from the settings screen; a country set by Raspberry Pi Imager is
+# written into openring.txt at start-up when that line is empty, so the
+# screen knows it. See "Searching for Wi-Fi" below.
 set -u
 
 file=${OPENRING_TXT:-/boot/firmware/openring.txt}
@@ -72,6 +82,16 @@ SYSTEMCTL=${OPENRING_KIOSK_SYSTEMCTL:-systemctl}
 JOURNALCTL=${OPENRING_KIOSK_JOURNALCTL:-journalctl}
 # Seconds to wait for an update being installed before restarting.
 UPDATE_WAIT=${OPENRING_KIOSK_UPDATE_WAIT:-600}
+# Searching for Wi-Fi: what root last found (in memory, readable by the
+# kiosk's user), the fewest seconds between two real searches, the longest
+# a search may take, and the commands that set the country and unblock the
+# radio, and the radios' state in the kernel. The tests give pretend ones.
+wifi_out=${OPENRING_KIOSK_WIFI_OUT:-/run/openring-kiosk-wifi}
+WIFI_SCAN_GAP=${OPENRING_KIOSK_WIFI_SCAN_GAP:-10}
+WIFI_SCAN_TIME=${OPENRING_KIOSK_WIFI_SCAN_TIME:-25}
+RASPI_CONFIG=${OPENRING_KIOSK_RASPI_CONFIG:-raspi-config}
+RFKILL=${OPENRING_KIOSK_RFKILL:-rfkill}
+RFKILL_DIR=${OPENRING_KIOSK_RFKILL_DIR:-/sys/class/rfkill}
 
 # The value of a setting, without Windows line endings or spaces around it.
 get() {
@@ -389,9 +409,23 @@ wifi_back() {
   return 0
 }
 
+# add_profile NAME PROFILE AUTOCONNECT: saves a NetworkManager profile for
+# the network NAME with $w_password, or with no security when that is
+# empty (an open network, chosen on the settings screen from the list).
+add_profile() {
+  if [ -n "$w_password" ]; then
+    $NMCLI connection add type wifi con-name "$2" ifname wlan0 ssid "$1" \
+      wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$w_password" connection.autoconnect "$3" connection.autoconnect-priority 20 >/dev/null 2>&1
+  else
+    $NMCLI connection add type wifi con-name "$2" ifname wlan0 ssid "$1" \
+      connection.autoconnect "$3" connection.autoconnect-priority 20 >/dev/null 2>&1
+  fi
+}
+
 # add_wifi NAME PASSWORD FROM (card, desk or station): adds a Wi-Fi
-# network. Sets WIFI_SAID to a sentence for the screen and the desk, and
-# answers 0 when the network was joined, or kept to join when in range.
+# network, with no password when PASSWORD is empty (an open network). Sets
+# WIFI_SAID to a sentence for the screen and the desk, and answers 0 when
+# the network was joined, or kept to join when in range.
 #  - On a station with none of OpenRing's own networks yet, from
 #    openring.txt, it is simply added and joined, as before.
 #  - Otherwise it is added as openring-wifi-new beside the network in use.
@@ -406,8 +440,7 @@ add_wifi() {
   w_password=$2
   w_from=$3
   if [ "$w_from" = card ] && ! has_profile openring-wifi; then
-    if ! $NMCLI connection add type wifi con-name openring-wifi ifname wlan0 ssid "$w_name" \
-        wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$w_password" connection.autoconnect yes connection.autoconnect-priority 20 >/dev/null 2>&1; then
+    if ! add_profile "$w_name" openring-wifi yes; then
       WIFI_SAID="Could not save the Wi-Fi network \"$w_name\"."
       return 1
     fi
@@ -422,8 +455,7 @@ add_wifi() {
   if has_profile openring-wifi-new; then
     $NMCLI connection delete id openring-wifi-new >/dev/null 2>&1
   fi
-  if ! $NMCLI connection add type wifi con-name openring-wifi-new ifname wlan0 ssid "$w_name" \
-      wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$w_password" connection.autoconnect no connection.autoconnect-priority 20 >/dev/null 2>&1; then
+  if ! add_profile "$w_name" openring-wifi-new no; then
     WIFI_SAID="Could not save the Wi-Fi network \"$w_name\"."
     return 1
   fi
@@ -436,7 +468,11 @@ add_wifi() {
   if [ "$w_from" = desk ] && server_answers; then w_check=yes; fi
   if ! $NMCLI --wait "$WIFI_WAIT" connection up id openring-wifi-new >/dev/null 2>&1; then
     wifi_back "$w_before"
-    WIFI_SAID="Could not join \"$w_name\": check the password. The station stays on $w_was."
+    if [ -n "$w_password" ]; then
+      WIFI_SAID="Could not join \"$w_name\": check the password. The station stays on $w_was."
+    else
+      WIFI_SAID="Could not join \"$w_name\". The station stays on $w_was."
+    fi
     return 1
   fi
   if [ "$w_check" = yes ]; then
@@ -456,10 +492,129 @@ add_wifi() {
   return 0
 }
 
+# Sets the Wi-Fi country as Raspberry Pi OS does (raspi-config also
+# unblocks the radio).
 set_country() {
-  if command -v raspi-config >/dev/null 2>&1; then
-    raspi-config nonint do_wifi_country "$1" >/dev/null 2>&1 || true
+  if command -v "$RASPI_CONFIG" >/dev/null 2>&1; then
+    $RASPI_CONFIG nonint do_wifi_country "$1" >/dev/null 2>&1 || true
   fi
+}
+
+# The Wi-Fi country the system has now (set by Raspberry Pi Imager, say),
+# as two capitals, or nothing.
+system_country() {
+  command -v "$RASPI_CONFIG" >/dev/null 2>&1 || return 0
+  $RASPI_CONFIG nonint get_wifi_country 2>/dev/null | head -n 1 | tr -d '\r ' | tr '[:lower:]' '[:upper:]' | grep -E '^[A-Z]{2}$'
+}
+
+# The Wi-Fi country: openring.txt's, or else the system's, or nothing.
+wifi_country_now() {
+  w_country=$(get wifi_country | tr '[:lower:]' '[:upper:]')
+  if printf '%s' "$w_country" | grep -Eq '^[A-Z]{2}$'; then
+    echo "$w_country"
+  else
+    system_country
+  fi
+}
+
+# The Wi-Fi radio: hard (a switch blocks it, which software cannot undo),
+# blocked (rfkill), off (NetworkManager's Wi-Fi is off), none (no Wi-Fi
+# here) or on.
+radio_state() {
+  r_found=no
+  r_blocked=no
+  for r_device in "$RFKILL_DIR"/*; do
+    [ "$(cat "$r_device/type" 2>/dev/null)" = wlan ] || continue
+    r_found=yes
+    if [ "$(cat "$r_device/hard" 2>/dev/null)" = 1 ]; then echo hard; return; fi
+    if [ "$(cat "$r_device/soft" 2>/dev/null)" = 1 ]; then r_blocked=yes; fi
+  done
+  if [ "$r_blocked" = yes ]; then echo blocked; return; fi
+  if [ "$r_found" = no ] && ! $NMCLI -t -f TYPE device 2>/dev/null | grep -qx wifi; then echo none; return; fi
+  if [ "$($NMCLI radio wifi 2>/dev/null)" = disabled ]; then echo off; return; fi
+  echo on
+}
+
+# Turns the Wi-Fi radio on: unblocks it (rfkill), and switches
+# NetworkManager's Wi-Fi on, as raspi-config does once a country is set.
+# Only ever called once the country is known.
+radio_on() {
+  if command -v "$RFKILL" >/dev/null 2>&1; then
+    $RFKILL unblock wifi >/dev/null 2>&1 || true
+  fi
+  $NMCLI radio wifi on >/dev/null 2>&1 || true
+}
+
+# ---- Searching for Wi-Fi ---------------------------------------------------
+# Asked from the station settings screen's Wi-Fi step (when it opens, and
+# its Search again button), through the helper ("wifi-scan ID", above),
+# or after a new country from that screen (--apply-settings, with the
+# change's id). The kiosk's user cannot ask NetworkManager for a search
+# itself (polkit refuses it), and NetworkManager rarely searches by itself
+# while the station is connected or on a cable, so the list was empty or
+# old. Root:
+#  1. finds the country (openring.txt's, or the system's from Imager; that
+#     one is written into openring.txt). With none, the radio stays off, as
+#     Raspberry Pi OS keeps it, and the answer says no-country: the screen
+#     asks for the country first.
+#  2. turns the radio on (rfkill unblock wifi, nmcli radio wifi on), and
+#     waits a few seconds for the Wi-Fi device to be ready.
+#  3. searches (nmcli device wifi rescan, then the list with --rescan yes,
+#     which waits for the search to finish), at most once every
+#     WIFI_SCAN_GAP seconds; asked sooner, it answers "recent" at once.
+# The answer, in $wifi_out (readable by the kiosk's user, which lists the
+# networks itself with --rescan no and puts them in station.js):
+#   id=ID  state=done|recent|no-country|hard|none  country=XX  at=SECONDS
+# where hard is a radio blocked by a switch, and none a station with no
+# Wi-Fi.
+say_wifi() {
+  w_dir=$(dirname "$wifi_out")
+  w_work=$(mktemp "$w_dir/.openring-wifi.XXXXXX") || return 1
+  printf 'id=%s\nstate=%s\ncountry=%s\nradio=%s\nat=%s\n' "$1" "$2" "$3" "$4" "$5" > "$w_work"
+  chmod 644 "$w_work"
+  mv -f "$w_work" "$wifi_out"
+  echo "Wi-Fi search $1: $2${3:+ (country $3)}"
+}
+
+wifi_scan() {
+  s_id=$1
+  s_country=$(wifi_country_now)
+  if [ -z "$s_country" ]; then
+    say_wifi "$s_id" no-country "" "$(radio_state)" "$(date +%s)"
+    return 0
+  fi
+  # A country from Imager: the card says it too, and so the screen.
+  if [ -z "$(get wifi_country)" ] && [ -f "$file" ]; then
+    set_txt wifi_country "$s_country"
+    write_conf "$(sed -n 's/^server=//p' "$out" 2>/dev/null | tail -n 1)"
+  fi
+  s_radio=$(radio_state)
+  case $s_radio in
+    hard|none)
+      say_wifi "$s_id" "$s_radio" "$s_country" "$s_radio" "$(date +%s)"
+      return 0 ;;
+    blocked|off)
+      echo "The Wi-Fi radio was $s_radio: turning it on (country $s_country)"
+      radio_on
+      s_waited=0
+      while [ "$s_waited" -lt 5 ] && $NMCLI -t -f TYPE,STATE device 2>/dev/null | grep -q '^wifi:unavailable$'; do
+        sleep 1
+        s_waited=$((s_waited + 1))
+      done
+      s_radio=$(radio_state) ;;
+  esac
+  s_now=$(date +%s)
+  s_last=$(sed -n 's/^at=//p' "$wifi_out" 2>/dev/null | head -n 1)
+  s_state_before=$(sed -n 's/^state=//p' "$wifi_out" 2>/dev/null | head -n 1)
+  case $s_last in ''|*[!0-9]*) s_last=0 ;; esac
+  if [ "$s_state_before" = "done" ] && [ $((s_now - s_last)) -ge 0 ] && [ $((s_now - s_last)) -lt "$WIFI_SCAN_GAP" ]; then
+    say_wifi "$s_id" recent "$s_country" "$s_radio" "$s_last"
+    return 0
+  fi
+  $NMCLI device wifi rescan >/dev/null 2>&1 || true
+  # shellcheck disable=SC2086 # NMCLI may be a command with words, as elsewhere
+  timeout "$WIFI_SCAN_TIME" $NMCLI device wifi list --rescan yes >/dev/null 2>&1 || true
+  say_wifi "$s_id" "done" "$s_country" "$s_radio" "$(date +%s)"
 }
 
 # ---- The station's name ---------------------------------------------------------
@@ -548,11 +703,19 @@ setting_problem() {
       if printf '%s' "$2" | LC_ALL=C grep -q '[[:cntrl:]]'; then echo "The Wi-Fi name has a character that cannot be used."; return; fi
       case $2 in " "*|*" ") echo "The Wi-Fi name cannot start or end with a space." ;; esac ;;
     wifi_password)
+      # Empty: an open network, with no password.
+      [ -n "$2" ] || return 0
       w_length=$(printf '%s' "$2" | wc -c)
       { [ "$w_length" -ge 8 ] && [ "$w_length" -le 63 ]; } || { echo "A Wi-Fi password is 8 to 63 characters long."; return; }
       if printf '%s' "$2" | LC_ALL=C grep -q '[^ -~]'; then echo "The Wi-Fi password has a character that cannot be used."; return; fi
       case $2 in " "*|*" ") echo "The Wi-Fi password cannot start or end with a space." ;; esac ;;
-    wifi_country) printf '%s' "$2" | grep -Eq '^[A-Za-z]{2}$' || echo "The country is two letters." ;;
+    wifi_country)
+      printf '%s' "$2" | grep -Eq '^[A-Za-z]{2}$' || { echo "The country is two letters."; return; }
+      # raspi-config takes only the countries in this list.
+      w_list=${OPENRING_KIOSK_COUNTRIES:-/usr/share/zoneinfo/iso3166.tab}
+      if [ -r "$w_list" ] && ! cut -f 1 "$w_list" | grep -qx "$(printf '%s' "$2" | tr '[:lower:]' '[:upper:]')"; then
+        echo "That is not a country's two letters."
+      fi ;;
     screen) case $2 in waveshare-10.1|rpi-touch-2-7|rpi-touch-7|auto) ;; *) echo "That is not a touchscreen this station knows." ;; esac ;;
     screen_connector) case $2 in 0|1) ;; *) echo "The connector is 1 or 0." ;; esac ;;
     touchscreen) printf '%s' "$2" | grep -Eq '^(auto|none|[A-Za-z0-9-]{1,32})$' || echo "The touchscreen is auto, none or a screen's name." ;;
@@ -590,6 +753,7 @@ if [ "${1:-}" = "--apply-settings" ]; then
     problem=$(setting_problem "$key" "${line#*=}")
     [ -z "$problem" ] || break
   done < "$work"
+  # A new Wi-Fi has both lines; an open network's password line is empty.
   if [ -z "$problem" ] && { has wifi_name || has wifi_password; } && ! { has wifi_name && has wifi_password; }; then
     problem="A new Wi-Fi needs both its name and its password."
   fi
@@ -603,12 +767,15 @@ if [ "${1:-}" = "--apply-settings" ]; then
     country=$(value_of wifi_country | tr '[:lower:]' '[:upper:]')
     set_country "$country"
     set_txt wifi_country "$country"
+    if command -v "$NMCLI" >/dev/null 2>&1; then radio_on; fi
+    said="The Wi-Fi country is now $country."
   fi
   if has wifi_name; then
     network=$(value_of wifi_name)
     if add_wifi "$network" "$(value_of wifi_password)" "$from"; then
       set_txt wifi_name "$network"
-      set_txt wifi_password "(saved)"
+      # An open network has no password to keep.
+      if [ -n "$(value_of wifi_password)" ]; then set_txt wifi_password "(saved)"; else set_txt wifi_password ""; fi
     else
       ok=no
     fi
@@ -638,18 +805,23 @@ if [ "${1:-}" = "--apply-settings" ]; then
   fi
   sync
   say_result "$id" "$ok" "${said:-Saved.}"
+  # A new country: search for Wi-Fi now the radio is on, so the settings
+  # screen can list the networks (it waits for this change's id).
+  if has wifi_country && command -v "$NMCLI" >/dev/null 2>&1; then wifi_scan "$id"; fi
   if [ "$restart" = yes ]; then apply_screen restart; fi
   exit 0
 fi
 
 # ---- Restart and diagnostics ---------------------------------------------
 # The organiser desk can ask a station to restart, or for a diagnostics
-# report (see src/lib/server/stations.ts). The kiosk's helper hears it from
-# the server and leaves one line in $state/root-request; root trusts none
-# of it: the file must be a plain file (not a link) of at most 100 bytes,
-# written in the last two minutes, and its line exactly "restart ID" or
-# "diagnostics ID" with ID only letters and digits. Nothing from it is
-# ever run or written anywhere.
+# report (see src/lib/server/stations.ts), and the station's own settings
+# screen can ask it to search for Wi-Fi. The kiosk's helper hears it from
+# the server, or from the screen, and leaves one line in
+# $state/root-request; root trusts none of it: the file must be a plain
+# file (not a link) of at most 100 bytes, written in the last two minutes,
+# and its line exactly "restart ID", "diagnostics ID" or "wifi-scan ID"
+# with ID only letters and digits. Nothing from it is ever run or written
+# anywhere but that ID, in the answer.
 #  - restart: waits for an update being installed to finish, writes
 #    everything to the card (sync) and restarts the station the usual way
 #    (systemctl reboot), so every service stops cleanly.
@@ -657,6 +829,7 @@ fi
 #    services, the Pi's power and temperature, the last lines of the
 #    station's own services' log), with password-like values removed and
 #    at most 64 KB, in $diagnostics_out for the helper, who adds the rest.
+#  - wifi-scan: see "Searching for Wi-Fi" above.
 
 # Takes the value after a password-like name out of each line, unless it
 # is "(saved)", and the event code's hash.
@@ -678,10 +851,14 @@ if [ "${1:-}" = "--request" ]; then
   fi
   what=${line%% *}
   id=${line#* }
-  case $what in restart|diagnostics) ;; *) echo "A request from the desk that this station does not know was ignored" >&2; exit 1 ;; esac
+  case $what in restart|diagnostics|wifi-scan) ;; *) echo "A request that this station does not know was ignored" >&2; exit 1 ;; esac
   if [ "$id" = "$line" ] || ! printf '%s' "$id" | grep -Eq '^[A-Za-z0-9]{1,40}$'; then
-    echo "A request from the desk with no proper number was ignored" >&2
+    echo "A request with no proper number was ignored" >&2
     exit 1
+  fi
+  if [ "$what" = wifi-scan ]; then
+    wifi_scan "$id"
+    exit 0
   fi
   if [ "$what" = restart ]; then
     waited=0
@@ -713,6 +890,12 @@ if [ "${1:-}" = "--request" ]; then
     echo "An update on trial:"
     cat /var/lib/openring-kiosk-updates/trial 2>/dev/null || echo "(none)"
     echo
+    echo "The Wi-Fi radio and country (as root):"
+    if command -v "$RFKILL" >/dev/null 2>&1; then $RFKILL list 2>&1 | head -n 20; else echo "(rfkill is not on this station)"; fi
+    echo "radio: $(radio_state)"
+    echo "country: $(wifi_country_now) (openring.txt: $(get wifi_country), system: $(system_country))"
+    echo "last search: $({ tr '\n' ' ' < "$wifi_out"; } 2>/dev/null)"
+    echo
     echo "The station's own services and its screen session (journal, last 150 lines):"
     $JOURNALCTL -n 150 --no-pager -o short-iso -u 'openring-kiosk-*' -u getty@tty1.service 2>&1 | tail -n 150
   } | redact_lines | head -c 65536 > "$work"
@@ -739,9 +922,18 @@ fi
 write_conf "$server"
 
 # ---- Wi-Fi ---------------------------------------------------------------
+# openring.txt's country is set (which unblocks the radio). With none
+# there, a country Raspberry Pi Imager set is written into openring.txt,
+# so the card and the settings screen know it.
 country=$(get wifi_country | tr '[:lower:]' '[:upper:]')
 if printf '%s' "$country" | grep -Eq '^[A-Z]{2}$'; then
   set_country "$country"
+elif [ -z "$country" ]; then
+  country=$(system_country)
+  if [ -n "$country" ] && set_txt wifi_country "$country"; then
+    echo "Wrote the Wi-Fi country $country, set by Raspberry Pi Imager, into openring.txt"
+    write_conf "$server"
+  fi
 fi
 
 if command -v "$NMCLI" >/dev/null 2>&1; then

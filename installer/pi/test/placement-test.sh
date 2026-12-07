@@ -11,12 +11,16 @@
 # with the keyboard, with no certificate warning at any point. Part 9
 # checks that the screen says "Updating this station" while a ring station
 # update from the server is installed. Part 10 checks the station settings
-# screen: that every step fits the five screen sizes with nothing to
+# screen: that every step fits the six screen sizes with nothing to
 # scroll (settings-fit.py), and on an 800x480 touchscreen with a TV, that
 # it opens from its button on the waiting page and when the server says a
-# page asked for it, that the event code, a new Wi-Fi and the screens are
-# chosen with taps only and left for root to apply, and that tv=off takes
-# the scoreboard off the TV with no restart. Part 11 checks Station
+# page asked for it, that it asks for no event code (even with one stored
+# from an older version), that a new Wi-Fi and the screens are chosen with
+# taps only and left for root to apply, and that tv=off takes
+# the scoreboard off the TV with no restart. On the Wi-Fi step, with no
+# country known, the country comes first and is saved at once; root's
+# answer to the search ends "Searching"; Search again asks root for a
+# search; and an open network from the list skips the password. Part 11 checks Station
 # settings in the touchscreen's corner when the server stops answering
 # under the scorekeeper page: that the corner window fits at every
 # touchscreen's size, comes only after the server has been silent for a
@@ -41,6 +45,9 @@ address=$(hostname -i | awk '{ print $1 }')
 
 pass() { echo "PASS: $*"; }
 fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
+
+# The Wi-Fi networks the pretend station sees (nmcli's terse list).
+printf '*:72:WPA2:Riverside Hall\n :64::RiversideGuest\n :58:WPA2 WPA3:Longsword Club 5G\n' > "$T/wifi-list"
 
 Xvfb :99 -screen 0 3200x1080x24 -nolisten tcp >/dev/null 2>&1 &
 sleep 2
@@ -152,6 +159,9 @@ EOF
   OPENRING_KIOSK_CA_SECURE_INTERVAL=5 \
   OPENRING_KIOSK_SHARE=${KIOSK_SHARE:-/usr/local/share/openring-kiosk} \
   OPENRING_KIOSK_UPDATE_RESULT=${KIOSK_RESULT:-$T/no-result} \
+  OPENRING_KIOSK_WIFI_SCAN_COMMAND="cat $T/wifi-list" \
+  OPENRING_KIOSK_WIFI_RESULT=$T/wifi-result \
+  OPENRING_KIOSK_RFKILL_DIR=$T/no-rfkill \
     "$KIOSK" &
   kiosk_pid=$!
 }
@@ -523,10 +533,10 @@ else
 fi
 stop_kiosk
 
-echo "== 10c. A page on the server asks for the settings screen; the event code is needed"
+echo "== 10c. A page on the server asks for the settings screen; no event code is asked for"
 # The server says so when the station's helper asks (here a stand-in
-# answers once); the station has joined an event, so its settings ask for
-# that event's code, typed on the screen's own keys.
+# answers once). The station has an event code's hash stored, as an older
+# version kept it, and the screen still asks for no code.
 # shellcheck disable=SC2016 # the dollar signs are part of the hash's text
 python3 -c 'import hashlib; salt = "00112233445566778899aabbccddeeff"; print("pbkdf2-sha256$1000$" + salt + "$" + hashlib.pbkdf2_hmac("sha256", b"RING42", bytes.fromhex(salt), 1000).hex())' > "$T/home/event-code"
 printf '{"pollSeconds": 2, "settings": null, "eventCode": null, "openSettings": true}' > "$T/poll-answer"
@@ -546,10 +556,46 @@ sleep 3
 done_ok=ok
 tap_on wifi || done_ok="no (wifi)"
 sleep 1
+sleep 1
+# No country known yet (openring.txt has none here): the Wi-Fi is off on a
+# Pi until it has one, so the country comes first, as buttons.
 places
-grep -q '^R ' "$T/keys" && pass "the event code is asked for first, with keys for it" || fail "no keys for the event code: $(tr '\n' ' ' < "$T/keys")"
-for key in R I N G 4 2 enter; do tap "$key" || done_ok="no ($key)"; done
-sleep 2
+grep -q '^country-US ' "$T/keys" && pass "with no country known, the Wi-Fi step asks for the country first, with buttons" || fail "no country buttons: $(tr '\n' ' ' < "$T/keys")"
+import -window root "$T/settings-country.png" 2>/dev/null && cp "$T/settings-country.png" /work/installer/out/test-settings-country.png
+tap country-GB || done_ok="no (country-GB)"
+if wait_for 10 grep -qx 'wifi_country=GB' "$T/home/settings-wanted" && grep -qx 'from=station' "$T/home/settings-wanted"; then
+  pass "a country tapped is saved at once, for root to set before the search"
+else
+  fail "the country was not saved: $(cat "$T/home/settings-wanted" 2>/dev/null)"
+fi
+# Root's part, by hand: it takes the change and answers the search that
+# follows it with the change's number.
+country_id=$(sed -n 's/^id=//p' "$T/home/settings-wanted")
+rm -f "$T/home/settings-wanted"
+sleep 1
+station_text() { python3 /work/installer/pi/test/key-places.py 9333 "OpenRing: station settings" --text; }
+station_text | grep -q "Searching for Wi-Fi" && pass "the Wi-Fi step says it is searching while root searches" || fail "no Searching: $(station_text | head -c 300)"
+printf 'id=%s\nstate=done\ncountry=GB\nradio=on\nat=%s\n' "$country_id" "$(date +%s)" > "$T/wifi-result"
+if wait_for 15 sh -c "python3 /work/installer/pi/test/key-places.py 9333 'OpenRing: station settings' --text | grep -q 'Country: GB' && ! python3 /work/installer/pi/test/key-places.py 9333 'OpenRing: station settings' --text | grep -q 'Searching'"; then
+  pass "root's answer ends the search, and the step shows the country"
+else
+  fail "still searching after root's answer: $(station_text | head -c 300)"
+fi
+places
+if grep -q '^network-RiversideGuest ' "$T/keys" && [ "$(grep '^network-' "$T/keys" | head -n 1 | cut -d ' ' -f 1)" = "network-Riverside" ]; then
+  pass "the networks in range are listed, strongest first"
+else
+  fail "the list: $(grep '^network-' "$T/keys" | tr '\n' ' ')"
+fi
+import -window root "$T/settings-networks.png" 2>/dev/null && cp "$T/settings-networks.png" /work/installer/out/test-settings-networks.png
+tap search-again || done_ok="no (search-again)"
+if wait_for 10 grep -Eqx 'wifi-scan [0-9]+' "$T/home/root-request"; then
+  pass "Search again asks root for a search, with the one fixed word"
+else
+  fail "no request for root: $(cat "$T/home/root-request" 2>/dev/null)"
+fi
+rm -f "$T/home/root-request"
+sleep 0.5
 tap_on type-name || done_ok="no (type-name)"
 sleep 0.5
 places
@@ -558,16 +604,23 @@ sleep 0.5
 places
 for key in h a l l p a s s 1 enter; do tap "$key" || done_ok="no ($key)"; done
 sleep 0.5
-places
-for key in G B enter; do tap "$key" || done_ok="no ($key)"; done
-sleep 0.5
 import -window root "$T/settings-wifi.png" 2>/dev/null && cp "$T/settings-wifi.png" /work/installer/out/test-settings-wifi.png
 tap_on save || done_ok="no (save)"
-[ "$done_ok" = ok ] && pass "the event code and a new Wi-Fi are typed with taps only" || fail "a key to tap was missing: $done_ok"
-if wait_for 10 grep -qx 'wifi_name=hall' "$T/home/settings-wanted" && grep -qx 'wifi_password=hallpass1' "$T/home/settings-wanted" && grep -qx 'wifi_country=GB' "$T/home/settings-wanted"; then
+[ "$done_ok" = ok ] && pass "the country and a new Wi-Fi are chosen and typed with taps only, with no event code asked for" || fail "a key to tap was missing: $done_ok"
+if wait_for 10 grep -qx 'wifi_name=hall' "$T/home/settings-wanted" && grep -qx 'wifi_password=hallpass1' "$T/home/settings-wanted"; then
   pass "the new Wi-Fi is left for root to apply"
 else
   fail "settings-wanted: $(cat "$T/home/settings-wanted" 2>/dev/null)"
+fi
+# An open network from the list: straight to Save, with no password.
+rm -f "$T/home/settings-wanted"
+sleep 1
+done_ok=ok
+for key in again wifi network-RiversideGuest save; do tap_on "$key" || done_ok="no ($key)"; sleep 1; done
+if [ "$done_ok" = ok ] && wait_for 10 grep -qx 'wifi_name=RiversideGuest' "$T/home/settings-wanted" && grep -qx 'wifi_password=' "$T/home/settings-wanted"; then
+  pass "an open network from the list skips the password and is left for root with none"
+else
+  fail "open network: $done_ok $(cat "$T/home/settings-wanted" 2>/dev/null)"
 fi
 ! grep -q hallpass1 "$T/home/kiosk.log" && pass "the password is not in the kiosk's log" || fail "the password is in the kiosk's log"
 tap_on close || true
