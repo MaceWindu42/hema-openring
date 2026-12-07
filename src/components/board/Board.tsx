@@ -13,6 +13,7 @@ import { freshLink, linkAnswered, linkFailed, linkSent, linkStatus, offlineAfter
 import { POLL_BOUNDS, POLL_HEADER, pollWaitMs } from "@/lib/poll-hint";
 import type { BoardState } from "@/lib/ring-types";
 import { BoardScreen, ConnectingScreen } from "./BoardScreen";
+import { CloseBoardButton } from "./CloseBoardButton";
 
 // How long one request may wait for its answer.
 const REQUEST_TIMEOUT_MS = 8000;
@@ -100,10 +101,22 @@ export function Board({ ringNumber }: { ringNumber: number }) {
   const [seen, setSeen] = useState<{ key: string | null; at: number }>({ key: null, at: 0 });
   if (seen.key !== actionKey) setSeen({ key: actionKey, at: now });
 
-  if (!live) return <ConnectingScreen ringNumber={ringNumber} missing={missing} />;
+  if (!live) {
+    return (
+      <>
+        <ConnectingScreen ringNumber={ringNumber} missing={missing} />
+        <CloseBoardButton />
+      </>
+    );
+  }
 
   // "Reconnecting" only after several answers in a row are missing, not
   // after one slow one (see link-health.ts).
   const status = linkStatus(link, now, offlineAfterMs(pollMs, REQUEST_TIMEOUT_MS));
-  return <BoardScreen board={live.board} serverNow={now + live.offsetMs} link={status} actionAgeMs={now - seen.at} />;
+  return (
+    <>
+      <BoardScreen board={live.board} serverNow={now + live.offsetMs} link={status} actionAgeMs={now - seen.at} />
+      <CloseBoardButton />
+    </>
+  );
 }

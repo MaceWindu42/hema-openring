@@ -188,7 +188,7 @@ The case, from behind and below. Every hole and opening:
 
 - **Take the case out:** press the latch tab (A) down with your thumb and lift the case up out of the stand.
 - **Store it:** unplug the leads, coil them and push them into the stand through the big windows (I), so they lie on the floor inside. Turn the case round so the screen faces the stand and slide it in exactly as before until the latch clicks. Only the case's rim rests on the felt pads; the glass faces the open windows. Carry it by the handle (G).
-- **Brightness:** press tab (9), on the bottom edge of the case, through the finger notch (J): a short press makes it 10 % brighter (it wraps round to 10 % after 100 %), holding it for 3 seconds turns the backlight off, and a short press turns it back on.
+- **Brightness:** press tab (9), on the bottom edge of the case, through the finger notch (J): a short press makes it 10 % brighter (it wraps round to 10 % after 100 %), holding it for 3 seconds turns the backlight off, and a short press turns it back on. If the touchscreen ever goes completely dark while the station carries on, this is the first thing to try: the button is easy to hold by accident while carrying or adjusting the screen.
 - **microSD card:** through hole (3) with tweezers, or open the back (press the two catches 6).
 
 ## How it works

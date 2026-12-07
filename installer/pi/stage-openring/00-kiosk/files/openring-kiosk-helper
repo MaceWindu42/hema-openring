@@ -452,6 +452,26 @@ def run_command(command, timeout=5, limit=20000):
     return out.strip()[:limit] or "(nothing)"
 
 
+def screen_power_text():
+    """Whether the screens are kept awake (xset q: the screen saver and
+    DPMS), and each backlight's state (bl_power 0 means on), for a screen
+    that went dark while the station kept running."""
+    lines = [run_command(["xset", "q"], limit=3000)]
+    backlights = os.environ.get("OPENRING_KIOSK_BACKLIGHT_DIR", "/sys/class/backlight")
+    try:
+        names = sorted(os.listdir(backlights))
+    except OSError:
+        names = []
+    if not names:
+        lines.append(f"Backlights: none in {backlights}")
+    for name in names:
+        values = []
+        for field in ("bl_power", "brightness", "actual_brightness", "max_brightness"):
+            values.append(f"{field}={read_file(os.path.join(backlights, name, field), limit=40).strip() or '?'}")
+        lines.append(f"Backlight {name}: " + " ".join(values))
+    return "\n".join(lines)
+
+
 def read_file(path, limit=20000, last_lines=None):
     """A file's text (its last LAST_LINES lines), or why it could not be read."""
     try:
@@ -549,6 +569,7 @@ def diagnostics_report(state, run, version, root_text, key="", token=""):
         ("Wi-Fi in range (in use marked *, with its signal)", run_command(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,CHAN,SECURITY", "device", "wifi", "list", "--rescan", "no"], limit=4000)),
         ("Wi-Fi radio and country", wifi_radio_text()),
         ("Screens (xrandr --current)", run_command(["xrandr", "--current"])),
+        ("Screen power and backlight", screen_power_text()),
         ("Touch and other input devices (xinput list --long, first 150 lines)", "\n".join(run_command(["xinput", "list", "--long"]).splitlines()[:150])),
         ("How the kiosk sees the station (station.js)", json.dumps({k: v for k, v in station.items() if k not in ("token", "helper")}, indent=1)[:8000] if station else "(not there)"),
         ("Settings in use (/run/openring-kiosk.conf)", read_file(os.environ.get("OPENRING_KIOSK_CONF", "/run/openring-kiosk.conf"))),

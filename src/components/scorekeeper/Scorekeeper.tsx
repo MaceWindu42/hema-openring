@@ -72,7 +72,7 @@ import {
 import { gearStates, type CurrentMatch, type RingView } from "@/lib/ring-view";
 import { OpenRingMark } from "../OpenRingMark";
 import { Icon, type IconName } from "../ui/icons";
-import { StationSettingsButton } from "../start/StationSettingsButton";
+import { StationSettingsButton, useIsStation } from "../start/StationSettingsButton";
 import { Skeleton } from "../ui/parts";
 import { ClockAdjust } from "./ClockAdjust";
 import { GearRoundBar, GearRoundPanel, gearRoundCounts } from "./GearRoundPanel";
@@ -513,6 +513,7 @@ function Shell({
   // Opens this ring's scoreboard in its own window, ready to drag onto a
   // second screen such as a TV. The address is relative, so it always points
   // at the server this page came from.
+  const station = useIsStation();
   const openBoard = () => {
     window.open(`/ring/${ringNumber}/board`, `scoreboard-ring-${ringNumber}`, "popup=yes,width=1280,height=720");
   };
@@ -542,6 +543,10 @@ function Shell({
         )}
         <div className="ml-auto flex items-center justify-end gap-2">
           <LinkPill link={link} slow={slow} pendingCount={pendingCount} />
+          {/* Not on a ring station: its TV shows the scoreboard by itself,
+              and a scoreboard window would cover this page on a
+              touchscreen with no keyboard. */}
+          {!station && (
           <button
             type="button"
             className="btn btn-small whitespace-nowrap text-ring-label short:min-h-12 max-md:min-h-12"
@@ -553,12 +558,13 @@ function Shell({
             <span className="max-md:hidden xl:hidden">Scoreboard</span>
             <span className="max-xl:hidden">Open the scoreboard</span>
           </button>
+          )}
           <Link href="/start?change=1" className="btn btn-small whitespace-nowrap text-ring-label short:min-h-12 max-md:min-h-12">
             <Icon name="rings" className="h-5 w-5" />
             Change ring
           </Link>
           {/* Only on a ring station: its own settings, at any time. */}
-          <StationSettingsButton look="header" />
+          <StationSettingsButton look="header" station={station} />
         </div>
       </header>
       {children}
