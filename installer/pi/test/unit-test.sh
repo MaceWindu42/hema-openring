@@ -27,6 +27,8 @@
 # look right), and the icon and Plymouth theme files. And the logo an
 # older card shows while it starts, with no Plymouth (openring-kiosk-splash):
 # drawn on a stand-in screen of each kind, and not when Plymouth shows it.
+# And joining the station's own Wi-Fi again, every minute, when
+# NetworkManager has given up on it, and only then.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
@@ -1259,6 +1261,77 @@ echo "Hall 2" >> "$A/nm/visible"
 rootapply
 [ "$(active)" = openring-wifi ] && [ "$(txt wifi_password)" = wrong-password ] && [ ! -d "$A/nm/profiles/openring-wifi-new" ] \
   && pass "a card changed to a network that does not connect leaves the station on the one it had" || fail "card wrong password: active=$(active) $(profiles)"
+
+echo "== Joining the station's own Wi-Fi again when NetworkManager has given up (--clock)"
+R=$T/rejoin
+mkdir -p "$R/state" "$R/nm/profiles"
+cp /work/installer/pi/test/fake-nmcli.sh "$R/nmcli"
+chmod +x "$R/nmcli"
+# A pretend systemctl: "is-active UNIT" answers what $R/units/UNIT holds.
+mkdir -p "$R/units"
+printf '#!/bin/sh\n[ "$1" = is-active ] && cat "%s/units/$2" 2>/dev/null\nexit 0\n' "$R" > "$R/systemctl"
+chmod +x "$R/systemctl"
+printf 'server=http://127.0.0.1:1\n' > "$R/conf"
+# profile NAME SSID AUTOCONNECT [PSK]
+profile() {
+  mkdir -p "$R/nm/profiles/$1"
+  echo "$2" > "$R/nm/profiles/$1/ssid"
+  echo "${4:-right-password}" > "$R/nm/profiles/$1/psk"
+  echo "$3" > "$R/nm/profiles/$1/autoconnect"
+}
+rejoin() {
+  : > "$R/nm/calls"
+  FAKE_NM=$R/nm OPENRING_KIOSK_NMCLI=$R/nmcli OPENRING_KIOSK_SYSTEMCTL=$R/systemctl \
+  OPENRING_KIOSK_CONF=$R/conf OPENRING_KIOSK_STATE=$R/state OPENRING_KIOSK_HELPER=$HELPER \
+  OPENRING_KIOSK_SYNCED_COMMAND="echo yes" \
+    sh "$FILES/openring-kiosk-boot" --clock > "$R/log" 2>&1
+}
+ups() { grep -c "connection up" "$R/nm/calls"; }
+profile openring-wifi "Hall" yes
+profile openring-wifi-old "Club" yes
+printf 'Hall\nClub\n' > "$R/nm/visible"
+: > "$R/nm/active"
+rejoin
+[ "$(cat "$R/nm/active")" = openring-wifi ] && grep -q 'Joined the Wi-Fi "Hall" again' "$R/log" \
+  && pass "on no Wi-Fi with its own network in range: joined again, and said so" || fail "rejoin: active=$(cat "$R/nm/active") $(cat "$R/log")"
+rejoin
+[ "$(ups)" = 0 ] && [ ! -s "$R/log" ] && pass "on its Wi-Fi already: nothing is done" || fail "on Wi-Fi: $(cat "$R/nm/calls")"
+: > "$R/nm/active"
+echo "50 (connecting (configuring))" > "$R/nm/device-state"
+rejoin
+[ "$(ups)" = 0 ] && pass "while NetworkManager is joining a network itself: left to it" || fail "connecting: $(cat "$R/nm/calls")"
+echo "20 (unavailable)" > "$R/nm/device-state"
+rejoin
+[ "$(ups)" = 0 ] && pass "with the Wi-Fi switched off: left alone" || fail "unavailable: $(cat "$R/nm/calls")"
+rm -f "$R/nm/device-state"
+for unit in openring-kiosk-settings.service openring-kiosk-boot.service; do
+  echo activating > "$R/units/$unit"
+  rejoin
+  [ "$(ups)" = 0 ] && pass "while $unit is running (it may be joining a network): left alone" || fail "busy $unit: $(cat "$R/nm/calls")"
+  rm -f "$R/units/$unit"
+done
+printf 'Club\n' > "$R/nm/visible"
+rejoin
+[ "$(cat "$R/nm/active")" = openring-wifi-old ] && pass "its own network out of range: the one before is joined (it is in range)" || fail "old: active=$(cat "$R/nm/active") $(cat "$R/log")"
+: > "$R/nm/active"
+: > "$R/nm/visible"
+rejoin
+[ "$(ups)" = 0 ] && [ ! -s "$R/log" ] && pass "no saved network in range: nothing tried, nothing said" || fail "none visible: $(cat "$R/nm/calls") $(cat "$R/log")"
+printf 'Hall\nClub\n' > "$R/nm/visible"
+echo no > "$R/nm/profiles/openring-wifi/autoconnect"
+echo no > "$R/nm/profiles/openring-wifi-old/autoconnect"
+rejoin
+[ "$(ups)" = 0 ] && pass "a network not set to join by itself (one being tried from the settings screen) is never joined" || fail "autoconnect no: $(cat "$R/nm/calls")"
+echo yes > "$R/nm/profiles/openring-wifi/autoconnect"
+echo wrong-password > "$R/nm/profiles/openring-wifi/psk"
+rejoin
+[ "$(ups)" = 1 ] && [ -z "$(cat "$R/nm/active")" ] && grep -q 'Could not join the Wi-Fi "Hall" again' "$R/log" \
+  && pass "a network that fails is tried once a minute, no more, and said so" || fail "failing: ups=$(ups) $(cat "$R/log")"
+rm -rf "$R/nm/profiles/openring-wifi" "$R/nm/profiles/openring-wifi-old"
+profile openring-wifi-new "Hall" yes
+rejoin
+[ "$(cat "$R/nm/active")" = openring-wifi ] && [ -d "$R/nm/profiles/openring-wifi" ] && [ ! -d "$R/nm/profiles/openring-wifi-new" ] \
+  && pass "a network saved to join when in range is joined, and becomes the station's own" || fail "new: active=$(cat "$R/nm/active") profiles=$(find "$R/nm/profiles" -mindepth 1 -maxdepth 1 -printf '%f ')"
 
 echo "== Searching for Wi-Fi: the list for the settings screen (the kiosk)"
 # nmcli's terse list (IN-USE:SIGNAL:SECURITY:SSID): a network on 2.4 and
