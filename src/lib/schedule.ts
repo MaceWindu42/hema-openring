@@ -10,10 +10,12 @@
 // between fights and rounds waiting for each other count exactly as they
 // do on the day. Two divisions on the same day are then compared: sharing
 // a ring at the same time, or sharing people at the same time, is warned
-// about in plain words.
+// about in plain words, and so is someone entered whose class at the club
+// (from the club website's class times) falls while their division runs.
 //
 // Pure: no database or framework imports. Times are moments in
 // milliseconds; "clock" writes one as "10:42" in the event's time zone.
+import { CLASS_CHANGEOVER_MS, roleWords, type ClassCommitment } from "./commitments";
 import { dateText, momentOf } from "./event-days";
 import { MINUTE_MS, planDay, type PlanMatch } from "./planner";
 import { bracketSize } from "./tournament/bracket";
@@ -295,7 +297,7 @@ export interface ScheduleItem {
 
 export interface ScheduleWarning {
   dayId: string;
-  kind: "ring" | "people" | "hall";
+  kind: "ring" | "people" | "hall" | "class";
   text: string;
 }
 
@@ -329,7 +331,15 @@ const overlapOf = (a: { start: number; end: number }, b: { start: number; end: n
 
 const and = (list: readonly string[]) => (list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
 
-export function buildSchedule(input: { days: readonly ScheduleDayInput[]; divisions: readonly ScheduleDivisionInput[]; zone: string; clock: (at: number) => string }): Schedule {
+export function buildSchedule(input: {
+  days: readonly ScheduleDayInput[];
+  divisions: readonly ScheduleDivisionInput[];
+  zone: string;
+  clock: (at: number) => string;
+  // The classes people entered here teach or help at, from the club
+  // website. Left out: nobody has any.
+  commitments?: readonly ClassCommitment[];
+}): Schedule {
   const { zone, clock } = input;
   const days = [...input.days].sort((a, b) => a.date.localeCompare(b.date));
   const dayOf = new Map(days.map((day) => [day.id, day]));
@@ -440,6 +450,27 @@ export function buildSchedule(input: { days: readonly ScheduleDayInput[]; divisi
             dayId: day.id,
             kind: "people",
             text: `${a.name} and ${b.name} run at the same time, from about ${clock(peopleClash.start)} to ${clock(peopleClash.end)}, and ${people}. They will wait for each other, so both may run late.`,
+          });
+        }
+      }
+    }
+    // Someone entered whose class falls while their division's part is
+    // expected to run, counting the changeover either side.
+    const said = new Set<string>();
+    for (const item of timed) {
+      const people = entrants.get(item.divisionId);
+      for (const part of item.parts) {
+        if (part.matches === 0) continue;
+        for (const commitment of input.commitments ?? []) {
+          const key = `${commitment.personId}|${commitment.sessionId}|${commitment.role}|${item.divisionId}`;
+          if (said.has(key) || !people?.has(commitment.personId)) continue;
+          if (!(commitment.start < part.end + CLASS_CHANGEOVER_MS && commitment.end > part.start - CLASS_CHANGEOVER_MS)) continue;
+          said.add(key);
+          const pooled = part.kind === "pools" || part.kind === "roundRobin";
+          warnings.push({
+            dayId: day.id,
+            kind: "class",
+            text: `${commitment.name} ${roleWords(commitment.role)} ${commitment.title} from ${clock(commitment.start)} to ${clock(commitment.end)}, while ${item.name}'s ${partName[part.kind]} ${part.kind === "pools" ? "are" : "is"} expected to run (about ${clock(part.start)} to ${clock(part.end)}). ${pooled ? "When the pool matches go on the rings, theirs are kept clear of the class where the plan allows." : "Their matches there are not moved by themselves: change the start, or ask the club to move the class."}`,
           });
         }
       }

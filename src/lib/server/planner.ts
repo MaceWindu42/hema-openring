@@ -7,6 +7,14 @@
 // day's matches and rings are planned, divisions not drawn yet are counted
 // as matches still to be made, and the day's end is checked against when
 // the hall closes.
+//
+// The club's class times (from a website on version 1.1 of the link) are
+// read too. The desk's plan is the order the rings will really take their
+// matches, so it warns about a match that now runs into one of its
+// fighters' classes (classClashes). Asked to "hold for classes", it plans
+// those fighters' matches clear of their classes instead, which is how the
+// pool matches are put in order (see class-times.ts).
+import { busyBlocks, classClashes, type ClassClash, type ClassCommitment } from "@/lib/commitments";
 import { clashTable, dayFit, matchLength, planDay, plannedMatches, type ClashPerson, type DayFit, type PlanMatch, type PlannedMatch } from "@/lib/planner";
 import { dayName, dayTitle, divisionDays, matchDayId, momentOf, ringsOfDay, sortDays } from "@/lib/event-days";
 import { formatOf, hasFinalPool, hasPools, hasSecondStage, isRoundRobin } from "@/lib/tournament/formats";
@@ -25,6 +33,7 @@ import { canBeMoved } from "./desk";
 import { loadPublicDivisions } from "./divisions";
 import { HttpError } from "./http";
 import { arrangeQueue, loadLiveFighters, loadRestInfo, queuedInclude, queuedOrder, restWaitText, stageOf } from "./ring-state";
+import { loadCommitments } from "./website-link/commitments";
 
 export interface PlannerMatch extends PlannedMatch {
   // "on now" has started, "next" is the one the ring will start next,
@@ -74,6 +83,10 @@ export interface PlannerData {
   divisions: { id: string; name: string; lengthMs: number; guessMinutes: number; finished: number }[];
   rings: { number: number; freeAt: number; matches: PlannerMatch[] }[];
   clashes: ClashPerson[];
+  // Matches that now run into a class one of their fighters teaches,
+  // assists at or volunteers for, and the classes of people here that day.
+  classClashes: ClassClash[];
+  classesToday: ClassCommitment[];
 }
 
 // The followers of every place of a bracket, turned round: for each
@@ -108,10 +121,10 @@ function keyOf(bracket: PublicBracket, match: PublicBracketMatch, stage: "bracke
   return matchKey({ stage, round: match.round, slot: match.slot, part: bracket.kind === "double" ? match.part : null });
 }
 
-export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string | null): Promise<PlannerData> {
+export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string | null, options: { holdForClasses?: boolean } = {}): Promise<PlannerData> {
   const tournament = await getTournament(db);
   if (!tournament) throw new HttpError(409, "The event has not been set up yet.");
-  const [all, live, rest, allEvents, finished, people, allDivisions, context, entered] = await Promise.all([
+  const [all, live, rest, allEvents, finished, people, allDivisions, context, entered, commitments] = await Promise.all([
     db.match.findMany({ where: { status: "queued", ring: { number: { lte: tournament.ringCount } } }, orderBy: queuedOrder, include: queuedInclude }),
     loadLiveFighters(db),
     loadRestInfo(db, tournament.restSeconds, now),
@@ -121,6 +134,7 @@ export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string |
     loadPublicDivisions(db),
     loadDayContext(db, now),
     db.entry.groupBy({ by: ["eventId"], where: { status: "entered" }, _count: { _all: true } }),
+    loadCommitments(db),
   ]);
 
   // The day planned: the running day unless another is asked for.
@@ -213,7 +227,14 @@ export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string |
   }
 
   const rings = multi ? ringsOfDay(day, tournament.ringCount) : Array.from({ length: tournament.ringCount }, (_, index) => index + 1);
-  const plan = planDay({ now: startsAt, restMs: rest.restMs, lastFinished: rest.lastFinished, rings, matches: planMatches });
+  const plan = planDay({
+    now: startsAt,
+    restMs: rest.restMs,
+    lastFinished: rest.lastFinished,
+    rings,
+    matches: planMatches,
+    busy: options.holdForClasses && commitments.length > 0 ? busyBlocks(commitments) : undefined,
+  });
 
   // The parts of the day's divisions not made yet: pools not drawn, or a
   // bracket not made. They are counted as matches still to come.
@@ -320,6 +341,14 @@ export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string |
       plan,
       people.map((person) => ({ id: person.id, name: person.name, divisions: person.entries.map((entry) => entry.event.name) })),
     ),
+    classClashes: classClashes(
+      plan.rings.flatMap((ring) => ring.matches),
+      commitments,
+      { now },
+    ),
+    // The classes that day: from the plan's start to a day later, and not
+    // over yet.
+    classesToday: commitments.filter((item) => item.end > Math.max(now, startsAt - 12 * 60 * 60_000) && item.start < startsAt + 24 * 60 * 60_000),
   };
 }
 

@@ -1,7 +1,8 @@
 "use client";
 
-// The day planner: warnings first (a day that will not fit, people due on
-// two rings close together), then every ring's day as a short timeline of
+// The day planner: warnings first (a day that will not fit, matches that
+// now run into a class someone teaches or helps at, people due on two rings
+// close together), then every ring's day as a short timeline of
 // blocks, one for each run of a division's pool or bracket, with how many
 // matches and the rough start and finish. A block opens to show its
 // matches a page at a time, with the bracket matches still to come marked
@@ -21,6 +22,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
 import { StillWorking } from "@/lib/client/still-working";
 import { blockCount, planBlocks } from "@/lib/desk-lists";
+import { CLASS_CHANGEOVER_MS, classClashText, commitmentLine } from "@/lib/commitments";
 import { MINUTE_MS, clashWarningText, dayFitWarning, timelineLine } from "@/lib/planner";
 import { clockText } from "@/lib/event-days";
 import { clockTime } from "@/lib/queue";
@@ -131,6 +133,7 @@ export function Planner({ initial }: { initial: PlannerData }) {
           {fitWarning}
         </p>
       )}
+      <ClassWarnings data={data} />
       <ClashWarnings data={data} warnings={warnings} />
 
       {multi && (
@@ -198,6 +201,47 @@ export function Planner({ initial }: { initial: PlannerData }) {
         </ul>
       </HowThisWorks>
     </DeskShell>
+  );
+}
+
+// Matches that now run into a class one of their fighters teaches, assists
+// at or volunteers for (from the club website's class times), with who,
+// which class and by how much. Shown only when someone here has a class
+// that day.
+function ClassWarnings({ data }: { data: PlannerData }) {
+  if (data.classClashes.length === 0 && data.classesToday.length === 0) return null;
+  if (data.classClashes.length === 0) {
+    return (
+      <section className="notice border-line flex flex-col gap-2 text-soft" aria-labelledby="classTimesHeading" data-class-warnings="none">
+        <h2 id="classTimesHeading" className="text-lg font-bold text-white">
+          Classes of people entered here
+        </h2>
+        <p>No match is expected to run into one, counting {Math.round(CLASS_CHANGEOVER_MS / MINUTE_MS)} minutes either side to change and get there.</p>
+        <ul className="flex flex-col gap-1">
+          {data.classesToday.slice(0, 6).map((item) => (
+            <li key={`${item.personId}-${item.sessionId}-${item.role}`} className="break-words">
+              {item.name}: {commitmentLine(item, clockTime)}
+            </li>
+          ))}
+        </ul>
+        {data.classesToday.length > 6 && <p className="text-sm">And {data.classesToday.length - 6} more classes.</p>}
+      </section>
+    );
+  }
+  return (
+    <section className="notice notice-warn flex flex-col gap-2" aria-labelledby="classTimesHeading" data-class-warnings={data.classClashes.length}>
+      <h2 id="classTimesHeading" className="text-lg font-bold">
+        {data.classClashes.length === 1 ? "1 match runs into a class" : `${data.classClashes.length} matches run into a class`}
+      </h2>
+      <ul className="flex flex-col gap-1">
+        {data.classClashes.map((clash) => (
+          <li key={`${clash.personId}-${clash.matchKey}-${clash.classStart}`} className="break-words">
+            {classClashText(clash, clockTime)}
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm">The class times come from the club website. A ring does not pass over a match for a class by itself.</p>
+    </section>
   );
 }
 

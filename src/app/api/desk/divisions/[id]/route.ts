@@ -29,6 +29,7 @@ import {
   type DrawPreview,
 } from "@/lib/server/divisions";
 import { HttpError, assertSameOrigin, ok, readJson, route } from "@/lib/server/http";
+import { clearOfClassesText, keepClearOfClasses } from "@/lib/server/class-times";
 import { GEAR_LINE_MAX, GEAR_LINES_MAX } from "@/lib/check-in";
 import { MATCH_MINUTES, setDivisionCheckIn } from "@/lib/server/divisions";
 import { WITHDRAW_NOTE_MAX, undoWithdrawal, withdrawFromDivision } from "@/lib/server/withdrawals";
@@ -179,6 +180,12 @@ export const POST = route(async (request, context: Context) => {
     case "acceptDraw":
       await acceptDraw(db, eventId, input);
       message = "The pools are saved. Until the first pool match starts you can still move a person or draw again.";
+      // A draw made again after the pool matches were on the rings puts
+      // them on again: kept clear of the club's classes the same way.
+      if ((await db.match.count({ where: { eventId, stage: "pool" } })) > 0) {
+        const classes = clearOfClassesText(await keepClearOfClasses(db, eventId));
+        if (classes) message += ` ${classes}`;
+      }
       break;
     case "discardPools":
       await discardPools(db, eventId);
@@ -192,7 +199,8 @@ export const POST = route(async (request, context: Context) => {
       break;
     case "makePoolMatches": {
       const { made, practiceRemoved } = await makePoolMatches(db, eventId);
-      message = `${made === 1 ? "1 pool match is" : `${made} pool matches are`} now on the rings, at the end of each ring's list, in round order.${practiceRemoved > 0 ? ` This division's made-up practice matches were taken off the rings so they do not hold the pools up.` : ""}`;
+      const classes = clearOfClassesText(await keepClearOfClasses(db, eventId));
+      message = `${made === 1 ? "1 pool match is" : `${made} pool matches are`} now on the rings, at the end of each ring's list, in round order.${practiceRemoved > 0 ? ` This division's made-up practice matches were taken off the rings so they do not hold the pools up.` : ""}${classes ? ` ${classes}` : ""}`;
       break;
     }
     case "fillPool":

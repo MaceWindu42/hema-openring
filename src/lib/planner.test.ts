@@ -204,3 +204,18 @@ describe("the timeline line for a division", () => {
     );
   });
 });
+
+describe("keeping a busy fighter clear of a class", () => {
+  it("holds their match until the class and its gap are over, and the ring takes the next one meanwhile", () => {
+    const busy = new Map([["ada", [{ from: T - 15 * MINUTE_MS, to: T + 45 * MINUTE_MS }]]]);
+    const input = { now: T, restMs: 0, lastFinished: new Map<string, number>(), rings: [1], matches: [match(1, "ada", "x"), match(1, "y", "z"), match(1, "v", "w")] };
+    expect(starts(planDay(input))).toEqual([[0, 4, 8]]);
+    expect(starts(planDay({ ...input, busy }))).toEqual([[45, 0, 4]]);
+  });
+
+  it("leaves a match under way where it is", () => {
+    const busy = new Map([["ada", [{ from: T - 15 * MINUTE_MS, to: T + 45 * MINUTE_MS }]]]);
+    const plan = planDay({ now: T, restMs: 0, lastFinished: new Map(), rings: [1], matches: [match(1, "ada", "x", { startedAt: T - MINUTE_MS })], busy });
+    expect(starts(plan)).toEqual([[-1]]);
+  });
+});
