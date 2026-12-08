@@ -7,14 +7,22 @@
 //
 // The access code is typed in and saved, and never shown again: the server
 // only says whether one is saved.
+//
+// From version 1.1 of the link the website may also give the club's class
+// times (who teaches or helps at a class around the event), listed here,
+// and take each division's schedule. A website on version 1.0 does neither:
+// that is said once, quietly, never as a problem.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
+import { CLASS_CHANGEOVER_MS, roleLead } from "@/lib/commitments";
+import { clockTime } from "@/lib/queue";
 import { StillWorking } from "@/lib/client/still-working";
 import type { EntrantsPreview } from "@/lib/server/website-link/entrants";
 import type { LinkStatus } from "@/lib/server/website-link/settings";
 import { SEND_SECONDS } from "@/lib/website-link/contract";
 import type { PlannedLinkPerson } from "@/lib/website-link/entrants";
 import { whenText } from "@/lib/updates-view";
+import { Disclosure } from "../ui/parts";
 
 type Message = { tone: "good" | "warn"; text: string };
 interface Answer {
@@ -163,6 +171,13 @@ export function WebsiteLink({ onSaved }: { onSaved?: () => void }) {
               Linked divisions:{" "}
               {status.linkedDivisions.length > 0 ? status.linkedDivisions.map((item) => item.name).join(", ") : "none yet"}
             </li>
+            <li data-class-times={status.classTimes.state}>{classTimesLine(status.classTimes)}</li>
+            {status.scheduleRefused && (
+              <li data-schedule-refused>
+                Schedule: this website does not take it (it has version 1.0 of the link), so it is not sent. Save the link settings again
+                once the website is updated.
+              </li>
+            )}
           </ul>
         )}
         {status.refused.length > 0 && (
@@ -178,6 +193,29 @@ export function WebsiteLink({ onSaved }: { onSaved?: () => void }) {
           </div>
         )}
       </div>
+
+      {ready && status.classTimes.list.length > 0 && (
+        <div className="mt-3">
+          <Disclosure title={`Class times of people here (${status.classTimes.list.length})`} icon="schedule" bodyClassName="flex flex-col gap-2 px-4 pb-4 text-base" data-class-list>
+            <p className="text-soft">
+              From the club website. When a division&apos;s pool matches go on the rings, these people&apos;s matches are kept clear of their
+              classes, with {Math.round(CLASS_CHANGEOVER_MS / 60_000)} minutes either side to change and get there. On the day, the Day planner warns when a late ring pushes a
+              match into a class.
+            </p>
+            <ul className="flex flex-col gap-1">
+              {status.classTimes.list.map((item) => (
+                <li key={`${item.personId}-${item.sessionId}-${item.role}`} className="break-words rounded-lg border border-line px-3 py-2">
+                  <span className="font-semibold">{item.name}</span>
+                  <span className="block text-sm text-soft">
+                    {roleLead(item.role)} {item.title}, {when(item.start)} to {clockTime(item.end)}
+                    {item.location ? `, ${item.location}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        </div>
+      )}
 
       {status.entrantsChanged && (
         <p className="notice notice-warn mt-3" role="status">
@@ -432,11 +470,22 @@ export function WebsiteLink({ onSaved }: { onSaved?: () => void }) {
 
       <p className="hint mt-4">
         What goes to the website: rings, matches and scores, pool tables, brackets, placings, whether a division is final, check-ins at
-        the door, and the name and club of people added here. Never: notes, penalty or withdrawal reasons, gear checks, HEMA Ratings ids or
-        anything else kept for the organiser.
+        the door, the name and club of people added here, each linked division&apos;s schedule for each day, and the rough time of each
+        waiting match. Never: notes, penalty or withdrawal reasons, gear checks, HEMA Ratings ids or anything else kept for the organiser.
+        What comes from it: the entrants, and the classes they teach or help at around the event, so their matches can be kept clear.
       </p>
     </section>
   );
+}
+
+// One line on the club's class times, in plain words.
+function classTimesLine(classTimes: LinkStatus["classTimes"]): string {
+  if (classTimes.state === "missing") return "Class times: this website does not share them (it has version 1.0 of the link), so no match is kept clear of a class.";
+  if (classTimes.state === "none yet") return "Class times: not read yet. They are read with the entrants.";
+  const count = classTimes.list.length;
+  const classes = count === 0 ? "nobody entered here teaches or helps at a class around the event" : `${count === 1 ? "1 class" : `${count} classes`} of people entered here`;
+  const running = classTimes.classesRunning === true ? " Classes carry on during the event." : classTimes.classesRunning === false ? " The club takes its classes off during the event." : "";
+  return `Class times: ${classes}, read ${when(classTimes.readAt)}.${running}`;
 }
 
 function Count({ label, value }: { label: string; value: number }) {

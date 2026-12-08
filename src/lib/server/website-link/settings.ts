@@ -8,6 +8,7 @@ import type { WebsiteLink } from "@/generated/prisma/client";
 import { SEND_SECONDS, isLocalAddress, scoringAddress } from "@/lib/website-link/contract";
 import type { Db, DbOrTx } from "../db";
 import { HttpError } from "../http";
+import { loadCommitmentsStatus, type CommitmentsStatus } from "./commitments";
 
 export const LINK_ID = "main";
 
@@ -54,6 +55,11 @@ export async function saveLinkSettings(db: Db, input: LinkSettingsInput): Promis
         data.baseUrl = address;
         target = true;
       }
+      // Saving the address again is setting the link up again: a website
+      // that had no class times, or refused the schedule, may have been
+      // updated since, so both are tried afresh.
+      if (link?.commitmentsMissing) data.commitmentsMissing = false;
+      if (link?.scheduleRefused) data.scheduleRefused = false;
       if (address.startsWith("http:") && !isLocalAddress(address)) notes.push("The address starts with http, so the access code would cross the internet unprotected. Use the website's https address if it has one.");
     }
     if (input.accessCode !== undefined && input.accessCode.trim() !== "") {
@@ -86,6 +92,14 @@ export async function saveLinkSettings(db: Db, input: LinkSettingsInput): Promis
       data.entrantsEtag = null;
       data.entrantsBody = null;
       data.entrantsReadAt = null;
+      // What the old website said about version 1.1 says nothing about
+      // this one: its class times are asked for, and the schedule sent,
+      // afresh.
+      data.commitmentsEtag = null;
+      data.commitmentsBody = null;
+      data.commitmentsReadAt = null;
+      data.commitmentsMissing = false;
+      data.scheduleRefused = false;
       if (data.baseUrl !== undefined) data.websiteName = null;
     }
     const after = { baseUrl: data.baseUrl ?? link?.baseUrl ?? "", accessCode: data.accessCode ?? link?.accessCode ?? "", enabled: data.enabled ?? link?.enabled ?? false };
@@ -140,6 +154,10 @@ export interface LinkStatus {
   // True when the website's entrant list has changed since it was last
   // saved here.
   entrantsChanged: boolean;
+  // Version 1.1: the club's class times, and whether the website refused
+  // a division's schedule (a website on version 1.0), so it is not sent.
+  classTimes: CommitmentsStatus;
+  scheduleRefused: boolean;
 }
 
 const KIND_WORDS: Record<string, string> = {
@@ -151,6 +169,7 @@ const KIND_WORDS: Record<string, string> = {
   desk_entrant: "Person added at the desk",
   division_state: "Division final mark",
   tournament_state: "Tournament final mark",
+  division_schedule: "Division schedule",
 };
 
 export function readRefused(text: string): LinkStatus["refused"] {
@@ -221,6 +240,8 @@ export async function loadLinkStatus(db: Db, now = Date.now()): Promise<LinkStat
     linkedDivisions: linkedEvents,
     entrantsReadAt: link?.entrantsReadAt?.getTime() ?? null,
     entrantsChanged: Boolean(link?.entrantsBody && link.entrantsSavedHash !== null && link.entrantsSavedHash !== listFingerprint(link.entrantsBody)),
+    classTimes: await loadCommitmentsStatus(db, link),
+    scheduleRefused: ready ? (link?.scheduleRefused ?? false) : false,
   };
 }
 

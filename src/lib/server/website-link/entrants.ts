@@ -12,6 +12,7 @@ import type { Db, DbOrTx } from "../db";
 import { TOURNAMENT_ID, defaultLevel, defaultRuleSetRow } from "../desk";
 import { HttpError } from "../http";
 import { LinkError, callWebsite, type FetchLike } from "./client";
+import { readCommitments } from "./commitments";
 import { LINK_ID, fingerprintOf, linkReady, listFingerprint, loadLink } from "./settings";
 
 function target(link: WebsiteLink, fetch?: FetchLike) {
@@ -131,6 +132,15 @@ export async function previewEntrants(db: Db, options: { again: boolean; choices
     } catch (problem) {
       if (problem instanceof LinkError) throw new HttpError(502, problem.message);
       throw problem;
+    }
+    // The class times too (version 1.1), so they are there before the link
+    // is turned on. A problem here is no reason to hold the preview up: the
+    // background check asks again.
+    try {
+      await readCommitments(db, link, { fetch: options.fetch, now: options.now });
+      link = requireReady(await loadLink(db));
+    } catch (problem) {
+      if (!(problem instanceof LinkError)) throw problem;
     }
   }
   const stored = storedAnswers(link);

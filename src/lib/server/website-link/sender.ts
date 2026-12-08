@@ -5,7 +5,11 @@
 // outbox (the LinkObject table), and sends what the website has not yet
 // acknowledged, in batches within the website's limits. It also tells the
 // website about check-ins at the door, and checks the website's entrant
-// list for changes about once a minute.
+// list and its class times (version 1.1) for changes about once a minute.
+//
+// A website on version 1.0 answers a division's schedule with "unknown
+// kind": that is noted once, the schedule's objects are dropped from the
+// outbox, and none is built again until the link is set up again.
 //
 // It never stands in the way of the rest of the app: with the link off it
 // does nothing at all, a website that cannot be reached only makes it wait
@@ -14,12 +18,13 @@
 // request fail.
 import fs from "node:fs";
 import type { WebsiteLink } from "@/generated/prisma/client";
-import { LINK_LIMITS, objectsAnswer, putCheckinsAnswer, putObjectsAnswer, type ObjectKind } from "@/lib/website-link/contract";
+import { LINK_LIMITS, SCHEDULE_KIND, objectsAnswer, putCheckinsAnswer, putObjectsAnswer, type ObjectKind } from "@/lib/website-link/contract";
 import { batches, catchUp, dueRows, reconcile, toOutgoing, type OutboxRow } from "@/lib/website-link/outbox";
 import { getDb, type Db } from "../db";
 import { dbFile } from "../paths";
 import { buildObjects, hashObject } from "./build";
 import { LinkError, callWebsite, type FetchLike } from "./client";
+import { readCommitments } from "./commitments";
 import { refreshLinkedPeople } from "./entrants";
 import { LINK_ID, linkReady, loadLink, refusedLine } from "./settings";
 
@@ -142,7 +147,12 @@ export async function sendRound(db: Db, options: { now?: number; fetch?: FetchLi
     const due = dueRows(rows);
     const sizes = state();
     const groups = batches(due, Math.min(sizes.batchSize, LINK_LIMITS.objectsPerBatch)).slice(0, options.maxBatches ?? BATCHES_PER_ROUND);
-    for (const group of groups) {
+    let scheduleRefused = link.scheduleRefused;
+    for (const whole of groups) {
+      // Once the website has said it does not know the schedule, the rest
+      // of this round's schedule objects stay at home.
+      const group = scheduleRefused ? whole.filter((row) => row.kind !== SCHEDULE_KIND) : whole;
+      if (group.length === 0) continue;
       let answer;
       try {
         answer = await callWebsite(target, "PUT", "/objects", { body: { objects: group.map(toOutgoing) } });
@@ -161,10 +171,16 @@ export async function sendRound(db: Db, options: { now?: number; fetch?: FetchLi
       const parsed = putObjectsAnswer.safeParse(answer.json);
       if (!parsed.success) throw new LinkError("version", "The website's answer to a send was not in the shape the scoring link, version 1, describes.");
       sentSomething = true;
+      let refusedNow = false;
       await db.$transaction(async (tx) => {
         for (const [index, result] of parsed.data.results.entries()) {
           const row = group[index];
           if (!row || row.kind !== result.kind || row.objectId !== result.id) continue;
+          if (result.result === "rejected" && result.reason === "unknown_kind" && row.kind === SCHEDULE_KIND) {
+            // A website on version 1.0 (section 10): noted once, below.
+            refusedNow = true;
+            continue;
+          }
           if (result.result === "accepted" || result.result === "stale") {
             await tx.linkObject.update({ where: key(row), data: { sentSeq: row.seq, rejectedWhy: null } });
             if (result.result === "accepted") report.accepted += 1;
@@ -175,7 +191,14 @@ export async function sendRound(db: Db, options: { now?: number; fetch?: FetchLi
             report.rejected += 1;
           }
         }
+        if (refusedNow) {
+          // The website never stored one, so there is nothing to take
+          // back: the schedule's rows simply go.
+          await tx.linkObject.deleteMany({ where: { kind: SCHEDULE_KIND } });
+          await tx.websiteLink.update({ where: { id: LINK_ID }, data: { scheduleRefused: true } });
+        }
       });
+      if (refusedNow) scheduleRefused = true;
     }
 
     // Check-ins at the door the website has not been told about
@@ -207,10 +230,12 @@ export async function sendRound(db: Db, options: { now?: number; fetch?: FetchLi
       });
     }
 
-    // The entrant list, now and then: only fetched when it changed.
+    // The entrant list and the class times, now and then: only fetched
+    // when they changed. A website with no class times is not asked again.
     const fresh = (await loadLink(db)) as WebsiteLink;
     if (!fresh.entrantsReadAt || now - fresh.entrantsReadAt.getTime() >= ENTRANTS_EVERY_MS) {
       await refreshLinkedPeople(db, fresh, { fetch: options.fetch, now: new Date(now) });
+      await readCommitments(db, (await loadLink(db)) as WebsiteLink, { fetch: options.fetch, now: new Date(now) });
     }
 
     const after = await loadOutbox(db);

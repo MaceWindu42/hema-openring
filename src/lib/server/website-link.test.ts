@@ -181,7 +181,8 @@ describe("entrants in", () => {
     const people = await db.person.count();
     const again = await previewEntrants(db, { again: true, choices: {} });
     expect(again.plan.canApply).toBe(false);
-    expect(fake.site.requests.filter((request) => request.status === 304).length).toBe(2);
+    // The tournament, the entrants and the class times: nothing changed.
+    expect(fake.site.requests.filter((request) => request.status === 304).length).toBe(3);
 
     // The website renames Ada, and Bea pays.
     const list = fake.site.entrants[WEB_LONG];
@@ -505,7 +506,7 @@ describe("results out", () => {
 const ALLOWED: Record<string, Record<string, string[]>> = {
   ring: { "": ["name", "currentMatchId", "nextMatchIds", "sortOrder"] },
   match: {
-    "": ["label", "round", "poolId", "ringId", "a", "b", "status", "winner", "startedAt", "finishedAt", "note", "stats"],
+    "": ["label", "round", "poolId", "ringId", "a", "b", "status", "winner", "startedAt", "finishedAt", "estimatedAt", "note", "stats"],
     a: ["entrantId", "deskId", "label", "score"],
     b: ["entrantId", "deskId", "label", "score"],
     stats: ["label", "value"],
@@ -516,6 +517,10 @@ const ALLOWED: Record<string, Record<string, string[]>> = {
   desk_entrant: { "": ["name", "club"] },
   division_state: { "": ["status", "at"] },
   tournament_state: { "": ["status", "at"] },
+  division_schedule: {
+    "": ["date", "dayName", "plannedStart", "estimatedFinish", "parts", "ringIds", "ringNames", "tentative", "note", "sortOrder", "minutesPerMatch"],
+    parts: ["kind", "estimatedStart", "estimatedFinish"],
+  },
 };
 
 function fieldsOf(value: unknown, at = "", out = new Map<string, Set<string>>()): Map<string, Set<string>> {
@@ -599,7 +604,7 @@ describe("what leaves the hall", () => {
     const example = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../docs/website-link/scoring-link-example.json"), "utf8")) as { objects: { kind: string; data: Record<string, unknown> }[] };
     const objects = await buildObjects(db, now);
     const kinds = new Set(objects.map((item) => item.kind));
-    expect([...kinds].sort()).toEqual(["bracket", "desk_entrant", "division_state", "match", "placing", "pool", "ring", "tournament_state"]);
+    expect([...kinds].sort()).toEqual(["bracket", "desk_entrant", "division_schedule", "division_state", "match", "placing", "pool", "ring", "tournament_state"]);
     for (const object of objects) {
       const fields = fieldsOf(object.data);
       for (const [at, names] of fields) {
