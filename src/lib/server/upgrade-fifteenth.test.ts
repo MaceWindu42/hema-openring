@@ -50,7 +50,7 @@ describe("upgrading to the ring stations' layout", () => {
 
   it("applies the new layout once, and keeps a copy of the file from before", () => {
     const report = runMigrations(dbFile(), migrationsDir());
-    expect(report.applied).toEqual([THIS_LAYOUT, "20261206100000_clock_and_rest_at_ring"]);
+    expect(report.applied).toEqual([THIS_LAYOUT, "20261206100000_clock_and_rest_at_ring", "20261207100000_website_link_v11"]);
     expect(report.backupFile).toBe(path.join(path.dirname(dbFile()), "backups", `before-upgrade-from-${FOURTEENTH_SLICE_LAYOUT}.db`));
     expect(fs.existsSync(report.backupFile as string)).toBe(true);
     expect(runMigrations(dbFile(), migrationsDir())).toEqual({ applied: [], backupFile: null });

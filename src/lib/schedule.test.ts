@@ -306,3 +306,29 @@ describe("rough times for the public", () => {
     expect(ringsText([3, 1, 2])).toBe("Rings 1, 2 and 3");
   });
 });
+
+describe("classes on the tentative schedule", () => {
+  const commitment = (from: string, to: string, extra: object = {}) => ({ personId: "b", name: "Ada Example", role: "instructor", sessionId: "class-1", title: "Longsword basics", start: at(SAT, from), end: at(SAT, to), location: null, ...extra });
+
+  it("warns when someone entered has a class while their division runs, counting the gap", () => {
+    const schedule = buildSchedule({
+      days,
+      divisions: [division({ id: "ls", name: "Longsword", entrants: ["a", "b", "c"] })],
+      zone: ZONE,
+      clock,
+      commitments: [commitment("10:00", "11:00"), commitment("18:00", "19:00", { sessionId: "class-2" }), { ...commitment("10:00", "11:00"), personId: "z", sessionId: "class-3" }],
+    });
+    const classes = schedule.warnings.filter((warning) => warning.kind === "class");
+    expect(classes).toHaveLength(1);
+    expect(classes[0].text).toBe(
+      "Ada Example teaches Longsword basics from 10:00 to 11:00, while Longsword's pools are expected to run (about 09:30 to 10:45). When the pool matches go on the rings, theirs are kept clear of the class where the plan allows.",
+    );
+  });
+
+  it("says a bracket is not moved by itself", () => {
+    const schedule = buildSchedule({ days, divisions: [division({ id: "ls", name: "Longsword", entrants: ["b"] })], zone: ZONE, clock, commitments: [commitment("11:00", "12:00")] });
+    expect(schedule.warnings.filter((warning) => warning.kind === "class").map((warning) => warning.text)).toEqual([
+      expect.stringMatching(/^Ada Example teaches Longsword basics from 11:00 to 12:00, while Longsword's bracket is expected to run \(about 10:55 to .*\)\. Their matches there are not moved by themselves: change the start, or ask the club to move the class\.$/),
+    ]);
+  });
+});

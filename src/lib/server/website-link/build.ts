@@ -10,6 +10,15 @@
 // People who came from the website are only ever pointed at by the
 // website's own entrantId: their names are never sent back.
 //
+// Version 1.1 adds two things, both from the schedule and the day planner:
+// a "division_schedule" for each linked division and day it is fought on
+// (tentative from the Schedule page's estimate, then from the real draw and
+// the pace on the day), and "estimatedAt" on a waiting match, the planner's
+// rough time rounded down to five minutes as on the live page, sent again
+// only when it moves by five minutes or more. A website that refused the
+// schedule (version 1.0) is not sent one again until the link is set up
+// again.
+//
 // The allowed field names of every kind are listed in website-link.test.ts.
 import crypto from "node:crypto";
 import type { PublicBracket, PublicBracketMatch, PublicBracketSide } from "@/lib/public-types";
@@ -17,13 +26,17 @@ import { computeMatchState } from "@/lib/scoring/score";
 import { BRONZE_KEY } from "@/lib/tournament/bracket";
 import { partKey } from "@/lib/tournament/double-elimination";
 import { stageLabel } from "@/lib/tournament/stage";
-import type { BuiltObject, EntrantRef } from "@/lib/website-link/contract";
+import { slotLabel, type PartKind } from "@/lib/schedule";
+import { SCHEDULE_LIMITS, SCORING_ID, steadyEstimate, type BuiltObject, type EntrantRef } from "@/lib/website-link/contract";
 import { getTournament } from "../auth";
 import { keyOfRow } from "../bracket-matches";
 import type { Db } from "../db";
 import { labelOf, loadDivision, talliesFor, type LoadedDivision } from "../division-data";
 import { publicDivision, tableColumns } from "../divisions";
-import { arrangeQueue, loadDayFilter, loadLiveFighters, loadRestInfo, queuedInclude, queuedOrder, rulesFromConfig, toLogEntry } from "../ring-state";
+import { loadPlanner, type PlannerData } from "../planner";
+import { arrangeQueue, loadDayFilter, loadLiveFighters, loadRestInfo, queuedInclude, queuedOrder, rulesFromConfig, toLogEntry, type RingQueue } from "../ring-state";
+import { loadSchedule } from "../schedule";
+import { LINK_ID } from "./settings";
 
 interface PersonLike {
   id: string;
@@ -117,6 +130,28 @@ export async function buildObjects(db: Db, now = Date.now()): Promise<BuiltObjec
     const state = computeMatchState(rulesFromConfig(row.ruleSet.config), row.exchanges.map(toLogEntry));
     liveScore.set(row.id, { red: state.score.red, blue: state.score.blue });
   }
+  const queues: RingQueue[] = [];
+  for (let number = 1; number <= tournament.ringCount; number++) {
+    queues.push(
+      arrangeQueue(
+        number,
+        queued.filter((row) => row.ring.number === number),
+        live,
+        rest,
+        dayFilter,
+      ),
+    );
+  }
+
+  // The running day's plan: rough times for waiting matches, and the
+  // division schedules of the running day. No plan is better than no send.
+  let plan: PlannerData | null = null;
+  try {
+    plan = await loadPlanner(db, now);
+  } catch {
+    plan = null;
+  }
+  const estimates = await matchEstimates(db, plan, queues);
 
   // Per division: its matches, pools, brackets, placings and state.
   const roundOf = new Map<string, string>();
@@ -198,7 +233,7 @@ export async function buildObjects(db: Db, now = Date.now()): Promise<BuiltObjec
       if (built.has(id)) continue;
       built.add(id);
       sentMatchIds.set(row.id, id);
-      matchObjects.push(matchObject(row, id, websiteId, loaded, ref, liveScore.get(row.id) ?? null, tallies.get(row.id)?.doubles ?? null, roundOf.get(id) ?? null));
+      matchObjects.push(matchObject(row, id, websiteId, loaded, ref, liveScore.get(row.id) ?? null, tallies.get(row.id)?.doubles ?? null, roundOf.get(id) ?? null, estimates.get(row.id) ?? null));
     }
     for (const placeholder of placeholders) if (!built.has(placeholder.id)) matchObjects.push(placeholder);
 
@@ -302,13 +337,7 @@ export async function buildObjects(db: Db, now = Date.now()): Promise<BuiltObjec
   }
 
   for (let number = 1; number <= tournament.ringCount; number++) {
-    const queue = arrangeQueue(
-      number,
-      queued.filter((row) => row.ring.number === number),
-      live,
-      rest,
-      dayFilter,
-    );
+    const queue = queues[number - 1];
     const current = queue.current && queue.current.startedAt !== null ? queue.current : null;
     const next = [...(queue.current && !current ? [queue.current] : []), ...queue.waiting].filter((row) => row.id !== current?.id);
     const named = (row: { id: string; eventId: string; stage: string | null; round: number | null; slot: number | null; bracketPart: string }) =>
@@ -327,6 +356,21 @@ export async function buildObjects(db: Db, now = Date.now()): Promise<BuiltObjec
         sortOrder: number,
       },
     });
+  }
+
+  // Each linked division's schedule, one object for each day it is fought
+  // on. Not for a website that refused it.
+  const link = await db.websiteLink.findUnique({ where: { id: LINK_ID }, select: { scheduleRefused: true } });
+  if (!link?.scheduleRefused) {
+    try {
+      out.push(...(await scheduleObjects(db, events, plan, tournament.ringCount, now)));
+    } catch (problem) {
+      // The schedule could not be worked out this time. What was built
+      // before stands, so nothing is taken back from the website, and the
+      // results still go.
+      console.error("[website link] the schedule could not be worked out:", problem instanceof Error ? problem.message : String(problem));
+      out.push(...(await keptSchedules(db)));
+    }
   }
 
   for (const state of divisionStates) {
@@ -358,6 +402,118 @@ function addBrackets(bracket: PublicBracket, add: AddBracket): void {
   if (bracket.bronze) add("bronze-bracket", "Bronze match", 2, [{ label: "Bronze match", matches: [bracket.bronze], bronze: true }]);
 }
 
+// Each waiting match's rough start, by match id, as it is to be sent: the
+// planner's start rounded down to five minutes, kept at what was sent
+// before unless it moved by five minutes or more (steadyEstimate). None
+// for a match under way or the one on deck (the ring's next), as on the
+// live page.
+async function matchEstimates(db: Db, plan: PlannerData | null, queues: readonly RingQueue[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (!plan) return out;
+  const onDeck = new Set<string>();
+  for (const queue of queues) {
+    const next = queue.current && queue.current.startedAt === null ? queue.current.id : (queue.waiting.find((row) => !queue.busy.has(row.id) && !queue.gear.get(row.id) && !queue.rest.has(row.id))?.id ?? null);
+    if (next) onDeck.add(next);
+  }
+  const sent = new Map<string, number>();
+  for (const row of await db.linkObject.findMany({ where: { kind: "match", deleted: false }, select: { objectId: true, data: true } })) {
+    try {
+      const at = Date.parse((JSON.parse(row.data) as { estimatedAt?: unknown }).estimatedAt as string);
+      if (Number.isFinite(at)) sent.set(row.objectId, at);
+    } catch {
+      // A row with no data is a tombstone.
+    }
+  }
+  for (const ring of plan.rings) {
+    for (const match of ring.matches) {
+      if (!match.matchId || match.startedAt !== null || match.start === null || onDeck.has(match.matchId)) continue;
+      out.set(match.matchId, steadyEstimate(match.start, sent.get(match.matchId) ?? null));
+    }
+  }
+  return out;
+}
+
+// The schedules built last time, as they were.
+async function keptSchedules(db: Db): Promise<BuiltObject[]> {
+  const rows = await db.linkObject.findMany({ where: { kind: "division_schedule", deleted: false } });
+  return rows.flatMap((row) => {
+    try {
+      return [{ kind: "division_schedule" as const, id: row.objectId, divisionId: row.divisionId, data: JSON.parse(row.data) as Record<string, unknown> }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+const PART_KINDS: readonly PartKind[] = ["pools", "roundRobin", "bracket", "finalPool"];
+
+// One "division_schedule" for each linked division and day (section 10,
+// version 1.1). The times are the Schedule page's estimate, made before the
+// draw, and "tentative"; on the running day, a division with matches on
+// the rings takes its times from the day planner instead, from the real
+// draw and the pace of the day. Like a match's rough time, each time is
+// rounded down to five minutes and kept at what was sent before unless it
+// moved by five minutes or more, so the website is not sent a new copy
+// every few seconds.
+async function scheduleObjects(db: Db, events: readonly { id: string; websiteDivisionId: string | null }[], plan: PlannerData | null, ringCount: number, now: number): Promise<BuiltObject[]> {
+  const data = await loadSchedule(db, now);
+  const lengthOf = new Map(data.divisions.map((row) => [row.id, row.lengthMs]));
+  const before = new Map<string, { estimatedFinish?: unknown; parts?: { estimatedStart?: unknown; estimatedFinish?: unknown }[] }>();
+  for (const row of await db.linkObject.findMany({ where: { kind: "division_schedule", deleted: false }, select: { objectId: true, data: true } })) {
+    try {
+      before.set(row.objectId, JSON.parse(row.data));
+    } catch {
+      // A row with no data is a tombstone.
+    }
+  }
+  const steady = (raw: number, previous: unknown): string => {
+    const at = typeof previous === "string" ? Date.parse(previous) : Number.NaN;
+    return new Date(steadyEstimate(raw, Number.isFinite(at) ? at : null)).toISOString();
+  };
+  const out: BuiltObject[] = [];
+  for (const day of data.schedule.days) {
+    const items = day.items.filter((item) => item.matches > 0);
+    for (const [index, item] of items.entries()) {
+      const event = events.find((row) => row.id === item.divisionId);
+      if (!event?.websiteDivisionId) continue;
+      const id = `schedule-${event.id}-${day.date}`;
+      if (!SCORING_ID.test(id)) continue;
+      // The running day's real plan for this division, part by part.
+      const planned = plan && plan.dayId === day.id ? plan.rings.flatMap((ring) => ring.matches).filter((match) => match.divisionId === event.id && match.start !== null && match.end !== null) : [];
+      const later = (stage: string | null) => slotLabel(stage) === "Bracket" || slotLabel(stage) === "Final pool";
+      const sent = before.get(id);
+      const parts = item.parts
+        .filter((part) => PART_KINDS.includes(part.kind))
+        .slice(0, SCHEDULE_LIMITS.parts)
+        .map((part, index) => {
+          const own = planned.filter((match) => (part.kind === "bracket" || part.kind === "finalPool") === later(match.stage));
+          const start = own.length > 0 ? Math.min(...own.map((match) => match.start as number)) : part.start;
+          const finish = own.length > 0 ? Math.max(...own.map((match) => match.end as number)) : part.end;
+          return { kind: part.kind, estimatedStart: steady(start, sent?.parts?.[index]?.estimatedStart), estimatedFinish: steady(finish, sent?.parts?.[index]?.estimatedFinish) };
+        });
+      const tentative = planned.length === 0;
+      const finishes = parts.map((part) => Date.parse(part.estimatedFinish));
+      const rings = item.rings.filter((number) => number >= 1 && number <= ringCount).slice(0, SCHEDULE_LIMITS.rings);
+      const minutes = Math.round((lengthOf.get(event.id) ?? 0) / 60_000);
+      const content: Record<string, unknown> = {
+        date: day.date,
+        dayName: day.name.slice(0, 40),
+        plannedStart: new Date(item.start).toISOString(),
+        estimatedFinish: finishes.length > 0 ? steady(Math.max(...finishes), sent?.estimatedFinish) : null,
+        parts,
+        ringIds: rings.map(ringObjectId),
+        ringNames: rings.map((number) => `Ring ${number}`),
+        tentative,
+        note: tentative ? "Times are a guess and may change." : "Times are from the pace on the day and may change.",
+        sortOrder: index + 1,
+      };
+      if (minutes >= SCHEDULE_LIMITS.minutesPerMatch.min) content.minutesPerMatch = Math.min(minutes, SCHEDULE_LIMITS.minutesPerMatch.max);
+      out.push({ kind: "division_schedule", id, divisionId: event.websiteDivisionId, data: content });
+    }
+  }
+  return out;
+}
+
 function matchObject(
   row: MatchLike,
   id: string,
@@ -367,6 +523,7 @@ function matchObject(
   live: { red: number; blue: number } | null,
   doubles: number | null,
   round: string | null,
+  estimate: number | null,
 ): BuiltObject {
   const finished = row.status === "finished";
   const started = row.startedAt !== null;
@@ -391,6 +548,8 @@ function matchObject(
   data.winner = !finished ? null : row.winner === "red" ? "a" : row.winner === "blue" ? "b" : row.winner === "draw" ? "draw" : null;
   if (started) data.startedAt = iso(row.startedAt);
   if (finished) data.finishedAt = iso(row.finishedAt);
+  // About when a waiting match may start (version 1.1).
+  if (!started && !finished && estimate !== null) data.estimatedAt = new Date(estimate).toISOString();
   if (finished) {
     const note = row.winner === "doubleLoss" ? "Both fighters lost" : ENDINGS[row.endReason ?? ""];
     if (note) data.note = note;

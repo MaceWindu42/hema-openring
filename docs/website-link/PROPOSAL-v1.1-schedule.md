@@ -1,5 +1,7 @@
 # Proposal: the schedule over the scoring link (for version 1.1)
 
+**Taken up.** The website side made this part of version 1.1 of the agreement, with one field of its own added, `minutesPerMatch`: see [SCORING-LINK-v1.1.md](SCORING-LINK-v1.1.md), section 10. OpenRing sends it. This page is kept as it was proposed.
+
 A proposal for the website side, not part of the agreement yet. Version 1
 of the agreement ([SCORING-LINK-v1.md](SCORING-LINK-v1.md)) has no place for
 the day a division is fought on, or for when it starts and ends. A scoring

@@ -12,8 +12,17 @@
 // matches still to come are planned too, as "predicted" placeholders on the
 // ring the bracket would put them on, after the matches they wait for.
 //
+// With "busy" given (the club's class times, see src/lib/commitments.ts), a
+// match is also kept out of any block in which one of its fighters is busy:
+// it waits until they are free, and the ring takes the next match it can.
+// That is how the pool matches are put in order when a fighter has a class
+// to teach (src/lib/server/class-times.ts). The rings themselves do not
+// pass over a match for a class, so the desk's own plan leaves "busy" out
+// and warns instead (classClashes in src/lib/commitments.ts).
+//
 // Pure: no database or framework imports. Times are on the server's clock,
 // in milliseconds; a page writes them in its own time.
+import { freeFrom, type BusyBlock } from "./commitments";
 
 export const MINUTE_MS = 60_000;
 // The time to get the next pair on, added to each finished match's length
@@ -87,6 +96,9 @@ export interface PlanInput {
   // Every ring's matches in their listed order, started ones included, then
   // the predicted ones in bracket order.
   matches: readonly PlanMatch[];
+  // Blocks of time in which a person cannot fight, by person: a waiting
+  // match is not planned to overlap any of them. Left out: nobody is busy.
+  busy?: ReadonlyMap<string, readonly BusyBlock[]>;
 }
 
 export interface Plan {
@@ -127,10 +139,11 @@ export function planDay(input: PlanInput): Plan {
     }
   }
 
-  // When a match could start: both fighters free (and rested, unless the
-  // organiser waived it), and every match it waits for over.
-  const readyAt = (match: PlanMatch): number => {
-    let at = match.notBefore ?? 0;
+  // When a match could start, at "from" or later: both fighters free (and
+  // rested, unless the organiser waived it), every match it waits for over,
+  // and neither fighter busy (see "busy") while it runs.
+  const readyAt = (match: PlanMatch, from: number): number => {
+    let at = Math.max(from, match.notBefore ?? 0);
     for (const side of [match.red, match.blue]) {
       if (!side.id) continue;
       at = Math.max(at, match.restWaived ? (busyUntil.get(side.id) ?? 0) : Math.max(busyUntil.get(side.id) ?? 0, restedAt.get(side.id) ?? 0));
@@ -139,6 +152,15 @@ export function planDay(input: PlanInput): Plan {
       const end = doneAt.get(key);
       if (end === undefined) return Infinity;
       at = Math.max(at, end + restMs);
+    }
+    if (input.busy) {
+      // Each fighter's blocks in turn, until a start suits both.
+      for (let guard = 0; guard < 100; guard++) {
+        let moved = at;
+        for (const side of [match.red, match.blue]) if (side.id) moved = freeFrom(moved, match.lengthMs, input.busy.get(side.id));
+        if (moved === at) break;
+        at = moved;
+      }
     }
     return at;
   };
@@ -153,7 +175,7 @@ export function planDay(input: PlanInput): Plan {
     if (ring === null) break;
     const list = pending.get(ring) as PlanMatch[];
     const at = ringTime.get(ring) ?? now;
-    const ready = list.map(readyAt);
+    const ready = list.map((match) => readyAt(match, at));
     const index = ready.findIndex((time) => time <= at);
     if (index !== -1) {
       const [match] = list.splice(index, 1);

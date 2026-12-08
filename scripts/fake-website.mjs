@@ -1,24 +1,31 @@
-// A made-up club website that speaks the scoring link, version 1
-// (docs/website-link/SCORING-LINK-v1.md), for tests and for trying the link
-// out with no real website. It keeps everything in memory.
+// A made-up club website that speaks the scoring link, version 1.1
+// (docs/website-link/SCORING-LINK-v1.1.md), for tests and for trying the
+// link out with no real website. It keeps everything in memory.
 //
 // It does what the agreement says a website does: one access code for one
-// tournament, the two reads with ETags, objects stored by kind and id only
+// tournament, the reads with ETags, objects stored by kind and id only
 // when the sequence number is higher, tombstones, per-object answers, the
 // shapes of section 10 checked strictly, the size and batch limits, "too
 // many requests" with Retry-After, the list of what it holds, and
-// check-ins. It never contacts anything.
+// check-ins. From version 1.1: who is busy at the club's classes
+// (GET /commitments), the "division_schedule" kind and a match's
+// "estimatedAt". With { version: "1.0" } it behaves as a website from
+// before 1.1: a plain "not found" page for /commitments, and
+// "unknown_kind" for a division's schedule. It never contacts anything.
 //
 // Run on its own (for the scripted pass, or to try the desk by hand):
 //
 //   node scripts/fake-website.mjs          (listens on http://localhost:3401)
 //   node scripts/fake-website.mjs 3402
 //
+//   node scripts/fake-website.mjs 3402 1.0   (as a website on version 1.0)
+//
 // The scoring address to type on the desk is then
 // http://localhost:3401/api/scoring/v1 and the access code is FAKE_CODE
 // below. Two extra addresses, outside the agreement, are for tests:
 // GET /__fake/state shows everything stored, and POST /__fake/control can
-// make the site go offline or answer "too many requests".
+// make the site go offline or answer "too many requests", set the class
+// times ({ commitments: [...] }) or the version ({ version: "1.0" }).
 import crypto from "node:crypto";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
@@ -27,7 +34,8 @@ export const FAKE_CODE = "hsl_fake-website-code-for-tests-only-0000000000";
 export const FAKE_PORT = 3401;
 const BASE = "/api/scoring/v1";
 
-const KINDS = ["ring", "match", "pool", "bracket", "placing", "desk_entrant", "division_state", "tournament_state"];
+const KINDS_V1 = ["ring", "match", "pool", "bracket", "placing", "desk_entrant", "division_state", "tournament_state"];
+const KINDS = [...KINDS_V1, "division_schedule"];
 const DIVISION_RULE = {
   ring: "never",
   match: "optional",
@@ -37,7 +45,12 @@ const DIVISION_RULE = {
   desk_entrant: "never",
   division_state: "required",
   tournament_state: "never",
+  division_schedule: "required",
 };
+const PART_KINDS = ["pools", "roundRobin", "bracket", "finalPool"];
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+// How far either side of the tournament the class times reach.
+const MARGIN_HOURS = 3;
 const SCORING_ID = /^[A-Za-z0-9._:~-]{1,100}$/;
 const COLUMN_KEY = /^[A-Za-z0-9_]{1,30}$/;
 const SEQ_MAX = 2_147_483_647;
@@ -73,6 +86,11 @@ export function exampleTournament() {
       "fake-div-rapier": [entrant("fake-ent-ada", "Ada Example", "Example Historical Fencing", "confirmed", { ratingsConsent: "granted" })],
     },
   };
+}
+
+// One class someone entered teaches, assists at or volunteers for.
+export function commitment(entrantId, role, sessionId, title, startsAt, endsAt, extra = {}) {
+  return { entrantId, role, sessionId, title, startsAt, endsAt, location: null, status: "scheduled", ...extra };
 }
 
 export function entrant(entrantId, displayName, club, status, extra = {}) {
@@ -128,7 +146,7 @@ export function checkData(kind, data) {
       if (!optText(data.round, 80)) problems.push("round");
       if (!optId(data.poolId)) problems.push("poolId");
       if (!optId(data.ringId)) problems.push("ringId");
-      for (const time of ["scheduledAt", "startedAt", "finishedAt"]) if (!optTime(data[time])) problems.push(time);
+      for (const time of ["scheduledAt", "startedAt", "finishedAt", "estimatedAt"]) if (!optTime(data[time])) problems.push(time);
       if (!optText(data.note, 200)) problems.push("note");
       if (!(data.stats === undefined || data.stats === null || (Array.isArray(data.stats) && data.stats.length <= 12 && data.stats.every((item) => isObject(item) && isText(item.label, 40) && optFigure(item.a) && optFigure(item.b) && optFigure(item.value))))) problems.push("stats");
       break;
@@ -166,6 +184,19 @@ export function checkData(kind, data) {
       if (!["live", "final"].includes(data.status)) problems.push("status");
       if (!isTime(data.at)) problems.push("at");
       break;
+    case "division_schedule":
+      if (!(typeof data.date === "string" && DATE.test(data.date))) problems.push("date");
+      if (!optText(data.dayName, 40)) problems.push("dayName");
+      if (!isTime(data.plannedStart)) problems.push("plannedStart");
+      if (!optTime(data.estimatedFinish)) problems.push("estimatedFinish");
+      if (!(data.parts === undefined || data.parts === null || (Array.isArray(data.parts) && data.parts.length <= 4 && data.parts.every((part) => isObject(part) && PART_KINDS.includes(part.kind) && optTime(part.estimatedStart) && optTime(part.estimatedFinish))))) problems.push("parts");
+      if (!idList(data.ringIds, 20)) problems.push("ringIds");
+      if (!(data.ringNames === undefined || data.ringNames === null || (Array.isArray(data.ringNames) && data.ringNames.length <= 20 && data.ringNames.every((name) => isText(name, 80))))) problems.push("ringNames");
+      if (typeof data.tentative !== "boolean") problems.push("tentative");
+      if (!optText(data.note, 200)) problems.push("note");
+      if (!optInt(data.sortOrder)) problems.push("sortOrder");
+      if (!(data.minutesPerMatch === undefined || data.minutesPerMatch === null || (Number.isInteger(data.minutesPerMatch) && data.minutesPerMatch >= 1 && data.minutesPerMatch <= 240))) problems.push("minutesPerMatch");
+      break;
   }
   return { problems, entrants };
 }
@@ -177,6 +208,12 @@ export function createFakeWebsite(options = {}) {
     tournament: options.tournament ?? example.tournament,
     divisions: options.divisions ?? example.divisions,
     entrants: options.entrants ?? example.entrants,
+    // "1.1", or "1.0" for a website from before the class times and the
+    // schedule.
+    version: options.version ?? "1.1",
+    // The classes people entered teach, assist at or volunteer for.
+    commitments: options.commitments ?? [],
+    classesRunning: options.classesRunning ?? false,
     limits: { body: 1_000_000, batch: 200, objectBytes: 32_000, objectsKept: 20_000, checkins: 500, reads: 120, writes: 120, ...options.limits },
     // Stored objects by "kind|id".
     objects: new Map(),
@@ -200,6 +237,21 @@ export function createFakeWebsite(options = {}) {
   };
 
   const allEntrants = () => new Set(Object.values(site.entrants).flat().map((item) => item.entrantId));
+  const kinds = () => (site.version === "1.0" ? KINDS_V1 : KINDS);
+
+  // GET /commitments: the classes of people entered (not withdrawn) that
+  // overlap the tournament's times widened by the margin, soonest first.
+  function commitmentsBody() {
+    const hour = 3_600_000;
+    const from = new Date(Date.parse(site.tournament.startsAt) - MARGIN_HOURS * hour);
+    const to = new Date(Date.parse(site.tournament.endsAt) + MARGIN_HOURS * hour);
+    const entered = new Set(Object.values(site.entrants).flat().filter((item) => item.status !== "withdrawn").map((item) => item.entrantId));
+    const commitments = site.commitments
+      .filter((item) => entered.has(item.entrantId) && Date.parse(item.endsAt) > from.getTime() && Date.parse(item.startsAt) < to.getTime())
+      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
+      .map((item) => ({ entrantId: item.entrantId, role: item.role, sessionId: item.sessionId, title: item.title, startsAt: item.startsAt, endsAt: item.endsAt, location: item.location ?? null, status: item.status ?? "scheduled" }));
+    return { classesRunning: site.classesRunning, window: { from: from.toISOString(), to: to.toISOString() }, commitments };
+  }
 
   function send(response, status, body, headers = {}) {
     const text = body === undefined ? "" : JSON.stringify(body);
@@ -263,7 +315,7 @@ export function createFakeWebsite(options = {}) {
         reject("invalid_item", "The envelope is wrong: id, seq, or not an object.");
         continue;
       }
-      if (!KINDS.includes(item.kind)) {
+      if (!kinds().includes(item.kind)) {
         reject("unknown_kind", "This website does not know that kind.");
         continue;
       }
@@ -371,6 +423,10 @@ export function createFakeWebsite(options = {}) {
       const body = JSON.parse(text || "{}");
       if (typeof body.offline === "boolean") site.offline = body.offline;
       if (Array.isArray(body.forced)) site.forced.push(...body.forced);
+      if (Array.isArray(body.commitments)) site.commitments = body.commitments;
+      if (typeof body.classesRunning === "boolean") site.classesRunning = body.classesRunning;
+      if (body.version === "1.0" || body.version === "1.1") site.version = body.version;
+      if (body.tournament && typeof body.tournament === "object") site.tournament = { ...site.tournament, ...body.tournament };
       return send(response, 200, { ok: true });
     }
 
@@ -397,6 +453,16 @@ export function createFakeWebsite(options = {}) {
 
     if (request.method === "GET" && sub === "/tournament") return withTag(request, response, { tournament: site.tournament, divisions: site.divisions });
     if (request.method === "GET" && sub === "/entrants") return withTag(request, response, entrantsBody());
+    if (request.method === "GET" && sub === "/commitments") {
+      // A website from before version 1.1 has no such address: a plain
+      // "not found" page, not the link's own error.
+      if (site.version === "1.0") {
+        response.writeHead(404, { "Content-Type": "text/html" });
+        response.end("<p>No such page</p>");
+        return 404;
+      }
+      return withTag(request, response, commitmentsBody());
+    }
     if (request.method === "GET" && sub === "/objects") {
       const kind = url.searchParams.get("kind");
       const objects = [...site.objects.values()].filter((item) => !kind || item.kind === kind).map((item) => ({ kind: item.kind, id: item.id, seq: item.seq, deleted: item.deleted }));
@@ -462,14 +528,24 @@ export function createFakeWebsite(options = {}) {
   };
 }
 
-// Run on its own.
+// Run on its own. Marit Solberg (found by name in the made-up tournament)
+// teaches a class an hour from now, for an hour and a half, so the class
+// times have something to show.
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.argv[2] ?? FAKE_PORT);
-  const fake = createFakeWebsite();
+  const version = process.argv[3] === "1.0" ? "1.0" : "1.1";
+  const hour = 3_600_000;
+  const start = Math.ceil(Date.now() / hour) * hour + hour;
+  const fake = createFakeWebsite({
+    version,
+    tournament: { ...exampleTournament().tournament, startsAt: new Date(start - 4 * hour).toISOString(), endsAt: new Date(start + 6 * hour).toISOString() },
+    commitments: [commitment("fake-ent-marit", "instructor", "fake-class-1", "Example longsword basics", new Date(start).toISOString(), new Date(start + 1.5 * hour).toISOString(), { location: "Studio B" })],
+    classesRunning: true,
+  });
   // FAKE_HOST=0.0.0.0 lets OpenRing running in Docker reach it through
   // host.docker.internal. Only ever on a test machine.
   fake.listen(port, process.env.FAKE_HOST ?? "127.0.0.1").then((address) => {
-    console.log(`Fake club website (made up, for tests) at ${address}`);
+    console.log(`Fake club website (made up, for tests), version ${version}, at ${address}`);
     console.log(`Access code: ${FAKE_CODE}`);
     console.log("Press Ctrl+C to stop.");
   });

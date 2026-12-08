@@ -1,5 +1,7 @@
-// The scoring link, version 1: the agreement with a club website, written
-// down in docs/website-link/SCORING-LINK-v1.md. This file holds what both
+// The scoring link, version 1.1: the agreement with a club website, written
+// down in docs/website-link/SCORING-LINK-v1.1.md (version 1 with optional
+// additions: the website's class times, a division's schedule and a
+// waiting match's rough time). This file holds what both
 // the server and the desk page need to know about it: the limits, the kinds
 // of object, the shapes of the website's answers, and how to tidy the
 // address an organiser types.
@@ -28,12 +30,18 @@ export const LINK_LIMITS = {
 // the range the desk allows.
 export const SEND_SECONDS = { standard: 15, min: 5, max: 600 };
 
-export const OBJECT_KINDS = ["ring", "match", "pool", "bracket", "placing", "desk_entrant", "division_state", "tournament_state"] as const;
+// "division_schedule" is from version 1.1. A website on version 1.0
+// answers it with "unknown_kind", and it is then not sent there again
+// (section 10).
+export const OBJECT_KINDS = ["ring", "match", "pool", "bracket", "placing", "desk_entrant", "division_state", "tournament_state", "division_schedule"] as const;
 export type ObjectKind = (typeof OBJECT_KINDS)[number];
+
+// The kind a website on version 1.0 does not know.
+export const SCHEDULE_KIND: ObjectKind = "division_schedule";
 
 // The order objects are sent in, so a match arrives before the pool or
 // bracket that points at it (section 16 advises it; nothing needs it).
-export const SEND_ORDER: readonly ObjectKind[] = ["desk_entrant", "match", "pool", "bracket", "placing", "ring", "division_state", "tournament_state"];
+export const SEND_ORDER: readonly ObjectKind[] = ["desk_entrant", "match", "pool", "bracket", "placing", "ring", "division_schedule", "division_state", "tournament_state"];
 
 // Which kinds take a divisionId (section 9).
 export const DIVISION_RULE: Record<ObjectKind, "required" | "optional" | "never"> = {
@@ -45,7 +53,28 @@ export const DIVISION_RULE: Record<ObjectKind, "required" | "optional" | "never"
   desk_entrant: "never",
   division_state: "required",
   tournament_state: "never",
+  division_schedule: "required",
 };
+
+// A division's schedule (section 10, version 1.1): at most this many rings,
+// and parts of these kinds. Minutes a match are from 1 to 240.
+export const SCHEDULE_LIMITS = { rings: 20, parts: 4, minutesPerMatch: { min: 1, max: 240 } };
+export const SCHEDULE_PART_KINDS = ["pools", "roundRobin", "bracket", "finalPool"] as const;
+
+// A waiting match's rough time is sent again only when it moves by this
+// much or more (section 10, match.estimatedAt).
+export const ESTIMATE_STEP_MS = 5 * 60_000;
+
+// The rough time to send for a moment the planner gives now ("raw"), given
+// the one sent before (or null): rounded down to five minutes, as on the
+// live page, so people are early rather than late; and kept as it was while
+// the new moment is no earlier than it and less than ten minutes later. So
+// a time sent never moves by less than five minutes, and is never later
+// than the plan.
+export function steadyEstimate(raw: number, before: number | null): number {
+  if (before !== null && raw >= before && raw < before + 2 * ESTIMATE_STEP_MS) return before;
+  return Math.floor(raw / ESTIMATE_STEP_MS) * ESTIMATE_STEP_MS;
+}
 
 // A scoring id: what this app calls its own objects (section 5).
 export const SCORING_ID = /^[A-Za-z0-9._:~-]{1,100}$/;
@@ -133,6 +162,30 @@ export const entrantsAnswer = z.object({
     .max(500),
 });
 export type EntrantsAnswer = z.infer<typeof entrantsAnswer>;
+
+// GET /commitments (section 7a, version 1.1): the people entered here who
+// teach, assist or volunteer at one of the club's classes around the
+// tournament. A role or status a later version adds is kept as text.
+export const COMMITMENT_ROLES = ["instructor", "assistant", "volunteer"] as const;
+export const commitmentsAnswer = z.object({
+  classesRunning: z.boolean().nullish(),
+  window: z.object({ from: z.string().nullish(), to: z.string().nullish() }).nullish(),
+  commitments: z
+    .array(
+      z.object({
+        entrantId: text(100).min(1),
+        role: text(60),
+        sessionId: text(100),
+        title: text(300),
+        startsAt: z.string().max(60),
+        endsAt: z.string().max(60),
+        location: z.string().max(300).nullish(),
+        status: text(60).nullish(),
+      }),
+    )
+    .max(5000),
+});
+export type CommitmentsAnswer = z.infer<typeof commitmentsAnswer>;
 
 export const objectsAnswer = z.object({
   objects: z.array(

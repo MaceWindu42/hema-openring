@@ -26,6 +26,7 @@ import { MATCH_MINUTES } from "./divisions";
 import { tidyTime } from "@/lib/time-text";
 import { HttpError } from "./http";
 import { loadPlanner } from "./planner";
+import { loadCommitments } from "./website-link/commitments";
 
 // The most people the organiser can say they expect in one division.
 export const EXPECTED_MAX = 999;
@@ -73,7 +74,7 @@ export interface ScheduleData {
 export async function loadSchedule(db: Db, now = Date.now()): Promise<ScheduleData> {
   const tournament = await getTournament(db);
   if (!tournament) throw new HttpError(409, "The event has not been set up yet.");
-  const [context, events, finished] = await Promise.all([
+  const [context, events, finished, commitments] = await Promise.all([
     loadDayContext(db, now),
     db.event.findMany({
       where: { tournamentId: tournament.id },
@@ -84,6 +85,7 @@ export async function loadSchedule(db: Db, now = Date.now()): Promise<ScheduleDa
       },
     }),
     db.match.findMany({ where: { status: "finished", startedAt: { not: null }, finishedAt: { not: null } }, select: { eventId: true, startedAt: true, finishedAt: true } }),
+    loadCommitments(db),
   ]);
   const { days, zone, hour24 } = context;
   const clock = (at: number) => clockAt(at, zone, hour24);
@@ -158,7 +160,7 @@ export async function loadSchedule(db: Db, now = Date.now()): Promise<ScheduleDa
   }
 
   const scheduleDays = days.map((day) => ({ id: day.id, date: day.date, name: dayName(day, days), hallCloses: day.hallCloses }));
-  const schedule = buildSchedule({ days: scheduleDays, divisions: inputs, zone, clock });
+  const schedule = buildSchedule({ days: scheduleDays, divisions: inputs, zone, clock, commitments });
   return {
     serverNow: now,
     tournamentName: tournament.name,
