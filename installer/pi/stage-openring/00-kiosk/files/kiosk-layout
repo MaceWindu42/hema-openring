@@ -7,11 +7,13 @@ openring-kiosk-session /usr/local/bin/openring-kiosk-session 755
 openring-kiosk-boot /usr/local/bin/openring-kiosk-boot 755
 openring-kiosk-helper /usr/local/bin/openring-kiosk-helper 755
 openring-kiosk-update /usr/local/bin/openring-kiosk-update 755
+openring-kiosk-splash /usr/local/bin/openring-kiosk-splash 755
 waiting.html /usr/local/share/openring-kiosk/waiting.html 644
 station-settings.html /usr/local/share/openring-kiosk/station-settings.html 644
 offline.html /usr/local/share/openring-kiosk/offline.html 644
 openring-icon.png /usr/local/share/openring-kiosk/openring-icon.png 644
 openring-logo.webp /usr/local/share/openring-kiosk/openring-logo.webp 644
+openring-splash.bin /usr/local/share/openring-kiosk/openring-splash.bin 644
 openbox-rc.xml /usr/local/share/openring-kiosk/openbox-rc.xml 644
 enabled-units /usr/local/share/openring-kiosk/enabled-units 644
 openring-kiosk-boot.service /etc/systemd/system/openring-kiosk-boot.service 644
@@ -26,6 +28,7 @@ openring-kiosk-clock.timer /etc/systemd/system/openring-kiosk-clock.timer 644
 openring-kiosk-update.path /etc/systemd/system/openring-kiosk-update.path 644
 openring-kiosk-update.service /etc/systemd/system/openring-kiosk-update.service 644
 openring-kiosk-trial.service /etc/systemd/system/openring-kiosk-trial.service 644
+openring-kiosk-splash.service /etc/systemd/system/openring-kiosk-splash.service 644
 getty-autologin.conf /etc/systemd/system/getty@tty1.service.d/openring-kiosk.conf 644
 99-openring-vc4.conf /etc/X11/xorg.conf.d/99-openring-vc4.conf 644
 journald-openring.conf /etc/systemd/journald.conf.d/openring.conf 644

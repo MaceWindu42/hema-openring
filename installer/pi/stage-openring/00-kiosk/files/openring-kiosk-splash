@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Puts the OpenRing logo on the ring station's screens while it starts.
+
+A card written before the start-up logo (Plymouth, see
+installer/pi/stage-openring/00-kiosk/01-run.sh) has no program to show
+it, and an update cannot install one without the internet. This one needs
+only Python, which every station has: early in the start, it draws the
+logo in the middle of a dark screen (the colour of the kiosk's own
+background) straight onto each screen's picture memory (/dev/fb0 and any
+other /dev/fbN). The kiosk's screen session takes over from it, on the
+same colour.
+
+  openring-kiosk-splash
+      Draws the logo on every screen, unless Plymouth is showing one
+      already (a newer card: then nothing is done). Waits up to 10 seconds
+      for the first screen to appear. Always exits 0: a station that cannot
+      show the logo starts all the same, on a dark screen.
+
+  openring-kiosk-splash --fb FILE --size WIDTH HEIGHT BITS [--offsets R G B] [--stride BYTES] [--force]
+      For the tests: draws into FILE as a screen of that size, with BITS
+      bits a pixel (16, 24 or 32), the red, green and blue bits starting at
+      those offsets (16 8 0 unless given, or 11 5 0 for 16 bits) and rows
+      STRIDE bytes apart. --force draws even when Plymouth seems to be
+      showing its logo.
+
+The logo is openring-splash.bin beside the kiosk's pages, made by
+scripts/make-icons.mjs: the line "OPENRING-SPLASH 1", a line with its
+width and height, then its pixels (red, green, blue, already on the dark
+background) compressed with zlib. It is drawn at most 70% of the screen's
+shorter side, like the Plymouth theme, and never larger than it is.
+"""
+
+import argparse
+import os
+import struct
+import sys
+import time
+import zlib
+
+SHARE = os.environ.get("OPENRING_SPLASH_SHARE", "/usr/local/share/openring-kiosk")
+PROC = os.environ.get("OPENRING_SPLASH_PROC", "/proc")
+PLYMOUTH_THEME = os.environ.get("OPENRING_SPLASH_PLYMOUTH_THEME", "/usr/share/plymouth/themes/openring/openring.plymouth")
+PLYMOUTH_PID = os.environ.get("OPENRING_SPLASH_PLYMOUTH_PID", "/run/plymouth/pid")
+DEV = os.environ.get("OPENRING_SPLASH_DEV", "/dev")
+SYS_GRAPHICS = os.environ.get("OPENRING_SPLASH_SYS", "/sys/class/graphics")
+
+INK = (10, 12, 16)  # #0a0c10, the kiosk's background
+SHARE_OF_SIDE = 0.7
+FBIOGET_VSCREENINFO = 0x4600
+
+
+def say(text):
+    print("openring-kiosk-splash: " + text, file=sys.stderr)
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def plymouth_showing():
+    """Whether Plymouth is (or will be) showing the start-up logo itself."""
+    if os.path.exists(PLYMOUTH_PID):
+        return True
+    try:
+        names = os.listdir(PROC)
+    except OSError:
+        names = []
+    for name in names:
+        if name.isdigit() and read(os.path.join(PROC, name, "comm")).strip() == "plymouthd":
+            return True
+    # A newer card: its theme is the OpenRing logo, and "splash" asks for it.
+    return os.path.exists(PLYMOUTH_THEME) and "splash" in read(os.path.join(PROC, "cmdline")).split()
+
+
+def load_logo(path):
+    """The logo's width, height and pixels (3 bytes each: red, green, blue)."""
+    with open(path, "rb") as handle:
+        magic = handle.readline().strip()
+        if magic != b"OPENRING-SPLASH 1":
+            raise ValueError("not an OpenRing start-up logo")
+        width, height = (int(part) for part in handle.readline().split())
+        pixels = zlib.decompress(handle.read())
+    if width < 1 or height < 1 or len(pixels) != width * height * 3:
+        raise ValueError("the logo's size does not match its pixels")
+    return width, height, pixels
+
+
+def channels(width, height, pixels, side):
+    """The logo scaled to side x side (nearest pixel): for each row, its
+    red, green and blue bytes."""
+    rows = []
+    cols = [x * width // side for x in range(side)]
+    pick = (lambda row: bytes(row)) if side == width else (lambda row: bytes(row[i] for i in cols))
+    for y in range(side):
+        sy = y * height // side
+        row = pixels[sy * width * 3:(sy + 1) * width * 3]
+        rows.append((pick(row[0::3]), pick(row[1::3]), pick(row[2::3])))
+    return rows
+
+
+def packer(bits, offsets):
+    """Turns red, green and blue bytes (one each a pixel) into the screen's
+    pixels, or None for a kind of screen this cannot draw on."""
+    red, green, blue = offsets
+    if bits in (24, 32) and all(o % 8 == 0 and o < bits for o in offsets):
+        size = bits // 8
+
+        def pack(r, g, b):
+            out = bytearray(len(r) * size)
+            out[red // 8::size] = r
+            out[green // 8::size] = g
+            out[blue // 8::size] = b
+            if size == 4:
+                spare = ({0, 1, 2, 3} - {red // 8, green // 8, blue // 8}).pop()
+                out[spare::4] = b"\xff" * len(r)
+            return bytes(out)
+
+        return pack
+    if bits == 16:
+        # 5 bits red, 6 green, 5 blue, at the offsets given.
+        def pack(r, g, b):
+            out = bytearray(len(r) * 2)
+            for i in range(len(r)):
+                value = ((r[i] >> 3) << red) | ((g[i] >> 2) << green) | ((b[i] >> 3) << blue)
+                out[2 * i] = value & 0xFF
+                out[2 * i + 1] = (value >> 8) & 0xFF
+            return bytes(out)
+
+        return pack
+    return None
+
+
+def frame(width, height, bits, offsets, stride, logo):
+    """The whole screen's picture: the dark background with the logo in the
+    middle."""
+    pack = packer(bits, offsets)
+    if pack is None:
+        return None
+    ink = pack(bytes([INK[0]]), bytes([INK[1]]), bytes([INK[2]]))
+    background_row = (ink * width).ljust(stride, b"\0")
+    picture = bytearray(background_row * height)
+    logo_width, logo_height, pixels = logo
+    side = min(int(min(width, height) * SHARE_OF_SIDE), logo_width, logo_height)
+    if side < 1:
+        return bytes(picture)
+    left = (width - side) // 2
+    top = (height - side) // 2
+    pixel = bits // 8
+    for y, (r, g, b) in enumerate(channels(logo_width, logo_height, pixels, side)):
+        start = (top + y) * stride + left * pixel
+        picture[start:start + side * pixel] = pack(r, g, b)
+    return bytes(picture)
+
+
+def draw(path, width, height, bits, offsets, stride, logo, yoffset=0):
+    picture = frame(width, height, bits, offsets, stride, logo)
+    if picture is None:
+        say(f"{path}: {bits} bits a pixel with offsets {offsets} is not a kind this draws on")
+        return False
+    # O_WRONLY without O_TRUNC: a screen, or the tests' file, as it is.
+    with os.fdopen(os.open(path, os.O_WRONLY), "wb") as screen:
+        screen.seek(yoffset * stride)
+        screen.write(picture)
+    return True
+
+
+def screen_geometry(path):
+    """WIDTH, HEIGHT, BITS, (R, G, B offsets), STRIDE, YOFFSET of a screen."""
+    import fcntl  # here, so the tests' drawing runs anywhere
+
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        info = fcntl.ioctl(descriptor, FBIOGET_VSCREENINFO, bytes(160))
+    finally:
+        os.close(descriptor)
+    (width, height, virtual_width, _virtual_height, _xoffset, yoffset, bits, _gray,
+     red, _red_length, _red_msb, green, _green_length, _green_msb,
+     blue, _blue_length, _blue_msb) = struct.unpack_from("17I", info)
+    stride_text = read(os.path.join(SYS_GRAPHICS, os.path.basename(path), "stride")).strip()
+    stride = int(stride_text) if stride_text.isdigit() else virtual_width * bits // 8
+    return width, height, bits, (red, green, blue), stride, yoffset
+
+
+def screens():
+    found = []
+    for number in range(8):
+        path = os.path.join(DEV, f"fb{number}")
+        if os.path.exists(path):
+            found.append(path)
+    return found
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description="The OpenRing logo while the station starts")
+    parser.add_argument("--fb")
+    parser.add_argument("--size", nargs=3, type=int, metavar=("WIDTH", "HEIGHT", "BITS"))
+    parser.add_argument("--offsets", nargs=3, type=int, metavar=("R", "G", "B"))
+    parser.add_argument("--stride", type=int)
+    parser.add_argument("--force", action="store_true")
+    args = parser.parse_args(argv)
+
+    if not args.force and plymouth_showing():
+        say("Plymouth is showing the logo, so this is not needed")
+        return 0
+    try:
+        logo = load_logo(os.path.join(SHARE, "openring-splash.bin"))
+    except (OSError, ValueError, zlib.error) as error:
+        say(f"no logo to show: {error}")
+        return 0
+
+    if args.fb:
+        width, height, bits = args.size
+        offsets = tuple(args.offsets) if args.offsets else ((11, 5, 0) if bits == 16 else (16, 8, 0))
+        stride = args.stride or width * bits // 8
+        draw(args.fb, width, height, bits, offsets, stride, logo)
+        return 0
+
+    waited = 0.0
+    while not screens() and waited < 10:
+        time.sleep(0.25)
+        waited += 0.25
+    found = screens()
+    if not found:
+        say("no screen appeared, so the logo is not shown")
+        return 0
+    for path in found:
+        try:
+            width, height, bits, offsets, stride, yoffset = screen_geometry(path)
+            draw(path, width, height, bits, offsets, stride, logo, yoffset)
+        except OSError as error:
+            say(f"{path}: {error}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Exception as error:  # the station starts all the same
+        say(f"the logo is not shown: {error!r}")
+    sys.exit(0)
