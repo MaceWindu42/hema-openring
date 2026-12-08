@@ -1,6 +1,6 @@
 # What is not built yet
 
-- **The day over the website link.** The link's agreement (version 1) has no place for the day a division or match is fought on, or for check-in on each day; the website sees the first day's check-in. Listed for version 1.1 of the agreement.
+- **The day of a match, and check-in on each day, over the website link.** Version 1.1 of the agreement carries each division's schedule for each day, but a match has no day of its own and check-in has no day: the website sees the first day's check-in.
 - **Gear at the ring checked again each day.** "Check gear again each day" applies to the gear table at the door; a division that checks gear at the ring checks each fighter once, whatever the day.
 - **Time zones.** "Today" is the server's own date and time; an event whose server keeps another time zone than the hall would need its clock set to the hall's.
 - **Swiss.** The format is stored as plain text so it can be added as a further choice.
@@ -11,7 +11,7 @@
 - **Tiers within a division**, and team scoring.
 - **A suggested running order.** The day planner shows where and when people are due and warns about clashes, but it does not reorder the rings by itself. Moving matches is the organiser's choice.
 - **Rough times for the next day on the live page.** The live page gives rough times for the running day's matches only. A later day's times are on the printed fighter schedule, not on the live page.
-- **The schedule over the website link.** Version 1 of the agreement has no place for days or times, so the schedule is shared as text, a printed page or a picture. A proposal for version 1.1 is in [`PROPOSAL-v1.1-schedule.md`](website-link/PROPOSAL-v1.1-schedule.md).
+- **Classes and the bracket.** The club's class times (version 1.1 of the website link) keep a teacher's pool matches clear of their class when the pool matches go on the rings. Bracket and final pool matches are not moved for a class, and a ring does not pass over a match whose fighter is at a class: the Day planner warns instead.
 - **The public picture with over about 1,000 waiting matches.** Reading the rings for the live page and the overview stops at SQLite's limit on query values somewhere above 1,000 matches waiting at once (seen while timing a big made-up event). Matches are usually put on the rings a division at a time, well under that.
 - **A page time per overview screen.** Each screen chooses what it shows, but the page time and the scorecard time are one setting for the whole event.
 - **Withdrawing a person from the whole event in one step.** A withdrawal is per division; someone in two divisions is withdrawn from each.
