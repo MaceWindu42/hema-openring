@@ -50,6 +50,7 @@ In **Settings, WiFi**, create a network:
 
 - **Name**: something plain such as `OpenRing`.
 - **Password**: a strong one. Write it on the setup card.
+- **Security**: **WPA2** (UniFi: "WPA2" or "WPA2/WPA3", not "WPA3" alone). The Raspberry Pi 4's Wi-Fi chip drops off WPA3-only networks every few minutes: the station joins again by itself, but it can be off the server for up to a minute each time, which you do not want in the middle of a match. Use WPA2 for the scoring Wi-Fi whichever Pi you have. With a strong password WPA2 is safe for this: the scoring Wi-Fi carries only scores, and it needs no internet.
 - **Network**: the default network (the one the server is on).
 - **Band**: 5 GHz if every device supports it. A hall full of phones is hard on Wi-Fi, and that is the largest risk in this whole design.
 
@@ -124,11 +125,12 @@ What it costs:
 
 ## Without UniFi
 
-Any router works for the scoring Wi-Fi: give the server a fixed address (often called a "DHCP reservation" or "static lease") and create one Wi-Fi network. A spectator network with access to only one address needs a router that supports guest networks with firewall rules. If yours does not, leave spectators on their own mobile data and use the website link for live scores instead.
+Any router works for the scoring Wi-Fi: give the server a fixed address (often called a "DHCP reservation" or "static lease") and create one Wi-Fi network, with WPA2 security (or a WPA2/WPA3 mixed mode), not WPA3 alone. A spectator network with access to only one address needs a router that supports guest networks with firewall rules. If yours does not, leave spectators on their own mobile data and use the website link for live scores instead.
 
 ## Things that catch people out
 
 - **Phones dislike Wi-Fi with no internet.** Many warn "no internet connection" and some quietly switch to mobile data, which cannot reach the server. Say so on the poster: "Scores only. Stay connected when your phone asks."
 - **Name lookups across the two networks.** `openring.local` does not cross from the guest network to the scoring network. Spectator posters must use the server's number.
 - **Channel changes mid-event.** Fixed channels avoid them.
+- **WPA3-only Wi-Fi.** Ring stations on a Raspberry Pi 4 keep dropping off it for up to a minute at a time. Use WPA2 or WPA2/WPA3 for the scoring Wi-Fi.
 - **The secure address on the spectator network.** The firewall rule above lets guests reach port 3400 only, so spectators use the plain address, which needs nothing installed. Devices on the scoring network reach the secure address on port 443.
