@@ -1047,7 +1047,7 @@ if [ "${1:-}" = "--request" ]; then
     cat "$state/wifi-at-start" 2>/dev/null || echo "(not noted)"
     echo
     echo "NetworkManager at start-up (journal, Wi-Fi lines, first 60):"
-    $JOURNALCTL -b --no-pager -o short-iso -u NetworkManager.service 2>&1 | grep -i -E 'wlan0|wifi|openring|activat|connection|supplicant|netplan|keyfile|secrets' | head -n 60
+    $JOURNALCTL -b --no-pager -o short-iso -u NetworkManager.service 2>&1 | grep -i -E 'wlan0|wifi|openring|activat|connection|supplicant|netplan|keyfile|secrets' 2>/dev/null | head -n 60
     echo
     echo "NetworkManager since then (journal, Wi-Fi lines, last 80):"
     $JOURNALCTL -b --no-pager -o short-iso -u NetworkManager.service 2>&1 | grep -i -E 'wlan0|wifi|openring|activat|connection|supplicant|netplan|keyfile|secrets' | tail -n 80
