@@ -1,0 +1,18 @@
+# The OpenRing logo on the screens while the station starts, on a card made
+# before Plymouth was on it (see openring-kiosk-splash). On a newer card
+# Plymouth shows the logo, and this does nothing. Early in the start, and
+# ordered before nothing: a station whose screen never appears waits for it
+# here at most 10 seconds, and the kiosk does not wait at all.
+[Unit]
+Description=Show the OpenRing logo while the station starts
+DefaultDependencies=no
+After=local-fs.target plymouth-start.service
+ConditionPathExists=/usr/local/share/openring-kiosk/openring-splash.bin
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/openring-kiosk-splash
+TimeoutStartSec=30
+
+[Install]
+WantedBy=multi-user.target

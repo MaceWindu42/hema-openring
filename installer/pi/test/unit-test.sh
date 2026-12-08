@@ -24,7 +24,9 @@
 # the quiet start-up with the OpenRing logo: disable_splash=1 in
 # config.txt, the words added to cmdline.txt once (at the build and on an
 # earlier station, with a copy first, never to a cmdline.txt that does not
-# look right), and the icon and Plymouth theme files.
+# look right), and the icon and Plymouth theme files. And the logo an
+# older card shows while it starts, with no Plymouth (openring-kiosk-splash):
+# drawn on a stand-in screen of each kind, and not when Plymouth shows it.
 #
 # Run inside the openring-kiosk-test container (see run-tests.sh), as an
 # ordinary user. Prints PASS or FAIL for each check and exits non-zero on
@@ -565,6 +567,92 @@ grep -q '^ModuleName=script$' "$FILES/plymouth-openring/openring.plymouth" && gr
   && pass "the Plymouth theme names its script and the logo" || fail "the Plymouth theme is incomplete"
 grep -q -- '--retain-splash' "$FILES/plymouth-openring/plymouth-quit-openring.conf" && pass "Plymouth leaves the logo up until the kiosk starts" || fail "no --retain-splash"
 grep -qw plymouth "$FILES/../00-packages" && pass "the image installs Plymouth" || fail "plymouth is not in 00-packages"
+
+echo "== The logo while an older card starts (openring-kiosk-splash)"
+SPLASH=$FILES/openring-kiosk-splash
+for line in 'openring-kiosk-splash /usr/local/bin/openring-kiosk-splash 755' \
+  'openring-splash.bin /usr/local/share/openring-kiosk/openring-splash.bin 644' \
+  'openring-kiosk-splash.service /etc/systemd/system/openring-kiosk-splash.service 644'; do
+  grep -qxF "$line" "$FILES/kiosk-layout" || fail "kiosk-layout lacks: $line"
+done
+grep -qx 'openring-kiosk-splash.service' "$FILES/enabled-units" \
+  && pass "the logo program, its picture and its unit are in the image and in ring station updates, and the unit is turned on" || fail "openring-kiosk-splash.service is not in enabled-units"
+grep -qx 'ExecStart=/usr/local/bin/openring-kiosk-splash' "$FILES/openring-kiosk-splash.service" \
+  && grep -qx 'ConditionPathExists=/usr/local/share/openring-kiosk/openring-splash.bin' "$FILES/openring-kiosk-splash.service" \
+  && ! grep -q '^Before=' "$FILES/openring-kiosk-splash.service" \
+  && pass "the unit runs the program when the picture is there, and nothing waits for it" || fail "openring-kiosk-splash.service is not as expected"
+[ "$(head -n 1 "$FILES/openring-splash.bin")" = "OPENRING-SPLASH 1" ] && [ "$(sed -n 2p "$FILES/openring-splash.bin")" = "640 640" ] \
+  && pass "the picture is the 640 logo (scripts/make-icons.mjs)" || fail "openring-splash.bin header: $(head -n 2 "$FILES/openring-splash.bin" | tr '\n' ' ')"
+SP=$T/splash
+mkdir -p "$SP/proc" "$SP/run"
+splash() {
+  OPENRING_SPLASH_SHARE=$FILES OPENRING_SPLASH_PROC=$SP/proc OPENRING_SPLASH_PLYMOUTH_PID=$SP/run/plymouth-pid \
+    OPENRING_SPLASH_PLYMOUTH_THEME=$SP/theme.plymouth python3 "$SPLASH" "$@" 2>"$SP/log"
+}
+# pixel FILE OFFSET BYTES: those bytes of the picture, in hex.
+pixel() { od -An -tx1 -j "$2" -N "$3" "$1" | tr -d ' \n'; }
+printf 'console=tty1 root=PARTUUID=1 quiet\n' > "$SP/proc/cmdline"
+: > "$SP/fb"
+splash --fb "$SP/fb" --size 800 480 32; status=$?
+[ "$status" = 0 ] && [ "$(stat -c %s "$SP/fb")" = $((800 * 480 * 4)) ] \
+  && pass "an older card's 800x480 screen gets a whole picture" || fail "800x480x32: status $status, $(stat -c %s "$SP/fb") bytes, $(cat "$SP/log")"
+[ "$(pixel "$SP/fb" 0 4)" = "100c0aff" ] && [ "$(pixel "$SP/fb" $(((479 * 800 + 799) * 4)) 4)" = "100c0aff" ] \
+  && pass "its corners are the kiosk's dark background (blue, green, red, spare)" || fail "corners: $(pixel "$SP/fb" 0 4)"
+middle=$(pixel "$SP/fb" $(((240 * 800 + 400) * 4)) 4)
+[ "$middle" != "100c0aff" ] && pass "the logo is in the middle ($middle)" || fail "nothing drawn in the middle"
+# The logo is at most 70% of the shorter side: 336 of 480, from x 232.
+[ "$(pixel "$SP/fb" $(((240 * 800 + 231) * 4)) 4)" = "100c0aff" ] && [ "$(pixel "$SP/fb" $(((240 * 800 + 568) * 4)) 4)" = "100c0aff" ] \
+  && pass "and no wider than 70% of the screen's height" || fail "the logo spills past 336 pixels"
+: > "$SP/fb"
+splash --fb "$SP/fb" --size 800 480 32 --offsets 0 8 16
+[ "$(pixel "$SP/fb" 0 4)" = "0a0c10ff" ] && pass "red first where the screen wants it so" || fail "RGB order: $(pixel "$SP/fb" 0 4)"
+: > "$SP/fb"
+splash --fb "$SP/fb" --size 800 480 16
+# #0a0c10 in 5-6-5 bits is 0x0862, low byte first.
+[ "$(stat -c %s "$SP/fb")" = $((800 * 480 * 2)) ] && [ "$(pixel "$SP/fb" 0 2)" = "6208" ] \
+  && pass "a 16-bit screen gets its own kind of pixels" || fail "800x480x16: $(stat -c %s "$SP/fb") bytes, corner $(pixel "$SP/fb" 0 2)"
+: > "$SP/fb"
+splash --fb "$SP/fb" --size 800 480 32 --stride 3328
+[ "$(stat -c %s "$SP/fb")" = $((3328 * 480)) ] && [ "$(pixel "$SP/fb" 3328 4)" = "100c0aff" ] && [ "$(pixel "$SP/fb" 3200 4)" = "00000000" ] \
+  && pass "rows further apart than the screen is wide are kept apart" || fail "stride: $(stat -c %s "$SP/fb") bytes"
+: > "$SP/fb"
+splash --fb "$SP/fb" --size 800 480 8; status=$?
+[ "$status" = 0 ] && [ ! -s "$SP/fb" ] && grep -q "is not a kind this draws on" "$SP/log" \
+  && pass "an 8-bit screen is left alone, and the station starts all the same" || fail "8 bits: status $status, $(cat "$SP/log")"
+for case in pid process theme; do
+  rm -rf "$SP/proc/123" "$SP/run/plymouth-pid" "$SP/theme.plymouth"
+  printf 'console=tty1 root=PARTUUID=1 quiet splash\n' > "$SP/proc/cmdline"
+  case $case in
+    pid) : > "$SP/run/plymouth-pid" ;;
+    process) mkdir -p "$SP/proc/123"; echo plymouthd > "$SP/proc/123/comm" ;;
+    theme) : > "$SP/theme.plymouth" ;;
+  esac
+  : > "$SP/fb"
+  splash --fb "$SP/fb" --size 800 480 32; status=$?
+  [ "$status" = 0 ] && [ ! -s "$SP/fb" ] && grep -q "Plymouth is showing" "$SP/log" \
+    && pass "Plymouth showing the logo ($case): nothing is drawn" || fail "Plymouth ($case): status $status, $(stat -c %s "$SP/fb") bytes"
+done
+rm -f "$SP/theme.plymouth"
+: > "$SP/fb"
+splash --fb "$SP/fb" --size 800 480 32
+[ -s "$SP/fb" ] && pass "\"splash\" in cmdline.txt with no OpenRing theme (an older card): the logo is drawn" || fail "older card with splash: $(cat "$SP/log")"
+: > "$SP/theme.plymouth"
+printf 'console=tty1 root=PARTUUID=1 quiet\n' > "$SP/proc/cmdline"
+: > "$SP/fb"
+splash --fb "$SP/fb" --size 800 480 32
+[ -s "$SP/fb" ] && pass "the theme but no \"splash\" (Plymouth not asked for): the logo is drawn" || fail "theme without splash: $(cat "$SP/log")"
+rm -f "$SP/theme.plymouth"
+: > "$SP/fb"
+OPENRING_SPLASH_SHARE=$SP OPENRING_SPLASH_PROC=$SP/proc python3 "$SPLASH" --fb "$SP/fb" --size 800 480 32 2>"$SP/log"; status=$?
+[ "$status" = 0 ] && [ ! -s "$SP/fb" ] && grep -q "no logo to show" "$SP/log" \
+  && pass "no picture: nothing drawn, and the station starts all the same" || fail "no picture: status $status"
+printf 'OPENRING-SPLASH 1\n640 640\nnot zlib\n' > "$SP/openring-splash.bin"
+OPENRING_SPLASH_SHARE=$SP OPENRING_SPLASH_PROC=$SP/proc python3 "$SPLASH" --fb "$SP/fb" --size 800 480 32 2>"$SP/log"; status=$?
+[ "$status" = 0 ] && [ ! -s "$SP/fb" ] && pass "a damaged picture: the same" || fail "damaged picture: status $status, $(cat "$SP/log")"
+mkdir -p "$SP/dev"
+OPENRING_SPLASH_SHARE=$FILES OPENRING_SPLASH_PROC=$SP/proc OPENRING_SPLASH_DEV=$SP/dev timeout 20 python3 "$SPLASH" 2>"$SP/log"; status=$?
+[ "$status" = 0 ] && grep -q "no screen appeared" "$SP/log" \
+  && pass "no screen at all: it gives up after 10 seconds, and the station starts all the same" || fail "no screen: status $status, $(cat "$SP/log")"
 
 echo "== The secure address: plain and secure forms of an address"
 expect_form() {

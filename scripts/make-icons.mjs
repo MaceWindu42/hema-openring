@@ -15,6 +15,7 @@
 // copies on a light, a dark and a magenta ground to FOLDER, to look at.
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { deflateSync } from "node:zlib";
 import sharp from "sharp";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -184,6 +185,16 @@ for (const size of [512, 1024]) {
 // words: the 512 WebP, beside the page on the station.
 await save(path.join(kioskFiles, "openring-logo.webp"), await logoAt(512).webp({ quality: 88, alphaQuality: 90, effort: 6 }).toBuffer());
 await save(path.join(kioskFiles, "plymouth-openring", "openring-logo.png"), await logoAt(640).png({ compressionLevel: 9, palette: false }).toBuffer());
+// The same logo for a station from a card made before Plymouth was on it
+// (installer/pi/stage-openring/00-kiosk/files/openring-kiosk-splash, which
+// ring station updates bring): its pixels already on the dark background,
+// red, green and blue, compressed with zlib, after two lines of header.
+// Python reads that with what it has built in, faster than a PNG.
+{
+  const { data, info } = await logoAt(640).flatten({ background: ink }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const header = Buffer.from(`OPENRING-SPLASH 1\n${info.width} ${info.height}\n`, "ascii");
+  await save(path.join(kioskFiles, "openring-splash.bin"), Buffer.concat([header, deflateSync(data, { level: 9 })]));
+}
 
 if (process.argv.includes("--preview")) {
   const out = process.argv[process.argv.indexOf("--preview") + 1];
