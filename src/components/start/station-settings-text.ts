@@ -8,7 +8,7 @@
 import { ApiError } from "@/lib/client/api";
 
 export const OPEN_SETTINGS_OFFLINE =
-  "The server did not answer, so it cannot pass this on. If it stays away, this station offers Station settings in the top right corner of its screen within a minute.";
+  "Could not reach the server, so this button cannot open the settings. The station is probably off the network. If it stays off, the station shows its own Station settings button in the top right corner of this screen within a minute.";
 
 export function openSettingsProblem(problem: unknown): string {
   if (problem instanceof ApiError) return problem.offline ? OPEN_SETTINGS_OFFLINE : problem.message;
