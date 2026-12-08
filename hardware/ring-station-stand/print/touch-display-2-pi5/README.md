@@ -13,9 +13,9 @@ Everything to print for one ring station on the **Raspberry Pi Touch Display 2 (
 | 1 | [1-fit-test.stl](1-fit-test.stl): 3 small pieces on one plate | 39 min | 14 g | None |
 | 2 | [2-case-front.stl](2-case-front.stl): case front | 3 h 20 min | 81 g | None |
 | 3 | [3-case-back.stl](3-case-back.stl): case back | 2 h 57 min | 72 g | None |
-| 4 | [4-stand.stl](4-stand.stl): stand | 15 h 48 min | 395 g | None |
+| 4 | [4-stand.stl](4-stand.stl): stand | 13 h 52 min | 346 g | None |
 | 5 | One ring number plate (your ring's number) from [ring-numbers](../ring-numbers/) | 35 min | 12 g | None |
-| | **Everything except the fit test** | **about 22 h 40 min** | **about 560 g** | |
+| | **Everything except the fit test** | **about 20 h 45 min** | **about 510 g** | |
 
 Times and filament are estimates from the size of each part, not from a slicer; expect the slicer to differ by about 20 % either way.
 
@@ -32,4 +32,4 @@ The case back and the stand are the same for a Pi 4 and a Pi 5; the fit test and
 
 ## Then
 
-[The main README](../../README.md) has the rest: [what to buy](../../README.md#what-to-buy) (rubber feet, felt pads, a heatsink), [putting it together](../../README.md#assembly) and [using and storing it](../../README.md#using-and-storing-it).
+[The main README](../../README.md) has the rest: [what to buy](../../README.md#what-to-buy) (rubber feet, felt pads, a heatsink, and about 300 g of washers for the stand's weight pockets), [putting it together](../../README.md#assembly) and [using and storing it](../../README.md#using-and-storing-it).
