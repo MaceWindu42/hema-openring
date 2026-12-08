@@ -679,6 +679,19 @@ model WebsiteLink {
   needsCatchUp     Boolean   @default(true)
   // Objects the website refused, with its reasons in plain words, as JSON.
   rejected         String    @default("")
+  // Version 1.1: the website's last answer about who is busy at its
+  // classes (GET /commitments), with its tag and when it was read.
+  commitmentsEtag   String?
+  commitmentsBody   String?
+  commitmentsReadAt DateTime?
+  // True when the website has no class times to give (a website on
+  // version 1.0 of the link answers "not found"): it is not asked again
+  // until the link is set up again.
+  commitmentsMissing Boolean @default(false)
+  // True when the website answered "unknown kind" for a division's
+  // schedule (a website on version 1.0): the schedule is not sent again
+  // until the link is set up again.
+  scheduleRefused  Boolean   @default(false)
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 }
