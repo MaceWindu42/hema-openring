@@ -99,8 +99,10 @@ top_extra = 14;
 base_t = 3;
 side_t = 2.4;
 rp_t = 2.4;
-// Rear panel lean from vertical, degrees
-rear_beta = 25;
+// Rear panel lean from vertical, degrees. 10 keeps the stand 41 mm
+// shallower than 25 did (4.5 to 3.4 litres stored), with the weight
+// pockets filled for the stability lost.
+rear_beta = 10;
 // Gap between the rear panel and the top bar for your fingers
 hand_gap = 34;
 // Weight pockets (coins or M12 washers, about 24 mm): bore and crush rib height

@@ -104,7 +104,7 @@ All of them are 2.4 mm or thinner, so with 3 walls they print solid.
 - 4 self-adhesive rubber feet, 12.7 mm round.
 - 4 thin self-adhesive felt pads, about 10 mm round and 1 mm thick.
 - A stick-on heatsink for the Pi 4 (recommended: the case is vented but closed).
-- Optional: about 300 g of M12 steel washers (24 mm across) or 24 mm coins, for weight.
+- About 300 g of M12 steel washers (24 mm across) or 24 mm coins, for weight. Not optional: the stand is kept shallow for storage and relies on them to stay put.
 - Optional: a short USB extension lead to leave in the Pi for a keyboard.
 
 ## The screws
@@ -196,7 +196,7 @@ The case, from behind and below. Every hole and opening:
 - **The case.** The front is a tray with a 2 mm lip that covers only the black border round the picture. The screen drops in glass down and four clips in the side walls click over the back edge of its circuit board. The back covers everything, including the Pi, the ribbon and the spring power pins; four posts on its inside stop just short of the screen's brass corner pillars, so a hard jab on the glass is carried straight into the back and the stand. The power and HDMI opening and the keyboard window are open towards the back edge and closed by the back, so they print without any overhang.
 - **Sliding in and latching.** The stand has a ledge the case stands on, a backboard it leans on at 20 degrees from vertical (comfortable for a seated scorekeeper; `tilt` changes it), and two short side walls with lips that hold the case's edges. The latch is a printed spring arm in the right-hand side wall with a small tooth; the case's rounded corner pushes it aside on the way in, and it clicks into notch 5. Pressing its tab down bends the arm outwards and lets the case go.
 - **Storage.** The case is the same thickness front to back and has a latch notch in both side walls, so it fits the same slot either way round. Turned round, its rim rests on four felt pads and the glass faces the two big windows: the nearest anything gets to the visible glass is the backboard's middle bar, about 2.7 mm away, and the check `check_id = 6` confirms nothing of the stand comes within 2.5 mm.
-- **Stability.** A rough estimate from the model (stand 0.32 kg, case 0.13 kg, screen about 0.25 kg, Pi 0.06 kg): a hard poke in the middle of the screen needs about 16 N (1.6 kg) to start tipping it backwards, and about 8 N at the very top edge. About 300 g of washers in the pockets raises that to about 24 N and 12 N. Rubber feet stop it sliding. If your scorekeepers are heavy handed, fill the pockets.
+- **Stability.** A rough estimate from the model (stand about 0.29 kg, case 0.13 kg, screen about 0.25 kg, Pi 0.06 kg): with about 300 g of washers in the pockets, a push square to the glass at the very top of the picture needs about 7.4 N (0.75 kg) to start tipping it backwards, and roughly twice that in the middle of the screen; a firm tap is 1 to 3 N. Without the washers it is about 4.9 N at the top, which is why they are part of the build. Rubber feet stop it sliding. The rear panel leans 10 degrees from vertical (`rear_beta`): more lean is steadier but deeper to store. At 25 degrees, as first designed, the stand was 41 mm deeper (4.5 litres stored instead of 3.4).
 - **Air.** Air comes in through the port opening and the bottom slots, rises past the Pi and leaves through the top slots and the back.
 
 ## Files

@@ -13,9 +13,9 @@ Everything to print for one ring station on the **Hosyond 7 inch DSI touchscreen
 | 1 | [1-fit-test.stl](1-fit-test.stl): 3 small pieces on one plate | 39 min | 14 g | None |
 | 2 | [2-case-front.stl](2-case-front.stl): case front | 2 h 29 min | 60 g | None |
 | 3 | [3-case-back.stl](3-case-back.stl): case back | 2 h 16 min | 54 g | None |
-| 4 | [4-stand.stl](4-stand.stl): stand | 12 h 59 min | 324 g | None |
+| 4 | [4-stand.stl](4-stand.stl): stand | 11 h 28 min | 286 g | None |
 | 5 | One ring number plate (your ring's number) from [ring-numbers](../ring-numbers/) | 35 min | 12 g | None |
-| | **Everything except the fit test** | **about 18 h 20 min** | **about 450 g** | |
+| | **Everything except the fit test** | **about 16 h 50 min** | **about 410 g** | |
 
 Times and filament are estimates from the size of each part, not from a slicer; expect the slicer to differ by about 20 % either way.
 
@@ -32,4 +32,4 @@ The case back and the stand are the same for a Pi 4 and a Pi 5; the fit test and
 
 ## Then
 
-[The main README](../../README.md) has the rest: [what to buy](../../README.md#what-to-buy) (rubber feet, felt pads, a heatsink), [putting it together](../../README.md#assembly) and [using and storing it](../../README.md#using-and-storing-it).
+[The main README](../../README.md) has the rest: [what to buy](../../README.md#what-to-buy) (rubber feet, felt pads, a heatsink, and about 300 g of washers for the stand's weight pockets), [putting it together](../../README.md#assembly) and [using and storing it](../../README.md#using-and-storing-it).
