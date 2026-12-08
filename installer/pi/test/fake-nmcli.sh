@@ -6,6 +6,9 @@
 #   active           the name of the profile in use, if any
 #   visible          the networks in range, one name per line
 #   radio            "disabled" when NetworkManager's Wi-Fi is off
+#   device-state     wlan0's state for "device show" when set (such as
+#                    "50 (connecting (configuring))"); otherwise connected
+#                    while a profile is in use, disconnected when not
 #   calls            every command line it was given (and, in the same
 #                    file, the pretend raspi-config and rfkill's)
 # A network connects when it is in range and its password is not
@@ -14,9 +17,11 @@ set -u
 F=${FAKE_NM:?}
 mkdir -p "$F/profiles"
 echo "nmcli $*" >> "$F/calls"
+field=""
 while :; do
   case ${1:-} in
-    -g|-f|--wait) shift 2 ;;
+    -g) field=$2; shift 2 ;;
+    -f|--wait) shift 2 ;;
     -t) shift ;;
     *) break ;;
   esac
@@ -37,6 +42,12 @@ case "${1:-} ${2:-}" in
       [ -n "$active" ] && echo "uuid-$active:802-11-wireless:$active"
     elif [ "${3:-}" = uuid ]; then
       cat "$F/profiles/${4#uuid-}/ssid" 2>/dev/null
+    elif [ "${3:-}" = id ]; then
+      [ -d "$F/profiles/${4:-}" ] || exit 10
+      case $field in
+        connection.autoconnect) cat "$F/profiles/$4/autoconnect" ;;
+        *) cat "$F/profiles/$4/ssid" ;;
+      esac
     else
       ls "$F/profiles"
     fi
@@ -47,6 +58,12 @@ case "${1:-} ${2:-}" in
     ;;
   "device ")
     echo wifi
+    ;;
+  "device show")
+    if [ -s "$F/device-state" ]; then cat "$F/device-state"
+    elif [ -n "$active" ]; then echo "100 (connected)"
+    else echo "30 (disconnected)"
+    fi
     ;;
   "radio wifi")
     case ${3:-} in

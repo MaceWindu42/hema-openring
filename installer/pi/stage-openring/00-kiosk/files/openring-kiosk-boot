@@ -25,7 +25,9 @@
 #
 #   openring-kiosk-boot --clock
 #      Run every minute by openring-kiosk-clock.timer: sets the station's
-#      clock from the server's when there is no internet time (see below).
+#      clock from the server's when there is no internet time (see below),
+#      and joins the station's own Wi-Fi again when NetworkManager has
+#      given up on it (wifi_rejoin).
 #
 #   openring-kiosk-boot --apply-settings
 #      Run by openring-kiosk-settings.path whenever settings are left for
@@ -415,6 +417,45 @@ wifi_back() {
   return 0
 }
 
+# Joins the station's own Wi-Fi again when the station is on no Wi-Fi, its
+# network is in range, and NetworkManager is not already trying. Run every
+# minute (--clock). NetworkManager gives up on a saved network for good
+# when one connection attempt fails its handshake ("no secrets"): with
+# nobody to type a password it never tries that network again by itself,
+# until a restart, where the same can happen. Seen on a Pi 4 on a WPA3
+# network, at start-up and after a re-key: the network was saved, the
+# password was right, and the station stayed off the Wi-Fi until it was
+# joined again by hand. Trying again from here costs nothing when the
+# network is fine, and a wrong password only fails again.
+# Tried in order: openring-wifi (the station's own), openring-wifi-new (one
+# saved to join when in range) and openring-wifi-old (the one before), each
+# only if it is set to join by itself. Never while the settings screen,
+# the desk or the start-up is joining a network (they change these
+# profiles).
+wifi_rejoin() {
+  for r_busy in openring-kiosk-settings.service openring-kiosk-boot.service; do
+    if [ "$($SYSTEMCTL is-active "$r_busy" 2>/dev/null)" = activating ]; then return 0; fi
+  done
+  [ -z "$(wifi_in_use)" ] || return 0
+  r_state=$($NMCLI -g GENERAL.STATE device show wlan0 2>/dev/null | head -n 1)
+  # 30 is "disconnected": not unavailable (the radio off), not connecting.
+  case $r_state in 30*) ;; *) return 0 ;; esac
+  for r_profile in openring-wifi openring-wifi-new openring-wifi-old; do
+    has_profile "$r_profile" || continue
+    [ "$($NMCLI -g connection.autoconnect connection show id "$r_profile" 2>/dev/null)" = yes ] || continue
+    r_name=$($NMCLI -g 802-11-wireless.ssid connection show id "$r_profile" 2>/dev/null | head -n 1)
+    if [ -z "$r_name" ] || ! wifi_visible "$r_name"; then continue; fi
+    if $NMCLI --wait 30 connection up id "$r_profile" >/dev/null 2>&1; then
+      echo "Joined the Wi-Fi \"$r_name\" again: the station was on no Wi-Fi with it in range"
+      promote_wifi >/dev/null
+      return 0
+    fi
+    echo "Could not join the Wi-Fi \"$r_name\" again (it is in range); trying again in a minute" >&2
+    return 0
+  done
+  return 0
+}
+
 # add_profile NAME PROFILE AUTOCONNECT: saves a NetworkManager profile for
 # the network NAME with $w_password, or with no security when that is
 # empty (an open network, chosen on the settings screen from the list).
@@ -757,9 +798,11 @@ fi
 # internet, it takes the time from the server's answers (the Date line of
 # any page, over the plain address) when it differs by more than a minute.
 # It also makes a Wi-Fi network added from the desk or the screen, which
-# has since connected by itself, the station's own (promote_wifi).
+# has since connected by itself, the station's own (promote_wifi), and
+# joins the station's own Wi-Fi again when NetworkManager has given up on
+# it (wifi_rejoin).
 if [ "${1:-}" = "--clock" ]; then
-  if command -v "$NMCLI" >/dev/null 2>&1; then promote_wifi; fi
+  if command -v "$NMCLI" >/dev/null 2>&1; then wifi_rejoin; promote_wifi; fi
   synced=$(${OPENRING_KIOSK_SYNCED_COMMAND:-timedatectl show -p NTPSynchronized --value} 2>/dev/null)
   [ "$synced" = yes ] && exit 0
   address=$(plain_server)
@@ -1003,8 +1046,11 @@ if [ "${1:-}" = "--request" ]; then
     echo "Saved networks when the station started:"
     cat "$state/wifi-at-start" 2>/dev/null || echo "(not noted)"
     echo
-    echo "NetworkManager since the station started (journal, Wi-Fi lines, last 80):"
-    $JOURNALCTL -b --no-pager -o short-iso -u NetworkManager.service 2>&1 | grep -i -E 'wlan0|wifi|openring|activat|connection|supplicant|netplan|keyfile' | tail -n 80
+    echo "NetworkManager at start-up (journal, Wi-Fi lines, first 60):"
+    $JOURNALCTL -b --no-pager -o short-iso -u NetworkManager.service 2>&1 | grep -i -E 'wlan0|wifi|openring|activat|connection|supplicant|netplan|keyfile|secrets' | head -n 60
+    echo
+    echo "NetworkManager since then (journal, Wi-Fi lines, last 80):"
+    $JOURNALCTL -b --no-pager -o short-iso -u NetworkManager.service 2>&1 | grep -i -E 'wlan0|wifi|openring|activat|connection|supplicant|netplan|keyfile|secrets' | tail -n 80
     echo
     echo "The station's own services and its screen session (journal, last 150 lines):"
     $JOURNALCTL -n 150 --no-pager -o short-iso -u 'openring-kiosk-*' -u getty@tty1.service 2>&1 | tail -n 150
