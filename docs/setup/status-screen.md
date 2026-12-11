@@ -150,7 +150,7 @@ The server needs OpenRing 0.3.0 or newer. A 0.2.0 server gets it by updating (Se
 
 | The screen shows | What it means | What to do |
 |---|---|---|
-| ![Ready](../screenshots/status-screen-ready.png) | **Ready.** OpenRing is running. The big number is the address to type into a ring station that cannot find the server (the screen says so); the server's name, `openring.local`, works too on most networks. The QR code opens the front page on a phone or tablet | Nothing |
+| ![Ready](../screenshots/status-screen-ready.png) | **Ready.** OpenRing is running. At the top, the server's name, `openring.local`, which opens OpenRing in a browser on most networks, and under it the server's number, which always works. A ring station looks for the name by itself, so a station that cannot find the server needs the number ("No server? Type the number."). The QR code opens the front page on a phone or tablet | Nothing |
 | ![Two addresses](../screenshots/status-screen-two-addresses.png) | The server has more than one address (for example a second network card). The large one is the main one, the same as the first on the server's own screen | Use the large one, unless your station is on the other network |
 | ![Starting](../screenshots/status-screen-starting.png) | **Starting.** OpenRing is starting, or the server is setting up (the first start can take up to 20 minutes on a slow USB stick) | Leave it on and wait |
 | ![Problem](../screenshots/status-screen-problem.png) | **Problem**, with the reason: the stick or drive has a problem, something went wrong, no progress for 30 minutes, or OpenRing keeps stopping. The server's own screen says the same, at more length | Look at the server's own screen. Usually: restart the server once |

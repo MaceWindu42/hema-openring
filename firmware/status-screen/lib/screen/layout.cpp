@@ -155,12 +155,35 @@ void otherAddresses(char* out, size_t size, const Status& status) {
   }
 }
 
-// What the big number is for, under the state on the live screen.
-const char* const USE_IT = "Type it into a ring station.";
+// What the number is for, under the state on the live screen ("No server"
+// is what a ring station that cannot find it says on its screen). A ring
+// station looks for the server's name by itself, so a station that cannot
+// find the server needs the number.
+const char* const USE_IT = "No server? Type the number.";
+
+// The server's name and its main number, one under the other, both as
+// large as lets each fit across the screen (at most the second largest
+// address font, so there is room below). Answers the lowest pixel row used.
+int16_t drawNameAndNumber(Adafruit_GFX& g, const char* name, const char* number, int16_t top) {
+  const size_t fonts = sizeof ADDRESS_FONTS / sizeof ADDRESS_FONTS[0];
+  for (size_t i = 1; i < fonts; ++i) {
+    const GFXfont* font = ADDRESS_FONTS[i];
+    if (textWidth(g, font, name) > SCREEN_W - 2 * MARGIN || textWidth(g, font, number) > SCREEN_W - 2 * MARGIN) continue;
+    int16_t cap = capHeight(g, font);
+    int16_t baseline = top + cap;
+    drawText(g, font, MARGIN, baseline, name);
+    baseline += cap + 6;  // room for the "p" and "g" of the name
+    drawText(g, font, MARGIN, baseline, number);
+    return baseline;
+  }
+  return drawAddress(g, number, top);
+}
 
 void drawLive(Adafruit_GFX& g, const Status& status) {
   int16_t below;
-  if (status.addressCount > 0) {
+  if (status.addressCount > 0 && status.name[0]) {
+    below = drawNameAndNumber(g, status.name, status.addresses[0], MARGIN) - 2;
+  } else if (status.addressCount > 0) {
     below = drawAddress(g, status.addresses[0], MARGIN);
   } else {
     below = MARGIN + capHeight(g, MEDIUM);
@@ -171,39 +194,44 @@ void drawLive(Adafruit_GFX& g, const Status& status) {
 
   // The QR code in the lower right corner, for a phone or tablet. The
   // bottom line is short enough to stay left of it. Its box is never so
-  // wide that the line saying what the number is for has to wrap.
+  // wide that the line saying what the number is for has to wrap, nor so
+  // narrow that a phone cannot read the code (then the line wraps instead).
+  const int16_t smallestQrBox = 58;  // a version 2 code, 2 pixels a module
   int16_t qrBox = SCREEN_H - below;
   if (status.addressCount > 0) {
-    int16_t room = SCREEN_W - 3 * MARGIN - textWidth(g, SMALL, USE_IT);
+    int16_t room = SCREEN_W - 2 * MARGIN - textWidth(g, SMALL, USE_IT);
+    if (room < smallestQrBox) room = smallestQrBox;
     if (room < qrBox) qrBox = room;
   }
   int16_t qrWidth = status.qr[0] ? drawQr(g, status.qr, SCREEN_W - qrBox, below, qrBox) : 0;
   // The words stop short of the QR code's box, which starts qrBox from the
-  // right edge (the code itself may use less of it).
-  int16_t column = (qrWidth > 0 ? SCREEN_W - qrBox : SCREEN_W) - 2 * MARGIN;
+  // right edge (the code itself may use less of it, and has a white border
+  // of its own, so no margin is needed before it).
+  int16_t column = qrWidth > 0 ? SCREEN_W - qrBox - MARGIN : SCREEN_W - 2 * MARGIN;
   const int16_t step = 16;
   const int16_t lastBaseline = FOOTER_Y - 4;
 
-  // The state: a word, large.
-  int16_t cap = capHeight(g, MEDIUM);
+  // The state: a word in bold, white on black for a problem. Large when
+  // only the number is at the top; with the name above it, small, to leave
+  // room for the lines below.
+  const GFXfont* stateFont = status.addressCount > 0 && status.name[0] ? SMALL_BOLD : MEDIUM;
+  int16_t cap = capHeight(g, stateFont);
   int16_t baseline = below + cap + 2;
   const char* word = stateWord(status.state);
   if (status.state == State::Problem) {
-    g.fillRect(0, baseline - cap - 3, textWidth(g, MEDIUM, word) + 2 * MARGIN + 2, cap + 6, INK);
-    drawText(g, MEDIUM, MARGIN + 1, baseline, word, PAPER);
+    g.fillRect(0, baseline - cap - 3, textWidth(g, stateFont, word) + 2 * MARGIN + 2, cap + 6, INK);
+    drawText(g, stateFont, MARGIN + 1, baseline, word, PAPER);
   } else {
-    drawText(g, MEDIUM, MARGIN, baseline, word);
+    drawText(g, stateFont, MARGIN, baseline, word);
   }
-  baseline += step + 1;
+  baseline += step + (stateFont == MEDIUM ? 1 : 0);
 
   // Small lines under it, for someone who has never seen OpenRing, most
   // important first: why it is not ready (Ready needs no reason: the word
-  // says it), what the big number is for, the other addresses, the name as
-  // the other way to type it, and what the QR code is for.
+  // says it), what the number is for, the other addresses, and what the QR
+  // code is for. The name is at the top, above the number.
   char also[64];
   otherAddresses(also, sizeof also, status);
-  char name[48];
-  snprintf(name, sizeof name, "(or type %s)", status.name);
   // With no address, nothing can reach the server, whatever its state.
   const char* reason = status.addressCount == 0 ? "Plug in the network cable." : status.state == State::Ready ? "" : status.reason;
   const char* useIt = status.addressCount > 0 ? USE_IT : "";
@@ -215,7 +243,7 @@ void drawLive(Adafruit_GFX& g, const Status& status) {
     const char* text;
     int rows;
   };
-  Part parts[] = {{reason, 2}, {useIt, 2}, {also, 1}, {status.addressCount > 0 ? name : "", 1}, {phone, 1}};
+  Part parts[] = {{reason, 2}, {useIt, 2}, {also, 1}, {phone, 1}};
   for (Part& part : parts) {
     if (!part.text[0] || rows <= 0) continue;
     // A line that fits on one row takes one. The reason may be cut to the
