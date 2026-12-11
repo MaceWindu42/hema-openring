@@ -6,7 +6,7 @@ A small e-paper screen on the front of the server rack that always shows the ser
 
 It plugs into a USB port on the server and needs nothing else. The server sends it news every 30 seconds and whenever something changes. E-paper keeps its picture with no power, so the screen also says when it last heard from the server.
 
-**No real board has been tested yet.** The program was built and its screens drawn on a PC (the pictures on this page), and the server's side was tested with a pretend board. See [What was tested](../TESTING.md#the-status-screen).
+**Tried on one real board so far** (2026-12-10): a XIAO ESP32S3 with Seeed's driver board and 2.9 inch screen, plugged into a server on 0.4.0-test.13, showed the address and Ready at once. The printed carrier and the rack panel have not been tried yet. The pictures on this page are drawn on a PC from the same program. See [What was tested](../TESTING.md#the-status-screen).
 
 ## What to buy
 
@@ -150,7 +150,7 @@ The server needs OpenRing 0.3.0 or newer. A 0.2.0 server gets it by updating (Se
 
 | The screen shows | What it means | What to do |
 |---|---|---|
-| ![Ready](../screenshots/status-screen-ready.png) | **Ready.** OpenRing is running. The big number is the address to type into a ring station. The QR code opens the front page on a phone or tablet | Nothing |
+| ![Ready](../screenshots/status-screen-ready.png) | **Ready.** OpenRing is running. The big number is the address to type into a ring station that cannot find the server (the screen says so); the server's name, `openring.local`, works too on most networks. The QR code opens the front page on a phone or tablet | Nothing |
 | ![Two addresses](../screenshots/status-screen-two-addresses.png) | The server has more than one address (for example a second network card). The large one is the main one, the same as the first on the server's own screen | Use the large one, unless your station is on the other network |
 | ![Starting](../screenshots/status-screen-starting.png) | **Starting.** OpenRing is starting, or the server is setting up (the first start can take up to 20 minutes on a slow USB stick) | Leave it on and wait |
 | ![Problem](../screenshots/status-screen-problem.png) | **Problem**, with the reason: the stick or drive has a problem, something went wrong, no progress for 30 minutes, or OpenRing keeps stopping. The server's own screen says the same, at more length | Look at the server's own screen. Usually: restart the server once |

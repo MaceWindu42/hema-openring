@@ -155,6 +155,9 @@ void otherAddresses(char* out, size_t size, const Status& status) {
   }
 }
 
+// What the big number is for, under the state on the live screen.
+const char* const USE_IT = "Type it into a ring station.";
+
 void drawLive(Adafruit_GFX& g, const Status& status) {
   int16_t below;
   if (status.addressCount > 0) {
@@ -167,11 +170,18 @@ void drawLive(Adafruit_GFX& g, const Status& status) {
   below += 5;
 
   // The QR code in the lower right corner, for a phone or tablet. The
-  // bottom line is short enough to stay left of it.
+  // bottom line is short enough to stay left of it. Its box is never so
+  // wide that the line saying what the number is for has to wrap.
   int16_t qrBox = SCREEN_H - below;
+  if (status.addressCount > 0) {
+    int16_t room = SCREEN_W - 3 * MARGIN - textWidth(g, SMALL, USE_IT);
+    if (room < qrBox) qrBox = room;
+  }
   int16_t qrWidth = status.qr[0] ? drawQr(g, status.qr, SCREEN_W - qrBox, below, qrBox) : 0;
-  int16_t column = SCREEN_W - 2 * MARGIN - qrWidth;
-  const int16_t step = 17;
+  // The words stop short of the QR code's box, which starts qrBox from the
+  // right edge (the code itself may use less of it).
+  int16_t column = (qrWidth > 0 ? SCREEN_W - qrBox : SCREEN_W) - 2 * MARGIN;
+  const int16_t step = 16;
   const int16_t lastBaseline = FOOTER_Y - 4;
 
   // The state: a word, large.
@@ -184,29 +194,38 @@ void drawLive(Adafruit_GFX& g, const Status& status) {
   } else {
     drawText(g, MEDIUM, MARGIN, baseline, word);
   }
-  baseline += step;
+  baseline += step + 1;
 
-  // Small lines under it, most important first: the reason, the other
-  // addresses, the name, and a second line of reason if there is room.
+  // Small lines under it, for someone who has never seen OpenRing, most
+  // important first: why it is not ready (Ready needs no reason: the word
+  // says it), what the big number is for, the other addresses, the name as
+  // the other way to type it, and what the QR code is for.
   char also[64];
   otherAddresses(also, sizeof also, status);
   char name[48];
-  snprintf(name, sizeof name, "or %s", status.name);
+  snprintf(name, sizeof name, "(or type %s)", status.name);
   // With no address, nothing can reach the server, whatever its state.
-  const char* reason = status.addressCount == 0 ? "Plug in the network cable." : status.reason;
+  const char* reason = status.addressCount == 0 ? "Plug in the network cable." : status.state == State::Ready ? "" : status.reason;
+  const char* useIt = status.addressCount > 0 ? USE_IT : "";
+  const char* phone = qrWidth > 0 ? "Phone? Scan the code." : "";
   int rows = baseline > lastBaseline ? 0 : (lastBaseline - baseline) / step + 1;
-  int reasonRows = reason[0] ? 1 : 0;
-  int wanted = reasonRows + (also[0] ? 1 : 0) + 1;
-  if (reason[0] && rows > wanted) reasonRows = 2;
-  if (reasonRows > 0 && rows > 0) {
-    baseline = drawWrapped(g, SMALL, MARGIN, baseline, column, step, reason, reasonRows);
-    rows -= reasonRows;
+  // What each line wants, in order; a line is left out when there is no
+  // room for all of it.
+  struct Part {
+    const char* text;
+    int rows;
+  };
+  Part parts[] = {{reason, 2}, {useIt, 2}, {also, 1}, {status.addressCount > 0 ? name : "", 1}, {phone, 1}};
+  for (Part& part : parts) {
+    if (!part.text[0] || rows <= 0) continue;
+    // A line that fits on one row takes one. The reason may be cut to the
+    // rows left; the rest are left out whole rather than cut.
+    int want = textWidth(g, SMALL, part.text) <= column ? 1 : part.rows;
+    if (part.text == reason && want > rows) want = rows;
+    if (want > rows) continue;
+    baseline = drawWrapped(g, SMALL, MARGIN, baseline, column, step, part.text, want);
+    rows -= want;
   }
-  if (also[0] && rows > 0) {
-    baseline = drawWrapped(g, SMALL, MARGIN, baseline, column, step, also, 1);
-    --rows;
-  }
-  if (rows > 0) drawText(g, SMALL, MARGIN, baseline, name);
 
   char line[96];
   versionAndTime(line, sizeof line, status, "updated");
