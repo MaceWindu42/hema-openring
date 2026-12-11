@@ -84,8 +84,10 @@ update_version=$(printf '%s\n' "${version%%-*}" | awk -F. '{ printf "%d.%d.%d-up
 image=${OPENRING_VM_IMAGE:-/work/installer/out/openring-server-$version.img.xz}
 out=/work/installer/out
 port=18400
-# The virtual PC's port 443, the secure address (https).
+# The virtual PC's port 443, the secure address (https), and its port 80,
+# which sends a browser on to the plain address.
 https_port=18443
+http_port=18480
 failures=0
 qemu_pid=""
 
@@ -130,7 +132,7 @@ start_vm() {
   esac
   case $network in
     none) args+=(-nic none) ;;
-    user) args+=(-netdev "user,id=n0,restrict=on,hostfwd=tcp::$port-:3400,hostfwd=tcp::$https_port-:443,hostfwd=tcp::18422-:22" -device virtio-net-pci,netdev=n0,romfile=) ;;
+    user) args+=(-netdev "user,id=n0,restrict=on,hostfwd=tcp::$port-:3400,hostfwd=tcp::$https_port-:443,hostfwd=tcp::$http_port-:80,hostfwd=tcp::18422-:22" -device virtio-net-pci,netdev=n0,romfile=) ;;
   esac
   rm -f "/vm/$name.sock"
   qemu-system-x86_64 "${args[@]}" "$@" > "/vm/$name-qemu.log" 2>&1 &
@@ -229,6 +231,13 @@ check_https() {
     || fail "$what: https by the name did not answer with a certificate from the server's authority"
   [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:$port/start")" = 200 ] \
     && pass "$what: the plain address on port 3400 still works" || fail "$what: the plain address stopped working"
+  # A browser given the number or the name with no port goes to port 80.
+  local by_number by_name
+  by_number=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 -H "Host: 10.0.2.15" "http://127.0.0.1:$http_port/start")
+  by_name=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 -H "Host: openring.local" "http://127.0.0.1:$http_port/start")
+  [ "$by_number" = "302 http://10.0.2.15:3400/start" ] && [ "$by_name" = "302 http://openring.local:3400/start" ] \
+    && pass "$what: port 80 sends the number and the name on to the plain address" \
+    || fail "$what: port 80 answered \"$by_number\" and \"$by_name\""
   page=$(curl -s --max-time 10 "http://127.0.0.1:$port/certificate")
   printf '%s' "$page" | grep -qF "$(printf '%s' "$fingerprint" | cut -d: -f1-8)" \
     && printf '%s' "$page" | grep -q "openring-ca.crt" \

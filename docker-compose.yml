@@ -37,6 +37,7 @@ services:
     command: ["sh", "/etc/caddy/caddy-run"]
     environment:
       OPENRING_PORT: ${OPENRING_PORT:-3400}
+      OPENRING_HTTP_PORT: ${OPENRING_HTTP_PORT:-80}
       OPENRING_HTTPS_PORT: ${OPENRING_HTTPS_PORT:-443}
     volumes:
       - ./docker/https:/etc/caddy:ro

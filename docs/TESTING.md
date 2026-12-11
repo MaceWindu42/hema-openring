@@ -4,6 +4,13 @@ How far each part of OpenRing has been checked, and what has not been tried yet.
 
 This version was checked on one Windows 11 laptop. Nothing below has been tried at a real event.
 
+**Port 80 sends browsers on to the plain address (not released yet):**
+
+- **Why:** the owner typed his server's number, and then `openring.local`, into a browser with no port and got "This site can't be reached": a browser with no port asks on port 80, and nothing answered there.
+- **What changed:** Caddy (the secure address, already on every server) also answers on port 80 with a 302 to the same name or number on port 3400, keeping the path.
+- **Checked:** `caddy validate` on the Caddyfile with the image the server uses (`caddy:2.11.9-alpine`); then that image in a throwaway container: `Host: 192.168.10.114` and `Host: openring.local` on port 80 each got 302 to `http://...:3400/start?x=1`, and https by name still got a certificate (502 behind it, with no app in that container). The VM test's `check_https` now checks port 80 too (forwarded to 18480), in the `stick`, `update`, `install` and `copy` tests: not run yet.
+- **Not checked:** on the owner's server and with a phone's browser; a browser that remembers an old failure for that address may need its address typed again.
+
 **Version 1.1 of the website link: class times, the schedule and rough times (not released yet):**
 
 - **Why:** the club website moved its agreement to version 1.1 (its `docs/SCORING-LINK.md`, copied here as [`SCORING-LINK-v1.1.md`](website-link/SCORING-LINK-v1.1.md)): it now says which entrants teach, assist at or volunteer for its classes around the tournament (`GET /commitments`), and takes each division's schedule (`division_schedule`, from our proposal, with its own `minutesPerMatch`) and a waiting match's rough time (`match.estimatedAt`). The owner asked for OpenRing's side: keep those people's matches clear of their classes, warn the desk on the day, send the schedule, and keep working with a website still on 1.0.
