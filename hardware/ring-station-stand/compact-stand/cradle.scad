@@ -1,12 +1,12 @@
 // HEMA OpenRing ring station: PROTOTYPE "option E", not printed yet.
-// A low CRADLE (the front of today's stand: weighted pedestals, cheeks, latch,
+// A low CRADLE (the front of the standard stand: weighted pedestals, cheeks, latch,
 // cable arch, and a backboard cut short) plus a flat TAIL that hooks into the
 // back of the cradle in use and, in storage, slides onto the front of the case
 // as a cover for the glass.
 //
 // This file includes ../stand.scad unchanged and reuses its case, its
 // stand-ins and the front of its stand, so the screen case is exactly the case
-// of today's kits. Same settings (screen, board, tilt, clr ...), its own part
+// of the standard kits. Same settings (screen, board, tilt, clr ...), its own part
 // list below. MIT licence, as the rest of HEMA OpenRing.
 //
 // Coordinates are those of stand.scad: world X across, Y towards the
@@ -18,12 +18,12 @@
 
 include <../stand.scad>
 
-/* [Option E prototype] */
-// Part to render. e-* are this prototype; "stand" etc. still give today's parts.
+/* [Compact stand (option E)] */
+// Part to render. e-* are the compact stand; "stand" etc. still give the standard parts.
 part = "e-assembly"; // [e-assembly, e-storage, e-cradle, e-tail, e-cover-on-case, e-compare-use, e-compare-side, e-compare-storage, e-compare-top, e-joint-section, e-cover-section, e-parts, e-fit, e-check, e-info, e-mass-cradle, e-mass-tail, e-mass-case, e-mass-screen, e-mass-pi, e-stored-today, e-use-today, e-use-e]
 // Which pair to intersect in part="e-check" (see e_check_pair)
 e_check_id = 0;
-// Backboard height up the slope (today's runs to above the case)
+// Backboard height up the slope (the standard stand's runs to above the case)
 bb_cut = 45;
 // How far the rubber feet stand proud (12.7 mm bumpers about 3.5 thick in the 1.2 recess; assumed)
 foot_proud = 2.3;

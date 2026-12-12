@@ -1,6 +1,6 @@
 # Things to 3D print
 
-Everything here is an original design, MIT licence, and **none of it has been printed yet**: print each fit test first.
+Everything here is an original design, MIT licence. Only test pieces have been printed so far (the compact stand's test plate fitted perfectly), not a whole stand or case: print each fit test first.
 
 ## Which folder do I need?
 
@@ -12,14 +12,16 @@ Find the thing you want to print. Each folder holds exactly the files to print f
 |---|---|---|
 | Hosyond 7 inch screen and a Raspberry Pi 4 | [hosyond-7in-pi4](ring-station-stand/print/hosyond-7in-pi4/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-hosyond-7in-pi4.zip) |
 | Hosyond 7 inch screen and a Raspberry Pi 5 | [hosyond-7in-pi5](ring-station-stand/print/hosyond-7in-pi5/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-hosyond-7in-pi5.zip) |
+| Hosyond 7 inch screen and a Raspberry Pi 4, **compact stand** (stores smaller, no handle or number plate) | [hosyond-7in-pi4-compact](ring-station-stand/print/hosyond-7in-pi4-compact/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-hosyond-7in-pi4-compact.zip) |
+| Hosyond 7 inch screen and a Raspberry Pi 5, **compact stand** | [hosyond-7in-pi5-compact](ring-station-stand/print/hosyond-7in-pi5-compact/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-hosyond-7in-pi5-compact.zip) |
 | Raspberry Pi Touch Display 2 (7 inch) and a Raspberry Pi 4 | [touch-display-2-pi4](ring-station-stand/print/touch-display-2-pi4/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-touch-display-2-pi4.zip) |
 | Raspberry Pi Touch Display 2 (7 inch) and a Raspberry Pi 5 | [touch-display-2-pi5](ring-station-stand/print/touch-display-2-pi5/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-touch-display-2-pi5.zip) |
-| **And for each of those stands:** one ring number plate (01 to 12) | [ring-numbers](ring-station-stand/print/ring-numbers/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-ring-numbers.zip) |
+| **And for each standard stand:** one ring number plate (01 to 12). The compact stand has no place for one | [ring-numbers](ring-station-stand/print/ring-numbers/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-ring-numbers.zip) |
 | Waveshare 10.1 inch screen and a Raspberry Pi 4 (old screwed stand) | [waveshare-10.1in-pi4](ring-station-stand/v1-waveshare-10.1/print/waveshare-10.1in-pi4/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-waveshare-10.1in-pi4.zip) |
 | Waveshare 10.1 inch screen and a Raspberry Pi 5 (old screwed stand) | [waveshare-10.1in-pi5](ring-station-stand/v1-waveshare-10.1/print/waveshare-10.1in-pi5/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-waveshare-10.1in-pi5.zip) |
 | **And for each Waveshare stand:** one of its own ring number plates | [waveshare-10.1in-ring-numbers](ring-station-stand/v1-waveshare-10.1/print/waveshare-10.1in-ring-numbers/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-waveshare-10.1in-ring-numbers.zip) |
 
-Not bought a screen yet? Get the Hosyond 7 inch: the stand was made for it first. The Waveshare 10.1 inch stand is older, held together with screws and heat-set inserts, and only worth printing if you already have that screen.
+Not bought a screen yet? Get the Hosyond 7 inch: the stand was made for it first. For the Hosyond there are two stands for the same case. The **standard** stand is one block with a handle, a ring number plate and room for the leads, and the case stores inside it (3.4 litres). The **compact** stand is a low cradle plus a tail that covers the glass in storage: about a third less room (2.15 litres in two pieces), but 5 cm deeper on the table, with no handle or number plate. See [the compact stand](ring-station-stand/compact-stand/README.md). The Waveshare 10.1 inch stand is older, held together with screws and heat-set inserts, and only worth printing if you already have that screen.
 
 **The server rack** (optional: a 10 inch rack that carries the server and network gear to events). More in [server-rack](server-rack/README.md).
 

@@ -25,6 +25,8 @@ PY=$(command -v python3 || command -v python || true)
 KITS="
 hosyond-7in-pi4                ring-station-stand/print/hosyond-7in-pi4
 hosyond-7in-pi5                ring-station-stand/print/hosyond-7in-pi5
+hosyond-7in-pi4-compact        ring-station-stand/print/hosyond-7in-pi4-compact
+hosyond-7in-pi5-compact        ring-station-stand/print/hosyond-7in-pi5-compact
 touch-display-2-pi4            ring-station-stand/print/touch-display-2-pi4
 touch-display-2-pi5            ring-station-stand/print/touch-display-2-pi5
 ring-numbers                   ring-station-stand/print/ring-numbers

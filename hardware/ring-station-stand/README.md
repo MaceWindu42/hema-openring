@@ -8,14 +8,18 @@ Find the screen and the Raspberry Pi you have. Its folder holds exactly the file
 |---|---|---|
 | Hosyond 7 inch screen and a Raspberry Pi 4 | [print/hosyond-7in-pi4](print/hosyond-7in-pi4/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-hosyond-7in-pi4.zip) |
 | Hosyond 7 inch screen and a Raspberry Pi 5 | [print/hosyond-7in-pi5](print/hosyond-7in-pi5/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-hosyond-7in-pi5.zip) |
+| Hosyond 7 inch screen and a Raspberry Pi 4, **compact stand** | [print/hosyond-7in-pi4-compact](print/hosyond-7in-pi4-compact/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-hosyond-7in-pi4-compact.zip) |
+| Hosyond 7 inch screen and a Raspberry Pi 5, **compact stand** | [print/hosyond-7in-pi5-compact](print/hosyond-7in-pi5-compact/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-hosyond-7in-pi5-compact.zip) |
 | Raspberry Pi Touch Display 2 (7 inch) and a Raspberry Pi 4 | [print/touch-display-2-pi4](print/touch-display-2-pi4/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-touch-display-2-pi4.zip) |
 | Raspberry Pi Touch Display 2 (7 inch) and a Raspberry Pi 5 | [print/touch-display-2-pi5](print/touch-display-2-pi5/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-touch-display-2-pi5.zip) |
-| **And for each of those stands:** one ring number plate (01 to 12) | [print/ring-numbers](print/ring-numbers/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-ring-numbers.zip) |
+| **And for each standard stand:** one ring number plate (01 to 12). The compact stand has no place for one | [print/ring-numbers](print/ring-numbers/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-ring-numbers.zip) |
 | Waveshare 10.1 inch screen and a Raspberry Pi 4 (old screwed stand) | [waveshare-10.1in-pi4](v1-waveshare-10.1/print/waveshare-10.1in-pi4/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-waveshare-10.1in-pi4.zip) |
 | Waveshare 10.1 inch screen and a Raspberry Pi 5 (old screwed stand) | [waveshare-10.1in-pi5](v1-waveshare-10.1/print/waveshare-10.1in-pi5/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-waveshare-10.1in-pi5.zip) |
 | **And for each Waveshare stand:** one of its own ring number plates | [waveshare-10.1in-ring-numbers](v1-waveshare-10.1/print/waveshare-10.1in-ring-numbers/) | [zip](https://github.com/MaceWindu42/hema-openring/releases/download/print-files/openring-print-waveshare-10.1in-ring-numbers.zip) |
 
-Not bought a screen yet? Get the **Hosyond 7 inch**: this design was made for it first. The Waveshare 10.1 inch stand is older, held together with screws and heat-set inserts, and only worth printing if you already have that screen.
+Not bought a screen yet? Get the **Hosyond 7 inch**: this design was made for it first.
+
+**Standard or compact?** For the Hosyond there are two stands for the same case. The standard stand (below) is one block with a handle, a ring number plate and room for the leads, and the case stores inside it: 3.4 litres. The [compact stand](compact-stand/README.md) is a low cradle plus a tail that covers the glass in storage: about a third less room (2.15 litres, in two pieces), twice as hard to tip over, but 5 cm deeper on the table, with no handle, number plate or place for the leads. The Waveshare 10.1 inch stand is older, held together with screws and heat-set inserts, and only worth printing if you already have that screen.
 
 To get just one file, open it on GitHub and use the download button. Everything else in this folder (`stand.scad`, `build.sh`, `tools/`, `images/`) is for changing the design, not for printing.
 
@@ -38,7 +42,7 @@ It is an original design, written from scratch in OpenSCAD (`stand.scad`) and fu
 
 ## Status: not printed yet
 
-**Nothing here has been printed or fitted to a real screen yet.** The Hosyond numbers come from its user manual's drawing and the owner's own measurement; a few were read off photos. Every number and its source is in [DIMENSIONS.md](DIMENSIONS.md), with the uncertain ones marked "unverified". **Print the 40 minute fit test first** (below) and correct anything it shows before printing the big parts.
+**The standard stand and the case have not been printed or fitted to a real screen yet.** (The compact stand's test plate has: see [the compact stand](compact-stand/README.md).) The Hosyond numbers come from its user manual's drawing and the owner's own measurement; a few were read off photos. Every number and its source is in [DIMENSIONS.md](DIMENSIONS.md), with the uncertain ones marked "unverified". **Print the 40 minute fit test first** (below) and correct anything it shows before printing the big parts.
 
 What has been checked, in software only: stand-in models of the screen, the Pi, its ribbon, a heatsink, and plugs and leads in the power, HDMI and USB ports were placed in the model, and no printed part touches any of them, in use or in storage; the printed parts touch each other only where they are meant to (seams, the case standing on the stand, the number plate in its pocket); every file is a closed solid; and every part fits the Bambu Lab A1 bed with at least 10 mm to spare.
 
