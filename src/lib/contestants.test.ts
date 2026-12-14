@@ -330,4 +330,22 @@ describe("the template and the export", () => {
     // A withdrawn entry is exported as not entered.
     expect(parseCsv(text)[2]).toEqual(["Marit Solberg", "Harbour Lane", "", "", "", "", "", "", ""]);
   });
+
+  it("writes a name or club that starts like a formula as text, and reads it back unchanged", () => {
+    const people = [
+      person({ name: '=HYPERLINK("http://example.invalid","Click")', club: "+Formula Club", entries: [{ eventId: "e-open", tier: "-1", status: "entered" }] }),
+      person({ name: "@Someone", club: "-Minus Club", entries: [] }),
+    ];
+    const text = exportPeople(people, EVENTS);
+    const rows = parseCsv(text);
+    expect(rows[1].slice(0, 2)).toEqual(['\'=HYPERLINK("http://example.invalid","Click")', "'+Formula Club"]);
+    expect(rows[1][5]).toBe("'-1");
+    expect(rows[2].slice(0, 2)).toEqual(["'@Someone", "'-Minus Club"]);
+    // No cell starts with a formula character.
+    expect(rows.flat().some((cell) => /^[=+\-@]/.test(cell))).toBe(false);
+    // Put back, the list is the same people.
+    const plan = planImport(text, { people, events: EVENTS });
+    expect(plan.problems).toEqual([]);
+    expect(plan.summary).toMatchObject({ people: 2, add: 0, change: 0, same: 2 });
+  });
 });

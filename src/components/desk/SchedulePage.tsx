@@ -27,7 +27,7 @@ const minutes = (ms: number) => {
   return value === 1 ? "1 minute" : `${value} minutes`;
 };
 
-export function SchedulePage({ initial }: { initial: ScheduleData }) {
+export function SchedulePage({ initial, organiser }: { initial: ScheduleData; organiser?: string }) {
   const [data, setData] = useState(initial);
   const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,7 +68,7 @@ export function SchedulePage({ initial }: { initial: ScheduleData }) {
   const shownDays = data.schedule.days.filter((day) => multi || day.items.length > 0);
 
   return (
-    <DeskShell page="schedule" eventName={data.tournamentName}>
+    <DeskShell page="schedule" eventName={data.tournamentName} organiser={organiser}>
       <PageHeader
         title="Schedule"
         description="A rough timetable for each division, to share weeks ahead so people can plan. Change a division's start, rings or expected numbers and the times follow."
@@ -433,7 +433,7 @@ function Share({ data }: { data: ScheduleData }) {
         )}
       </div>
       <p className="mt-3 text-base text-soft">
-        The website link does not send the schedule: its agreement has no place for days or times yet. Paste the text on the website for now.
+        With the website link set up, a club website on version 1.1 of the link is sent this schedule by itself. A website on version 1.0 does not take it: paste the text there instead.
       </p>
     </Card>
   );

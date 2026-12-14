@@ -18,5 +18,5 @@ export default async function PlannerPage({ searchParams }: { searchParams: Prom
   const organiser = await organiserFromCookies();
   if (!organiser) redirect("/sign-in");
   const { day } = await searchParams;
-  return <Planner initial={await loadPlanner(db, undefined, day)} />;
+  return <Planner initial={await loadPlanner(db, undefined, day)} organiser={organiser.name} />;
 }

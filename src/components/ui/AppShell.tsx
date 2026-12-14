@@ -4,6 +4,11 @@
 // on the right. On a wide screen the menu is always there. On a narrow one
 // (a phone at the door) it hides behind a Menu button in the slim bar at
 // the top and slides in over the page.
+//
+// On a wide screen the menu holds only the pages, so every item is in view
+// on a 1280 by 720 laptop without scrolling: who is signed in, Help and
+// Sign out sit at the right of the top bar instead ("account"). On a narrow
+// screen they are at the foot of the slide-in menu ("footer").
 import { useEffect, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 
@@ -29,13 +34,17 @@ export function AppShell({
   footer,
   breadcrumb,
   actions,
+  account,
   children,
 }: {
   // The top of the menu: the app and the event.
   brand: ReactNode;
   groups: NavGroup[];
-  // The bottom of the menu: who is signed in, and signing out.
+  // The bottom of the slide-in menu on a narrow screen: who is signed in,
+  // and signing out.
   footer?: ReactNode;
+  // The same on a wide screen, at the right of the top bar.
+  account?: ReactNode;
   // Where this page is, as "Desk" then the page's name.
   breadcrumb: string[];
   // Actions at the right of the top bar.
@@ -54,12 +63,12 @@ export function AppShell({
 
   const menu = (
     <div className="flex h-full flex-col">
-      <div className="border-b border-line p-4 pr-16 lg:pr-4">{brand}</div>
-      <nav className="flex-1 overflow-y-auto p-3" aria-label="Desk pages">
+      <div className="border-b border-line p-4 pr-16 lg:p-3 lg:pr-3">{brand}</div>
+      <nav className="flex-1 overflow-y-auto p-3 lg:py-2" aria-label="Desk pages">
         {groups.map((group, index) => (
-          <div key={group.label} className={index > 0 ? "mt-5" : ""}>
-            <p className="mb-1.5 px-3 text-sm font-semibold uppercase tracking-label text-faint">{group.label}</p>
-            <ul className="flex flex-col gap-0.5">
+          <div key={group.label} className={index > 0 ? "mt-5 lg:mt-3" : ""}>
+            <p className="mb-1.5 px-3 text-sm font-semibold uppercase tracking-label text-faint lg:mb-1">{group.label}</p>
+            <ul className="flex flex-col gap-0.5 lg:gap-0">
               {group.items.map((item) => (
                 <li key={item.href}>
                   <a
@@ -89,7 +98,7 @@ export function AppShell({
           </div>
         ))}
       </nav>
-      {footer && <div className="border-t border-line p-4">{footer}</div>}
+      {footer && <div className={`border-t border-line p-4 ${account ? "lg:hidden" : ""}`}>{footer}</div>}
     </div>
   );
 
@@ -132,6 +141,7 @@ export function AppShell({
             </ol>
           </nav>
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+          {account && <div className="hidden shrink-0 items-center gap-2 lg:flex">{account}</div>}
         </header>
         <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 px-4 pb-20 pt-5 lg:px-8 lg:pt-8">{children}</main>
       </div>

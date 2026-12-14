@@ -8,7 +8,7 @@ import { setCheckedIn, setGear } from "./server/check-in";
 import { closeDb, type Db } from "./server/db";
 import { changeGuideStep, loadDeskData, noteDownload, removeDivision, updateSettings } from "./server/desk";
 import { markDivisionFinal, setDivisionCheckIn } from "./server/divisions";
-import { changeGuide, EMPTY_GUIDE, guideDayLines, guideSteps, nextGuideStep, optionalLeft, readGuideState } from "./guide";
+import { changeGuide, EMPTY_GUIDE, guideDayLines, guideSteps, nextGuideStep, optionalLeft, readGuideState, type GuideStep } from "./guide";
 import { acceptDraw, setDivisionFormat } from "./server/divisions";
 import { addDivision } from "./server/desk";
 import { addPerson } from "./server/people";
@@ -270,6 +270,16 @@ describe("each step checks what it needs first", () => {
     for (const step of ["divisions", "rings", "rehearsal"]) await changeGuideStep(db, step, "tick");
   };
 
+  it("passes over the empty division a new event starts with, until it is used or renamed", async () => {
+    db = await freshDemo();
+    const open = await db.event.findFirstOrThrow({ where: { name: "Open" } });
+    expect((await loadDeskData(db, "desk")).divisions.find((division) => division.id === open.id)?.placeholder).toBe(true);
+    expect(await stateOf("fighters")).toBe("done");
+    // Renamed, it is the organiser's own division, and waits for people.
+    await db.event.update({ where: { id: open.id }, data: { name: "Open sabre" } });
+    expect((await steps()).find((step) => step.id === "fighters")).toMatchObject({ state: "todo", action: "Add people to Open sabre" });
+  });
+
   it("sends an empty division to adding people, and never offers its draw", async () => {
     await addDivision(db, { name: "Empty sabre", ruleSetId: await ruleSet() });
     const empty = (await db.event.findFirstOrThrow({ where: { name: "Empty sabre" } })).id;
@@ -337,5 +347,46 @@ describe("each step checks what it needs first", () => {
     // Before anything was under way, nothing was listed as left over.
     db = await freshDemo();
     expect(optionalLeft(await steps())).toEqual([]);
+  });
+});
+
+describe("the card once the event is over", () => {
+  const step = (id: string, stage: GuideStep["stage"], state: GuideStep["state"], optional = false): GuideStep => ({
+    id,
+    stage,
+    label: id,
+    todo: "",
+    detail: "",
+    state,
+    ticked: false,
+    optional,
+    tick: null,
+    href: "/desk",
+    action: "Open",
+    blocked: null,
+    ...(stage === "divisions" ? { division: { id: "d", name: "Open" } } : {}),
+  });
+  const finished = (end: GuideStep["state"][]) => [
+    step("event", "before", "done"),
+    step("website", "before", "todo", true),
+    step("ringScreens", "door", "done"),
+    step("overviewScreens", "door", "todo", true),
+    step("d:draw", "divisions", "done"),
+    step("d:final", "divisions", "done"),
+    step("results", "end", end[0]),
+    step("backup", "end", end[1]),
+    step("report", "end", end[2], true),
+  ];
+
+  it("never goes back to an optional setup step once every division is final", () => {
+    // The backup is still to do: it takes the card, not the overview screens.
+    expect(nextGuideStep(finished(["done", "todo", "todo"]))?.id).toBe("backup");
+    expect(optionalLeft(finished(["done", "todo", "todo"]))).toEqual([]);
+    // Then the report, which is optional but belongs to the end.
+    expect(nextGuideStep(finished(["done", "done", "todo"]))?.id).toBe("report");
+    // With the report sent, every step that matters is done.
+    expect(nextGuideStep(finished(["done", "done", "done"]))).toBeNull();
+    expect(nextGuideStep(finished(["done", "done", "skipped"]))).toBeNull();
+    expect(optionalLeft(finished(["done", "done", "done"]))).toEqual([]);
   });
 });

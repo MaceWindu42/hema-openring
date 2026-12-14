@@ -23,7 +23,7 @@ import { ApiError, api } from "@/lib/client/api";
 import { StillWorking } from "@/lib/client/still-working";
 import { blockCount, planBlocks } from "@/lib/desk-lists";
 import { CLASS_CHANGEOVER_MS, classClashText, commitmentLine } from "@/lib/commitments";
-import { MINUTE_MS, clashWarningText, dayFitWarning, timelineLine } from "@/lib/planner";
+import { MINUTE_MS, clashWarningsText, dayFitWarning, timelineLine } from "@/lib/planner";
 import { clockText } from "@/lib/event-days";
 import { clockTime } from "@/lib/queue";
 import type { PlannerData, PlannerMatch } from "@/lib/server/planner";
@@ -41,7 +41,7 @@ const minutes = (ms: number) => {
   return value === 1 ? "1 minute" : `${value} minutes`;
 };
 
-export function Planner({ initial }: { initial: PlannerData }) {
+export function Planner({ initial, organiser }: { initial: PlannerData; organiser?: string }) {
   const [data, setData] = useState(initial);
   const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
@@ -107,7 +107,7 @@ export function Planner({ initial }: { initial: PlannerData }) {
   const columns = data.rings.length >= 3 ? "lg:grid-cols-3" : data.rings.length === 2 ? "lg:grid-cols-2" : "";
 
   return (
-    <DeskShell page="planner" eventName={data.tournamentName} dayTitle={multi ? running?.title : undefined}>
+    <DeskShell page="planner" eventName={data.tournamentName} organiser={organiser} dayTitle={multi ? running?.title : undefined}>
       <PageHeader
         title={multi ? `Day planner, ${shownDay?.name ?? ""}` : "Day planner"}
         description="When each ring is expected to get through its matches, and who is due in two places at once."
@@ -261,16 +261,16 @@ function ClashWarnings({ data, warnings }: { data: PlannerData; warnings: number
   return (
     <section className="notice notice-warn flex flex-col gap-2" aria-labelledby="clashWarningsHeading" data-clash-warnings={warnings}>
       <h2 id="clashWarningsHeading" className="text-lg font-bold">
-        {warnings === 1 ? "1 warning: someone is due on two rings close together" : `${warnings} warnings: people due on two rings close together`}
+        {warnings === 1
+          ? "1 warning: someone is due on two rings close together"
+          : `${warnings} warnings for ${warned.length === 1 ? "1 person" : `${warned.length} people`} due on two rings close together`}
       </h2>
       <ul className="flex flex-col gap-1">
-        {warned.slice(0, SHOWN).flatMap((person) =>
-          person.warnings.map((warning, index) => (
-            <li key={`${person.id}-${index}`} className="break-words">
-              {clashWarningText(person.name, warning, clockTime)}
-            </li>
-          )),
-        )}
+        {warned.slice(0, SHOWN).map((person) => (
+          <li key={person.id} className="break-words">
+            {clashWarningsText(person.name, person.warnings, clockTime)}
+          </li>
+        ))}
       </ul>
       {warned.length > SHOWN && <p className="text-sm">And {warned.length - SHOWN} more people, under People in more than one division at the end of the page.</p>}
       <p className="text-sm">A ring never starts a match while one of its fighters is on another ring, so a warning means a wait, not a clash.</p>
@@ -294,11 +294,7 @@ function PeopleInSeveral({ data }: { data: PlannerData }) {
                 <p className="font-bold text-white">
                   {person.name} <span className="font-normal text-soft">({person.divisions.join(", ")})</span>
                 </p>
-                {person.warnings.map((warning, index) => (
-                  <p key={index} className="mt-1 font-semibold text-warn">
-                    {clashWarningText(person.name, warning, clockTime)}
-                  </p>
-                ))}
+                {person.warnings.length > 0 && <p className="mt-1 font-semibold text-warn">{clashWarningsText(person.name, person.warnings, clockTime)}</p>}
                 {person.due.length === 0 ? (
                   <p className="mt-1 text-soft">No matches listed yet.</p>
                 ) : (

@@ -22,6 +22,7 @@ import type { RecordingLevel } from "@/lib/scoring/ruleset-schema";
 import type { DeskData } from "@/lib/server/desk";
 import { advancesFromPools, hasBracket, hasFinalPool, hasPools, isRoundRobin, type FormatId } from "@/lib/tournament/formats";
 import { POOL_SIZE, ROUND_ROBIN, describeSizes, matchesInPool, poolCountForSize, poolSizeWords, poolSizes, roundRobinWords } from "@/lib/tournament/pools";
+import { ruleSetForDivision, weaponOf } from "@/lib/weapon-rules";
 import { Button, ButtonLink, PageHeader } from "../ui/parts";
 import { AddPeople, NO_PEOPLE, choiceCount, type PeopleChoice } from "./AddPeople";
 import { DeskShell } from "./DeskShell";
@@ -55,12 +56,16 @@ export function DivisionWizard({ initial, ruleSets, usualRuleSetId }: { initial:
     recordingLevel: null,
   });
   const [people, setPeople] = useState<PeopleChoice>(NO_PEOPLE);
+  // Until the organiser picks a rule set, the one for the weapon in the
+  // division's name (when there is one) is picked on leaving the name.
+  const [rulesPicked, setRulesPicked] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const change = (part: Partial<DivisionSetup>) => setSetup((now) => ({ ...now, ...part }));
 
   const rules = ruleSets.find((item) => item.id === setup.ruleSetId) ?? ruleSets[0];
+  const forName = ruleSetForDivision(setup.name, ruleSets, usualRuleSetId);
   const level = setup.recordingLevel ?? rules?.level ?? "priority";
   const recording = rules?.choices.find((choice) => choice.level === level);
   const tidyName = setup.name.replace(/\s+/g, " ").trim();
@@ -142,7 +147,10 @@ export function DivisionWizard({ initial, ruleSets, usualRuleSetId }: { initial:
           event.preventDefault();
           if (blocked) return;
           if (last) void create();
-          else setStep(step + 1);
+          else {
+            if (step === 0 && !rulesPicked) change({ ruleSetId: forName.id, recordingLevel: null });
+            setStep(step + 1);
+          }
         }}
         data-wizard-step={step + 1}
       >
@@ -192,16 +200,25 @@ export function DivisionWizard({ initial, ruleSets, usualRuleSetId }: { initial:
           <>
             <fieldset className="flex flex-col gap-3">
               <legend className="label">Rule set: what each hit scores and how a match ends</legend>
+              {forName.weapon && !forName.matched && ruleSets.every((item) => weaponOf(item.name) !== forName.weapon) && (
+                <p className="hint -mt-1 mb-1" data-wizard-no-weapon-rules>
+                  No rule set here is for {forName.weapon}, so the usual one is picked. A rule set for {forName.weapon} can be added under Settings, Rule sets.
+                </p>
+              )}
               {ruleSets.map((item) => (
                 <Choice
                   key={item.id}
                   name="wizardRules"
                   checked={item.id === rules.id}
-                  onChange={() => change({ ruleSetId: item.id, recordingLevel: null })}
+                  onChange={() => {
+                    setRulesPicked(true);
+                    change({ ruleSetId: item.id, recordingLevel: null });
+                  }}
                   title={
                     <>
                       {item.name}
                       {item.id === usualRuleSetId && USUAL}
+                      {forName.matched && item.id === forName.id && <span className="font-normal text-soft"> (for {forName.weapon}, as the name says)</span>}
                     </>
                   }
                 >
@@ -309,7 +326,10 @@ export function DivisionWizard({ initial, ruleSets, usualRuleSetId }: { initial:
               ))}
             </ul>
             {isRoundRobin(setup.format) && choiceCount(people) >= 2 && <RoundRobinCount people={choiceCount(people)} />}
-            <p className="text-base text-soft">Everything here can be changed later on the division&apos;s page, until its pools are drawn.</p>
+            <p className="text-base text-soft">
+              Everything here can be changed later on the division&apos;s page, until{" "}
+              {!hasPools(setup.format) ? "its bracket is made" : isRoundRobin(setup.format) ? "its round robin is drawn" : "its pools are drawn"}.
+            </p>
           </div>
         )}
 

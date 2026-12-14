@@ -206,7 +206,10 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     href: divisions.length === 0 ? "/desk/divisions/new" : "/desk/divisions",
     action: divisions.length === 0 ? "Add a division" : "Open Divisions",
   });
-  const thin = divisions.filter((division) => division.checkIn.entered < 2);
+  // The empty "Open" division a new event starts with does not hold the
+  // step up once there is another division: it is only a starting point.
+  const others = divisions.filter((division) => !division.placeholder);
+  const thin = divisions.filter((division) => division.checkIn.entered < 2 && !(division.placeholder && others.length > 0));
   add({
     id: "fighters",
     stage: "before",
@@ -398,7 +401,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     id: "backup",
     stage: "end",
     label: "Backup downloaded",
-    todo: "Download a backup copy of the data file to a USB stick.",
+    todo: "Download a backup copy of the data file to a USB stick, as at every break.",
     detail: state.backupAt === null ? "None yet" : "Downloaded",
     done: allFinal && state.backupAt !== null && state.backupAt >= lastFinal,
     href: "/desk/settings?tab=backup",
@@ -427,22 +430,27 @@ const underWay = (steps: readonly GuideStep[]) => steps.some((step) => step.stag
 // The one next thing to do. Before anything is under way, the first step
 // still to do, in order. Once a division is under way, the running
 // divisions come first (one that can be done before one that is waiting
-// for something), then any other step that is not optional. Null when
-// every step is done or skipped.
+// for something), then any other step that is not optional, then the
+// optional step at the end (the report). An optional setup step never
+// takes the card once the event is under way, even when everything else
+// is done. Null when every step is done or skipped.
 export function nextGuideStep(steps: readonly GuideStep[]): GuideStep | null {
   const todo = steps.filter((step) => step.state === "todo");
   if (!underWay(steps)) return todo[0] ?? null;
   const running = todo.filter((step) => step.stage === "divisions");
-  return running.find((step) => step.blocked === null) ?? running[0] ?? todo.find((step) => !step.optional) ?? todo[0] ?? null;
+  return running.find((step) => step.blocked === null) ?? running[0] ?? todo.find((step) => !step.optional) ?? todo.find((step) => step.stage === "end") ?? null;
 }
 
 // Optional setup steps left undone once the event is under way, for a
 // quiet line under the card instead of the card itself. The optional step
-// at the end (the report) is not setup, so it is left out.
+// at the end (the report) is not setup, so it is left out. Once only the
+// end is left (results, backup, report), setup is over and nothing is
+// listed.
 export function optionalLeft(steps: readonly GuideStep[]): GuideStep[] {
   if (!underWay(steps)) return [];
   const next = nextGuideStep(steps);
-  return steps.filter((step) => step.optional && step.stage !== "end" && step.state === "todo" && step.id !== next?.id);
+  if (!next || next.stage === "end") return [];
+  return steps.filter((step) => step.optional && step.stage !== "end" && step.state === "todo" && step.id !== next.id);
 }
 
 // How far each day other than "dayId" has got, in a line each, for an

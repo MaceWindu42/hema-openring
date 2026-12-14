@@ -59,7 +59,7 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
       {storage === "slow" && (
         <div className="notice flex flex-wrap items-center gap-x-4 gap-y-2 border-line text-soft" role="status" data-slow-storage>
           <p className="min-w-0 flex-1 basis-72">
-            This server&apos;s storage is slow (probably a USB stick), so screens may update less often. An SSD helps for big events.
+            This server&apos;s storage is slow to save, so screens may update less often. That is usual for a USB stick or an old hard disk: an SSD helps for big events.
           </p>
           <GuideLink page="setup/0-easy-install.md" anchor="two-ways-to-use-the-stick">
             Running from a USB stick

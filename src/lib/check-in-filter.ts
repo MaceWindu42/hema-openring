@@ -66,7 +66,8 @@ export function filterPeople<T extends FilterPerson>(people: readonly T[], filte
     if (filter.division !== "all" && entries.length === 0) return false;
     const text = foldText(`${person.name} ${person.club}`);
     if (!words.every((word) => text.includes(word))) return false;
-    if (filter.show === "notCheckedIn") return !person.checkedIn;
+    // Someone withdrawn from every division listed is not still to come.
+    if (filter.show === "notCheckedIn") return !person.checkedIn && entries.length > 0;
     if (filter.show === "gearToCheck") return person.checkedIn && entries.some(gearToCheck);
     return true;
   });
@@ -74,18 +75,22 @@ export function filterPeople<T extends FilterPerson>(people: readonly T[], filte
 
 // The counts for the people listed: how many, how many are checked in, and
 // for the entries of those checked in (in the chosen division, or all),
-// gear passed and gear checks still to do.
+// gear passed and gear checks still to do. Only people still entered (in
+// the chosen division, or any) count: someone withdrawn from everything is
+// listed, marked withdrawn, but is not expected at the door. Today counts
+// the same way, so both pages give the same "checked in" figures.
 export function checkInCounts(people: readonly FilterPerson[], division: string): { people: number; checkedIn: number; gearPassed: number; gearToCheck: number } {
+  const counted = people.filter((person) => entriesFor(person, division).length > 0);
   let gearPassed = 0;
   let toCheck = 0;
-  for (const person of people) {
+  for (const person of counted) {
     if (!person.checkedIn) continue;
     for (const entry of entriesFor(person, division)) {
       if (gearToCheck(entry)) toCheck += 1;
       else gearPassed += 1;
     }
   }
-  return { people: people.length, checkedIn: people.filter((person) => person.checkedIn).length, gearPassed, gearToCheck: toCheck };
+  return { people: counted.length, checkedIn: counted.filter((person) => person.checkedIn).length, gearPassed, gearToCheck: toCheck };
 }
 
 // The order at the door: the people who still need something first (not

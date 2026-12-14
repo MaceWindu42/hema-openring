@@ -18,6 +18,9 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, getDb } from "./db";
 import { runMigrations } from "./migrate";
 import { dbFile, migrationsDir } from "./paths";
+import { DEFAULT_RULESET } from "@/lib/scoring/bundled";
+import { addDivision, defaultRuleSetRow } from "./desk";
+import { rulesFromConfig } from "./ring-state";
 import { loadCommitments } from "./website-link/commitments";
 import { loadLinkStatus } from "./website-link/settings";
 
@@ -82,7 +85,15 @@ describe("upgrading to the website link's version 1.1 layout", () => {
     const after = new Database(dbFile(), { readonly: true });
     try {
       for (const table of tables) {
-        const rows = after.prepare(`SELECT ${was[table].list} FROM "${table}" ORDER BY ${was[table].order}`).all();
+        let rows = after.prepare(`SELECT ${was[table].list} FROM "${table}" ORDER BY ${was[table].order}`).all() as { id?: string }[];
+        // A newer version of the app adds its own newer bundled rule sets
+        // beside the old ones (such as the versions that average pool
+        // rankings). Every old row is still there, unchanged, so a
+        // division made before keeps ranking by totals.
+        if (table === "RuleSet") {
+          const old = new Set((was[table].rows as { id: string }[]).map((row) => row.id));
+          rows = rows.filter((row) => old.has(row.id ?? ""));
+        }
         expect(rows, table).toEqual(was[table].rows);
       }
       expect(after.prepare(`SELECT ${NEW_COLUMNS.map((column) => `"${column}"`).join(", ")} FROM "WebsiteLink"`).all()).toEqual([
@@ -102,5 +113,21 @@ describe("upgrading to the website link's version 1.1 layout", () => {
     expect(status.classTimes).toEqual({ state: "none yet", readAt: null, classesRunning: null, list: [], unlinked: 0 });
     expect(status.linkedDivisions.map((item) => item.id)).toEqual(["demo-division"]);
     expect(await loadCommitments(db)).toEqual([]);
+  });
+
+  it("keeps every division made before on totals, while a new division averages by matches fought", async () => {
+    const db = await getDb();
+    const before = await db.event.findMany({ include: { ruleSet: true } });
+    expect(before.length).toBeGreaterThan(0);
+    // The divisions point at the rule set version they were made with,
+    // which is not changed: their pool tables rank exactly as before.
+    for (const division of before) expect(rulesFromConfig(division.ruleSet.config).ranking.average, division.name).toBe(false);
+    // A division made now starts on the newest bundled version, which
+    // averages.
+    const usual = await defaultRuleSetRow(db);
+    const made = await addDivision(db, { name: "Made after the upgrade", ruleSetId: usual.id });
+    const row = await db.event.findUniqueOrThrow({ where: { id: made }, include: { ruleSet: true } });
+    expect(row.ruleSet).toMatchObject({ key: DEFAULT_RULESET.id, version: DEFAULT_RULESET.version });
+    expect(rulesFromConfig(row.ruleSet.config).ranking.average).toBe(true);
   });
 });

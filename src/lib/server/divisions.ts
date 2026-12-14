@@ -125,6 +125,24 @@ function leftOutOf(row: DivisionRow): { id: string; name: string; reason: string
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+// People entered after the pools were drawn (or, with no pools, the bracket
+// made) who are not in them: those checked in on the division's day
+// ("arrived") and those not ("missing"), each in name order. Empty before
+// the draw.
+export function outsideTheDraw(row: DivisionRow, computed: { poolsDrawn: boolean; advanced: boolean }): { arrived: { id: string; name: string }[]; missing: { id: string; name: string }[] } {
+  const pooled = hasPools(formatOf(row.format));
+  const drawn = pooled ? computed.poolsDrawn : computed.advanced;
+  const arrived: { id: string; name: string }[] = [];
+  const missing: { id: string; name: string }[] = [];
+  if (!drawn) return { arrived, missing };
+  for (const entry of entered(row)) {
+    if (pooled ? entry.poolId !== null : entry.bracketSeed !== null) continue;
+    (entryOnDay(row, entry).checkedIn ? arrived : missing).push({ id: entry.personId, name: entry.person.name });
+  }
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+  return { arrived: arrived.sort(byName), missing: missing.sort(byName) };
+}
+
 // The people who go into the draw (or the bracket, with no pools): everyone
 // entered, or only those checked in with their gear passed for this
 // division, as the division's switch says.
@@ -1378,6 +1396,9 @@ export interface DivisionView {
     checklist: string[];
     matchMinutes: number;
     leftOut: { id: string; name: string; reason: string }[];
+    // Once the draw is made: people entered who are not in it, checked in
+    // since ("arrived", "Arrived after the draw") or not here yet.
+    outsideDraw: { arrived: { id: string; name: string }[]; missing: { id: string; name: string }[] };
   };
   // Everyone with an entry in the division, withdrawn people too, in name
   // order, with their check-in and any withdrawal. The withdrawal's reason
@@ -1481,7 +1502,7 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
   const sizes = new Set(computed.pools.map((pool) => pool.members.length));
   if (sizes.size > 1 && !rules.ranking.average && (format === "poolsOnly" || row.advanceMode === "overall")) {
     notes.push(
-      "The pools are not all the same size, and this rule set ranks by totals. People in a bigger pool have more matches to count. A rule set with \"Average by matches fought\" switched on compares them fairly.",
+      "The pools are not all the same size, and this division's rule set ranks by totals, so people in a bigger pool have more matches to count. To compare them fairly, choose a rule set with \"Average by matches fought\" switched on, under Rules on this page. The newest versions of the rule sets that come with the app have it on.",
     );
   }
   for (const stuck of computed.stalled) {
@@ -1594,6 +1615,7 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
       checklist: readGearChecklist(row.gearChecklist),
       matchMinutes: row.matchMinutes,
       leftOut: leftOutOf(row),
+      outsideDraw: outsideTheDraw(row, computed),
     },
     people: row.entries
       .map((entry) => ({

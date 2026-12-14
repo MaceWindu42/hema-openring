@@ -20,6 +20,7 @@ import { getTournament } from "./auth";
 import { dayOfMatch, loadDayContext } from "./days";
 import type { Db, DbOrTx } from "./db";
 import { HttpError } from "./http";
+import { formatOf, hasPools } from "@/lib/tournament/formats";
 
 // How many gear checks per division the check-in page shows for a person.
 const HISTORY = 6;
@@ -234,8 +235,29 @@ export async function setCheckedIn(db: Db, personId: string, checkedIn: boolean,
     } else {
       await tx.dayCheckIn.deleteMany({ where: { personId, dayId } });
     }
-    return checkedIn ? `${person.name} is checked in${on}.` : `${person.name} is no longer checked in${on}.`;
+    if (!checkedIn) return `${person.name} is no longer checked in${on}.`;
+    const late = await drawnWithout(tx, personId, dayId, days);
+    if (late.length === 0) return `${person.name} is checked in${on}.`;
+    const names = late.length === 1 ? late[0] : `${late.slice(0, -1).join(", ")} and ${late[late.length - 1]}`;
+    return `${person.name} is checked in${on}, after the draw for ${names}, so they are not in it. The division's page says what can still be done.`;
   });
+}
+
+// The divisions fought on a day whose draw (the pools, or with no pools the
+// bracket) was made without this person, though they are entered: they
+// arrived after it. Not yet final. By name.
+async function drawnWithout(tx: DbOrTx, personId: string, dayId: string, days: EventDay[]): Promise<string[]> {
+  const entries = await tx.entry.findMany({
+    where: { personId, status: "entered", event: { finalAt: null } },
+    select: { poolId: true, bracketSeed: true, event: { select: { name: true, format: true, advancedAt: true, dayId: true, bracketDayId: true, _count: { select: { pools: true } } } } },
+  });
+  return entries
+    .filter((entry) => {
+      if (days.length > 1 && divisionDays(entry.event, days).dayId !== dayId) return false;
+      return hasPools(formatOf(entry.event.format)) ? entry.event._count.pools > 0 && entry.poolId === null : entry.event.advancedAt !== null && entry.bracketSeed === null;
+    })
+    .map((entry) => entry.event.name)
+    .sort((a, b) => a.localeCompare(b));
 }
 
 // Records the gear check for one division. "needsFixing" takes a short

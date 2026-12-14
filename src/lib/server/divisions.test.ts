@@ -379,17 +379,19 @@ describe("pool tables", () => {
     await playMatch(db, last.id, side === "red" ? { redWithAfterblow: 3 } : { blueWithAfterblow: 3 });
 
     const shown = await view(db, OPEN);
-    expect(shown.rankingText).toBe("Ranked by wins minus losses, then clean exchanges minus dirty ones. If still level: drawing lots.");
+    // The bundled rule set averages by matches fought (from version 6), so
+    // every total is shown per match: each of them fought 3.
+    expect(shown.rankingText).toBe("Ranked by wins minus losses, then clean exchanges minus dirty ones. Every total is divided by the number of matches fought. If still level: drawing lots.");
     expect(shown.columns.map((column) => column.label)).toEqual(["Win diff", "Clean diff"]);
     const table = shown.pools[0].rows;
     expect(table.map((row) => row.fighter.id)).toEqual([a1, a3, a2, a4]);
     // a1: three wins of three clean hits. a3: five clean. a2: two clean,
     // three dirty. a4: no clean, three dirty.
     expect(table.map((row) => [row.rank, row.wins, row.losses, ...row.values])).toEqual([
-      [1, 3, 0, "3", "9"],
-      [2, 1, 2, "-1", "5"],
-      [3, 1, 2, "-1", "-1"],
-      [4, 1, 2, "-1", "-3"],
+      [1, 3, 0, "1", "3"],
+      [2, 1, 2, "-0.33", "1.67"],
+      [3, 1, 2, "-0.33", "-0.33"],
+      [4, 1, 2, "-0.33", "-1"],
     ]);
     expect(shown.pools[0]).toMatchObject({ done: 6, total: 6 });
     expect(shown.pools[1]).toMatchObject({ done: 0, total: 6 });
@@ -413,7 +415,8 @@ describe("pool tables", () => {
     expect(row(a3)).toMatchObject({ fought: 1, wins: 0, losses: 1 });
     // a3's four clean hits still count for a3: clean minus dirty is 4.
     expect(row(a3)?.values).toEqual(["-1", "4"]);
-    expect(row(a1)?.values).toEqual(["2", "0"]);
+    // Two wins in two matches fought: 1 a match, as the rule set averages.
+    expect(row(a1)?.values).toEqual(["1", "0"]);
   });
 
   it("follow the division's rule set: the fixed afterblow recipe ranks by wins, points difference, then fewest doubles", async () => {
@@ -438,15 +441,17 @@ describe("pool tables", () => {
     await play(a3, a4, 5, 2);
 
     const shown = await view(db, OPEN);
-    expect(shown.rankingText).toBe("Ranked by wins, then points difference, then fewest doubles. If still level: a tie-break match.");
-    expect(shown.columns.map((column) => column.label)).toEqual(["Diff", "Doubles"]);
+    expect(shown.rankingText).toBe("Ranked by wins, then points difference, then fewest doubles. Every total is divided by the number of matches fought. If still level: a tie-break match.");
+    // Averaged, wins get a column of their own, per match fought.
+    expect(shown.columns.map((column) => column.label)).toEqual(["Wins", "Diff", "Doubles"]);
     const table = shown.pools[0].rows;
-    // a1: 2 wins, +9. a2: 2 wins, +2. a4: 1 win, -9, 2 doubles... a3: 1 win, -2.
+    // a1: 2 wins, +9. a2: 2 wins, +2. a3: 1 win, -2, 2 doubles. a4: 1 win,
+    // -9, 2 doubles. Each fought 3, and every total is per match.
     expect(table.map((row) => [row.fighter.id, row.wins, ...row.values])).toEqual([
-      [a1, 2, "9", "0"],
-      [a2, 2, "2", "0"],
-      [a3, 1, "-2", "2"],
-      [a4, 1, "-9", "2"],
+      [a1, 2, "0.67", "3", "0"],
+      [a2, 2, "0.67", "0.67", "0"],
+      [a3, 1, "0.33", "-0.67", "0.67"],
+      [a4, 1, "0.33", "-3", "0.67"],
     ]);
   });
 });
@@ -478,7 +483,7 @@ describe("who advances", () => {
       [4, "Pool B, place 2"],
     ]);
     const nameOf = (id: string) => shown.entrants.find((entrant) => entrant.id === id)?.name;
-    expect(shown.advance?.cutNotes).toEqual([`Overall: ${nameOf(b2)} goes through ahead of ${nameOf(a3)} on wins minus losses (1 against -1).`]);
+    expect(shown.advance?.cutNotes).toEqual([`Overall: ${nameOf(b2)} goes through ahead of ${nameOf(a3)} on wins minus losses (0.33 against -0.33).`]);
     expect(shown.advance?.bracketSummary).toBe("4 people in a bracket of 4. There is a bronze match.");
     expect(shown.advance?.firstRound).toEqual([`${nameOf(a1)} (seed 1) against ${nameOf(b2)} (seed 4)`, `${nameOf(b1)} (seed 2) against ${nameOf(a2)} (seed 3)`]);
     // Nothing has advanced yet.
@@ -515,7 +520,7 @@ describe("who advances", () => {
     expect(shown.advance?.expect).toEqual([pools.a[0], pools.b[0]]);
     expect(shown.advance?.bracketSummary).toBe("2 people in a bracket of 2.");
     expect(shown.advance?.cutNotes).toHaveLength(2);
-    expect(shown.advance?.cutNotes[0]).toMatch(/^Pool A: .* goes through ahead of .* on wins minus losses \(3 against 1\)\.$/);
+    expect(shown.advance?.cutNotes[0]).toMatch(/^Pool A: .* goes through ahead of .* on wins minus losses \(1 against 0\.33\)\.$/);
   });
 
   it("stops at a tie across the cut, shows it plainly, and settles it by lots only when the organiser draws them", async () => {
@@ -1074,8 +1079,8 @@ describe("the results file", () => {
       // The day it is fought on: one day, today, for this event.
       ["Day", dateText(localDate(Date.now()))],
       ["Format", "Pools, then elimination"],
-      ["Rule set", "Priority targets longsword (version 5)"],
-      ["Pool ranking", "Ranked by wins minus losses, then clean exchanges minus dirty ones. If still level: drawing lots."],
+      ["Rule set", "Priority targets longsword (version 6)"],
+      ["Pool ranking", "Ranked by wins minus losses, then clean exchanges minus dirty ones. Every total is divided by the number of matches fought. If still level: drawing lots."],
       ["Placings", "Provisional: the organiser has not marked this division final"],
     ]);
     expect(rows[7][0]).toBe("Note");
@@ -1095,7 +1100,8 @@ describe("the results file", () => {
     const table = rows.slice(start("Pool tables") + 2, start("Matches")).filter((row) => row.length > 1);
     expect(table).toHaveLength(8);
     expect(table[0].slice(0, 9)).toEqual(["Pool A", "1", "", await nameOf(a1), expect.any(String), "3", "3", "0", "0"]);
-    expect(table[0].slice(9)).toEqual(["9", "0", "0", "9", "0", "3", "9", ""]);
+    // The ranking values are per match fought (3 matches).
+    expect(table[0].slice(9)).toEqual(["9", "0", "0", "9", "0", "1", "3", ""]);
 
     const matchHeader = rows[start("Matches") + 1];
     const matches = rows.slice(start("Matches") + 2).map((row) => Object.fromEntries(matchHeader.map((key, index) => [key, row[index]])));
@@ -1114,7 +1120,7 @@ describe("the results file", () => {
     });
     expect(stopped?.["how it ended"]).toMatch(/could not continue/);
     const final = matches[15];
-    expect(final).toMatchObject({ stage: "Final", "red score": "4", "blue score": "0", result: "red", "ended by": "endedEarly", "rule set": "Priority targets longsword (version 5)", "red hema ratings id": "RATINGS-1001", "red ratings consent": "yes", "blue ratings consent": "" });
+    expect(final).toMatchObject({ stage: "Final", "red score": "4", "blue score": "0", result: "red", "ended by": "endedEarly", "rule set": "Priority targets longsword (version 6)", "red hema ratings id": "RATINGS-1001", "red ratings consent": "yes", "blue ratings consent": "" });
     expect(final.day).toBe(dateText(localDate(Date.now())));
     expect(final.started).toMatch(/^2026-11-/);
     expect(final.finished).toMatch(/^2026-11-/);

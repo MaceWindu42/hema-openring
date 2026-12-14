@@ -93,10 +93,35 @@ export function DeskShell({
           </span>
         </a>
       }
+      account={
+        <>
+          <p className="hidden text-right text-sm leading-tight text-faint xl:block" data-signed-in>
+            {organiser && (
+              <span className="block max-w-48 truncate" title={`Signed in as ${organiser}`}>
+                Signed in as {organiser}
+              </span>
+            )}
+            <span className="block">Version {APP_VERSION}</span>
+          </p>
+          <ButtonLink
+            small
+            icon="help"
+            href={DESK_PAGES.help.href}
+            variant={page === "help" ? "primary" : "secondary"}
+            aria-current={page === "help" ? "page" : undefined}
+            title={DESK_PAGES.help.label}
+          >
+            Help
+          </ButtonLink>
+          <Button small icon="signOut" onClick={signOut} title={organiser ? `Sign out ${organiser}, version ${APP_VERSION}` : undefined}>
+            Sign out
+          </Button>
+        </>
+      }
       footer={
         <div className="flex flex-col gap-2">
-          {/* Help sits here, not in the menu, so it is in view on a laptop
-              screen however long the menu is. */}
+          {/* Help sits here, not in the menu, so it is in view however long
+              the menu is. On a wide screen it is in the top bar. */}
           <div className="grid grid-cols-2 gap-2">
             <ButtonLink
               small

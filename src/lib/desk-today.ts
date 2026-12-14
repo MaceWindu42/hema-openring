@@ -12,6 +12,12 @@ export function ringList(numbers: readonly number[]): string {
   return `Rings ${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
 }
 
+// "Ana", "Ana and Bo", "Ana, Bo and Cy".
+function listNames(names: readonly string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 export interface Alert {
   // "warn" needs doing now. "accent" is happening now. "info" is a state
   // to know about, such as a medical hold. "neutral" is worth knowing.
@@ -70,7 +76,44 @@ export function deskAlerts(data: DeskData): Alert[] {
       alerts.push({ tone: "neutral", text: `Ring ${ring.number}: ${passed.waitingFor}. ${passed.red} against ${passed.blue} keeps its place.`, href: `/desk/matches?ring=${ring.number}` });
     }
   }
+  // People who checked in after their division's draw, so are not in it.
+  for (const division of data.divisions) {
+    const late = division.arrivedAfterDraw;
+    if (late.names.length === 0) continue;
+    const who = late.names.length === 1 ? `${late.names[0]} checked in` : `${listNames(late.names)} checked in`;
+    const where = division.run.pooled ? "the pools" : "the bracket";
+    alerts.push({
+      tone: late.canRedraw ? "warn" : "neutral",
+      text: late.canRedraw
+        ? `Arrived after the draw: ${who} after ${division.name}'s draw, so ${late.names.length === 1 ? "is" : "are"} not in ${where}. ${division.run.pooled ? "Until the first pool match starts you can draw the pools again." : "Until the first bracket match starts you can take the bracket back and make it again."}`
+        : `Arrived after the draw: ${who} after ${division.name}'s draw, so ${late.names.length === 1 ? "is" : "are"} not in ${where}, which ${division.run.pooled ? "are" : "is"} fixed now.`,
+      href: `/desk/division/${division.id}`,
+    });
+  }
+  const reminder = backupReminder(data);
+  if (reminder) alerts.push(reminder);
   return alerts;
+}
+
+// How long results may wait for a backup before Today mentions it.
+export const BACKUP_REMINDER_MS = 60 * 60 * 1000;
+
+// A gentle reminder to download a backup copy, once results have been
+// confirmed since the last one (or with none yet) and the first of them is
+// more than an hour old. Quiet otherwise: a backup at every break is
+// enough, so this never nags straight after a result.
+export function backupReminder(data: Pick<DeskData, "sinceBackup" | "serverNow" | "guide">): Alert | null {
+  const since = data.sinceBackup;
+  if (!since || data.serverNow - since.firstAt < BACKUP_REMINDER_MS) return null;
+  const results = since.results === 1 ? "1 result has" : `${since.results} results have`;
+  return {
+    tone: "neutral",
+    text:
+      data.guide.backupAt === null
+        ? `${results} been confirmed and no backup copy has been downloaded yet. Download one at the next break.`
+        : `${results} been confirmed since the last backup copy, the first over an hour ago. Download a new one at the next break.`,
+    href: "/desk/settings?tab=backup",
+  };
 }
 
 // The counts beside the desk menu: things needing attention on Today, and

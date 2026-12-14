@@ -33,8 +33,9 @@ describe("rule set files", () => {
     expect(DEFAULT_RULESET.id).toBe("priority-targets-longsword");
     // Version 2 added the 60 second final call (noShow.callSeconds).
     // Version 3 added how pools are ranked, version 4 sudden death, and
-    // version 5 where the rules come from (file format 4).
-    expect(DEFAULT_RULESET.version).toBe(5);
+    // version 5 where the rules come from (file format 4), version 6
+    // averages pool rankings by matches fought.
+    expect(DEFAULT_RULESET.version).toBe(6);
     expect(DEFAULT_RULESET.source).toMatch(/^Written for this app/);
     expect(DEFAULT_RULESET.sourceUrl).toBe("");
     expect(DEFAULT_RULESET.noShow.callSeconds).toBe(60);

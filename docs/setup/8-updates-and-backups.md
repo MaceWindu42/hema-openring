@@ -4,7 +4,7 @@
 
 Everything entered for an event lives in one file on the server: `~/hema-openring/data/scoring.db`.
 
-- **The easy way:** on the organiser desk, press **Download a backup copy**. Do this during the day and at the end, and copy the file to a USB stick.
+- **The easy way:** on the organiser desk, press **Download a backup copy** (Settings, Backup). Do this at every break and at the end, and copy the file to a USB stick. The Backup tab says when the last copy was downloaded, and Today reminds you once results have waited over an hour for one.
 - **From the server:** stop the app, copy the whole `data` folder, start it again.
 
   ```

@@ -232,6 +232,20 @@ export function clashWarningText(name: string, warning: ClashWarning, when: (at:
   return `${name} is due on ring ${warning.ringNumber} at ${when(warning.start)}, ${minutes} after the match on ring ${warning.afterRing}.`;
 }
 
+// One person's warnings in one line, so six matches close together make
+// one line, not six: the first warning as clashWarningText writes it,
+// then how many more there are and when: "Bram Larkholt is due on ring 2
+// at 10:40, 3 minutes after the match on ring 1. 5 more times like this:
+// 11:05, 11:30, 11:55, 12:20 and 12:45."
+export function clashWarningsText(name: string, warnings: readonly ClashWarning[], when: (at: number) => string): string {
+  if (warnings.length === 0) return "";
+  const first = clashWarningText(name, warnings[0], when);
+  const rest = warnings.slice(1).map((warning) => when(warning.start));
+  if (rest.length === 0) return first;
+  const times = rest.length === 1 ? rest[0] : `${rest.slice(0, -1).join(", ")} and ${rest[rest.length - 1]}`;
+  return `${first} ${rest.length === 1 ? "1 more time" : `${rest.length} more times`} like this: ${times}.`;
+}
+
 // People entered in more than one division, with their matches from the
 // plan, and a warning wherever two of them on different rings are planned
 // less than CLOSE_MS apart (or on top of each other).

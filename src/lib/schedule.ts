@@ -536,13 +536,16 @@ export interface FighterSlot {
   // "planned": their own matches, from the day planner. "estimate": the
   // part is not drawn yet, so the division's tentative times. "ifThrough":
   // the bracket or final pool, which they fight only if they go through.
-  how: "planned" | "estimate" | "ifThrough";
+  // "notInDraw": the draw was made without them (they had not checked in),
+  // so they have no times in the division.
+  how: "planned" | "estimate" | "ifThrough" | "notInDraw";
 }
 
 // "Longsword: Pool A about 10:30 to 11:15, Ring 2", "Longsword: pools
 // about 09:30 to 11:00, Rings 1 and 2 (not drawn yet)", "Longsword: bracket
-// from about 13:00 if they go through, Ring 1".
+// from about 13:00 if they go through, Ring 1", "Sabre: not in the draw".
 export function fighterSlotText(slot: FighterSlot, clock: (at: number) => string): string {
+  if (slot.how === "notInDraw") return `${slot.division}: not in the draw`;
   const label = /^Pool [A-Z]/.test(slot.label) ? slot.label : slot.label.toLowerCase();
   if (slot.how === "ifThrough") return `${slot.division}: ${label} from about ${clock(slot.start)} if they go through, ${ringsText(slot.rings)}`;
   const tail = slot.how === "estimate" ? " (not drawn yet)" : "";

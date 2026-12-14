@@ -9,7 +9,17 @@
 // single-file mode, so it is complete on its own and opens anywhere, even
 // from a read-only USB stick.
 import Database from "better-sqlite3";
+import { wallClock } from "@/lib/event-days";
 import type { Db } from "./db";
+
+// The date and time in a backup's file name, in the event's time zone, so
+// a copy made at 9:46 pm is named 21-46 wherever the server's clock runs:
+// "2026-12-13-21-46".
+export function backupStamp(ms: number, zone: string): string {
+  const wall = wallClock(ms, zone);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${wall.year}-${pad(wall.month)}-${pad(wall.day)}-${pad(wall.hour)}-${pad(wall.minute)}`;
+}
 
 export function vacuumIntoSql(target: string): string {
   return `VACUUM INTO '${target.replace(/'/g, "''")}'`;

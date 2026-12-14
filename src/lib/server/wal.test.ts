@@ -14,7 +14,7 @@ import { GET as liveGet } from "@/app/api/live/route";
 import { GET as boardGet } from "@/app/api/rings/[ring]/board/route";
 import { GET as scoreGet } from "@/app/api/rings/[ring]/score/route";
 import { organiserCookie } from "./auth";
-import { writeBackup } from "./backup";
+import { backupStamp, writeBackup } from "./backup";
 import { checkpointNow, closeDb, getDb, type Db } from "./db";
 import { loadDeskData } from "./desk";
 import { runMigrations } from "./migrate";
@@ -117,6 +117,19 @@ describe("copies of the data file in WAL mode", () => {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "scoring-download-")), "download.db");
     fs.writeFileSync(file, new Uint8Array(await response.arrayBuffer()));
     expect(readCopy(file)).toMatchObject({ integrity: "ok", mode: "delete", name: "Downloaded" });
+  });
+
+  it("names the download in the event's own time, not the server's clock", async () => {
+    // 05:46 UTC on 14 December is 9:46 pm on 13 December in Los Angeles.
+    const at = Date.UTC(2026, 11, 14, 5, 46);
+    expect(backupStamp(at, "America/Los_Angeles")).toBe("2026-12-13-21-46");
+    expect(backupStamp(at, "Europe/London")).toBe("2026-12-14-05-46");
+    await db.tournament.update({ where: { id: "main" }, data: { timeZone: "Pacific/Auckland" } });
+    const staff = await db.staff.findFirstOrThrow();
+    const before = Date.now();
+    const response = await backupGet(asking(organiserCookie(staff.id).split(";")[0]));
+    const name = /filename="(.+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    expect([backupStamp(before, "Pacific/Auckland"), backupStamp(Date.now(), "Pacific/Auckland")].map((stamp) => `openring-backup-${stamp}.db`)).toContain(name);
   });
 
   it("the copy kept before an upgrade is complete on its own", async () => {

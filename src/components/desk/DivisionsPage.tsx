@@ -98,7 +98,7 @@ export function DivisionsPage({ initial }: { initial: DeskData }) {
                           danger
                           onSelect={() => {
                             close();
-                            void act({ action: "removeDivision", eventId: division.id }, { confirm: `Remove the division ${division.name}?` });
+                            void act({ action: "removeDivision", eventId: division.id }, { confirm: removeQuestion(division) });
                           }}
                         >
                           Remove the division
@@ -223,4 +223,16 @@ function DivisionDay({ division, data, act, busy }: DeskSection & { division: De
       </div>
     </form>
   );
+}
+
+// What removing a division takes with it, asked before it goes. Only a
+// division with no matches can be removed, so it is its entries and any
+// pools drawn.
+export function removeQuestion(division: Pick<DeskData["divisions"][number], "name" | "fighters" | "started">): string {
+  const entries =
+    division.fighters === 0
+      ? "Nobody is entered in it"
+      : `Its ${division.fighters === 1 ? "1 entry goes" : `${division.fighters} entries go`} with it (the ${division.fighters === 1 ? "person stays" : "people stay"} on the Fighters list)`;
+  const pools = division.started ? ", and so do its drawn pools" : "";
+  return `Remove the division ${division.name}? ${entries}${pools}. It has no matches. This cannot be undone.`;
 }
