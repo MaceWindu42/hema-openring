@@ -65,7 +65,30 @@ export function deskAlerts(data: DeskData): Alert[] {
       alerts.push({ tone: "neutral", text: `Ring ${ring.number}: ${passed.waitingFor}. ${passed.red} against ${passed.blue} keeps its place.`, href: `/desk/matches?ring=${ring.number}` });
     }
   }
+  const reminder = backupReminder(data);
+  if (reminder) alerts.push(reminder);
   return alerts;
+}
+
+// How long results may wait for a backup before Today mentions it.
+export const BACKUP_REMINDER_MS = 60 * 60 * 1000;
+
+// A gentle reminder to download a backup copy, once results have been
+// confirmed since the last one (or with none yet) and the first of them is
+// more than an hour old. Quiet otherwise: a backup at every break is
+// enough, so this never nags straight after a result.
+export function backupReminder(data: Pick<DeskData, "sinceBackup" | "serverNow" | "guide">): Alert | null {
+  const since = data.sinceBackup;
+  if (!since || data.serverNow - since.firstAt < BACKUP_REMINDER_MS) return null;
+  const results = since.results === 1 ? "1 result has" : `${since.results} results have`;
+  return {
+    tone: "neutral",
+    text:
+      data.guide.backupAt === null
+        ? `${results} been confirmed and no backup copy has been downloaded yet. Download one at the next break.`
+        : `${results} been confirmed since the last backup copy, the first over an hour ago. Download a new one at the next break.`,
+    href: "/desk/settings?tab=backup",
+  };
 }
 
 // The counts beside the desk menu: things needing attention on Today, and

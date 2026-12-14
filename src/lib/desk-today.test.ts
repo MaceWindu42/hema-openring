@@ -2,10 +2,11 @@
 // against a real data file with the made-up tournament.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { freshDemo } from "@/test/helpers";
-import { deskAlerts, deskBadges, ringList } from "./desk-today";
+import { backupReminder, deskAlerts, deskBadges, ringList } from "./desk-today";
 import { setGear } from "./server/check-in";
 import { closeDb, type Db } from "./server/db";
-import { loadDeskData, updateSettings } from "./server/desk";
+import { loadDeskData, resultsSinceBackup, updateSettings } from "./server/desk";
+import { EMPTY_GUIDE } from "./guide";
 import { receiveEntries } from "./server/receive";
 import { ringDevice } from "@/test/helpers";
 
@@ -67,5 +68,30 @@ describe("gear checks to do", () => {
     const counted = checkInCounts(filterPeople(checkIn.people, { search: "", show: "everyone", division: "all" }), "all");
     expect(today).toBeGreaterThan(0);
     expect(counted.gearToCheck).toBe(today);
+  });
+});
+
+describe("the backup reminder", () => {
+  const HOUR = 60 * 60 * 1000;
+  const at = (ms: number) => ({ status: "finished", finishedAt: new Date(ms), isDemo: false });
+
+  it("counts real results confirmed since the last backup", () => {
+    const matches = [at(1_000), at(5_000), at(9_000), { status: "queued", finishedAt: null, isDemo: false }, { ...at(7_000), isDemo: true }];
+    expect(resultsSinceBackup(matches, null)).toEqual({ results: 3, firstAt: 1_000 });
+    expect(resultsSinceBackup(matches, 4_000)).toEqual({ results: 2, firstAt: 5_000 });
+    expect(resultsSinceBackup(matches, 9_000)).toBeNull();
+  });
+
+  it("speaks up only once a result has waited over an hour for a backup", () => {
+    const now = 10 * HOUR;
+    const data = (firstAt: number, backupAt: number | null) => ({ serverNow: now, sinceBackup: { results: 4, firstAt }, guide: { ...EMPTY_GUIDE, backupAt } });
+    expect(backupReminder({ serverNow: now, sinceBackup: null, guide: EMPTY_GUIDE })).toBeNull();
+    expect(backupReminder(data(now - HOUR + 1, 0))).toBeNull();
+    expect(backupReminder(data(now - HOUR - 1, 0))).toMatchObject({
+      tone: "neutral",
+      text: "4 results have been confirmed since the last backup copy, the first over an hour ago. Download a new one at the next break.",
+      href: "/desk/settings?tab=backup",
+    });
+    expect(backupReminder(data(now - 2 * HOUR, null))?.text).toBe("4 results have been confirmed and no backup copy has been downloaded yet. Download one at the next break.");
   });
 });

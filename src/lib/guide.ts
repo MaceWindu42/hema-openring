@@ -398,7 +398,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     id: "backup",
     stage: "end",
     label: "Backup downloaded",
-    todo: "Download a backup copy of the data file to a USB stick.",
+    todo: "Download a backup copy of the data file to a USB stick, as at every break.",
     detail: state.backupAt === null ? "None yet" : "Downloaded",
     done: allFinal && state.backupAt !== null && state.backupAt >= lastFinal,
     href: "/desk/settings?tab=backup",

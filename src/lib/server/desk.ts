@@ -796,6 +796,11 @@ export interface DeskData {
   // The "Next step" guide's ticks and skips, and when results and a backup
   // were last downloaded (see src/lib/guide.ts).
   guide: GuideState;
+  // Results confirmed since the last backup was downloaded (or since the
+  // start, with none yet), and when the first of them was confirmed, on
+  // the server's clock. Results in the made-up tournament do not count.
+  // Null when every result is in a backup.
+  sinceBackup: { results: number; firstAt: number } | null;
   // True when the website link is set up (an address and an access code).
   websiteLinked: boolean;
   // The rings that have at least one confirmed result, for the rehearsal.
@@ -1196,6 +1201,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     },
     looks,
     guide: readGuideState(tournament.guideState),
+    sinceBackup: resultsSinceBackup(matches, readGuideState(tournament.guideState).backupAt),
     websiteLinked: linkReady(link),
     rehearsal: {
       ringsWithResult: [...new Set(matches.filter((match) => match.status === "finished").map((match) => match.ring.number))].sort((a, b) => a - b),
@@ -1350,6 +1356,18 @@ export async function noteDownload(db: Db, what: { results: string } | { backup:
   } catch {
     // The guide only asks again.
   }
+}
+
+// Real results confirmed after the last backup (see DeskData.sinceBackup).
+export function resultsSinceBackup(
+  matches: readonly { status: string; finishedAt: Date | null; isDemo: boolean }[],
+  backupAt: number | null,
+): DeskData["sinceBackup"] {
+  const times = matches
+    .filter((match) => match.status === "finished" && !match.isDemo && match.finishedAt !== null)
+    .map((match) => (match.finishedAt as Date).getTime())
+    .filter((at) => backupAt === null || at > backupAt);
+  return times.length === 0 ? null : { results: times.length, firstAt: Math.min(...times) };
 }
 
 // What a match not yet confirmed is in that the desk should know about,

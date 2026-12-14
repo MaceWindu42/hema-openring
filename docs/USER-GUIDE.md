@@ -731,7 +731,7 @@ With Docker on your own computer there is no choice on the desk: the Updates tab
 
 ## Your data
 
-- Everything is in one file: `data/scoring.db`. The desk has a **Download a backup copy** button under **Settings**, on the **Backup** tab. Use it during the event and at the end.
+- Everything is in one file: `data/scoring.db`. The desk has a **Download a backup copy** button under **Settings**, on the **Backup** tab, which also says when the last copy was downloaded. Use it at every break and at the end. Once results have been confirmed since the last copy (or with none yet) and the first of them is over an hour old, **Today** reminds you under **Needs attention**. The file is named with the date and time in the event's time zone (`openring-backup-2026-12-13-21-46.db`).
 - To put a backup back: stop the app, delete `data/scoring.db-wal` and `data/scoring.db-shm` if they are there, replace `data/scoring.db` with your copy, start the app. The two helper files hold recent changes; after a power cut they may still belong to the old file and would spoil the restored copy.
 - `data/secret.key` signs the sign-in cookies. Deleting it signs everyone out and a new one is made.
 - Organiser passwords are stored only as salted hashes, so nobody can read one back. A forgotten one is reset with a one-time code made at the server (see [Organisers and passwords](#organisers-and-passwords)). While a code is waiting, `data/reset-code.json` holds a salted hash of it and when it runs out, never the code itself.
