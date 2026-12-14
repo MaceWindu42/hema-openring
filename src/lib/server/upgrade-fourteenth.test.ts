@@ -64,7 +64,15 @@ describe("upgrading to the schedule's layout", () => {
     const after = new Database(dbFile(), { readonly: true });
     try {
       for (const table of tables) {
-        const rows = after.prepare(`SELECT ${was[table].list} FROM "${table}" ORDER BY ${was[table].order}`).all();
+        let rows = after.prepare(`SELECT ${was[table].list} FROM "${table}" ORDER BY ${was[table].order}`).all() as { id?: string }[];
+        // A newer version of the app adds its own newer bundled rule sets
+        // beside the old ones (such as the versions that average pool
+        // rankings). Every old row is still there, unchanged, so a
+        // division made before keeps ranking by totals.
+        if (table === "RuleSet") {
+          const old = new Set((was[table].rows as { id: string }[]).map((row) => row.id));
+          rows = rows.filter((row) => old.has(row.id ?? ""));
+        }
         expect(rows, table).toEqual(was[table].rows);
       }
       expect(after.prepare(`SELECT DISTINCT "scheduleRings", "bracketStartTime", "expectedEntrants" FROM "Event"`).all()).toEqual([
