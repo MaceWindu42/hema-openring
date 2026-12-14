@@ -311,9 +311,16 @@ export async function receiveEntries(db: Db, input: ReceiveInput): Promise<Entry
 
       // A forfeit before the first exchange never counts as a started match,
       // and neither does a final call.
-      if (!context.started && entry.kind !== "result" && !isBeforeStartEntry(entry)) {
+      if (!context.started && entry.kind !== "result" && !isBeforeStartEntry(entry) && entry.kind !== "undo") {
         await tx.match.update({ where: { id: context.id }, data: { startedAt: occurredAt } });
         context.started = true;
+      }
+      // Every entry taken back before the clock ever ran: the match is not
+      // under way after all (see "started" in computeMatchState), so it can
+      // be called, checked or moved again like any match still to come.
+      if (context.started && entry.kind === "undo" && !computeMatchState(context.rules, context.entries).started) {
+        await tx.match.update({ where: { id: context.id }, data: { startedAt: null } });
+        context.started = false;
       }
 
       // A gear check is recorded on the person's entry too: passed, or sent

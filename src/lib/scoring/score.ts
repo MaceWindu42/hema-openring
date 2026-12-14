@@ -71,11 +71,15 @@ export interface RingOutEntry extends EntryBase {
   side: Side;
 }
 
-// "side" is the fighter being penalised.
+// "side" is the fighter being penalised. "step" is the step of the type's
+// ladder the referee gave, from 1, for a serious foul that skips ahead.
+// Left out, it is the step after the highest one this fighter has had of
+// that type.
 export interface PenaltyEntry extends EntryBase {
   kind: "penalty";
   side: Side;
   typeId: string;
+  step?: number;
   reason?: string;
 }
 
@@ -236,6 +240,8 @@ export interface PenaltyTally {
   calls: number;
   // Label of the most recent step, for example "Warning".
   lastLabel: string | null;
+  // For each penalty type, the highest step of its ladder given so far,
+  // from 1. The next penalty of that type is the step after it.
   byType: Record<string, number>;
 }
 
@@ -318,8 +324,17 @@ export interface MatchState {
   last: ScoredEntry | null;
   // The entry the Undo button would take back, or null if there is none.
   undoableId: string | null;
-  // True once anything has been entered or the clock has been started.
+  // True once the match is under way: the clock has been started, or an
+  // entry that still counts has been made (a hit, a penalty, a clock
+  // adjustment, sudden death). An entry taken back by Undo does not count,
+  // so a match whose every entry was taken back before the clock ever ran
+  // is not started again (see the second pass in computeMatchState).
   started: boolean;
+  // True once the clock has been started at least once in this match.
+  clockStarted: boolean;
+  // When the medical hold under way began, on the caller's clock, or null
+  // when there is none or the time is not known.
+  holdSince: number | null;
   // Entries that could not be applied, in plain words. Normally empty.
   problems: string[];
 }
@@ -479,7 +494,9 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
   // day, so replaying the record always gives the same answer.
   let readingMs = 0;
   let started = false;
+  let clockStarted = false;
   let onHold = false;
+  let holdSince: number | null = null;
   let call: CallState | null = null;
   let clockSet: MatchState["clockSet"] = null;
   // Entries the Undo button can take back, oldest first.
@@ -517,13 +534,20 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
       call = null;
       continue;
     }
-    started = true;
-    // The match is under way, so the fighter who was called has arrived.
+    // Anything else entered means the fighter who was called has arrived.
     call = null;
+    // The match is under way once the clock has run or an entry counts. An
+    // undo, and an entry it took back, do not start it: a hit entered by
+    // mistake before the clock was started, then undone, leaves the match
+    // as it was, so a final call or a gear check can still be made. A clock
+    // start or stop always counts, as the clock has run; so does a medical
+    // hold, which is only offered once the match is under way.
+    if (entry.kind !== "undo" && !voided.has(entry.id)) started = true;
     const skipped = entry.kind === "undo" || ((entry.kind === "clock_set" || entry.kind === "sudden_death_start") && voided.has(entry.id));
     if (!skipped) readingMs = entry.clockMs;
 
     if (entry.kind === "clock_start") {
+      clockStarted = true;
       clock.running = true;
       clock.elapsedMs = entry.clockMs;
       clock.anchorAt = entry.at ?? null;
@@ -564,6 +588,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
       clock.elapsedMs = entry.clockMs;
       clock.anchorAt = null;
     } else if (entry.kind === "hold_start") {
+      if (!onHold) holdSince = entry.at ?? null;
       onHold = true;
       if (clock.running) {
         clock.running = false;
@@ -572,6 +597,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
       }
     } else if (entry.kind === "hold_end") {
       onHold = false;
+      holdSince = null;
     } else if (isScoringEntry(entry)) {
       const item: ScoredEntry = {
         entry,
@@ -646,10 +672,10 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
             problems.push(`A penalty used "${entry.typeId}", which this rule set does not have. It was ignored.`);
           } else {
             const tally = tallies[entry.side];
-            const earlier = tally.byType[type.id] ?? 0;
-            const stepIndex = Math.min(earlier, type.steps.length - 1);
+            const reached = tally.byType[type.id] ?? 0;
+            const stepIndex = Math.min(Math.max(entry.step ?? reached + 1, 1), type.steps.length) - 1;
             const step = type.steps[stepIndex];
-            tally.byType[type.id] = earlier + 1;
+            tally.byType[type.id] = Math.max(reached, stepIndex + 1);
             tally.calls += 1;
             tally.lastLabel = step.label;
             item.penalty = { step: stepIndex + 1, label: step.label, points: step.points, effect: step.effect };
@@ -786,6 +812,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
     clockLimitMs,
     finish,
     onHold: onHold && !confirmed,
+    holdSince: onHold && !confirmed ? holdSince : null,
     call: confirmed ? null : call,
     confirmed,
     result: resultEntry ? decideOutcome(rules, resultEntry, score, finish) : null,
@@ -793,6 +820,7 @@ export function computeMatchState(rules: RuleSet, entries: readonly LogEntry[]):
     last,
     undoableId: !confirmed && undoStack.length ? undoStack[undoStack.length - 1] : null,
     started,
+    clockStarted,
     problems,
   };
 }
@@ -950,8 +978,12 @@ export function checkEntryAgainstRules(rules: RuleSet, entry: LogEntry): string 
       }
     }
   } else if (entry.kind === "penalty") {
-    if (!rules.penalties.types.some((p) => p.id === entry.typeId)) {
+    const type = rules.penalties.types.find((p) => p.id === entry.typeId);
+    if (!type) {
       return "That penalty is not in this match's rule set.";
+    }
+    if (entry.step !== undefined && (!Number.isInteger(entry.step) || entry.step < 1 || entry.step > type.steps.length)) {
+      return "That penalty step is not in this match's rule set.";
     }
   } else if (entry.kind === "clock_set") {
     const limit = rules.end.timeLimitSeconds;

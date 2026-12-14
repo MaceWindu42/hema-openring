@@ -47,6 +47,7 @@ export const wireEntrySchema = z.discriminatedUnion("kind", [
     kind: z.literal("penalty"),
     side,
     typeId: ref,
+    step: z.number().int().min(1).max(50).optional(),
     reason: z.string().max(200).optional(),
   }),
   z.strictObject({ ...base, kind: z.literal("undo"), undoesId: base.id }),

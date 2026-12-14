@@ -139,3 +139,18 @@ export function formatClock(ms: number): string {
   const seconds = total % 60;
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
+
+// The line the scorekeeper sees on the next match once a result is
+// confirmed, so the table knows it was saved: "Result saved: Rowan Pike won
+// 3 to 1".
+export function resultSavedText(outcome: { winner: Winner; reason: FinishReason }, names: { red: string; blue: string }, score: Points): string {
+  const { winner, reason } = outcome;
+  if (winner === "red" || winner === "blue") {
+    const loser = otherSide(winner);
+    return reason === "forfeit"
+      ? `Result saved: ${names[winner]} won by forfeit`
+      : `Result saved: ${names[winner]} won ${score[winner]} to ${score[loser]}`;
+  }
+  if (winner === "draw") return `Result saved: a draw, ${score.red} to ${score.blue}`;
+  return `Result saved: both fighters lost, ${score.red} to ${score.blue}`;
+}
