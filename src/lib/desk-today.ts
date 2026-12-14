@@ -90,9 +90,31 @@ export function deskAlerts(data: DeskData): Alert[] {
       href: `/desk/division/${division.id}`,
     });
   }
+  const rehearsal = rehearsalAlert(data);
+  if (rehearsal) alerts.push(rehearsal);
   const reminder = backupReminder(data);
   if (reminder) alerts.push(reminder);
   return alerts;
+}
+
+// The rehearsal division left behind (see src/lib/server/rehearsal.ts):
+// once every ring has finished its practice match, a reminder to remove
+// it; once a real division has started, a warning, as a practice match
+// still waiting goes before the real ones on its ring.
+export function rehearsalAlert(data: Pick<DeskData, "rehearsal" | "divisions">): Alert | null {
+  const division = data.rehearsal.division;
+  if (!division) return null;
+  const href = `/desk/division/${division.id}`;
+  const left = division.rings.filter((ring) => ring.status !== "finished").map((ring) => ring.number);
+  if (left.length > 0 && data.divisions.some((item) => item.started)) {
+    return {
+      tone: "warn",
+      text: `The rehearsal's practice match is still listed on ${left.length === 1 ? "ring" : "rings"} ${listNames(left.map(String))}, ahead of the real matches there. Remove the rehearsal.`,
+      href,
+    };
+  }
+  if (left.length === 0) return { tone: "neutral", text: "Every ring has finished its rehearsal match. Remove the rehearsal before the event: nothing real is touched.", href };
+  return null;
 }
 
 // How long results may wait for a backup before Today mentions it.
@@ -119,5 +141,5 @@ export function backupReminder(data: Pick<DeskData, "sinceBackup" | "serverNow" 
 // The counts beside the desk menu: things needing attention on Today, and
 // people sent to the gear table on Check-in.
 export function deskBadges(data: DeskData): { today: number; checkIn: number } {
-  return { today: deskAlerts(data).filter((alert) => alert.tone === "warn").length, checkIn: data.gearHolds.length };
+  return { today: deskAlerts(data).filter((alert) => alert.tone === "warn").length, checkIn: data.gearHolds.filter((hold) => !hold.rehearsal).length };
 }

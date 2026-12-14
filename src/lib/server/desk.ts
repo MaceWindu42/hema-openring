@@ -41,6 +41,7 @@ import { getTournament } from "./auth";
 import { followingMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
 import { HttpError } from "./http";
+import { REAL_DIVISION, REAL_ENTRY, REAL_MATCH, REAL_PERSON, inRehearsal } from "./rehearsal-filter";
 import { divisionLook, eventLook, loadDeskLooks, namesOf, type DeskLooks } from "./looks";
 import { hashPassword, verifyPassword } from "./password";
 import {
@@ -289,8 +290,9 @@ export async function addDivision(
     throw new HttpError(400, "This rule set lists no targets, so the scorekeeper cannot record where each hit landed.");
   }
   const all = await db.event.findMany({ where: { tournamentId: TOURNAMENT_ID } });
-  if (all.some((event) => event.name.toLowerCase() === name.toLowerCase())) {
-    throw new HttpError(409, "There is already a division with that name.");
+  const clash = all.find((event) => event.name.toLowerCase() === name.toLowerCase());
+  if (clash) {
+    throw new HttpError(409, clash.rehearsal ? "That is the rehearsal division's name. Choose another, or remove the rehearsal first." : "There is already a division with that name.");
   }
   const created = await db.event.create({
     data: {
@@ -710,14 +712,14 @@ export async function setOverviewView(db: Db, deviceId: string, view: OverviewVi
   }
   if (view.show === "divisions" || view.show === "section") {
     const ids = view.show === "divisions" ? view.divisionIds : [view.divisionId];
-    const found = await db.event.count({ where: { id: { in: ids } } });
+    const found = await db.event.count({ where: { id: { in: ids }, ...REAL_DIVISION } });
     if (found !== new Set(ids).size) throw new HttpError(400, "That division is no longer there.");
   }
   await db.device.update({ where: { id: deviceId }, data: { overviewView: writeOverviewView(view) } });
   const sections = (await loadPublicDivisions(db)).flatMap((division) =>
     division.bracket ? bracketSections(division.bracket).map((section) => ({ divisionId: division.id, key: section.key, label: section.label ?? "the whole bracket" })) : [],
   );
-  const text = describeOverviewView(view, { divisions: await db.event.findMany({ select: { id: true, name: true } }), sections });
+  const text = describeOverviewView(view, { divisions: await db.event.findMany({ where: REAL_DIVISION, select: { id: true, name: true } }), sections });
   return `${device.label} now shows: ${text}. It changes within a few seconds.`;
 }
 
@@ -808,8 +810,14 @@ export interface DeskData {
   sinceBackup: { results: number; firstAt: number } | null;
   // True when the website link is set up (an address and an access code).
   websiteLinked: boolean;
-  // The rings that have at least one confirmed result, for the rehearsal.
-  rehearsal: { ringsWithResult: number[] };
+  // For the guide's Rehearsal step: the rings that have at least one
+  // confirmed result in any division (the rehearsal's included), and the
+  // rehearsal division when there is one (see src/lib/server/rehearsal.ts),
+  // with how its match stands on each ring and the rings it is on now.
+  rehearsal: {
+    ringsWithResult: number[];
+    division: { id: string; name: string; rings: { number: number; status: "waiting" | "on now" | "finished"; red: string; blue: string }[]; onNow: number[] } | null;
+  };
   demoLoaded: boolean;
   devices: {
     id: string;
@@ -928,7 +936,9 @@ export interface DeskData {
   liveClashes: string[];
   // People a ring sent to the gear table, whose matches in that division
   // wait until their gear is passed again. Newest first.
-  gearHolds: { personId: string; divisionId: string; name: string; division: string; note: string; at: number | null }[];
+  // A practice fighter of the rehearsal is listed too ("rehearsal"), so
+  // the ring's rehearsal can go on, but is not counted on Check-in.
+  gearHolds: { personId: string; divisionId: string; name: string; division: string; note: string; at: number | null; rehearsal?: boolean }[];
   // What happened lately, newest first: results, check-ins, gear checks
   // and final calls. "at" is on the server's clock.
   // "restWaived" is a match a ring started before a fighter's rest was over.
@@ -941,16 +951,20 @@ export interface DeskData {
     //   onNow             the match under way, as "A against B", or null
     //   next              the match that will start next, when none is on
     //   waiting           matches that have not started
+    //   (the rehearsal's match is left out of all of those: see "rehearsal")
     //   state             what the match on now, or the one called, is in
     //                     that the desk should know: a medical hold, sudden
     //                     death, time up, a result to confirm, a final call
     //                     (see src/lib/match-state-tone.ts for its colour)
-    status: { screens: number; connectedScreens: number; onNow: string | null; next: string | null; waiting: number; state: MatchStateKey | null };
+    //   rehearsal         how the ring's rehearsal match stands, or null
+    status: { screens: number; connectedScreens: number; onNow: string | null; next: string | null; waiting: number; state: MatchStateKey | null; rehearsal?: "waiting" | "on now" | "finished" | null };
     // Whether the ring is in use on the running day.
     inUseToday: boolean;
     matches: {
       id: string;
       division: string;
+      // True for the rehearsal division's practice match.
+      rehearsal?: boolean;
       // The day it is fought on. A ring only offers the running day's.
       dayId: string;
       // "Pool B", "Quarter-final", or null for a match added by hand.
@@ -992,7 +1006,7 @@ export interface DeskData {
 
 export async function loadDeskData(db: Db, organiser: string, now = Date.now()): Promise<DeskData> {
   const tournament = await requireTournament(db);
-  const [devices, events, ruleSets, fighters, matches, live, looks, rest, entries, context, dayCheckIns] = await Promise.all([
+  const [devices, allEvents, ruleSets, fighters, matches, live, looks, rest, entries, context, dayCheckIns] = await Promise.all([
     db.device.findMany({ where: { codeEpoch: tournament.codeEpoch }, orderBy: { createdAt: "asc" }, include: { rings: true } }),
     db.event.findMany({
       where: { tournamentId: TOURNAMENT_ID },
@@ -1004,7 +1018,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       include: { _count: { select: { events: true, matches: true } } },
     }),
     db.person.findMany({
-      where: { tournamentId: TOURNAMENT_ID },
+      where: { tournamentId: TOURNAMENT_ID, ...REAL_PERSON },
       orderBy: [{ name: "asc" }],
       include: { entries: { include: { event: true } }, _count: { select: { redMatches: true, blueMatches: true } } },
     }),
@@ -1016,12 +1030,18 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     loadLiveFighters(db),
     loadDeskLooks(db, tournament),
     loadRestInfo(db, tournament.restSeconds, now),
-    db.entry.findMany({ where: { status: "entered" }, select: { eventId: true, gearStatus: true, gearDayId: true, gearHeld: true, personId: true, poolId: true, bracketSeed: true, person: { select: { checkedIn: true, name: true } } } }),
+    db.entry.findMany({ where: { status: "entered", ...REAL_ENTRY }, select: { eventId: true, gearStatus: true, gearDayId: true, gearHeld: true, personId: true, poolId: true, bracketSeed: true, person: { select: { checkedIn: true, name: true } } } }),
     loadDayContext(db, now),
     db.dayCheckIn.findMany({ select: { personId: true, dayId: true } }),
   ]);
   const days = context.days;
   const dayFilter = { days, currentDayId: context.current.dayId };
+  // The rehearsal division is shown on its own (see "rehearsal" below) and
+  // its practice match on its ring, and is left out of everything else:
+  // the divisions, the people, the counts and the guide's division steps.
+  const events = allEvents.filter((event) => !event.rehearsal);
+  const rehearsalEvent = allEvents.find((event) => event.rehearsal) ?? null;
+  const realMatches = matches.filter((match) => !inRehearsal(match));
   const ownDays = new Map(events.map((event) => [event.id, divisionDays(event, days)]));
   const otherDaysOf = new Map<string, string[]>();
   for (const row of dayCheckIns) otherDaysOf.set(row.personId, [...(otherDaysOf.get(row.personId) ?? []), row.dayId]);
@@ -1047,11 +1067,12 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       .filter((entry) => entry.eventId === event.id && (pooled ? entry.poolId === null : entry.bracketSeed === null) && hereOn(entry.personId, entry.person.checkedIn, dayId))
       .map((entry) => entry.person.name)
       .sort((a, b) => a.localeCompare(b));
-    const begun = matches.some((match) => match.eventId === event.id && (pooled ? match.stage === "pool" : match.stage !== null) && (match.startedAt !== null || match.status === "finished"));
+    const begun = realMatches.some((match) => match.eventId === event.id && (pooled ? match.stage === "pool" : match.stage !== null) && (match.startedAt !== null || match.status === "finished"));
     return { names, canRedraw: !begun };
   };
   const today = ringsOfDay(days.find((day) => day.id === context.current.dayId), tournament.ringCount);
   const [gearHolds, activity, link] = await Promise.all([loadGearHolds(db), loadActivity(db), loadLink(db)]);
+  const practiceIds = new Set(rehearsalEvent ? [rehearsalEvent.id] : []);
 
   const publicDivisions = await loadPublicDivisions(db);
   const sectionList = publicDivisions
@@ -1116,6 +1137,15 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       rest,
       dayFilter,
     );
+    // The ring at a glance, and Today's counts, leave the rehearsal out.
+    const realQueue = arrangeQueue(
+      number,
+      onRing.filter((match) => match.status === "queued" && !inRehearsal(match)),
+      live,
+      rest,
+      dayFilter,
+    );
+    const practice = onRing.find((match) => inRehearsal(match)) ?? null;
     const movable = onRing.filter(canBeMoved).map((match) => match.id);
     const against = (match: QueuedRow | null) => (match ? `${match.red.name} against ${match.blue.name}` : null);
     const rows = onRing.map((match) => {
@@ -1144,6 +1174,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
         return {
           id: match.id,
           division: match.event.name,
+          ...(inRehearsal(match) ? { rehearsal: true } : {}),
           dayId: matchDayId(match.stage, ownDays.get(match.eventId) ?? divisionDays(match.event, days)),
           stage: stageOf(match),
           red: match.red.name,
@@ -1175,7 +1206,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
         };
       });
     const count = claims.get(number) ?? { screens: 0, connected: 0 };
-    const current = queue.current;
+    const current = realQueue.current;
     rings.push({
       number,
       inUseToday: today.includes(number),
@@ -1184,8 +1215,9 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
         connectedScreens: count.connected,
         onNow: current && current.startedAt !== null ? against(current) : null,
         next: current && current.startedAt === null ? against(current) : null,
-        waiting: queue.rows.filter((match) => match.startedAt === null).length,
+        waiting: realQueue.rows.filter((match) => match.startedAt === null).length,
         state: (current && rows.find((row) => row.id === current.id)?.state) ?? null,
+        ...(practice ? { rehearsal: practice.status === "finished" ? ("finished" as const) : practice.startedAt !== null ? ("on now" as const) : ("waiting" as const) } : {}),
       },
       matches: rows,
     });
@@ -1224,7 +1256,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
           allRings: day.rings.length === 0 || ringsOfDay(day, tournament.ringCount).length === tournament.ringCount,
           hallCloses: day.hallCloses,
           divisions: onDay.length,
-          played: matches.some((match) => (match.startedAt !== null || match.status === "finished") && matchDayId(match.stage, ownDays.get(match.eventId) ?? divisionDays(match.event, days)) === day.id),
+          played: realMatches.some((match) => (match.startedAt !== null || match.status === "finished") && matchDayId(match.stage, ownDays.get(match.eventId) ?? divisionDays(match.event, days)) === day.id),
           canRemove: day.id !== FIRST_DAY_ID && days.length > 1,
         };
       }),
@@ -1235,10 +1267,11 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     },
     looks,
     guide: readGuideState(tournament.guideState),
-    sinceBackup: resultsSinceBackup(matches, readGuideState(tournament.guideState).backupAt),
+    sinceBackup: resultsSinceBackup(realMatches, readGuideState(tournament.guideState).backupAt),
     websiteLinked: linkReady(link),
     rehearsal: {
       ringsWithResult: [...new Set(matches.filter((match) => match.status === "finished").map((match) => match.ring.number))].sort((a, b) => a - b),
+      division: rehearsalEvent ? rehearsalSummary(rehearsalEvent, matches) : null,
     },
     demoLoaded: events.some((event) => event.isDemo) || fighters.some((row) => row.isDemo),
     devices: deviceRows,
@@ -1264,10 +1297,10 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       bracketDayId: (ownDays.get(event.id) as { bracketDayId: string }).bracketDayId,
       startTime: event.startTime,
       gearAtRing: gearAtRingOf(event.gearAtRing),
-      stageMatches: matches.filter((match) => match.eventId === event.id && match.stage !== null).length,
-      stageFinished: matches.filter((match) => match.eventId === event.id && match.stage !== null && match.status === "finished").length,
+      stageMatches: realMatches.filter((match) => match.eventId === event.id && match.stage !== null).length,
+      stageFinished: realMatches.filter((match) => match.eventId === event.id && match.stage !== null && match.status === "finished").length,
       started: event._count.pools > 0 || event.advancedAt !== null,
-      run: { ...divisionRun(event, matches, publicDivisions), ...drawReadiness(event, checkInOn(event.id, (ownDays.get(event.id) as { dayId: string }).dayId)) },
+      run: { ...divisionRun(event, realMatches, publicDivisions), ...drawReadiness(event, checkInOn(event.id, (ownDays.get(event.id) as { dayId: string }).dayId)) },
       matches: event._count.matches,
       arrivedAfterDraw: arrivedAfterDraw(event),
       placeholder: event.id === events[0]?.id && event.name === SETUP_DIVISION_NAME && event._count.entries === 0 && event._count.pools === 0 && event._count.matches === 0,
@@ -1313,10 +1346,23 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       })),
     })),
     liveClashes,
-    gearHolds,
+    gearHolds: gearHolds.map((hold) => (practiceIds.has(hold.divisionId) ? { ...hold, rehearsal: true } : hold)),
     activity,
     rings,
   };
+}
+
+// How the rehearsal division stands on each ring, for the guide and its
+// page.
+function rehearsalSummary(event: { id: string; name: string }, matches: readonly QueuedRow[]): NonNullable<DeskData["rehearsal"]["division"]> {
+  const own = matches.filter((match) => match.eventId === event.id).sort((a, b) => a.ring.number - b.ring.number);
+  const rings = own.map((match) => ({
+    number: match.ring.number,
+    status: match.status === "finished" ? ("finished" as const) : match.startedAt !== null ? ("on now" as const) : ("waiting" as const),
+    red: match.red.name,
+    blue: match.blue.name,
+  }));
+  return { id: event.id, name: event.name, rings, onNow: rings.filter((ring) => ring.status === "on now").map((ring) => ring.number) };
 }
 
 // Who would go into a division's draw now, from its check-in counts on the
@@ -1441,25 +1487,26 @@ export function activityResult(match: {
 // What happened lately at the event, newest first, for the desk's "Recent
 // activity": results confirmed, people checked in, gear checks, final calls
 // and matches a ring started before a fighter's rest was over. Only for the
-// organiser: it may name a gear problem.
+// organiser: it may name a gear problem. The rehearsal is left out: its
+// page shows how each ring is getting on.
 async function loadActivity(db: Db, limit = 8): Promise<DeskData["activity"]> {
   const [results, arrivals, checks, calls, early] = await Promise.all([
     db.match.findMany({
-      where: { status: "finished", finishedAt: { not: null } },
+      where: { status: "finished", finishedAt: { not: null }, ...REAL_MATCH },
       orderBy: { finishedAt: "desc" },
       take: limit,
       include: { red: { select: { name: true } }, blue: { select: { name: true } }, ring: { select: { number: true } } },
     }),
-    db.person.findMany({ where: { checkedIn: true, checkedInAt: { not: null } }, orderBy: { checkedInAt: "desc" }, take: limit, select: { name: true, checkedInAt: true } }),
-    db.gearCheck.findMany({ orderBy: { at: "desc" }, take: limit, include: { entry: { include: { person: { select: { name: true } } } } } }),
+    db.person.findMany({ where: { checkedIn: true, checkedInAt: { not: null }, ...REAL_PERSON }, orderBy: { checkedInAt: "desc" }, take: limit, select: { name: true, checkedInAt: true } }),
+    db.gearCheck.findMany({ where: { entry: REAL_ENTRY }, orderBy: { at: "desc" }, take: limit, include: { entry: { include: { person: { select: { name: true } } } } } }),
     db.exchange.findMany({
-      where: { kind: "call_start" },
+      where: { kind: "call_start", match: REAL_MATCH },
       orderBy: { occurredAt: "desc" },
       take: limit,
       include: { match: { include: { red: { select: { name: true } }, blue: { select: { name: true } }, ring: { select: { number: true } } } } },
     }),
     db.match.findMany({
-      where: { restWaivedRing: { not: null }, restWaivedAt: { not: null } },
+      where: { restWaivedRing: { not: null }, restWaivedAt: { not: null }, ...REAL_MATCH },
       orderBy: { restWaivedAt: "desc" },
       take: limit,
       select: { restWaivedRing: true, restWaivedAt: true, red: { select: { name: true } }, blue: { select: { name: true } } },

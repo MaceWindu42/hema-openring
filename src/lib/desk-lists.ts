@@ -96,6 +96,8 @@ export interface WaitingMatch {
   status: string;
   waitingFor: string | null;
   restingUntil: number | null;
+  // The rehearsal's practice match, which the ring's line leaves out.
+  rehearsal?: boolean;
 }
 
 // The reasons a match is passed over are written on the server as whole
@@ -117,7 +119,7 @@ export function shortWaitText(text: string, restingUntil: number | null, when: (
 // the first match it passes over. "Waiting for a fighter" only when no
 // match says why.
 export function ringWaitLine(matches: readonly WaitingMatch[], when: (at: number) => string): string {
-  const passed = matches.find((match) => match.status === "waiting" && match.waitingFor);
+  const passed = matches.find((match) => match.status === "waiting" && match.waitingFor && !match.rehearsal);
   return passed?.waitingFor ? shortWaitText(passed.waitingFor, passed.restingUntil, when) : "Waiting for a fighter";
 }
 

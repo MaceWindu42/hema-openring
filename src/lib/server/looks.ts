@@ -10,6 +10,7 @@ import type { CornerNames } from "@/lib/scoring/describe";
 import type { Db, DbOrTx } from "./db";
 import { HttpError } from "./http";
 import { checkLogo } from "./logo-file";
+import { REAL_DIVISION } from "./rehearsal-filter";
 
 export const LOOK_NAME_MAX = 60;
 export const LOOK_FILE_KIND = "openring-look";
@@ -344,7 +345,7 @@ export interface DeskLooks {
 
 export async function loadDeskLooks(db: Db, tournament: Tournament): Promise<DeskLooks> {
   const [events, saved] = await Promise.all([
-    db.event.findMany({ where: { tournamentId: tournament.id }, orderBy: { createdAt: "asc" } }),
+    db.event.findMany({ where: { tournamentId: tournament.id, ...REAL_DIVISION }, orderBy: { createdAt: "asc" } }),
     db.look.findMany({ orderBy: { name: "asc" } }),
   ]);
   const event = eventLook(tournament);

@@ -14,6 +14,7 @@ import { HttpError } from "../http";
 import { LinkError, callWebsite, type FetchLike } from "./client";
 import { readCommitments } from "./commitments";
 import { LINK_ID, fingerprintOf, linkReady, listFingerprint, loadLink } from "./settings";
+import { REAL_DIVISION, REAL_PERSON } from "../rehearsal-filter";
 
 function target(link: WebsiteLink, fetch?: FetchLike) {
   return { baseUrl: link.baseUrl, accessCode: link.accessCode, fetch };
@@ -73,11 +74,11 @@ export async function testLink(db: Db, options: { fetch?: FetchLike } = {}): Pro
 async function loadExisting(db: DbOrTx): Promise<{ people: LinkExistingPerson[]; events: LinkExistingEvent[] }> {
   const [people, events] = await Promise.all([
     db.person.findMany({
-      where: { tournamentId: TOURNAMENT_ID },
+      where: { tournamentId: TOURNAMENT_ID, ...REAL_PERSON },
       orderBy: [{ name: "asc" }, { createdAt: "asc" }],
       include: { entries: true, _count: { select: { redMatches: { where: { startedAt: { not: null } } }, blueMatches: { where: { startedAt: { not: null } } } } } },
     }),
-    db.event.findMany({ where: { tournamentId: TOURNAMENT_ID }, orderBy: { createdAt: "asc" } }),
+    db.event.findMany({ where: { tournamentId: TOURNAMENT_ID, ...REAL_DIVISION }, orderBy: { createdAt: "asc" } }),
   ]);
   return {
     people: people.map((person) => ({

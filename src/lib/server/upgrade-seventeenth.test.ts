@@ -58,7 +58,7 @@ describe("upgrading to the website link's version 1.1 layout", () => {
 
   it("applies the new layout once, and keeps a copy of the file from before", () => {
     const report = runMigrations(dbFile(), migrationsDir());
-    expect(report.applied).toEqual([THIS_LAYOUT]);
+    expect(report.applied).toEqual([THIS_LAYOUT, "20261214100000_rehearsal_division"]);
     expect(report.backupFile).toBe(path.join(path.dirname(dbFile()), "backups", `before-upgrade-from-${SIXTEENTH_SLICE_LAYOUT}.db`));
     expect(fs.existsSync(report.backupFile as string)).toBe(true);
     expect(runMigrations(dbFile(), migrationsDir())).toEqual({ applied: [], backupFile: null });

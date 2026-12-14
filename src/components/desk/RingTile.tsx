@@ -64,6 +64,13 @@ export function RingTile({ ring, multiDay, actions }: { ring: DeskRing; multiDay
           <span className="text-soft">Nothing waiting</span>
         )}
       </span>
+      {status.rehearsal && (
+        <span className="flex" data-ring-rehearsal={status.rehearsal}>
+          <Badge tone={status.rehearsal === "finished" ? "good" : status.rehearsal === "on now" ? "accent" : "info"}>
+            {status.rehearsal === "finished" ? "Rehearsal done" : status.rehearsal === "on now" ? "Rehearsal on now" : "Rehearsal waiting"}
+          </Badge>
+        </span>
+      )}
       {(later > 0 || (multiDay && !ring.inUseToday)) && (
         <span className="text-sm text-soft">
           {later > 0 ? `${later} more waiting` : ""}

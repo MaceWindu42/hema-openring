@@ -15,7 +15,7 @@ Aim to have the whole hall running 30 minutes after the doors open.
 - [ ] Set the rest time and the minutes per match on the desk.
 - [ ] Once the pools are drawn, print the **Fighter schedule** by club (Schedule, Fighter schedule) and send each club its page.
 - [ ] Download a backup and put it on a USB stick.
-- [ ] Rehearse: switch everything on at home, enter the event code on every ring station and overview screen, score a test match on each ring, then take the test matches off.
+- [ ] Rehearse: switch everything on at home, enter the event code on every ring station and overview screen, press **Make a rehearsal division** on the desk's Today page, score the practice match on each ring, then press **Remove the rehearsal**. The practice matches never show on the public screens.
 - [ ] Print the posters (Rings and screens, **Make a poster with a QR code**) and the paper score sheets. Charge anything with a battery.
 
 ## Setting up at the venue

@@ -8,6 +8,7 @@ import { getTournament } from "./auth";
 import type { Db, DbOrTx } from "./db";
 import { loadPublicDivisions } from "./divisions";
 import { dbFile } from "./paths";
+import { REAL_DIVISION } from "./rehearsal-filter";
 import { loadDayFilter } from "./ring-state";
 
 // The answer is kept until something it depends on changes: a match is
@@ -22,7 +23,7 @@ export async function loadToCome(db: DbOrTx, now = Date.now()): Promise<ToComeMa
     db.match.groupBy({ by: ["status"], _count: { _all: true } }),
     db.match.aggregate({ _max: { createdAt: true, finishedAt: true } }),
     db.event.findMany({
-      where: { tournamentId: tournament.id },
+      where: { tournamentId: tournament.id, ...REAL_DIVISION },
       orderBy: { createdAt: "asc" },
       select: { id: true, dayId: true, bracketDayId: true, bracketRing: true, bracketRings: true, bracketSize: true, bracketType: true, bronzeMatch: true },
     }),

@@ -236,6 +236,11 @@ function MatchRow({ match, place, ringNumber, data, act, busy, running = true }:
         {place !== null && <span className="digits w-7 text-soft">{place}.</span>}
         <p className="min-w-0 flex-1 basis-52">
           <span className="font-semibold">{match.red}</span> <span className="text-soft">against</span> <span className="font-semibold">{match.blue}</span>
+          {match.rehearsal && (
+            <Badge tone="info" className="ml-2">
+              Rehearsal, not public
+            </Badge>
+          )}
           <span className="block text-sm text-soft">
             {match.division}
             {match.stage ? `, ${match.stage}` : ""}.{ownCorners ? ` ${match.corners.red} and ${match.corners.blue}.` : ""}

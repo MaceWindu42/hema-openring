@@ -21,6 +21,7 @@ import { loadDays } from "./days";
 import { TOURNAMENT_ID } from "./desk";
 import { describeBrowser } from "./devices";
 import { HttpError } from "./http";
+import { REAL_DIVISION, REAL_ENTRY, REAL_MATCH, REAL_PERSON } from "./rehearsal-filter";
 import { recordingLevelFor, rulesFromConfig } from "./ring-state";
 import { storageHealth, storageSinceStart } from "./storage-health";
 import { listStations, updatesAvailable } from "./updates";
@@ -75,8 +76,10 @@ export async function loadEventReport(db: Db, now = Date.now()): Promise<EventRe
   if (!tournament) throw new HttpError(409, "The event has not been set up yet.");
   const [days, events, matches, entries, exchanges, gearFails, devices, link, peopleCount] = await Promise.all([
     loadDays(db, now),
+    // The rehearsal is left out (see rehearsal-filter.ts): its practice
+    // matches say nothing about how the event ran.
     db.event.findMany({
-      where: { tournamentId: TOURNAMENT_ID },
+      where: { tournamentId: TOURNAMENT_ID, ...REAL_DIVISION },
       orderBy: { createdAt: "asc" },
       select: {
         id: true,
@@ -93,13 +96,13 @@ export async function loadEventReport(db: Db, now = Date.now()): Promise<EventRe
         ruleSet: { select: { builtIn: true, key: true, version: true, config: true } },
       },
     }),
-    db.match.findMany({ select: { eventId: true, stage: true, status: true, startedAt: true, finishedAt: true, endReason: true, isDemo: true } }),
-    db.entry.findMany({ select: { eventId: true, status: true, poolId: true } }),
-    db.exchange.findMany({ select: { kind: true, occurredAt: true, receivedAt: true } }),
-    db.gearCheck.count({ where: { result: { in: ["noSticker", "ringFailed"] } } }),
+    db.match.findMany({ where: REAL_MATCH, select: { eventId: true, stage: true, status: true, startedAt: true, finishedAt: true, endReason: true, isDemo: true } }),
+    db.entry.findMany({ where: REAL_ENTRY, select: { eventId: true, status: true, poolId: true } }),
+    db.exchange.findMany({ where: { match: REAL_MATCH }, select: { kind: true, occurredAt: true, receivedAt: true } }),
+    db.gearCheck.count({ where: { result: { in: ["noSticker", "ringFailed"] }, entry: REAL_ENTRY } }),
     db.device.findMany({ select: { role: true, userAgent: true } }),
     loadLink(db),
-    db.person.count({ where: { tournamentId: TOURNAMENT_ID, entries: { some: { status: "entered" } } } }),
+    db.person.count({ where: { tournamentId: TOURNAMENT_ID, ...REAL_PERSON, entries: { some: { status: "entered" } } } }),
   ]);
 
   const dayOf = (dayId: string) => Math.max(1, dayNumber(days, dayId));

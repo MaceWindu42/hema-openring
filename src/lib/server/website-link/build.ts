@@ -37,6 +37,7 @@ import { loadPlanner, type PlannerData } from "../planner";
 import { arrangeQueue, loadDayFilter, loadLiveFighters, loadRestInfo, queuedInclude, queuedOrder, rulesFromConfig, toLogEntry, type RingQueue } from "../ring-state";
 import { loadSchedule } from "../schedule";
 import { LINK_ID } from "./settings";
+import { REAL_DIVISION, REAL_MATCH } from "../rehearsal-filter";
 
 interface PersonLike {
   id: string;
@@ -102,7 +103,7 @@ export function hashObject(object: BuiltObject): string {
 export async function buildObjects(db: Db, now = Date.now()): Promise<BuiltObject[]> {
   const tournament = await getTournament(db);
   if (!tournament) return [];
-  const events = await db.event.findMany({ where: { tournamentId: tournament.id, websiteDivisionId: { not: null } }, orderBy: { createdAt: "asc" } });
+  const events = await db.event.findMany({ where: { tournamentId: tournament.id, websiteDivisionId: { not: null }, ...REAL_DIVISION }, orderBy: { createdAt: "asc" } });
   if (events.length === 0) return [];
   const websiteIdOf = new Map(events.map((event) => [event.id, event.websiteDivisionId as string]));
 
@@ -115,9 +116,11 @@ export async function buildObjects(db: Db, now = Date.now()): Promise<BuiltObjec
   };
 
   // The rings: what each one is on, and what is next. Only matches of
-  // linked divisions are named; live scores are worked out here too.
+  // linked divisions are named; live scores are worked out here too. The
+  // rehearsal is never sent (see rehearsal-filter.ts): a ring fighting its
+  // rehearsal match is sent as if that match were not listed.
   const queued = await db.match.findMany({
-    where: { status: "queued", ring: { number: { lte: tournament.ringCount } } },
+    where: { status: "queued", ring: { number: { lte: tournament.ringCount } }, ...REAL_MATCH },
     orderBy: queuedOrder,
     include: queuedInclude,
   });

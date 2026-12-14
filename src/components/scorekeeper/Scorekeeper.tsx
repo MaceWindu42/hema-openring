@@ -283,7 +283,7 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
       pendingCount={ring.pendingCount}
       title={
         current
-          ? { main: divisionAndStage(current.match.division, current.match.stage), detail: current.rules.name }
+          ? { main: divisionAndStage(current.match.division, current.match.stage), detail: current.rules.name, rehearsal: current.match.rehearsal === true }
           : { main: ring.snapshot.tournamentName }
       }
     >
@@ -310,6 +310,12 @@ export function Scorekeeper({ ringNumber }: { ringNumber: number }) {
 
         {current ? (
           <>
+            {current.match.rehearsal && (
+              <p className="notice notice-info flex items-center gap-3 text-ring-label" role="status" data-rehearsal-notice>
+                <Icon name="info" className="h-6 w-6 shrink-0 text-info" />
+                Rehearsal: a practice match with made-up fighters. Score it as on the day. Its result is not real and no public screen shows it.
+              </p>
+            )}
             <Skipped
               skipped={view.skipped}
               resting={view.resting}
@@ -548,8 +554,9 @@ function Shell({
   link: LinkState;
   slow?: boolean;
   pendingCount: number;
-  // What is on at this ring: the division and stage, then the rule set.
-  title?: { main: string; detail?: string };
+  // What is on at this ring: the division and stage, then the rule set,
+  // and whether it is the rehearsal's practice match.
+  title?: { main: string; detail?: string; rehearsal?: boolean };
   children?: React.ReactNode;
 }) {
   // Opens this ring's scoreboard in its own window, ready to drag onto a
@@ -578,6 +585,11 @@ function Shell({
             title={title.detail ? `${title.main} · ${title.detail}` : title.main}
             data-ring-title
           >
+            {title.rehearsal && (
+              <span className="mr-2 inline-flex items-center rounded-full border border-info bg-info-soft px-2 py-0.5 font-semibold text-white" data-rehearsal-label>
+                Rehearsal
+              </span>
+            )}
             {title.main}
             {title.detail && <span className="max-xl:hidden"> · {title.detail}</span>}
           </p>

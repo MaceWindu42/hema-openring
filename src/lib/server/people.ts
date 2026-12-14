@@ -16,15 +16,18 @@ import { getTournament } from "./auth";
 import type { Db, DbOrTx } from "./db";
 import { TOURNAMENT_ID, defaultLevel, defaultRuleSetRow } from "./desk";
 import { HttpError } from "./http";
+import { REAL_DIVISION, REAL_PERSON } from "./rehearsal-filter";
 
 async function loadExisting(db: DbOrTx): Promise<{ people: ExistingPerson[]; events: ExistingEvent[] }> {
   const [people, events] = await Promise.all([
+    // The rehearsal's practice fighters and division are never matched or
+    // offered here (see rehearsal-filter.ts).
     db.person.findMany({
-      where: { tournamentId: TOURNAMENT_ID },
+      where: { tournamentId: TOURNAMENT_ID, ...REAL_PERSON },
       orderBy: [{ name: "asc" }, { createdAt: "asc" }],
       include: { entries: true, _count: { select: { redMatches: { where: { startedAt: { not: null } } }, blueMatches: { where: { startedAt: { not: null } } } } } },
     }),
-    db.event.findMany({ where: { tournamentId: TOURNAMENT_ID }, orderBy: { createdAt: "asc" } }),
+    db.event.findMany({ where: { tournamentId: TOURNAMENT_ID, ...REAL_DIVISION }, orderBy: { createdAt: "asc" } }),
   ]);
   return {
     people: people.map((person) => ({
@@ -49,10 +52,13 @@ async function loadExisting(db: DbOrTx): Promise<{ people: ExistingPerson[]; eve
 
 export async function addPerson(db: Db, input: { name: string; club: string; eventId?: string | null }): Promise<void> {
   if (!(await getTournament(db))) throw new HttpError(409, "The event has not been set up yet.");
-  const all = await db.person.findMany({ where: { tournamentId: TOURNAMENT_ID } });
+  const all = await db.person.findMany({ where: { tournamentId: TOURNAMENT_ID, ...REAL_PERSON } });
   const key = personKey(input.name, input.club);
   let person = all.find((row) => personKey(row.name, row.club) === key);
   if (person && !input.eventId) throw new HttpError(409, "That person is already on the list.");
+  if (input.eventId && (await db.event.findUnique({ where: { id: input.eventId }, select: { rehearsal: true } }))?.rehearsal) {
+    throw new HttpError(409, "The rehearsal has its own practice fighters. Nobody else can be entered in it.");
+  }
   if (!person) {
     // Someone added from this version on starts not checked in.
     person = await db.person.create({ data: { tournamentId: TOURNAMENT_ID, name: input.name, club: input.club, checkedIn: false } });
@@ -79,8 +85,9 @@ export async function enterPeople(db: Db, eventId: string, input: { personIds: s
   return db.$transaction(async (tx) => {
     const event = await tx.event.findUnique({ where: { id: eventId }, include: { entries: { select: { personId: true } } } });
     if (!event) throw new HttpError(404, "That division no longer exists.");
+    if (event.rehearsal) throw new HttpError(409, "The rehearsal has its own practice fighters. Nobody else can be entered in it.");
     const already = new Set(event.entries.map((entry) => entry.personId));
-    const everyone = await tx.person.findMany({ where: { tournamentId: TOURNAMENT_ID } });
+    const everyone = await tx.person.findMany({ where: { tournamentId: TOURNAMENT_ID, ...REAL_PERSON } });
     const byKey = new Map(everyone.map((person) => [personKey(person.name, person.club), person.id]));
     const known = new Set(everyone.map((person) => person.id));
     const ids: string[] = [];
@@ -126,14 +133,14 @@ export async function updatePerson(
   if (!name) throw new HttpError(400, "Give the person a name.");
   return db.$transaction(async (tx) => {
     const person = await tx.person.findUnique({ where: { id: input.personId }, include: { entries: { include: { event: true } } } });
-    if (!person || person.tournamentId !== TOURNAMENT_ID) throw new HttpError(404, "That person is no longer on the list.");
+    if (!person || person.tournamentId !== TOURNAMENT_ID || person.rehearsal) throw new HttpError(404, "That person is no longer on the list.");
     const key = personKey(name, club);
-    const others = await tx.person.findMany({ where: { tournamentId: TOURNAMENT_ID, id: { not: person.id } }, select: { name: true, club: true } });
+    const others = await tx.person.findMany({ where: { tournamentId: TOURNAMENT_ID, id: { not: person.id }, ...REAL_PERSON }, select: { name: true, club: true } });
     if (others.some((other) => personKey(other.name, other.club) === key)) {
       throw new HttpError(409, `Someone called ${name}${club ? ` from ${club}` : ""} is already on the list.`);
     }
     const wanted = new Set(input.divisionIds);
-    const events = await tx.event.findMany({ where: { tournamentId: TOURNAMENT_ID, id: { in: [...wanted] } }, select: { id: true } });
+    const events = await tx.event.findMany({ where: { tournamentId: TOURNAMENT_ID, id: { in: [...wanted] }, ...REAL_DIVISION }, select: { id: true } });
     if (events.length !== wanted.size) throw new HttpError(400, "One of those divisions no longer exists. Reload the page and try again.");
 
     // Entries to take away: entered, not wanted any more.
