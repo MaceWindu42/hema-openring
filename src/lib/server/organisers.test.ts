@@ -174,6 +174,11 @@ describe("the reset code made at the server", () => {
     expect(await verifyPassword("a fresh password", staff.passwordHash)).toBe(true);
     expect(fs.existsSync(resetCodeFile())).toBe(false);
 
+    // Signing in afresh on another browser with the new password works.
+    const elsewhere = await answer(await call(signInPost, "/api/auth/sign-in", { name: "Avery", password: "a fresh password" }, undefined, "10.0.0.6"));
+    expect(elsewhere.status).toBe(200);
+    expect(await organiserFromToken(tokenOf(elsewhere.cookie))).toMatchObject({ name: "Avery" });
+
     // Used once: the same code does nothing the second time.
     const again = await answer(await call(resetPost, "/api/auth/reset", { code, name: "Avery", password: "yet another one" }));
     expect(again.status).toBe(400);

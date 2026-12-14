@@ -45,13 +45,14 @@
 // and the clock along its top, so its buttons are all on the first screen
 // and nothing needs a scroll bar, a keyboard or a mouse.
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { callUpLines, idleRingWords, nextInCorner, nextUpShort } from "@/lib/on-deck";
 import { gearReady, gearWaitText } from "@/lib/gear-at-ring";
 import type { EventClock } from "@/lib/event-days";
 import { noCallText, restingText, restSoFarText, waitingForText, type Busy, type Rest } from "@/lib/queue";
 import { divisionAndStage } from "@/lib/tournament/stage";
 import { cornerNames, lookOr, lookStyle } from "@/lib/look";
+import { clockTapCounts } from "@/lib/scoring/clock-tap";
 import { describeFinish, describeScored, formatClock, pointsText, sideName, type CornerNames } from "@/lib/scoring/describe";
 import type { RecordingLevel, RuleSet } from "@/lib/scoring/ruleset-schema";
 import {
@@ -680,6 +681,19 @@ function MatchPanel({
   // saved on this device by an older version has none: red and blue then.
   const look = lookOr(match.look);
   const corners = cornerNames(look);
+  // Start clock and Stop clock: a second tap of a quick double tap is
+  // ignored, or it would undo the first (see clock-tap.ts).
+  const lastClockTap = useRef<number | null>(null);
+  const tapClock = useCallback(
+    (kind: "clock_start" | "clock_stop") => {
+      const at = performance.now();
+      if (!clockTapCounts(lastClockTap.current, at)) return;
+      lastClockTap.current = at;
+      record({ kind });
+    },
+    [record],
+  );
+
   const [note, setNote] = useState("");
 
   // Only set when this screen is offline and was last told that one of
@@ -1265,7 +1279,7 @@ function MatchPanel({
             <p className={`text-ring-label leading-tight md:mt-1 short:mt-0 ${clockLabelTone}`}>{clockLabel}</p>
           </div>
           {state.clock.running ? (
-            <button type="button" className={`btn min-h-14 flex-1 whitespace-nowrap text-ring-action md:min-h-16 md:w-full md:flex-none compact:min-h-[84px] short:text-ring-body ${TEN_MM}`} onClick={() => record({ kind: "clock_stop" })}>
+            <button type="button" className={`btn min-h-14 flex-1 whitespace-nowrap text-ring-action md:min-h-16 md:w-full md:flex-none compact:min-h-[84px] short:text-ring-body ${TEN_MM}`} onClick={() => tapClock("clock_stop")}>
               <Icon name="stop" className="h-6 w-6" />
               Stop clock
             </button>
@@ -1274,7 +1288,7 @@ function MatchPanel({
               type="button"
               className={`btn btn-primary min-h-14 flex-1 whitespace-nowrap text-ring-action md:min-h-16 md:w-full md:flex-none compact:min-h-[84px] short:text-ring-body ${TEN_MM}`}
               disabled={!canStartClock}
-              onClick={() => record({ kind: "clock_start" })}
+              onClick={() => tapClock("clock_start")}
             >
               <Icon name="start" className="h-6 w-6" />
               Start clock

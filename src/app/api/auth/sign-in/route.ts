@@ -29,5 +29,8 @@ export const POST = route(async (request) => {
     throw new HttpError(401, "That name and password do not match.");
   }
   clearFailures(key);
-  return ok({ ok: true }, { headers: { "Set-Cookie": organiserCookie(staff.id) } });
+  // With the organiser's current sign-in epoch: a cookie made with an older
+  // one is refused (see organiserFromToken), so after a password change or
+  // reset every fresh sign-in would have been sent back to the sign-in page.
+  return ok({ ok: true }, { headers: { "Set-Cookie": organiserCookie(staff.id, staff.signInEpoch) } });
 });

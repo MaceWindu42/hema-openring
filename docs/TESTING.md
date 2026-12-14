@@ -4,7 +4,13 @@ How far each part of OpenRing has been checked, and what has not been tried yet.
 
 This version was checked on one Windows 11 laptop. Nothing below has been tried at a real event.
 
-**Port 80 sends browsers on to the plain address (not released yet):**
+**Sign-in after a password change, and the clock's double tap (0.4.0):**
+
+- **Why:** a review of the whole app as a coordinator, a ring scorer and event staff (three reviewers, each with its own copy of the app and a made-up two-day event) found both. After a password change or a reset, a fresh sign-in got a cookie made with the organiser's old sign-in epoch, which the desk then refused. On the scorekeeper page, two taps 80 ms apart on Stop clock left the clock running.
+- **Checked:** a new step in `organisers.test.ts`: after a reset with a code, signing in afresh from another address with the new password gives a working cookie (it was refused before the fix). `clock-tap.test.ts` for the half second guard. In the built app at 800 by 480 by touch, on a pretend ring station with the reviewer's busy event: two taps 80 ms apart on Start clock left the clock running, two on Stop clock left it stopped (1:55 then 1:55), and a single tap a second later started it again.
+- **Not checked:** on a real Raspberry Pi touchscreen, which may report taps differently from Playwright's.
+
+**Port 80 sends browsers on to the plain address (0.4.0):**
 
 - **Why:** the owner typed his server's number, and then `openring.local`, into a browser with no port and got "This site can't be reached": a browser with no port asks on port 80, and nothing answered there.
 - **What changed:** Caddy (the secure address, already on every server) also answers on port 80 with a 302 to the same name or number on port 3400, keeping the path.
