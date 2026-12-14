@@ -172,3 +172,89 @@ export async function undoWithdrawal(db: Db, eventId: string, personId: string):
     return `${entry.person.name} is entered in ${loaded.row.name} again (the withdrawal was for: ${withdrawReasonLabel(entry.withdrawReason).toLowerCase()}).${parts.length > 0 ? ` ${parts.join(", and ")}.` : ""}`;
   }, { timeout: 60_000 });
 }
+
+// ---------------------------------------------------------------------------
+// Withdrawing from the whole event
+// ---------------------------------------------------------------------------
+
+// One division in a withdrawal from the whole event: what will happen
+// there, or why it cannot be done here.
+export interface EventWithdrawalLine {
+  divisionId: string;
+  division: string;
+  text: string;
+  // Set when this division cannot be withdrawn from here (a match of theirs
+  // has started, or the division is marked final).
+  blocked: string | null;
+}
+
+export interface EventWithdrawalPreview {
+  personId: string;
+  name: string;
+  // Every division they are still entered in, in the order the divisions
+  // were made.
+  lines: EventWithdrawalLine[];
+}
+
+// What withdrawing from the whole event does in each division, with the
+// usual choices made: remaining pool matches and bracket matches go to the
+// opponents as forfeits. A division needing another choice is withdrawn on
+// its own page.
+function eventLineText(options: NonNullable<ReturnType<typeof withdrawOptions>>, second: string): string {
+  switch (options.stage) {
+    case "beforeDraw":
+      return "Not drawn yet: they are simply left out of the draw.";
+    case "pools":
+      return "Their remaining pool matches go to their opponents as forfeits. Results already fought stay in the tables.";
+    case "bracket":
+      return `Their ${second} matches go to their opponents as forfeits as they come up. They keep the place their results earn, marked withdrawn.`;
+    default:
+      return options.text;
+  }
+}
+
+export async function eventWithdrawalPreview(db: Db, personId: string): Promise<EventWithdrawalPreview> {
+  const person = await db.person.findUnique({
+    where: { id: personId },
+    include: { entries: { where: { status: "entered" }, include: { event: { select: { id: true, createdAt: true } } } } },
+  });
+  if (!person) throw new HttpError(404, "That person is no longer on the list.");
+  const lines: EventWithdrawalLine[] = [];
+  for (const entry of [...person.entries].sort((a, b) => a.event.createdAt.getTime() - b.event.createdAt.getTime())) {
+    const loaded = await loadDivision(db, entry.eventId);
+    const options = withdrawOptions(loaded, personId);
+    if (!options) continue;
+    const second = hasFinalPool(formatOf(loaded.row.format)) ? "final pool" : "bracket";
+    lines.push({ divisionId: entry.eventId, division: loaded.row.name, text: eventLineText(options, second), blocked: options.blocked });
+  }
+  return { personId, name: person.name, lines };
+}
+
+// Withdraws a person from every division they are still entered in, with
+// one reason and note for all, as if done on each division's page with the
+// usual choices (forfeits). A division that cannot be done here is left
+// as it is and named in the answer.
+export async function withdrawFromEvent(db: Db, personId: string, input: Omit<WithdrawInput, "personId" | "pools" | "bracket">, now = new Date()): Promise<string> {
+  if (!isWithdrawReason(input.reason)) throw new HttpError(400, "Choose why they are withdrawing: injury, left the event, disqualified or other.");
+  const preview = await eventWithdrawalPreview(db, personId);
+  if (preview.lines.length === 0) throw new HttpError(409, `${preview.name} is not entered in any division, so there is nothing to withdraw from.`);
+  const done: string[] = [];
+  const left: string[] = [];
+  for (const line of preview.lines) {
+    if (line.blocked) {
+      left.push(`${line.division}: ${line.blocked}`);
+      continue;
+    }
+    try {
+      await withdrawFromDivision(db, line.divisionId, { personId, reason: input.reason, note: input.note, pools: "forfeit", bracket: "forfeit" }, now);
+      done.push(line.division);
+    } catch (problem) {
+      if (!(problem instanceof HttpError)) throw problem;
+      left.push(`${line.division}: ${problem.message}`);
+    }
+  }
+  if (done.length === 0) throw new HttpError(409, `${preview.name} was not withdrawn. ${left.join(" ")}`);
+  const list = done.length === 1 ? done[0] : `${done.slice(0, -1).join(", ")} and ${done[done.length - 1]}`;
+  const rest = left.length > 0 ? ` Still entered: ${left.join(" ")}` : "";
+  return `${preview.name} is withdrawn from ${list}.${rest}`;
+}

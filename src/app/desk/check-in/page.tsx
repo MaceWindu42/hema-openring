@@ -18,5 +18,5 @@ export default async function CheckInPage({ searchParams }: { searchParams: Prom
   const organiser = await organiserFromCookies();
   if (!organiser) redirect("/sign-in");
   const { show, division, day } = await searchParams;
-  return <CheckIn initial={await loadCheckIn(db, undefined, day)} show={show} division={division} />;
+  return <CheckIn initial={await loadCheckIn(db, undefined, day)} show={show} division={division} organiser={organiser.name} />;
 }

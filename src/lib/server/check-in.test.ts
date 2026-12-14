@@ -9,7 +9,8 @@ import { freshDemo } from "@/test/helpers";
 import { loadCheckIn, setCheckedIn, setGear } from "./check-in";
 import { closeDb, type Db } from "./db";
 import { loadDeskData } from "./desk";
-import { acceptDraw, previewDraw, setDivisionCheckIn } from "./divisions";
+import { acceptDraw, makePoolMatches, previewDraw, setDivisionCheckIn } from "./divisions";
+import { forgetPublicBody } from "./public-state";
 import { addPerson, applyImport, exportCsv } from "./people";
 import { receiveEntries } from "./receive";
 
@@ -22,6 +23,7 @@ const YUKI = "demo-fighter-12";
 
 beforeEach(async () => {
   db = await freshDemo();
+  forgetPublicBody();
 });
 
 afterAll(async () => {
@@ -89,6 +91,31 @@ describe("the check-in page", () => {
     await addPerson(db, { name: "Wren Ashdown", club: "Lantern Row Fencing", eventId: OPEN });
     const wren = (await loadCheckIn(db)).people.find((person) => person.name === "Wren Ashdown");
     expect(wren).toMatchObject({ checkedIn: false, entries: [{ gear: "notYet" }] });
+  });
+});
+
+describe("where each person fights, for the door", () => {
+  it("says nothing before the draw, their pool and ring after it, and the live page's words once the matches are on the rings", async () => {
+    await setDivisionCheckIn(db, OPEN, { drawNeedsCheckIn: false });
+    const placeOf = async (personId: string) => (await loadCheckIn(db)).people.find((person) => person.id === personId)?.entries.find((entry) => entry.divisionId === OPEN)?.place;
+    const before = await loadCheckIn(db);
+    expect(before.people.flatMap((person) => person.entries).filter((entry) => entry.divisionId === OPEN && entry.place?.label?.startsWith("Pool"))).toEqual([]);
+
+    // The made-up practice matches go, as they do when pool matches are made.
+    await db.match.deleteMany({ where: { eventId: OPEN, stage: null } });
+    await acceptDraw(db, OPEN, { poolCount: 2, drawNumber: 7 });
+    const pools = await db.pool.findMany({ where: { eventId: OPEN }, include: { entries: true }, orderBy: { number: "asc" } });
+    const someone = pools[1].entries[0].personId;
+    forgetPublicBody();
+    expect(await placeOf(someone)).toEqual({ label: "Pool B", ringNumber: pools[1].ringNumber, when: null });
+
+    await makePoolMatches(db, OPEN);
+    forgetPublicBody();
+    const place = await placeOf(someone);
+    expect(place?.label).toBe("Pool B");
+    expect(place?.ringNumber).toBe(pools[1].ringNumber);
+    // A withdrawn entry has no place.
+    expect((await loadCheckIn(db)).people.flatMap((person) => person.entries).filter((entry) => entry.status === "withdrawn" && entry.place !== null)).toEqual([]);
   });
 });
 

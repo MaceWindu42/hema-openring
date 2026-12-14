@@ -16,10 +16,14 @@
 import { GEAR_LABELS, GEAR_NOTE_MAX, gearStatusOf, readGearChecklist, type GearStatus } from "@/lib/check-in";
 import { gearAtRingOf, gearCheckText, ringFailNote, type GearAtRing } from "@/lib/gear-at-ring";
 import { FIRST_DAY_ID, dayName, dayNumber, dayTitle, divisionDays, divisionOnDay, gearOnDay, type EventDay } from "@/lib/event-days";
+import { checkInPlace, type CheckInPlace } from "@/lib/check-in-place";
+import type { PublicState } from "@/lib/public-types";
+import { poolName } from "@/lib/tournament/pools";
 import { getTournament } from "./auth";
 import { dayOfMatch, loadDayContext } from "./days";
 import type { Db, DbOrTx } from "./db";
 import { HttpError } from "./http";
+import { publicBody } from "./public-state";
 
 // How many gear checks per division the check-in page shows for a person.
 const HISTORY = 6;
@@ -82,6 +86,10 @@ export interface CheckInData {
       lastCheck: { text: string; at: number } | null;
       // The gear checks recorded for this division, newest first.
       history: { text: string; at: number }[];
+      // Where they fight in it, once drawn: their pool or the bracket, its
+      // ring, and about when (see src/lib/check-in-place.ts). Null before
+      // the draw, when withdrawn, and when nothing is left to fight.
+      place: CheckInPlace | null;
     }[];
   }[];
 }
@@ -105,7 +113,15 @@ export async function loadCheckIn(db: Db, now = Date.now(), wantedDay?: string |
     db.person.findMany({
       where: { tournamentId: tournament.id },
       orderBy: [{ name: "asc" }, { createdAt: "asc" }],
-      include: { entries: { include: { event: true, gearChecks: { orderBy: { at: "desc" }, take: HISTORY } } } },
+      include: {
+        entries: {
+          include: {
+            event: true,
+            gearChecks: { orderBy: { at: "desc" }, take: HISTORY },
+            pool: { select: { number: true, ringNumber: true, _count: { select: { matches: true } } } },
+          },
+        },
+      },
     }),
     db.match.findMany({ where: { startedAt: { not: null } }, select: { redFighterId: true, blueFighterId: true, stage: true, event: { select: { dayId: true, bracketDayId: true } } } }),
     loadDayContext(db, now),
@@ -113,6 +129,10 @@ export async function loadCheckIn(db: Db, now = Date.now(), wantedDay?: string |
   ]);
   const { days } = context;
   const dayId = wantedDay && days.some((day) => day.id === wantedDay) ? wantedDay : context.current.dayId;
+  // The public picture says where each person's matches are and about
+  // when: the same words as the live page. Only the running day has
+  // matches on the rings.
+  const picture = dayId === context.current.dayId ? await readPicture(db, now) : null;
   const multi = days.length > 1;
   // The divisions fought on the day: every one on a one-day event.
   const onDay = (event: { dayId: string | null; bracketDayId: string | null }) => !multi || divisionOnDay(divisionDays(event, days), dayId);
@@ -193,11 +213,32 @@ export async function loadCheckIn(db: Db, now = Date.now(), wantedDay?: string |
                     ? { text: GEAR_LABELS[gearStatusOf(entry.gearStatus)], at: entry.gearCheckedAt.getTime() }
                     : null,
                 history: entry.gearChecks.map((check) => ({ text: gearCheckText(check), at: check.at.getTime() })),
+                place:
+                  entry.status === "withdrawn"
+                    ? null
+                    : checkInPlace(
+                        picture,
+                        person.id,
+                        entry.eventId,
+                        entry.pool ? { label: poolName(entry.pool.number), ringNumber: entry.pool.ringNumber, matchesMade: entry.pool._count.matches > 0 } : null,
+                      ),
               };
             }),
         };
       }),
   };
+}
+
+// The public picture, shared with the live page and the overview (made at
+// most once a second however many screens ask), or null when it cannot be
+// read just now: the check-in page still works without it.
+async function readPicture(db: Db, now: number): Promise<PublicState | null> {
+  try {
+    const body = await publicBody(db, now);
+    return body ? (JSON.parse(body.body) as PublicState) : null;
+  } catch {
+    return null;
+  }
 }
 
 // The day a check-in or gear check is for: the one asked for, or the
