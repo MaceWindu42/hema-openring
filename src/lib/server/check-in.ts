@@ -232,12 +232,21 @@ export async function loadCheckIn(db: Db, now = Date.now(), wantedDay?: string |
 // The public picture, shared with the live page and the overview (made at
 // most once a second however many screens ask), or null when it cannot be
 // read just now: the check-in page still works without it.
+// It is never waited for long: the door must not stall on it.
+const PICTURE_WAIT_MS = 4000;
+
 async function readPicture(db: Db, now: number): Promise<PublicState | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const body = await publicBody(db, now);
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), PICTURE_WAIT_MS);
+    });
+    const body = await Promise.race([publicBody(db, now), late]);
     return body ? (JSON.parse(body.body) as PublicState) : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

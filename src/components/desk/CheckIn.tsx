@@ -105,6 +105,19 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision, org
     [router],
   );
 
+  // A note appearing under the search box makes the box taller. If that
+  // puts it over the person who is open, bring their name back into view
+  // just under it.
+  useEffect(() => {
+    if (!message || !openId) return;
+    const row = document.querySelector(`[data-person="${CSS.escape(openId)}"]`);
+    const box = document.querySelector("[data-check-in-search]");
+    if (!row || !box) return;
+    const under = box.getBoundingClientRect().bottom + 8;
+    const top = row.getBoundingClientRect().top;
+    if (top < under) window.scrollBy({ top: top - under });
+  }, [message, openId]);
+
   const divisions = useMemo(() => new Map(data.divisions.map((item) => [item.id, item])), [data.divisions]);
   const people = useMemo(() => sortForDoor(filterPeople(data.people, { search, show, division }), division), [data.people, search, show, division]);
   const counts = checkInCounts(people, division);

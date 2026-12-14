@@ -111,7 +111,7 @@ export const ROLE_CARDS: RoleCard[] = [
       "Press Check in under their name.",
       "If their division checks gear at the table, go through the checklist shown under their name with them, then press Passed. If something is missing, press Needs fixing and write what, in a few words.",
       "If their division checks gear at the ring with a sticker, put a sticker on gear that passes.",
-      "Tell them which division and ring they fight in, and to watch the screens for their name.",
+      "Tell them where they fight: once the pools are drawn, their row says their pool, its ring and about when. Ask them to watch the screens for their name.",
     ],
     trouble: [
       { when: "Their name is not on the list", then: "Send them to the desk. The organiser adds them, then you check them in." },
