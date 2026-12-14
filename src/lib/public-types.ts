@@ -69,6 +69,10 @@ export interface PublicWaiting extends PublicMatchBase {
   // always says times can run early. Missing from a picture sent by an
   // older version.
   about?: string;
+  // True in place of "about" when the planned start rounds down to now or
+  // earlier: the page says "Soon" rather than a time already gone.
+  // Missing from a picture sent by an older version.
+  soon?: true;
 }
 
 export interface PublicResult extends PublicMatchBase {

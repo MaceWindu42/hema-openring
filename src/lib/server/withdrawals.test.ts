@@ -12,7 +12,7 @@ import { closeDb, type Db } from "./db";
 import { acceptDraw, confirmAdvancement, divisionResultsCsv, makePoolMatches, previewDraw, setDivisionFormat } from "./divisions";
 import { forgetPublicBody, loadPublicState } from "./public-state";
 import { receiveEntries } from "./receive";
-import { undoWithdrawal, withdrawFromDivision } from "./withdrawals";
+import { eventWithdrawalPreview, undoWithdrawal, withdrawFromDivision, withdrawFromEvent } from "./withdrawals";
 
 let db: Db;
 const OPEN = "demo-division";
@@ -355,5 +355,69 @@ describe("in a division with pools only", () => {
     const shown = await view(db, OPEN);
     expect(shown.placings).toHaveLength(8);
     expect(shown.placings?.find((item) => item.fighter.id === x)).toMatchObject({ withdrawn: true });
+  });
+});
+
+describe("from the whole event, on the check-in page", () => {
+  // Someone in the longsword pools, also entered in the women's division,
+  // which has not drawn them.
+  async function inTwo(): Promise<string> {
+    const [poolA] = await drawPools();
+    const x = poolA[0];
+    await db.entry.create({ data: { eventId: WOMENS, personId: x } });
+    return x;
+  }
+
+  it("says what happens in each of their divisions before anything changes", async () => {
+    const x = await inTwo();
+    const preview = await eventWithdrawalPreview(db, x);
+    expect(preview.lines.map((line) => [line.divisionId, line.blocked])).toEqual([
+      [OPEN, null],
+      [WOMENS, null],
+    ]);
+    expect(preview.lines[0].text).toMatch(/remaining pool matches go to their opponents as forfeits/);
+    expect(preview.lines[1].text).toMatch(/left out of the draw/);
+    // Nothing changed yet.
+    expect(await db.entry.count({ where: { personId: x, status: "withdrawn" } })).toBe(0);
+  });
+
+  it("withdraws them from every division at once, with one reason and one private note", async () => {
+    const x = await inTwo();
+    const message = await withdrawFromEvent(db, x, { reason: "injury", note: SECRET });
+    expect(message).toMatch(/is withdrawn from Try-it longsword and Try-it women's longsword\.$/);
+    const entries = await db.entry.findMany({ where: { personId: x } });
+    expect(entries.map((entry) => [entry.status, entry.withdrawReason, entry.withdrawNote])).toEqual([
+      ["withdrawn", "injury", SECRET],
+      ["withdrawn", "injury", SECRET],
+    ]);
+    // In the pools it is the usual choice: their matches are forfeits.
+    expect((await theirMatches(OPEN, x)).filter((match) => match.endReason === "forfeit")).toHaveLength(3);
+    // The public picture says withdrawn, never why.
+    forgetPublicBody();
+    expect(JSON.stringify(await loadPublicState(db))).not.toContain("PRIVATE-WITHDRAW");
+    // Nothing left to withdraw from.
+    expect((await eventWithdrawalPreview(db, x)).lines).toEqual([]);
+    await expect(withdrawFromEvent(db, x, { reason: "injury" })).rejects.toThrow(/not entered in any division/);
+    // Taken back on each division's page, as before.
+    expect(await undoWithdrawal(db, WOMENS, x)).toMatch(/entered in Try-it women's longsword again/);
+  });
+
+  it("leaves a division where their match has started, and says so", async () => {
+    const x = await inTwo();
+    const [first] = await theirMatches(OPEN, x);
+    const ring = await db.ring.findUniqueOrThrow({ where: { id: first.ringId } });
+    await receiveEntries(db, { ringNumber: ring.number, deviceId: null, sentAt: 1_000, entries: [{ id: "withdraw-event-live-1", matchId: first.id, kind: "clock_start", clockMs: 0, createdAt: 1_000 }] });
+    const preview = await eventWithdrawalPreview(db, x);
+    expect(preview.lines.find((line) => line.divisionId === OPEN)?.blocked).toMatch(/has started/);
+    const message = await withdrawFromEvent(db, x, { reason: "left" });
+    expect(message).toMatch(/is withdrawn from Try-it women's longsword\. Still entered: Try-it longsword: .* has started/);
+    expect((await db.entry.findUniqueOrThrow({ where: { eventId_personId: { eventId: OPEN, personId: x } } })).status).toBe("entered");
+    expect((await db.entry.findUniqueOrThrow({ where: { eventId_personId: { eventId: WOMENS, personId: x } } })).status).toBe("withdrawn");
+  });
+
+  it("needs a reason", async () => {
+    const x = await inTwo();
+    await expect(withdrawFromEvent(db, x, { reason: "bored" })).rejects.toThrow(/Choose why/);
+    expect(await db.entry.count({ where: { personId: x, status: "withdrawn" } })).toBe(0);
   });
 });

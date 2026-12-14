@@ -4,6 +4,7 @@
 // as a small tile with its scorekeeper and scoreboard, the screens that
 // have entered the code, and the addresses of the screens for everyone.
 import { useEffect, useState } from "react";
+import { ApiError, api } from "@/lib/client/api";
 import { deskBadges } from "@/lib/desk-today";
 import type { OverviewView } from "@/lib/overview-view";
 import type { DeskData } from "@/lib/server/desk";
@@ -16,7 +17,7 @@ import { DeskNotice, useDesk, type DeskSection } from "./use-desk";
 // Kept in step with MAX_RINGS in src/lib/server/desk.ts, which checks it.
 const MOST_RINGS = 20;
 
-export function RingsPage({ initial }: { initial: DeskData }) {
+export function RingsPage({ initial, plainAddress = null }: { initial: DeskData; plainAddress?: string | null }) {
   const { data, message, setMessage, busy, act } = useDesk(initial);
   const [origin, setOrigin] = useState("");
   useEffect(() => {
@@ -26,6 +27,17 @@ export function RingsPage({ initial }: { initial: DeskData }) {
     setOrigin(window.location.origin);
   }, []);
   const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(origin);
+  // The live page's address for a poster: always the plain number address,
+  // which every phone can open (see src/lib/server/plain-address.ts).
+  const posterAddress = plainAddress ? `${plainAddress}/live` : null;
+  const showName = async (device: DeskData["devices"][number]) => {
+    try {
+      const answer = await api<{ message: string }>("/api/desk/screens", { body: { action: "showName", deviceId: device.id }, timeoutMs: 10_000 });
+      setMessage({ tone: "good", text: answer.message });
+    } catch (problem) {
+      setMessage({ tone: "warn", text: problem instanceof ApiError ? problem.message : "That did not work. Try again." });
+    }
+  };
 
   return (
     <DeskShell dayTitle={deskDayTitle(data)} page="rings" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
@@ -100,7 +112,7 @@ export function RingsPage({ initial }: { initial: DeskData }) {
         ) : (
           <ul className="flex flex-col gap-2">
             {data.devices.map((device) => (
-              <DeviceRow key={device.id} device={device} data={data} act={act} busy={busy} />
+              <DeviceRow key={device.id} device={device} data={data} act={act} busy={busy} onShowName={() => void showName(device)} />
             ))}
           </ul>
         )}
@@ -117,15 +129,34 @@ export function RingsPage({ initial }: { initial: DeskData }) {
               Open the overview
             </ButtonLink>
           </div>
-          <div className="rounded-xl border border-line p-4">
+          <div className="rounded-xl border border-line p-4" data-live-address>
             <dt className="text-base font-semibold text-soft">Live page, for phones</dt>
-            <dd className="mt-1 break-words text-xl font-bold">
-              <Address origin={origin} path="live" />
+            <dd className="mt-1 break-words text-xl font-bold" data-poster-address>
+              {posterAddress ? (
+                <>
+                  {plainAddress}
+                  <wbr />
+                  /live
+                </>
+              ) : (
+                "http://<the server's number>:3400/live"
+              )}
             </dd>
-            <p className="hint">Put this address on a poster by the door.{local ? " Use this computer's network address in place of \"localhost\"." : ""}</p>
-            <ButtonLink small className="mt-3" href="/live" target="_blank" rel="noreferrer">
-              Open the live page
-            </ButtonLink>
+            <p className="hint">
+              {posterAddress
+                ? "Put this address on a poster by the door. It is the server's number, which every phone can open. "
+                : "Put the live page on a poster by the door with the server's number, as shown on the server's own screen (for example http://192.168.1.10:3400/live). "}
+              A name such as openring.local is not found by every phone, and a secure (https) address warns on phones that have not trusted
+              this server.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <ButtonLink small href="/desk/rings/poster" target="_blank" rel="noreferrer" icon="print">
+                Make a poster with a QR code
+              </ButtonLink>
+              <ButtonLink small href="/live" target="_blank" rel="noreferrer">
+                Open the live page
+              </ButtonLink>
+            </div>
           </div>
         </dl>
       </Card>
@@ -184,7 +215,7 @@ function describeRole(device: DeskData["devices"][number]): string {
   return device.role === "overview" ? "Overview screen" : "Has not chosen yet";
 }
 
-function DeviceRow({ device, data, act, busy }: DeskSection & { device: DeskData["devices"][number] }) {
+function DeviceRow({ device, data, act, busy, onShowName }: DeskSection & { device: DeskData["devices"][number]; onShowName: () => void }) {
   const [changing, setChanging] = useState(false);
   const [naming, setNaming] = useState(false);
   const [label, setLabel] = useState(device.label.split(",")[0]);
@@ -196,6 +227,11 @@ function DeviceRow({ device, data, act, busy }: DeskSection & { device: DeskData
           <span className="block text-sm font-normal text-soft">{describeRole(device)}</span>
         </p>
         <Badge tone={device.connected ? "good" : "warn"}>{device.connected ? "Connected" : "Not connected"}</Badge>
+        {device.role === "overview" && (
+          <Button small disabled={!device.connected} title={device.connected ? undefined : "It is not connected"} onClick={onShowName}>
+            Show its name
+          </Button>
+        )}
         {device.role === "overview" && (
           <Button small aria-expanded={changing} onClick={() => setChanging((now) => !now)}>
             {changing ? "Close" : "What it shows"}

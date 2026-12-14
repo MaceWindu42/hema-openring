@@ -7,6 +7,7 @@
 // on white like the printable schedule.
 import { APP_NAME } from "@/lib/app";
 import type { FighterScheduleData } from "@/lib/server/schedule";
+import { QrCode } from "../ui/QrCode";
 import { Button, ButtonLink } from "../ui/parts";
 
 const NOTE = "Times are a guess from the draw and can run early. Be at the ring 30 minutes before. On the day, the live page has the latest times.";
@@ -35,7 +36,7 @@ function PersonBlock({ person, showClub }: { person: Person; showClub: boolean }
   );
 }
 
-export function FighterSchedulePrint({ data, by }: { data: FighterScheduleData; by: "name" | "club" }) {
+export function FighterSchedulePrint({ data, by, liveAddress = null }: { data: FighterScheduleData; by: "name" | "club"; liveAddress?: string | null }) {
   return (
     <div className="min-h-screen bg-[#e9ecf1] px-4 py-6 text-[#10131a] print:bg-white print:p-0" data-fighter-sheet-page={by}>
       <div className="mx-auto mb-4 flex max-w-[60rem] flex-wrap items-center gap-2 print:hidden">
@@ -54,11 +55,25 @@ export function FighterSchedulePrint({ data, by }: { data: FighterScheduleData; 
       </div>
 
       <article className="print-sheet mx-auto max-w-[60rem] rounded-2xl bg-white p-6 shadow-card sm:p-10 print:max-w-none print:rounded-none print:p-0 print:shadow-none">
-        <header className="border-b-4 border-[#ffd60a] pb-4">
-          <h1 className="break-words text-3xl font-black tracking-tight">{data.tournamentName}</h1>
-          <p className="mt-1 text-xl font-semibold">Fighter schedule{by === "club" ? ", by club" : ""}</p>
-          <p className="mt-1 text-base text-[#3b4454]">{NOTE}</p>
+        <header className="flex items-start gap-4 border-b-4 border-[#ffd60a] pb-4">
+          <div className="min-w-0 flex-1">
+            <h1 className="break-words text-3xl font-black tracking-tight">{data.tournamentName}</h1>
+            <p className="mt-1 text-xl font-semibold">Fighter schedule{by === "club" ? ", by club" : ""}</p>
+            <p className="mt-1 text-base text-[#3b4454]">{NOTE}</p>
+            {liveAddress && (
+              <p className="mt-1 text-base" data-live-address>
+                Live page, on the hall&apos;s Wi-Fi: <span className="break-all font-bold">{liveAddress}</span>
+              </p>
+            )}
+          </div>
+          {liveAddress && <QrCode text={liveAddress} className="h-28 w-28 shrink-0 print:h-[3cm] print:w-[3cm]" label={`QR code that opens ${liveAddress}`} />}
         </header>
+        {!liveAddress && (
+          <p className="mt-3 text-sm text-[#3b4454] print:hidden">
+            The live page&apos;s address is left off: this server does not know its number yet. Open the desk at the number on the server&apos;s own
+            screen (for example http://192.168.1.10:3400) and it is added here with its QR code.
+          </p>
+        )}
         {data.people.length === 0 ? (
           <p className="mt-6 text-lg">Nobody is entered yet.</p>
         ) : by === "name" ? (

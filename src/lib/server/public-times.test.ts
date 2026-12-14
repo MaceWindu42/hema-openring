@@ -55,6 +55,8 @@ describe("rough times for the public", () => {
       const at = starts.get(match.id) as number;
       const expected = publicMoment(at) > NOW ? clockAt(publicMoment(at), here) : undefined;
       expect(match.about).toBe(expected);
+      // A time that has come round already is "soon", never left blank.
+      expect(match.soon).toBe(at !== undefined && expected === undefined ? true : undefined);
       // The event's clock: 12-hour with am and pm unless it chose 24-hour.
       if (match.about) expect(match.about).toMatch(/^\d{1,2}:\d[05] [ap]m$/);
     }

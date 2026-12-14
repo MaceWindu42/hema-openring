@@ -63,6 +63,9 @@ export function Overview() {
   const live = usePublicState("overview");
   const now = useNow(250);
   const [view, setView] = useState<OverviewView>(EVERYTHING);
+  // "Show its name" from the desk: this screen's name and, on this
+  // browser's clock, until when to show it.
+  const [named, setNamed] = useState<{ label: string; until: number } | null>(null);
 
   // Tell the server this screen is alive, so the desk can list it as
   // connected when it was set as an overview screen at start-up. The answer
@@ -76,10 +79,15 @@ export function Overview() {
       waiting = true;
       void fetch("/api/device/me", { cache: "no-store", credentials: "same-origin" })
         .then((response) => (response.ok ? response.json() : null))
-        .then((info: { device?: { role?: string; overviewView?: unknown } | null } | null) => {
+        .then((info: { device?: { role?: string; label?: string; overviewView?: unknown; showNameUntil?: number | null } | null; serverNow?: number } | null) => {
           if (!info) return;
           const next = info.device?.role === "overview" && info.device.overviewView ? readOverviewView(JSON.stringify(info.device.overviewView)) : EVERYTHING;
           setView((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
+          const until = info.device?.role === "overview" ? info.device.showNameUntil : null;
+          if (typeof until === "number" && typeof info.serverNow === "number" && until > info.serverNow) {
+            // "Screen 4, Chrome on Linux": the name is the part before the comma.
+            setNamed({ label: (info.device?.label ?? "").split(",")[0].trim(), until: Date.now() + (until - info.serverNow) });
+          }
         })
         .catch(() => undefined)
         .finally(() => {
@@ -188,7 +196,26 @@ export function Overview() {
 
       {announcement && <AnnouncementBar announcement={announcement} state={state} serverNow={serverNow} />}
       {scorecard && <Scorecard result={scorecard} state={state} />}
+      {named && now < named.until && <ScreenName label={named.label} />}
     </Frame>
+  );
+}
+
+// This screen's own name, over everything, while the desk asks for it
+// ("Show its name" on Rings and screens), so the TV can be told apart.
+function ScreenName({ label }: { label: string }) {
+  return (
+    <div className="fixed inset-0 z-30 flex flex-col items-center justify-center bg-ink text-center" style={{ padding: px(60), gap: px(32) }} role="status" data-ov-screen-name>
+      <p className="font-bold uppercase tracking-label text-soft" style={{ fontSize: px(48) }}>
+        This screen is
+      </p>
+      <p className="max-w-full break-words font-black leading-none text-accent" style={{ fontSize: px(200) }}>
+        {label || "Overview screen"}
+      </p>
+      <p className="text-soft" style={{ fontSize: px(40) }}>
+        Rename it or choose what it shows on the desk, under Rings and screens.
+      </p>
+    </div>
   );
 }
 
@@ -333,13 +360,24 @@ function Tile({ tile, state, serverNow, lost, layout }: { tile: RingTile; state:
               <Logo src={ownLogo} className="h-full max-w-[20cqw]" />
             </span>
           )}
-          <p className="ov-u-small line-clamp-2 min-w-0 flex-1 leading-[1.05] text-soft" title={divisionAndStage(match.division, match.stage)}>
-            {divisionAndStage(match.division, match.stage)}
-          </p>
+          {wrap ? (
+            <span className="min-w-0 flex-1" />
+          ) : (
+            <p className="ov-u-small line-clamp-2 min-w-0 flex-1 leading-[1.05] text-soft" title={divisionAndStage(match.division, match.stage)}>
+              {divisionAndStage(match.division, match.stage)}
+            </p>
+          )}
           {live && shown && !notConnected && (
             <p className={`ov-u-clock digits shrink-0 font-black leading-none ${shown.timeUp ? "text-accent" : live.clock.running ? "" : "text-soft"}`}>{formatClock(shown.ms)}</p>
           )}
         </div>
+        {/* A roomy tile (a few rings on the screen) gives the division and stage a line of their own, up to two, so
+            "Bronze match" is never cut off. */}
+        {wrap && (
+          <p className="ov-u-small line-clamp-2 shrink-0 break-words leading-[1.1] text-soft" title={divisionAndStage(match.division, match.stage)} data-ov-stage>
+            {divisionAndStage(match.division, match.stage)}
+          </p>
+        )}
         {call ? (
           // The call takes the chip's place: who is called, and the time
           // left, which never wraps.
@@ -363,20 +401,20 @@ function Tile({ tile, state, serverNow, lost, layout }: { tile: RingTile; state:
         <div className="flex min-h-0 flex-1 flex-col justify-center-safe" style={{ gap: "calc(6 * var(--u))" }}>
           {main.kind === "live" && (
             <>
-              <FighterRow corner="red" fighter={main.match.red} clubs={clubs} score={notConnected ? null : main.match.score.red} />
-              <FighterRow corner="blue" fighter={main.match.blue} clubs={clubs} score={notConnected ? null : main.match.score.blue} />
+              <FighterRow corner="red" fighter={main.match.red} clubs={clubs} wrap={wrap} score={notConnected ? null : main.match.score.red} />
+              <FighterRow corner="blue" fighter={main.match.blue} clubs={clubs} wrap={wrap} score={notConnected ? null : main.match.score.blue} />
             </>
           )}
           {main.kind === "finished" && (
             <>
-              <FighterRow corner="red" fighter={main.result.red} clubs={clubs} score={main.result.score.red} won={main.result.winner === "red"} lost={main.result.winner === "blue" || main.result.winner === "doubleLoss"} />
-              <FighterRow corner="blue" fighter={main.result.blue} clubs={clubs} score={main.result.score.blue} won={main.result.winner === "blue"} lost={main.result.winner === "red" || main.result.winner === "doubleLoss"} />
+              <FighterRow corner="red" fighter={main.result.red} clubs={clubs} wrap={wrap} score={main.result.score.red} won={main.result.winner === "red"} lost={main.result.winner === "blue" || main.result.winner === "doubleLoss"} />
+              <FighterRow corner="blue" fighter={main.result.blue} clubs={clubs} wrap={wrap} score={main.result.score.blue} won={main.result.winner === "blue"} lost={main.result.winner === "red" || main.result.winner === "doubleLoss"} />
             </>
           )}
           {(main.kind === "next" || main.kind === "held") && (
             <>
-              <FighterRow corner="red" fighter={main.match.red} clubs={clubs} called={call?.side === "red"} quiet={main.kind === "held"} />
-              <FighterRow corner="blue" fighter={main.match.blue} clubs={clubs} called={call?.side === "blue"} quiet={main.kind === "held"} />
+              <FighterRow corner="red" fighter={main.match.red} clubs={clubs} wrap={wrap} called={call?.side === "red"} quiet={main.kind === "held"} />
+              <FighterRow corner="blue" fighter={main.match.blue} clubs={clubs} wrap={wrap} called={call?.side === "blue"} quiet={main.kind === "held"} />
             </>
           )}
           {main.kind === "held" && main.match.waitingFor && (
@@ -418,11 +456,14 @@ function FighterRow({
   called,
   quiet,
   clubs = true,
+  wrap = false,
 }: {
   corner: "red" | "blue";
   fighter: PublicFighter;
   // Whether the tile has room for the club under the name.
   clubs?: boolean;
+  // Whether a long name may take two lines rather than be cut short.
+  wrap?: boolean;
   score?: number | null;
   won?: boolean;
   lost?: boolean;
@@ -434,7 +475,7 @@ function FighterRow({
       <span className={`ov-u-bar shrink-0 self-stretch ${corner === "red" ? "dot-red" : "dot-blue"}`} aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-baseline" style={{ gap: "0.3em" }}>
-          <span className={`ov-u-name min-w-0 truncate leading-[1.15] ${won ? "font-black" : "font-bold"}`} title={fighter.name}>
+          <span className={`ov-u-name min-w-0 leading-[1.15] ${wrap ? "line-clamp-2 break-words" : "truncate"} ${won ? "font-black" : "font-bold"}`} title={fighter.name}>
             {fighter.name}
           </span>
           {won && (
@@ -642,6 +683,7 @@ function PoolCardView({ pool, columns, clubs, squeeze }: { pool: PoolCard; colum
   const key = columns[0] ?? null;
   const fighting = new Set(pool.fighting);
   const advancing = new Set(pool.advancing ?? []);
+  const withdrawn = new Set(pool.withdrawn);
   const started = pool.rows.some((row) => row.fought > 0);
   const share = pool.total > 0 ? Math.min(1, pool.done / pool.total) : 0;
   const num = "digits w-[2.2em] whitespace-nowrap pl-[0.5em] text-right";
@@ -702,16 +744,27 @@ function PoolCardView({ pool, columns, clubs, squeeze }: { pool: PoolCard; colum
             {pool.rows.map((row) => {
               const now = fighting.has(row.fighter.id);
               const goes = advancing.has(row.fighter.id);
+              const out = withdrawn.has(row.fighter.id);
               return (
-                <tr key={row.fighter.id} className={`border-t border-line ${now ? "bg-[var(--color-accent-soft)]" : ""}`} data-fighting={now || undefined} data-advancing={goes || undefined}>
+                <tr
+                  key={row.fighter.id}
+                  className={`border-t border-line ${now ? "bg-[var(--color-accent-soft)]" : ""}`}
+                  data-fighting={now || undefined}
+                  data-advancing={goes || undefined}
+                  data-withdrawn={out || undefined}
+                >
                   <td className={`digits font-black ${now ? "text-accent" : goes ? "text-good" : "text-soft"}`} style={{ padding: "0.12em 0.3em 0.12em 0.2em" }}>
                     {started ? `${row.rank}${row.tied ? "=" : ""}` : ""}
                   </td>
                   <td className="w-full max-w-0" style={{ padding: "0.12em 0" }}>
-                    <p className="truncate font-bold leading-[1.15]" title={row.fighter.name}>
-                      {row.fighter.name}
-                      {now && <span className="font-black text-accent"> on now</span>}
-                      {goes && <span className="font-black text-good"> goes on</span>}
+                    {/* The name gives way first, so a mark after it is never cut off. */}
+                    <p className="flex min-w-0 items-baseline font-bold leading-[1.15]" style={{ gap: "0.3em" }}>
+                      <span className={`min-w-0 truncate ${out ? "text-soft" : ""}`} title={row.fighter.name}>
+                        {row.fighter.name}
+                      </span>
+                      {now && <span className="shrink-0 font-black text-accent">on now</span>}
+                      {goes && <span className="shrink-0 font-black text-good">goes on</span>}
+                      {out && <span className="shrink-0 font-black text-warn">withdrawn</span>}
                     </p>
                     {clubs && row.fighter.club && (
                       <p className="truncate text-soft" style={small} title={row.fighter.club}>

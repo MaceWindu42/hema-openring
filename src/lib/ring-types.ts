@@ -229,6 +229,10 @@ export interface DeviceInfo {
     ringNumber: number | null;
     ringNumbers: number[];
     overviewView?: OverviewView;
+    // Until when, on the server's clock, an overview screen shows its own
+    // name large, because the desk pressed "Show its name". Missing or null
+    // otherwise.
+    showNameUntil?: number | null;
   } | null;
   serverNow: number;
 }

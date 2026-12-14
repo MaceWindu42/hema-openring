@@ -21,6 +21,13 @@ export default async function Home() {
         <h1 className="mt-4 break-words text-3xl font-bold tracking-tight sm:text-4xl">{tournament.name}</h1>
       </div>
 
+      {/* Most people who open this on a phone are watching: the live page
+          comes first there. On a bigger screen it sits with the scoreboards. */}
+      <Link href="/live" className="card block border-accent hover:border-soft sm:hidden" data-live-first>
+        <h2 className="text-2xl font-bold">Live page for phones</h2>
+        <p className="mt-2 text-base text-soft">What is on each ring now, what is next, results, brackets and the fighters you follow.</p>
+      </Link>
+
       <div className="grid gap-4 sm:grid-cols-2">
         <Link href="/start" className="card block hover:border-soft">
           <h2 className="text-2xl font-bold">Ring screen start-up</h2>
@@ -46,7 +53,7 @@ export default async function Home() {
           <Link href="/overview" className="btn min-h-16 text-lg">
             Overview screen: every ring at once
           </Link>
-          <Link href="/live" className="btn min-h-16 text-lg">
+          <Link href="/live" className="btn hidden min-h-16 text-lg sm:inline-flex">
             Live page for phones
           </Link>
         </div>

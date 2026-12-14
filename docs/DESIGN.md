@@ -150,6 +150,10 @@ A fold (`Disclosure` in `ui/parts.tsx`, which **How this works** also uses) has 
 - Sizes: `h-4 w-4` in chips, `h-5 w-5` in menus and buttons, `h-6 w-6` and up on the ring table and the TV.
 - Use them in the desk menu, on buttons where they help to find the button again (Sign out, Start clock, Undo), and in status chips (Connected, Offline, Medical hold).
 
+## QR codes
+
+A QR code (the poster for the live page, the fighter schedule) is drawn in the page by `QrCode` in [`src/components/ui/QrCode.tsx`](../src/components/ui/QrCode.tsx), with [uqr](https://github.com/unjs/uqr) (MIT licence, a port of Project Nayuki's generator), bundled: no QR code maker on the internet. Black on white with the standard's four-square white border, medium error correction.
+
 ## The mark
 
 OpenRing has two pictures, kept as originals in [`branding/source`](../branding/source) (see [`branding/README.md`](../branding/README.md)). The icon is a navy shield with a gold "OR" and two crossed longswords: [`public/openring-icon.png`](../public/openring-icon.png). It is the browser tab icon, the phone home screen icon and the web app manifest's icon, and it sits in the desk header, the scorekeeper's header and the ring screen start-up. A scoreboard shows it where an event or division has no logo of its own (`LogoOrMark` in [`src/components/OpenRingMark.tsx`](../src/components/OpenRingMark.tsx)). The logo is the round badge with the name on a red ribbon: [`public/openring-logo-512.webp`](../public/openring-logo-512.webp), large and faint behind the whole of the front page, the first setup, the sign-in and the password reset ([`public/openring-logo-1024.webp`](../public/openring-logo-1024.webp), drawn by the page's own background: `BrandLine` with `big` marks the page, see `body:has([data-brand-backdrop])` in `src/app/globals.css`), behind the ring station's waiting page (`openring-logo.webp` beside it), and on the ring station's start-up screen. After changing an original, run `node scripts/make-icons.mjs` to remake every copy.

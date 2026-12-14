@@ -9,12 +9,14 @@
 // another is picked. Each person checks in once on each day they fight.
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { GEAR_LABELS, GEAR_NOTE_MAX, type GearStatus } from "@/lib/check-in";
+import { GEAR_LABELS, GEAR_NOTE_MAX, WITHDRAW_REASONS, type GearStatus, type WithdrawReason } from "@/lib/check-in";
+import { checkInPlaceText } from "@/lib/check-in-place";
 import { CHECK_IN_SHOWS, checkInCounts, filterPeople, gearChecksText, isCheckInShow, sortForDoor, splitForDoor, type CheckInShow } from "@/lib/check-in-filter";
 import { gearAtRingLabel } from "@/lib/gear-at-ring";
 import { ApiError, api } from "@/lib/client/api";
 import { clockTime } from "@/lib/queue";
 import type { CheckInData } from "@/lib/server/check-in";
+import type { EventWithdrawalPreview } from "@/lib/server/withdrawals";
 import { Tabs } from "../ui/menus";
 import { ShowMore, usePaged } from "../ui/paging";
 import { Badge, Button, Card, Disclosure, EmptyState, HowThisWorks, PageHeader, type Tone } from "../ui/parts";
@@ -25,7 +27,7 @@ type Message = { tone: "good" | "warn"; text: string };
 type Person = CheckInData["people"][number];
 type Entry = Person["entries"][number];
 
-export function CheckIn({ initial, show: firstShow, division: firstDivision }: { initial: CheckInData; show?: string; division?: string }) {
+export function CheckIn({ initial, show: firstShow, division: firstDivision, organiser }: { initial: CheckInData; show?: string; division?: string; organiser?: string }) {
   const [data, setData] = useState(initial);
   const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,6 +35,9 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
   const [show, setShow] = useState<CheckInShow>(isCheckInShow(firstShow) ? firstShow : "everyone");
   const [division, setDivision] = useState(firstDivision && initial.divisions.some((item) => item.id === firstDivision) ? firstDivision : "all");
   const [openId, setOpenId] = useState<string | null>(null);
+  // While a name is typed the filters fold to one line, so the people found
+  // sit right under the search box, in view above a phone's keyboard.
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const busyRef = useRef(false);
   const router = useRouter();
   // The day shown, for the questions asked while another is being picked.
@@ -100,11 +105,25 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
     [router],
   );
 
+  // A note appearing under the search box makes the box taller. If that
+  // puts it over the person who is open, bring their name back into view
+  // just under it.
+  useEffect(() => {
+    if (!message || !openId) return;
+    const row = document.querySelector(`[data-person="${CSS.escape(openId)}"]`);
+    const box = document.querySelector("[data-check-in-search]");
+    if (!row || !box) return;
+    const under = box.getBoundingClientRect().bottom + 8;
+    const top = row.getBoundingClientRect().top;
+    if (top < under) window.scrollBy({ top: top - under });
+  }, [message, openId]);
+
   const divisions = useMemo(() => new Map(data.divisions.map((item) => [item.id, item])), [data.divisions]);
   const people = useMemo(() => sortForDoor(filterPeople(data.people, { search, show, division }), division), [data.people, search, show, division]);
   const counts = checkInCounts(people, division);
   const held = data.people.reduce((sum, person) => sum + person.entries.filter((entry) => entry.gearHeld && entry.status === "entered").length, 0);
   const chosen = division === "all" ? null : (divisions.get(division) ?? null);
+  const searching = search.trim() !== "";
   const row = (person: Person) => (
     <PersonRow
       key={person.id}
@@ -119,7 +138,7 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
   );
 
   return (
-    <DeskShell page="checkIn" eventName={data.tournamentName} badges={{ checkIn: held }} dayTitle={multi ? running?.title : undefined}>
+    <DeskShell page="checkIn" eventName={data.tournamentName} organiser={organiser} badges={{ checkIn: held }} dayTitle={multi ? running?.title : undefined}>
       <PageHeader
         title={multi ? `Check-in, ${shownDay?.name ?? ""}` : "Check-in"}
         description={
@@ -130,63 +149,79 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision }: {
       />
       <DayPicker days={data.days} value={data.dayId} currentId={data.currentDayId} onChange={(id) => void pickDay(id)} />
       {multi && data.gearEachDay && <p className="text-base text-soft">Gear is checked again each day: a check from another day does not count here.</p>}
-      {message && (
-        <div
-          className={`notice sticky top-40 z-10 flex sm:top-20 items-start justify-between gap-3 bg-panel ${message.tone === "good" ? "notice-good" : "notice-warn"}`}
-          role={message.tone === "warn" ? "alert" : "status"}
-        >
-          <p className="min-w-0 break-words">{message.text}</p>
-          <Button small className="shrink-0" onClick={() => setMessage(null)}>
-            OK
+      {/* The search stays at the top of the screen, under the desk's own bar, as the list scrolls. What a tap did shows inside
+          it, so the note never sits over the person just opened: it pushes the list down instead. */}
+      <div className="sticky top-16 z-10 -mx-4 flex flex-col gap-2 border-b border-line bg-ink/95 px-4 py-2 backdrop-blur sm:mx-0 sm:rounded-b-xl sm:px-0" data-check-in-search>
+        <div>
+          <label className="label" htmlFor="checkInSearch">
+            Find a person
+          </label>
+          <input
+            id="checkInSearch"
+            className="field"
+            type="search"
+            value={search}
+            placeholder="Part of a name or a club"
+            autoComplete="off"
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
+        {message && (
+          <div className={`notice flex items-start justify-between gap-3 bg-panel ${message.tone === "good" ? "notice-good" : "notice-warn"}`} role={message.tone === "warn" ? "alert" : "status"}>
+            <p className="min-w-0 break-words">{message.text}</p>
+            <Button small className="shrink-0" onClick={() => setMessage(null)}>
+              OK
+            </Button>
+          </div>
+        )}
+      </div>
+      {searching && !filtersOpen ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-filters-folded>
+          <p className="digits min-w-0 flex-1 text-base text-soft" aria-live="polite" data-filtered-counts>
+            <span className="font-semibold text-white">{counts.people === 1 ? "1 person found" : `${counts.people} people found`}</span>
+            {division !== "all" || show !== "everyone" ? ` in ${[chosen?.name, show !== "everyone" ? CHECK_IN_SHOWS.find((item) => item.id === show)?.label.toLowerCase() : null].filter(Boolean).join(", ")}` : ""}
+          </p>
+          <Button small variant="quiet" onClick={() => setFiltersOpen(true)}>
+            Show the filters
           </Button>
         </div>
-      )}
-
-      {/* The search stays at the top of a phone's screen, under the desk's own bar, as the list scrolls. */}
-      <div className="sticky top-16 z-10 -mx-4 border-b border-line bg-ink/95 px-4 py-2 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none" data-check-in-search>
-        <label className="label" htmlFor="checkInSearch">
-          Find a person
-        </label>
-        <input
-          id="checkInSearch"
-          className="field"
-          type="search"
-          value={search}
-          placeholder="Part of a name or a club"
-          autoComplete="off"
-          onChange={(event) => setSearch(event.target.value)}
-        />
-      </div>
-      <Card className="flex flex-col gap-3">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] sm:items-end">
-          <div>
-            <label className="label" htmlFor="checkInDivision">
-              Division
-            </label>
-            <select id="checkInDivision" className="field" value={division} onChange={(event) => setDivision(event.target.value)}>
-              <option value="all">Every division</option>
-              {data.divisions.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
+      ) : (
+        <Card className="flex flex-col gap-3">
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] sm:items-end">
+            <div>
+              <label className="label" htmlFor="checkInDivision">
+                Division
+              </label>
+              <select id="checkInDivision" className="field" value={division} onChange={(event) => setDivision(event.target.value)}>
+                <option value="all">Every division</option>
+                {data.divisions.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Tabs label="Who to list" value={show} onChange={(id) => setShow(id as CheckInShow)} items={CHECK_IN_SHOWS.map((item) => ({ id: item.id, label: item.label }))} />
           </div>
-          <Tabs label="Who to list" value={show} onChange={(id) => setShow(id as CheckInShow)} items={CHECK_IN_SHOWS.map((item) => ({ id: item.id, label: item.label }))} />
-        </div>
-        <p className="digits text-base" aria-live="polite" data-filtered-counts>
-          <span className="font-semibold">{counts.people === 1 ? "1 person" : `${counts.people} people`}</span>
-          <span className="text-soft">
-            : {counts.checkedIn} checked in. {gearChecksText(counts.gearToCheck)}.
-          </span>
-        </p>
-        {chosen && chosen.gearAtRing !== "none" && (
-          <p className="text-base text-soft">
-            {chosen.name} checks gear again at the ring ({gearAtRingLabel(chosen.gearAtRing).toLowerCase()}), so its draw does not wait for the gear
-            check here.
+          <p className="digits text-base" aria-live="polite" data-filtered-counts>
+            <span className="font-semibold">{counts.people === 1 ? "1 person" : `${counts.people} people`}</span>
+            <span className="text-soft">
+              : {counts.checkedIn} checked in. {gearChecksText(counts.gearToCheck)}.
+            </span>
           </p>
-        )}
-      </Card>
+          {chosen && chosen.gearAtRing !== "none" && (
+            <p className="text-base text-soft">
+              {chosen.name} checks gear again at the ring ({gearAtRingLabel(chosen.gearAtRing).toLowerCase()}), so its draw does not wait for the gear
+              check here.
+            </p>
+          )}
+          {searching && (
+            <Button small variant="quiet" className="self-start" onClick={() => setFiltersOpen(false)}>
+              Hide the filters
+            </Button>
+          )}
+        </Card>
+      )}
 
       {people.length === 0 ? (
         <EmptyState title="Nobody to show">
@@ -283,6 +318,10 @@ function PersonRow({
   act: (body: Record<string, unknown>) => Promise<boolean>;
 }) {
   const entries = person.entries.filter((entry) => division === "all" || entry.divisionId === division);
+  // Where they fight, for each division drawn: the door tells them.
+  const placed = entries.flatMap((entry) => (entry.place ? [{ entry, place: entry.place }] : []));
+  const [withdrawing, setWithdrawing] = useState(false);
+  const entered = person.entries.some((entry) => entry.status === "entered") || person.otherDays.length > 0;
   return (
     <li className={`scroll-mt-40 rounded-2xl border bg-panel sm:scroll-mt-24 ${open ? "border-soft" : "border-line"}`} data-person={person.id}>
       <div className="flex items-stretch gap-2 p-2">
@@ -304,6 +343,16 @@ function PersonRow({
               );
             })}
           </span>
+          {placed.length > 0 && (
+            <span className="flex w-full min-w-0 flex-col text-base" data-places={person.id}>
+              {placed.map(({ entry, place }) => (
+                <span key={entry.divisionId} className="break-words">
+                  {division === "all" || placed.length > 1 ? <span className="text-soft">{entry.division}: </span> : null}
+                  <span className="font-semibold">{checkInPlaceText(place)}</span>
+                </span>
+              ))}
+            </span>
+          )}
         </button>
         {!person.checkedIn && (
           <Button className="shrink-0 self-center" disabled={busy} onClick={() => act({ action: "checkIn", personId: person.id, checkedIn: true })}>
@@ -334,6 +383,14 @@ function PersonRow({
               <GearCheck key={entry.divisionId} person={person} entry={entry} division={divisions.get(entry.divisionId)} busy={busy} act={act} />
             ))}
           </ul>
+          {entered &&
+            (withdrawing ? (
+              <WithdrawFromEvent person={person} busy={busy} act={act} onClose={() => setWithdrawing(false)} />
+            ) : (
+              <Button small variant="danger" className="self-start" disabled={busy} onClick={() => setWithdrawing(true)}>
+                Withdraw from the event
+              </Button>
+            ))}
         </div>
       )}
     </li>
@@ -460,5 +517,109 @@ function GearCheck({
         </Disclosure>
       )}
     </li>
+  );
+}
+
+// The most a private note about a withdrawal can be, as on a division's
+// page (WITHDRAW_NOTE_MAX in src/lib/server/withdrawals.ts).
+const WITHDRAW_NOTE_LETTERS = 300;
+
+// Withdrawing a person from every division they are entered in at once,
+// with one reason and one private note. It lists what happens in each
+// division before anything changes; a division where that cannot be done
+// here (a match of theirs has started) says why and is left alone.
+function WithdrawFromEvent({
+  person,
+  busy,
+  act,
+  onClose,
+}: {
+  person: Person;
+  busy: boolean;
+  act: (body: Record<string, unknown>) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const [preview, setPreview] = useState<EventWithdrawalPreview | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [reason, setReason] = useState<WithdrawReason | "">("");
+  const [note, setNote] = useState("");
+  const router = useRouter();
+  useEffect(() => {
+    let live = true;
+    api<{ preview: EventWithdrawalPreview }>(`/api/desk/check-in?withdraw=${encodeURIComponent(person.id)}`, { timeoutMs: 20_000 })
+      .then((answer) => {
+        if (live) setPreview(answer.preview);
+      })
+      .catch((error: unknown) => {
+        if (!live) return;
+        if (error instanceof ApiError && error.status === 401) router.replace("/sign-in");
+        else setProblem(error instanceof ApiError ? error.message : "That did not work. Close this and try again.");
+      });
+    return () => {
+      live = false;
+    };
+  }, [person.id, router]);
+  const doable = preview?.lines.filter((line) => !line.blocked) ?? [];
+  const id = `withdrawEvent-${person.id}`;
+
+  return (
+    <form
+      className="flex flex-col gap-3 rounded-xl border-2 border-warn p-3"
+      data-withdraw-event={person.id}
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (!reason || doable.length === 0) return;
+        if (await act({ action: "withdrawEvent", personId: person.id, reason, note })) onClose();
+      }}
+    >
+      <p className="text-lg font-bold">Withdraw {person.name} from the event</p>
+      {problem ? (
+        <p className="notice notice-warn">{problem}</p>
+      ) : !preview ? (
+        <p className="text-soft" role="status">
+          Looking at their divisions...
+        </p>
+      ) : preview.lines.length === 0 ? (
+        <p className="text-soft">They are not entered in any division, so there is nothing to withdraw from.</p>
+      ) : (
+        <>
+          <p className="text-base">Nothing changes until you confirm. In each division:</p>
+          <ul className="flex flex-col gap-2">
+            {preview.lines.map((line) => (
+              <li key={line.divisionId} className="rounded-lg bg-raised p-2">
+                <p className="font-semibold">{line.division}</p>
+                <p className={line.blocked ? "text-warn" : "text-soft"}>{line.blocked ? `Not withdrawn here. ${line.blocked}` : line.text}</p>
+              </li>
+            ))}
+          </ul>
+          <fieldset className="flex flex-col gap-1">
+            <legend className="label">Why</legend>
+            {WITHDRAW_REASONS.map((item) => (
+              <label key={item.id} className="flex min-h-12 cursor-pointer items-center gap-3">
+                <input type="radio" name={`${id}-reason`} className="h-6 w-6" value={item.id} checked={reason === item.id} onChange={() => setReason(item.id)} />
+                <span>{item.label}</span>
+              </label>
+            ))}
+          </fieldset>
+          <div>
+            <label className="label" htmlFor={`${id}-note`}>
+              Note, for the organiser only (optional)
+            </label>
+            <input id={`${id}-note`} className="field" value={note} maxLength={WITHDRAW_NOTE_LETTERS} onChange={(event) => setNote(event.target.value)} />
+            <p className="hint">The reason and the note are for the organiser only. Public screens say Withdrawn and nothing more.</p>
+          </div>
+        </>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {preview && doable.length > 0 && (
+          <Button type="submit" variant="danger" disabled={busy || !reason}>
+            {doable.length === 1 ? `Withdraw from ${doable[0].division}` : `Withdraw from ${doable.length} divisions`}
+          </Button>
+        )}
+        <Button onClick={onClose}>Cancel</Button>
+      </div>
+      {preview && doable.length > 0 && !reason && <p className="hint">Choose why first.</p>}
+      <p className="hint">Taking it back is done on each division&apos;s page, under Withdrawals.</p>
+    </form>
   );
 }

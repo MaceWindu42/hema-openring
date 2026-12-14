@@ -3,6 +3,7 @@
 import type { Device } from "@/generated/prisma/client";
 import { readOverviewView } from "@/lib/overview-view";
 import type { DeviceInfo } from "@/lib/ring-types";
+import { showNameUntil } from "./show-name";
 import { deviceFromRequest, getTournament, organiserFromRequest } from "./auth";
 import type { Db } from "./db";
 import { normaliseCode } from "./desk";
@@ -147,6 +148,7 @@ export async function deviceInfo(db: Db, request: Request): Promise<DeviceInfo> 
           ringNumber: device.ringNumber,
           ringNumbers,
           overviewView: readOverviewView(device.overviewView),
+          showNameUntil: device.role === "overview" ? showNameUntil(device.id) : null,
         }
       : null,
     serverNow: Date.now(),

@@ -5,7 +5,7 @@
 // when they fight next, their pool standing, their path through the
 // bracket and their results.
 import { useState } from "react";
-import { MOST_STARS, aboutOf, overText, searchFighters, starredView, todayWindowText, todayWindows, type FighterDivision, type NextFor, type StarredView } from "@/lib/live-view";
+import { MOST_STARS, overText, searchFighters, starredView, todayWindowText, todayWindows, whenText, type FighterDivision, type NextFor, type StarredView } from "@/lib/live-view";
 import { PUBLIC_TIMES_NOTE } from "@/lib/schedule";
 import type { PublicFighter, PublicState } from "@/lib/public-types";
 import { divisionAndStage } from "@/lib/tournament/stage";
@@ -166,7 +166,7 @@ function NextDetail({ view, serverNow, lost }: { view: StarredView; serverNow: n
   const on = view.matches.onNow[0];
   const waiting = view.matches.waiting;
   const windows = todayWindows(view.matches);
-  const timed = waiting.some((item) => aboutOf(item.match));
+  const timed = waiting.some((item) => whenText(item.match));
   return (
     <>
       {timed && (
@@ -196,7 +196,7 @@ function NextDetail({ view, serverNow, lost }: { view: StarredView; serverNow: n
               {(index > 0 || on) && (
                 <p className="text-sm font-semibold text-soft">
                   {item.place}
-                  {aboutOf(item.match) ? <span className="digits text-accent">, about {aboutOf(item.match)}</span> : null}
+                  {whenText(item.match) ? <span className="digits text-accent">, {whenText(item.match)}</span> : null}
                 </p>
               )}
               <Pair match={item.match} />

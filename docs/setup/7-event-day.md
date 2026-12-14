@@ -16,7 +16,7 @@ Aim to have the whole hall running 30 minutes after the doors open.
 - [ ] Once the pools are drawn, print the **Fighter schedule** by club (Schedule, Fighter schedule) and send each club its page.
 - [ ] Download a backup and put it on a USB stick.
 - [ ] Rehearse: switch everything on at home, enter the event code on every ring station and overview screen, score a test match on each ring, then take the test matches off.
-- [ ] Print the posters and the paper score sheets. Charge anything with a battery.
+- [ ] Print the posters (Rings and screens, **Make a poster with a QR code**) and the paper score sheets. Charge anything with a battery.
 
 ## Setting up at the venue
 
@@ -39,7 +39,7 @@ Then check:
 
 ## At the door
 
-Open the check-in page (`/desk/check-in`) on a phone or laptop. Find each person, tap **Checked in**, then check their gear for each division they are entered in. The pool draw only takes people who are checked in with gear passed, unless you turn that off for a division.
+Open the check-in page (`/desk/check-in`) on a phone or laptop. Find each person, tap **Check in**, then tap their name to check their gear for each division they are entered in. The pool draw only takes people who are checked in with gear passed, unless you turn that off for a division. Once the pools are drawn, each person's row says their pool, its ring and about when, so you can tell them where to go. Someone leaving the event altogether: open them and press **Withdraw from the event**.
 
 ## During the day
 
@@ -47,7 +47,7 @@ Open the check-in page (`/desk/check-in`) on a phone or laptop. Find each person
 - Watch the day planner for clashes between people in several divisions.
 - The live page gives fighters a rough time for their next match ("about 11:40") from the real pace, always saying times can run early. Tell people at the start to be at the ring 30 minutes before.
 - **Download a backup at each break** and copy it to a USB stick.
-- If a ring station misbehaves, unplug it and plug it back in: it comes back on the same ring, and nothing it entered is lost. If it will not come back, swap in the spare ring kit and enter the event code on it.
+- If a ring station misbehaves, unplug its power and plug it back in, between matches if you can: it comes back on the same ring, and nothing it entered is lost (entries are kept in its browser until the server has them). If it will not come back, swap in the spare ring kit and enter the event code on it.
 - If the Wi-Fi drops, keep scoring. The scorekeeper pages hold the entries and send them when it returns. Keep the paper sheets going as well.
 
 ## Packing up
@@ -55,5 +55,5 @@ Open the check-in page (`/desk/check-in`) on a phone or laptop. Find each person
 - [ ] Mark each division final on the desk once its placings are checked.
 - [ ] Download each division's results file and a final backup. Copy them to both USB sticks.
 - [ ] If the website link is on, wait until the desk says the website has everything.
-- [ ] Shut the server down from the desk laptop with `ssh <user>@openring.local` then `sudo shutdown now`, or just unplug it once the backup is safe.
+- [ ] Switch the server off: press its power button once and wait until it has switched itself off (a server set up by hand: `ssh <user>@openring.local`, then `sudo shutdown now`). Do not just unplug it, and never pull out the server stick while it is on. Ring stations and overview screens can simply be unplugged once the last result is confirmed.
 - [ ] Pack each ring's kit into its own numbered tote.
