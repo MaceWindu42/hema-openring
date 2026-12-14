@@ -2,7 +2,9 @@
 
 What changed in each release of HEMA OpenRing, in plain words. The newest is first.
 
-## Not released yet
+## 0.4.0
+
+**A 0.3.0 server updates to this from the organiser desk** (Settings, Updates, from the internet or a USB stick), and its ring stations then update themselves from the server. A server on a 0.4.0 test version updates the same way. Nothing needs writing again, and a ring station does not need a new SD card: the logo at start-up and the Wi-Fi fixes come with its update.
 
 - **Version 1.1 of the website link.** A club website on version 1.1 of the scoring link now also:
   - **says who is busy at its classes.** The link reads which people entered here teach, assist at or volunteer for one of the club's classes around the event, with the entrants and then about once a minute (asking only whether anything changed), and lists them on the **Website link** tab. When a division's pool matches go on the rings, their matches are kept clear of their classes, with 15 minutes either side to change and get there, by moving those matches down their ring's list; the message says how many moved, and who could not be kept clear. On the day nothing is moved by itself: the **Day planner** warns when a late ring pushes someone's match into their class (who, which class, by how much), and the **Schedule** warns about a class while a division is expected to run.
