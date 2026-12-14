@@ -69,6 +69,22 @@ describe("gear checks to do", () => {
     expect(today).toBeGreaterThan(0);
     expect(counted.gearToCheck).toBe(today);
   });
+
+  it("count people the same on Today and on the check-in page, after a withdrawal", async () => {
+    const { loadCheckIn } = await import("./server/check-in");
+    const { checkInCounts, filterPeople } = await import("./check-in-filter");
+    const { withdrawFromDivision } = await import("./server/withdrawals");
+    // Someone checked in, in one division only, withdraws.
+    const data = await loadDeskData(db, "desk");
+    const leaving = data.fighters.find((fighter) => fighter.checkedIn && fighter.divisions.length === 1);
+    expect(leaving).toBeDefined();
+    const division = data.divisions.find((item) => item.name === leaving?.divisions[0]);
+    await withdrawFromDivision(db, division?.id ?? "", { personId: leaving?.id ?? "", reason: "left" });
+    const after = await loadDeskData(db, "desk");
+    const fighting = after.fighters.filter((fighter) => fighter.divisions.length > 0);
+    const counted = checkInCounts(filterPeople((await loadCheckIn(db)).people, { search: "", show: "everyone", division: "all" }), "all");
+    expect(counted).toMatchObject({ people: fighting.length, checkedIn: fighting.filter((fighter) => fighter.checkedIn).length });
+  });
 });
 
 describe("the backup reminder", () => {

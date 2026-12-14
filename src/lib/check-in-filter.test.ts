@@ -33,7 +33,8 @@ describe("the check-in filter", () => {
   });
 
   it("combines the division with not checked in and gear to check", () => {
-    expect(ids(filterPeople(people, { search: "", show: "notCheckedIn", division: "all" }))).toEqual(["ines", "yuki"]);
+    // Yuki is withdrawn from her only division: she is not still to come.
+    expect(ids(filterPeople(people, { search: "", show: "notCheckedIn", division: "all" }))).toEqual(["ines"]);
     expect(ids(filterPeople(people, { search: "", show: "notCheckedIn", division: OPEN }))).toEqual([]);
     // Gear checks to do are for people checked in: Inês is listed under not
     // checked in until she arrives.
@@ -53,7 +54,12 @@ describe("the check-in filter", () => {
     // Gear checks to do: entries of people checked in whose gear is not
     // passed, or was sent back from a ring (Rowan).
     expect(checkInCounts(filterPeople(people, { search: "", show: "everyone", division: WOMENS }), WOMENS)).toEqual({ people: 2, checkedIn: 1, gearPassed: 0, gearToCheck: 1 });
-    expect(checkInCounts(filterPeople(people, { search: "", show: "everyone", division: "all" }), "all")).toEqual({ people: 5, checkedIn: 3, gearPassed: 2, gearToCheck: 2 });
+    // Yuki is listed, marked withdrawn, but not counted, as on Today.
+    expect(checkInCounts(filterPeople(people, { search: "", show: "everyone", division: "all" }), "all")).toEqual({ people: 4, checkedIn: 3, gearPassed: 2, gearToCheck: 2 });
+    // Withdrawn after checking in: still not counted, so Today's "3 of 4"
+    // and this page's "4 people: 3 checked in" agree.
+    const checkedInThenWithdrawn = [...people, { id: "kai", name: "Kai Moss", club: "", checkedIn: true, entries: [{ divisionId: OPEN, status: "withdrawn" as const, gear: "passed" as const }] }];
+    expect(checkInCounts(checkedInThenWithdrawn, "all")).toMatchObject({ people: 4, checkedIn: 3 });
     expect(gearChecksText(0)).toBe("No gear checks to do");
     expect(gearChecksText(1)).toBe("1 gear check to do");
     expect(gearChecksText(4)).toBe("4 gear checks to do");
