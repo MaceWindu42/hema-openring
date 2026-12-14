@@ -3,7 +3,7 @@
 // predicted bracket matches after the matches they wait for, and the clash
 // table.
 import { describe, expect, it } from "vitest";
-import { CHANGEOVER_MS, MINUTE_MS, clashTable, clashWarningText, matchLength, planDay, type PlanMatch, dayFinish, dayFit, dayFitWarning, plannedMatches, timelineLine } from "./planner";
+import { CHANGEOVER_MS, MINUTE_MS, clashTable, clashWarningText, clashWarningsText, matchLength, planDay, type PlanMatch, dayFinish, dayFit, dayFitWarning, plannedMatches, timelineLine } from "./planner";
 
 const T = Date.UTC(2026, 10, 21, 9, 0, 0);
 const FOUR = 4 * MINUTE_MS;
@@ -131,6 +131,19 @@ describe("the clash table", () => {
     expect(clashWarningText("Marit Solberg", { ...table[0].warnings[0], gapMinutes: null }, () => "10:40")).toBe(
       "Marit Solberg is due on ring 2 at 10:40, before the match on ring 1 is expected to end.",
     );
+  });
+
+  it("writes one line per person, however many warnings they have", () => {
+    const warning = (minute: number) => ({ ringNumber: 2, start: minute, afterRing: 1, gapMinutes: 3 });
+    const when = (at: number) => `11:${String(at).padStart(2, "0")}`;
+    expect(clashWarningsText("Bram Larkholt", [], when)).toBe("");
+    expect(clashWarningsText("Bram Larkholt", [warning(5)], when)).toBe("Bram Larkholt is due on ring 2 at 11:05, 3 minutes after the match on ring 1.");
+    expect(clashWarningsText("Bram Larkholt", [warning(5), warning(30)], when)).toBe(
+      "Bram Larkholt is due on ring 2 at 11:05, 3 minutes after the match on ring 1. 1 more time like this: 11:30.",
+    );
+    const six = clashWarningsText("Bram Larkholt", [5, 10, 15, 20, 25, 30].map(warning), when);
+    expect(six).toBe("Bram Larkholt is due on ring 2 at 11:05, 3 minutes after the match on ring 1. 5 more times like this: 11:10, 11:15, 11:20, 11:25 and 11:30.");
+    expect(six.match(/Bram Larkholt/g)).toHaveLength(1);
   });
 
   it("does not warn when the matches are on one ring, or far enough apart", () => {
