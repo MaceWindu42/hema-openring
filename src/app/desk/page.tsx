@@ -9,5 +9,6 @@ export const metadata: Metadata = { title: "Today" };
 // than the one running.
 export default async function DeskPage({ searchParams }: { searchParams: Promise<{ day?: string }> }) {
   const { day } = await searchParams;
-  return <TodayPage initial={await deskPageData()} day={day} />;
+  // A check-in helper sees it read-only.
+  return <TodayPage initial={await deskPageData({ helpers: true })} day={day} />;
 }

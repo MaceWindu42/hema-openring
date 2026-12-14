@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { APP_NAME } from "@/lib/app";
 import { ApiError, api } from "@/lib/client/api";
+import { HELPER_ROLE } from "@/lib/staff-roles";
 import { BrandLine } from "../OpenRingMark";
 import { Icon } from "../ui/icons";
 
@@ -20,8 +21,9 @@ export function SignInForm({ notice = null }: { notice?: string | null }) {
     setBusy(true);
     setError(null);
     try {
-      await api("/api/auth/sign-in", { body: { name, password } });
-      router.replace("/desk");
+      const answer = await api<{ role?: string }>("/api/auth/sign-in", { body: { name, password } });
+      // A check-in helper starts on Check-in, an organiser on Today.
+      router.replace(answer.role === HELPER_ROLE ? "/desk/check-in" : "/desk");
       router.refresh();
     } catch (problem) {
       setError(problem instanceof ApiError ? problem.message : "That did not work. Try again.");

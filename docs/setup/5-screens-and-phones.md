@@ -58,4 +58,4 @@ With the link to a club website turned on and an internet connection in the hall
 
 ## The organiser's desk and check-in
 
-The organiser desk (`/desk`) and the check-in page (`/desk/check-in`) work on any laptop on the scoring Wi-Fi. Check-in also fits a phone. Both need the organiser sign-in.
+The organiser desk (`/desk`) and the check-in page (`/desk/check-in`) work on any laptop on the scoring Wi-Fi. Check-in also fits a phone. The desk needs an organiser sign-in. For a volunteer's phone at the door, add a **check-in helper** under **Settings**, **Organisers** and sign the phone in with that instead: it can only check people in, check gear and look at Today, so it cannot change divisions or settings.

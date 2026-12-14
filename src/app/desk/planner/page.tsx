@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Planner } from "@/components/desk/Planner";
 import { getTournament } from "@/lib/server/auth";
-import { organiserFromCookies } from "@/lib/server/auth-pages";
+import { requireOrganiserPage } from "@/lib/server/auth-pages";
 import { getDb } from "@/lib/server/db";
 import { loadPlanner } from "@/lib/server/planner";
 
@@ -15,8 +15,8 @@ export const metadata: Metadata = { title: "Day planner" };
 export default async function PlannerPage({ searchParams }: { searchParams: Promise<{ day?: string }> }) {
   const db = await getDb();
   if (!(await getTournament(db))) redirect("/setup");
-  const organiser = await organiserFromCookies();
-  if (!organiser) redirect("/sign-in");
+  // Organisers only: a check-in helper is told they cannot open it.
+  const organiser = await requireOrganiserPage();
   const { day } = await searchParams;
   return <Planner initial={await loadPlanner(db, undefined, day)} organiser={organiser.name} />;
 }

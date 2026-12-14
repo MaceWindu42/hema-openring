@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { PosterPrint } from "@/components/desk/PosterPrint";
 import { getTournament } from "@/lib/server/auth";
-import { organiserFromCookies } from "@/lib/server/auth-pages";
+import { requireOrganiserPage } from "@/lib/server/auth-pages";
 import { getDb } from "@/lib/server/db";
 import { knownPlainAddress } from "@/lib/server/plain-address";
 
@@ -17,7 +17,7 @@ export default async function Page() {
   const db = await getDb();
   const tournament = await getTournament(db);
   if (!tournament) redirect("/setup");
-  const organiser = await organiserFromCookies();
-  if (!organiser) redirect("/sign-in");
+  // Organisers only: a check-in helper is told they cannot open it.
+  await requireOrganiserPage();
   return <PosterPrint eventName={tournament.name} plainAddress={knownPlainAddress((await headers()).get("host"))} />;
 }

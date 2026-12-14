@@ -9,5 +9,6 @@ export const metadata: Metadata = { title: "How a tournament runs" };
 export default async function Page() {
   // Counted for the event report the organiser may send (Settings, Send a report).
   noteUsage("helpOpens");
-  return <HelpPage initial={await deskPageData()} />;
+  // A check-in helper may read it too.
+  return <HelpPage initial={await deskPageData({ helpers: true })} />;
 }

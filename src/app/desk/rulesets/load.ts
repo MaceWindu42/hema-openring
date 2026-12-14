@@ -3,7 +3,7 @@
 import { notFound, redirect } from "next/navigation";
 import type { RuleSetSummary } from "@/components/desk/RuleSetPage";
 import { getTournament } from "@/lib/server/auth";
-import { organiserFromCookies } from "@/lib/server/auth-pages";
+import { requireOrganiserPage } from "@/lib/server/auth-pages";
 import { getDb } from "@/lib/server/db";
 import { eventLook } from "@/lib/server/looks";
 import { rulesFromConfig } from "@/lib/server/ring-state";
@@ -13,8 +13,8 @@ export async function ruleSetFrame() {
   const db = await getDb();
   const tournament = await getTournament(db);
   if (!tournament) redirect("/setup");
-  const organiser = await organiserFromCookies();
-  if (!organiser) redirect("/sign-in");
+  // Organisers only: a check-in helper is told they cannot open it.
+  const organiser = await requireOrganiserPage();
   return { db, frame: { eventName: tournament.name, logo: eventLook(tournament).logo, organiser: organiser.name } };
 }
 

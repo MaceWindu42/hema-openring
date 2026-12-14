@@ -1,9 +1,14 @@
-// Who is asking: the organiser, a ring device, or anyone at all.
+// Who is asking: the organiser, a check-in helper, a ring device, or anyone
+// at all.
 //
-// Organiser pages need the organiser sign-in. Scoring needs a device that
-// entered the event code. Scoreboards are open to anyone on the network.
-// Both sign-ins are a signed cookie that page scripts cannot read.
+// Organiser pages need the organiser sign-in. A check-in helper signs in the
+// same way but may only do check-in and gear and read Today: every desk
+// address is organisers only unless it asks for requireDeskUser instead of
+// requireOrganiser. Scoring needs a device that entered the event code.
+// Scoreboards are open to anyone on the network. Both sign-ins are a signed
+// cookie that page scripts cannot read.
 import type { Device, Tournament } from "@/generated/prisma/client";
+import { HELPER_REFUSED, ORGANISER_ROLE, staffRole, type StaffRole } from "@/lib/staff-roles";
 import { getDb, type DbOrTx } from "./db";
 import { HttpError, clientAddress } from "./http";
 import { deviceSeenAt, noteDeviceSeen, noteJoinedAddress, noteRingSeen } from "./presence";
@@ -54,14 +59,31 @@ export async function getTournament(db: DbOrTx): Promise<Tournament | null> {
   return db.tournament.findUnique({ where: { id: "main" } });
 }
 
-// The signed-in organiser for a cookie value, or null.
-export async function organiserFromToken(token: string | null | undefined): Promise<{ id: string; name: string } | null> {
+// Someone signed in at the desk: an organiser or a check-in helper. The role
+// is read from the data file on every request, so a change of role counts
+// at once.
+export interface DeskUser {
+  id: string;
+  name: string;
+  role: StaffRole;
+}
+
+// Whoever is signed in at the desk for a cookie value, whatever their role,
+// or null. Only for what a check-in helper may do too.
+export async function deskUserFromToken(token: string | null | undefined): Promise<DeskUser | null> {
   const data = verifyToken(token, getSecret());
   if (!data || data.t !== "org") return null;
   const db = await getDb();
   const staff = await db.staff.findUnique({ where: { id: data.id } });
   if (!staff || staff.signInEpoch !== (data.e ?? 0)) return null;
-  return { id: staff.id, name: staff.name };
+  return { id: staff.id, name: staff.name, role: staffRole(staff.role) };
+}
+
+// The signed-in organiser for a cookie value, or null. A check-in helper's
+// sign-in does not count here.
+export async function organiserFromToken(token: string | null | undefined): Promise<DeskUser | null> {
+  const user = await deskUserFromToken(token);
+  return user && user.role === ORGANISER_ROLE ? user : null;
 }
 
 // The ring device for a cookie value, or null. A device stops counting when
@@ -82,6 +104,10 @@ export function organiserFromRequest(request: Request) {
   return organiserFromToken(readCookie(request, ORGANISER_COOKIE));
 }
 
+export function deskUserFromRequest(request: Request) {
+  return deskUserFromToken(readCookie(request, ORGANISER_COOKIE));
+}
+
 export async function deviceFromRequest(request: Request, touch = true) {
   const device = await deviceFromToken(readCookie(request, DEVICE_COOKIE), touch);
   // A ring station's own program finds out from this which screen it is,
@@ -90,10 +116,21 @@ export async function deviceFromRequest(request: Request, touch = true) {
   return device;
 }
 
-export async function requireOrganiser(request: Request): Promise<{ id: string; name: string }> {
-  const organiser = await organiserFromRequest(request);
-  if (!organiser) throw new HttpError(401, "Sign in as the organiser first.");
-  return organiser;
+// The default for every desk address: organisers only. Nobody signed in is
+// a 401 (the page goes to sign in), a check-in helper a 403.
+export async function requireOrganiser(request: Request): Promise<DeskUser> {
+  const user = await requireDeskUser(request);
+  if (user.role !== ORGANISER_ROLE) throw new HttpError(403, HELPER_REFUSED);
+  return user;
+}
+
+// Anyone signed in at the desk, a check-in helper included. Use it only for
+// what a helper may do: check-in and gear, reading Today, and their own
+// password. Everything else uses requireOrganiser.
+export async function requireDeskUser(request: Request): Promise<DeskUser> {
+  const user = await deskUserFromRequest(request);
+  if (!user) throw new HttpError(401, "Sign in as the organiser first.");
+  return user;
 }
 
 // True if the device is set as the scorekeeper for a ring. One device can

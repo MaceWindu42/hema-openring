@@ -15,7 +15,7 @@ import { deskDayTitle } from "./days";
 export function RoleCards({ initial }: { initial: DeskData }) {
   const data = initial;
   return (
-    <DeskShell page="help" crumb="Role cards" dayTitle={deskDayTitle(data)} eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser}>
+    <DeskShell page="help" crumb="Role cards" dayTitle={deskDayTitle(data)} eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} helper={data.helper}>
       <div className="print:hidden">
         <PageHeader
           title="Role cards"

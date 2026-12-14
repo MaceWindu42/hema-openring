@@ -2,10 +2,11 @@
 // and checking a person in or their gear for a division (POST), and
 // withdrawing a person from the whole event: "?withdraw=<person id>" says
 // what that would do in each of their divisions, and the "withdrawEvent"
-// action does it. All need the organiser sign-in.
+// action does it. Checking in and gear are allowed to a check-in helper
+// too; withdrawing needs the organiser sign-in.
 import { z } from "zod";
 import { GEAR_NOTE_MAX } from "@/lib/check-in";
-import { requireOrganiser } from "@/lib/server/auth";
+import { requireDeskUser, requireOrganiser } from "@/lib/server/auth";
 import { loadCheckIn, setCheckedIn, setGear } from "@/lib/server/check-in";
 import { WITHDRAW_NOTE_MAX, eventWithdrawalPreview, withdrawFromEvent } from "@/lib/server/withdrawals";
 import { getDb } from "@/lib/server/db";
@@ -35,24 +36,29 @@ const action = z.discriminatedUnion("action", [
 
 // "?day=<id>" shows another day than the one running.
 export const GET = route(async (request) => {
-  await requireOrganiser(request);
   const params = new URL(request.url).searchParams;
   const withdraw = params.get("withdraw");
-  if (withdraw) return ok({ preview: await eventWithdrawalPreview(await getDb(), withdraw.slice(0, 64)) });
+  if (withdraw) {
+    await requireOrganiser(request);
+    return ok({ preview: await eventWithdrawalPreview(await getDb(), withdraw.slice(0, 64)) });
+  }
+  await requireDeskUser(request);
   return ok(await loadCheckIn(await getDb(), Date.now(), params.get("day")));
 });
 
 export const POST = route(async (request) => {
   assertSameOrigin(request);
-  const organiser = await requireOrganiser(request);
+  const user = await requireDeskUser(request);
   const input = await readJson(request, action);
+  // A withdrawal changes divisions and matches: organisers only.
+  if (input.action === "withdrawEvent") await requireOrganiser(request);
   const db = await getDb();
   const message =
     input.action === "checkIn"
       ? await setCheckedIn(db, input.personId, input.checkedIn, new Date(), input.dayId)
       : input.action === "withdrawEvent"
         ? await withdrawFromEvent(db, input.personId, { reason: input.reason, note: input.note })
-        : await setGear(db, input.personId, input.divisionId, input.status, input.note ?? "", new Date(), organiser.name, input.dayId);
+        : await setGear(db, input.personId, input.divisionId, input.status, input.note ?? "", new Date(), user.name, input.dayId);
   forgetPublicBody();
   return ok({ message, data: await loadCheckIn(db, Date.now(), input.dayId) });
 });

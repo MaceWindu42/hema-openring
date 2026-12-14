@@ -111,7 +111,7 @@ describe("changing your own password", () => {
 describe("more than one organiser", () => {
   it("adds one who can then sign in, and refuses the same name twice or a short password", async () => {
     await addOrganiser(db, { name: " Blake ", password: "blake's starting one" });
-    await expect(addOrganiser(db, { name: "blake", password: "another long one" })).rejects.toThrow("already an organiser called blake");
+    await expect(addOrganiser(db, { name: "blake", password: "another long one" })).rejects.toThrow("Someone already signs in as blake");
     await expect(addOrganiser(db, { name: "Casey", password: "short" })).rejects.toThrow("at least 8 characters");
     await expect(addOrganiser(db, { name: "   ", password: "long enough here" })).rejects.toThrow("Choose a sign-in name.");
     expect((await listOrganisers(db)).map((row) => row.name)).toEqual(["Avery", "Blake"]);
@@ -147,8 +147,8 @@ describe("more than one organiser", () => {
     expect(await db.staff.count()).toBe(1);
     const listed = await answer(await call(organisersGet, "/api/desk/organisers", undefined, cookieHeader(organiserCookie(firstId))));
     expect(listed.body).toMatchObject({ me: firstId, organisers: [{ id: firstId, name: "Avery" }] });
-    // Nothing but the id, the name and when: never a password hash.
-    expect(Object.keys((listed.body.organisers as object[])[0]).sort()).toEqual(["createdAt", "id", "name"]);
+    // Nothing but the id, the name, the role and when: never a password hash.
+    expect(Object.keys((listed.body.organisers as object[])[0]).sort()).toEqual(["createdAt", "id", "name", "role"]);
   });
 });
 

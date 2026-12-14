@@ -6,5 +6,6 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Role cards" };
 
 export default async function Page() {
-  return <RoleCards initial={await deskPageData()} />;
+  // A check-in helper may read them too.
+  return <RoleCards initial={await deskPageData({ helpers: true })} />;
 }

@@ -39,7 +39,7 @@ Then check:
 
 ## At the door
 
-Open the check-in page (`/desk/check-in`) on a phone or laptop. Find each person, tap **Check in**, then tap their name to check their gear for each division they are entered in. The pool draw only takes people who are checked in with gear passed, unless you turn that off for a division. Once the pools are drawn, each person's row says their pool, its ring and about when, so you can tell them where to go. Someone leaving the event altogether: open them and press **Withdraw from the event**.
+Open the check-in page (`/desk/check-in`) on a phone or laptop, signed in as a check-in helper (added under **Settings**, **Organisers**) rather than an organiser. Find each person, tap **Check in**, then tap their name to check their gear for each division they are entered in. The pool draw only takes people who are checked in with gear passed, unless you turn that off for a division. Once the pools are drawn, each person's row says their pool, its ring and about when, so you can tell them where to go. Someone leaving the event altogether: open them and press **Withdraw from the event**.
 
 ## During the day
 
