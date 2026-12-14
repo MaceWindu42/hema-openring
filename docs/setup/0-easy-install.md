@@ -175,7 +175,7 @@ A server stick made before update files existed (its desk has no **Updates** tab
 
 Start the PC from the stick and choose **Copy everything on this stick to this computer's drive**. Everything comes across: events, settings, logos and the sign-in secret, so screens do not need the event code again.
 
-Another way, for example to a different server: on the organiser desk press **Download a backup copy**, then put that file back on the new server as described in [Updates and backups](8-updates-and-backups.md#putting-a-backup-back).
+Another way, for example to a different server: on the organiser desk press **Download a backup copy**. On the new server, set up any event, then on its desk use **Settings**, **Backup**, **Restore from a backup** with that file, as described in [Updates and backups](8-updates-and-backups.md#putting-a-backup-back).
 
 ## A ring station (Raspberry Pi)
 

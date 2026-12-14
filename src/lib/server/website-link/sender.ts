@@ -354,6 +354,14 @@ export function startWebsiteLink(): void {
   held.timer.unref?.();
 }
 
+// After a backup is put back in place of the data file: the next round
+// starts as after a restart, asking the website what it holds first.
+export function websiteLinkAfterRestore(): void {
+  const held = state();
+  held.restarted = true;
+  held.nextAt = Date.now() + 5_000;
+}
+
 // Sends at the next tick, for example after the settings changed.
 export function wakeWebsiteLink(): void {
   state().nextAt = 0;

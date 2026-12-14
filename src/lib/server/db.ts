@@ -131,6 +131,54 @@ export function getDb(): Promise<PrismaClient> {
   return holder.__scoringDb.ready;
 }
 
+// How long requests already under way get to finish with the old
+// connection before it is closed, when the data file is swapped.
+export const SWAP_GRACE_MS = 300;
+
+// Puts another data file in place while the app runs: the desk's Restore
+// (see restore.ts). From the start, every request that asks for the
+// connection waits, so nothing reads or writes a half swapped file. Requests
+// already under way get a moment to finish, then the old connection and its
+// checkpoint worker are closed. "replace" swaps the files on disk and gives
+// back a way to undo that. The new file is then opened as at a start, which
+// upgrades an older one. If it cannot be opened, the swap is undone, the
+// old file is opened again and the error is passed on. If "replace" itself
+// fails, it must leave the old file where it was.
+export async function swapDataFile(replace: (file: string) => () => void): Promise<void> {
+  const file = dbFile();
+  const current = holder.__scoringDb;
+  const oldClient = current ? await current.ready.catch(() => null) : null;
+  let settle!: (client: PrismaClient) => void;
+  let refuse!: (error: unknown) => void;
+  const ready = new Promise<PrismaClient>((resolve, reject) => {
+    settle = resolve;
+    refuse = reject;
+  });
+  const next: Holder = { file, ready };
+  holder.__scoringDb = next;
+  ready.catch(() => {
+    if (holder.__scoringDb === next) holder.__scoringDb = undefined;
+  });
+  await new Promise((resolve) => setTimeout(resolve, SWAP_GRACE_MS));
+  await current?.checkpointer?.stop();
+  await oldClient?.$disconnect().catch(() => undefined);
+  let undo: (() => void) | null = null;
+  try {
+    undo = replace(file);
+    settle(await open(file));
+  } catch (error) {
+    await next.checkpointer?.stop();
+    next.checkpointer = undefined;
+    try {
+      undo?.();
+      settle(await open(file));
+    } catch (again) {
+      refuse(again);
+    }
+    throw error;
+  }
+}
+
 // Closes the connection. Used by tests and before the data file is replaced.
 export async function closeDb(): Promise<void> {
   const current = holder.__scoringDb;
