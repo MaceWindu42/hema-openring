@@ -544,7 +544,7 @@ function ActionBar({ match, serverNow, actionAgeMs }: { match: BoardMatch; serve
   let look = "border-line bg-panel text-white";
   let icon: IconName | null = null;
   let label: string | null = null;
-  let text: string | null = null;
+  let text: ReactNode = null;
   // After a few seconds the last action stays, in quieter words, so the bar
   // never stands empty between exchanges and the layout never jumps.
   let quiet = false;
@@ -553,9 +553,13 @@ function ActionBar({ match, serverNow, actionAgeMs }: { match: BoardMatch; serve
     icon = "medical";
     // How long the hold has lasted, so everyone in the hall can see it.
     text =
-      match.holdSince != null
-        ? `Medical hold: the match is paused. On hold for ${formatClock(Math.max(0, serverNow - match.holdSince))}`
-        : "Medical hold: the match is paused";
+      match.holdSince != null ? (
+        <>
+          Medical hold: the match is paused. On hold for <span className="digits">{formatClock(Math.max(0, serverNow - match.holdSince))}</span>
+        </>
+      ) : (
+        "Medical hold: the match is paused"
+      );
   } else if (match.finishText) {
     look = `${STATE_TONE_CLASSES[MATCH_STATE_TONE.toConfirm].border} ${STATE_TONE_CLASSES[MATCH_STATE_TONE.toConfirm].band}`;
     icon = "done";
@@ -581,7 +585,7 @@ function ActionBar({ match, serverNow, actionAgeMs }: { match: BoardMatch; serve
     >
       {icon && <Icon name={icon} className="h-[min(2.4vw,4.2vh)] w-[min(2.4vw,4.2vh)]" />}
       {label && <span className="shrink-0 whitespace-nowrap text-tv-body font-bold">{label}:</span>}
-      <span className="digits min-w-0 text-tv-body font-semibold">{text ?? " "}</span>
+      <span className="min-w-0 text-tv-body font-semibold">{text ?? " "}</span>
     </div>
   );
 }

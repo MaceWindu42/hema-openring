@@ -227,6 +227,6 @@ describe("a long name on the scoreboard", () => {
 describe("a medical hold on the scoreboard", () => {
   it("says how long the match has been on hold", () => {
     const html = draw(board(match(GOLD_AND_BLACK, { onHold: true, holdSince: NOW - 134_000 })));
-    expect(html).toContain("Medical hold: the match is paused. On hold for 2:14");
+    expect(html).toContain('Medical hold: the match is paused. On hold for <span class="digits">2:14</span>');
   });
 });
