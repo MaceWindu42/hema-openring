@@ -16,5 +16,5 @@ export default async function Page() {
   if (!(await getTournament(db))) redirect("/setup");
   const organiser = await organiserFromCookies();
   if (!organiser) redirect("/sign-in");
-  return <SchedulePage initial={await loadSchedule(db)} />;
+  return <SchedulePage initial={await loadSchedule(db)} organiser={organiser.name} />;
 }
