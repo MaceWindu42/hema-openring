@@ -111,12 +111,12 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
     else if (device.role === "overview") router.replace("/overview");
   }, [device, info, wantedRing, choosing, claim, router]);
 
-  // "typing": the event code with the keypad open, which must fit a 7 inch
-  // screen (800 by 480, or 480 by 800 upright) with nothing to scroll, so
-  // the name at the top goes on a short screen.
-  const frame = (children: React.ReactNode, typing = false) => (
-    <main className={`mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-center gap-6 px-4 py-6 sm:p-8 compact:gap-3 compact:py-3 ${typing ? "max-sm:gap-3 max-sm:py-3 short:py-2" : ""}`}>
-      <div className={typing ? "short:hidden" : ""}>
+  // "tight": the event code with the keypad open, or the ring choice,
+  // which must fit a 7 inch screen (800 by 480, or 480 by 800 upright)
+  // with nothing to scroll, so the name at the top goes on a short screen.
+  const frame = (children: React.ReactNode, tight = false) => (
+    <main className={`mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-center gap-6 px-4 py-6 sm:p-8 compact:gap-3 compact:py-3 ${tight ? "max-sm:gap-3 max-sm:py-3 short:py-2" : ""}`}>
+      <div className={tight ? "short:hidden" : ""}>
         <BrandLine name={APP_NAME} />
       </div>
       {children}
@@ -187,7 +187,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           <input
             id="code"
             ref={codeBox}
-            className={`field digits max-w-md shrink-0 text-center text-4xl font-bold uppercase tracking-widest ${keypad === "open" ? "min-h-16 min-w-0 max-sm:flex-1 short:min-h-12 short:text-3xl" : "min-h-20"}`}
+            className={`field digits max-w-md shrink-0 text-center text-4xl font-bold uppercase tracking-widest ${keypad === "open" ? "min-h-16 min-w-0 max-sm:flex-1 short:min-h-12 short:max-w-xs short:text-3xl" : "min-h-20"}`}
             value={code}
             onChange={(event) => setCode(event.target.value)}
             autoComplete="off"
@@ -201,7 +201,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
             autoFocus
           />
           {error && (
-            <p className="notice notice-danger flex max-w-md flex-1 items-center gap-3" role="alert">
+            <p className={`notice notice-danger flex flex-1 items-center gap-3 ${keypad === "open" ? "short:py-1 short:leading-snug" : "max-w-md"}`} role="alert">
               <Icon name="error" className="h-5 w-5 shrink-0 text-danger" />
               {error}
             </p>
@@ -248,10 +248,24 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
   const stillWaiting = currentRing ? waitingCount(currentRing) : 0;
   const rings = Array.from({ length: info.ringCount }, (_, index) => index + 1);
 
+  // Many rings: more to a row and lower buttons, so the page fits with
+  // nothing to scroll. On a short screen (800 by 480, 1024 by 600) up to
+  // sixteen fit in two rows, each "Ring 14" on one line.
+  const many = rings.length > 9;
   return frame(
     <>
-      <h1 className="text-3xl font-bold tracking-tight sm:text-5xl compact:text-4xl">Which ring is this screen at?</h1>
-      <p className="text-xl text-soft">
+      {/* The way back to the ring this screen was on sits beside the
+          question, so it is on the screen however many rings there are. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h1 className="min-w-0 flex-1 basis-80 text-3xl font-bold tracking-tight sm:text-5xl compact:text-4xl short:text-3xl">Which ring is this screen at?</h1>
+        {currentRing && (
+          <Link href={`/ring/${currentRing}/score`} className="btn shrink-0 whitespace-nowrap" data-back-to-ring>
+            <Icon name="back" className="h-5 w-5" />
+            Back to ring {currentRing}
+          </Link>
+        )}
+      </div>
+      <p className="text-xl text-soft short:text-base">
         {heldRings.length > 1
           ? `This computer is scoring rings ${heldRings.slice(0, -1).join(", ")} and ${heldRings[heldRings.length - 1]}, each in its own window. Tapping a ring here makes it that ring only.`
           : currentRing
@@ -261,7 +275,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
             : `Tap the ring this screen sits beside. ${info.tournamentName} has ${info.ringCount === 1 ? "one ring" : `${info.ringCount} rings`}.`}
       </p>
       {stillWaiting > 0 && (
-        <p className="notice notice-warn flex items-start gap-3" role="alert">
+        <p className="notice notice-warn flex items-start gap-3 short:py-1.5" role="alert">
           <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0 text-warn" />
           <span>
           {stillWaiting === 1 ? "One entry" : `${stillWaiting} entries`} from ring {currentRing} are still waiting to be sent from this
@@ -271,7 +285,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
         </p>
       )}
       {error && (
-        <p className="notice notice-danger flex items-center gap-3" role="alert">
+        <p className="notice notice-danger flex items-center gap-3 short:py-1.5" role="alert">
           <Icon name="error" className="h-5 w-5 shrink-0 text-danger" />
           {error}
         </p>
@@ -279,13 +293,16 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
       {/* Up to twenty rings: smaller buttons, more to a row, when there are
           many. On a short screen (1280 by 720 and less) more to a row and
           lower, so the page fits without scrolling. */}
-      <div className={`grid grid-cols-2 gap-4 sm:grid-cols-3 compact:gap-3 ${rings.length > 9 ? "lg:grid-cols-5 compact:grid-cols-6" : "compact:grid-cols-4"}`}>
+      <div
+        className={`grid grid-cols-2 gap-4 sm:grid-cols-3 compact:gap-3 short:gap-2 ${many ? "lg:grid-cols-5 compact:grid-cols-6 short:grid-cols-8" : "compact:grid-cols-4 short:grid-cols-5"}`}
+        data-ring-choice
+      >
         {rings.map((number) => (
           <button
             key={number}
             type="button"
             disabled={busy}
-            className={`btn digits font-black ${rings.length > 9 ? "min-h-24 text-3xl sm:min-h-28 sm:text-4xl compact:min-h-14 compact:text-2xl" : "min-h-32 text-4xl sm:min-h-40 sm:text-5xl compact:min-h-24 compact:text-4xl"} ${number === currentRing || heldRings.includes(number) ? "btn-on" : ""}`}
+            className={`btn digits whitespace-nowrap px-2 font-black ${many ? "min-h-24 text-3xl sm:min-h-28 sm:text-4xl compact:min-h-14 compact:text-2xl short:min-h-12 short:text-xl" : "min-h-32 text-4xl sm:min-h-40 sm:text-5xl compact:min-h-24 compact:text-4xl short:min-h-16 short:text-3xl"} ${number === currentRing || heldRings.includes(number) ? "btn-on" : ""}`}
             onClick={() => void claim("ring", number)}
           >
             Ring {number}
@@ -294,29 +311,23 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
         <button
           type="button"
           disabled={busy}
-          className={`btn min-h-32 text-2xl font-bold sm:min-h-40 sm:text-3xl ${rings.length > 9 ? "compact:min-h-14 compact:text-xl" : "compact:min-h-24 compact:text-2xl"} ${device?.role === "overview" ? "btn-on" : ""}`}
+          className={`btn min-h-32 whitespace-nowrap px-2 text-2xl font-bold sm:min-h-40 sm:text-3xl ${many ? "compact:min-h-14 compact:text-xl short:col-span-2 short:min-h-12" : "compact:min-h-24 compact:text-2xl short:min-h-16 short:text-xl"} ${device?.role === "overview" ? "btn-on" : ""}`}
           onClick={() => void claim("overview")}
         >
-          <Icon name="screen" className="h-8 w-8" />
+          <Icon name="screen" className="h-8 w-8 short:h-6 short:w-6" />
           Overview screen
         </button>
       </div>
-      {currentRing && (
-        <div className="flex flex-wrap gap-3">
-          <Link href={`/ring/${currentRing}/score`} className="btn">
-            Back to ring {currentRing}
-          </Link>
-        </div>
-      )}
       {/* Station settings sits beside the note, not under it, so the page
           still fits a 1280 by 800 screen with nothing to scroll. */}
       <div className="flex items-center gap-4">
-        <p className="min-w-0 flex-1 text-base text-soft">
+        <p className="min-w-0 flex-1 text-base text-soft short:leading-snug">
           Each ring&apos;s scoreboard has its own page: open Scoreboard for that ring on the desk&apos;s Rings and screens page. An overview
           screen shows every ring at once.
         </p>
         <StationSettingsButton className="max-w-xs shrink-0" station={station} />
       </div>
     </>,
+    true,
   );
 }
