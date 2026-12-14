@@ -282,6 +282,13 @@ export async function loadFighterSchedule(db: Db, now = Date.now()): Promise<Fig
       const hasPlanned = slots.some((slot) => slot.personId === person.id && slot.divisionId === event.id);
       const [first, second] = own;
       const firstMade = first?.kind === "bracket" ? event.advancedAt !== null || entry.bracketSeed !== null : event._count.pools > 0;
+      // The draw was made without them (they were not checked in): no
+      // times in this division, rather than a bracket they cannot reach.
+      const inDraw = first?.kind === "bracket" ? entry.bracketSeed !== null : entry.poolId !== null;
+      if (first && firstMade && !inDraw && !hasPlanned) {
+        slots.push({ personId: person.id, dayId: first.dayId, divisionId: event.id, division: event.name, label: partLabel[first.kind], rings: [], start: first.start, end: first.start, how: "notInDraw" });
+        continue;
+      }
       if (first && !firstMade && !hasPlanned) {
         slots.push({ personId: person.id, dayId: first.dayId, divisionId: event.id, division: event.name, label: partLabel[first.kind], rings: first.rings, start: first.start, end: first.end, how: "estimate" });
       }

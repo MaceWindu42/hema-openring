@@ -120,6 +120,22 @@ describe("the fighter schedule", () => {
     expect(data.clubs.flatMap((group) => group.people)).toHaveLength(data.people.length);
   });
 
+  it("says a person left out of the draw is not in it, with no bracket times", async () => {
+    const id = await newDivision("Made-up sabre", 8);
+    await saveDivisionSchedule(db, id, { rings: [1], startTime: "09:30" });
+    // One person had not checked in when the pools were drawn.
+    await db.event.update({ where: { id }, data: { drawNeedsCheckIn: true } });
+    const late = (await db.entry.findFirstOrThrow({ where: { eventId: id }, orderBy: { createdAt: "asc" } })).personId;
+    await db.person.update({ where: { id: late }, data: { checkedIn: false } });
+    const preview = await previewDraw(db, id, { poolCount: 1 });
+    await acceptDraw(db, id, { poolCount: 1, drawNumber: preview.drawNumber });
+    const data = await loadFighterSchedule(db);
+    expect(data.people.find((item) => item.id === late)?.lines).toEqual(["Made-up sabre: not in the draw"]);
+    // Everyone drawn still has the bracket, if they go through.
+    const drawn = data.people.find((item) => item.id !== late && item.lines.some((line) => line.startsWith("Made-up sabre")));
+    expect(drawn?.lines.some((line) => /bracket from about .* if they go through/.test(line))).toBe(true);
+  });
+
   it("says a part is not drawn yet, from the tentative times", async () => {
     const id = await newDivision("Made-up sabre", 6, { format: "poolsOnly" });
     await saveDivisionSchedule(db, id, { rings: [1], startTime: "14:00" });
