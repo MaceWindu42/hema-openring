@@ -142,6 +142,8 @@ export function heldShort(text: string): string {
   if (busy) return `${busy[1]} is on ring ${busy[2]}`;
   const resting = /^Waiting for (.+), resting between fights$/.exec(text);
   if (resting) return `${resting[1]} is resting`;
+  const gear = /^Waiting for (.+), who needs the gear check at the ring$/.exec(text);
+  if (gear) return `${gear[1]}: gear check`;
   return text;
 }
 
@@ -267,6 +269,9 @@ export interface PoolCard extends PublicPool {
   // True when two people are level across the cut, so the desk settles
   // who goes on.
   levelAtCut: boolean;
+  // People in the table who withdrew after the draw, marked "Withdrawn"
+  // (never with the reason). They do not go on.
+  withdrawn: string[];
 }
 
 // One page of the rotation. To add a kind of page: add the kind here, a
@@ -468,21 +473,26 @@ function shownTables(division: PublicDivision): { tables: PublicPool[]; advanceP
 
 // A pool's card: who is fighting in it now, whether it is finished, and
 // who goes on from it.
-export function poolCard(pool: PublicPool, division: Pick<PublicDivision, "id" | "advancePerPool">, rings: readonly PublicRing[]): PoolCard {
+export function poolCard(pool: PublicPool, division: Pick<PublicDivision, "id" | "advancePerPool" | "withdrawn">, rings: readonly PublicRing[]): PoolCard {
   const fighting = rings.flatMap((ring) =>
     ring.current?.started && ring.current.divisionId === division.id && ring.current.stage === pool.name ? [ring.current.red.id, ring.current.blue.id] : [],
   );
+  const out = new Set((division.withdrawn ?? []).map((fighter) => fighter.id));
+  const withdrawn = pool.rows.filter((row) => out.has(row.fighter.id)).map((row) => row.fighter.id);
   const finished = pool.total > 0 && pool.done >= pool.total;
   const count = division.advancePerPool ?? null;
   let advancing: string[] | null = null;
   let levelAtCut = false;
   if (finished && count !== null && count > 0) {
-    const goes = pool.rows.slice(0, count);
-    const stays = pool.rows[count];
+    // Someone who withdrew keeps their row but does not go on: the next
+    // person in the table moves up.
+    const staying = pool.rows.filter((row) => !out.has(row.fighter.id));
+    const goes = staying.slice(0, count);
+    const stays = staying[count];
     levelAtCut = Boolean(stays && goes.length > 0 && stays.rank === goes[goes.length - 1].rank);
     advancing = levelAtCut ? goes.filter((row) => row.rank < (stays?.rank ?? Infinity)).map((row) => row.fighter.id) : goes.map((row) => row.fighter.id);
   }
-  return { ...pool, fighting, finished, advancing, levelAtCut };
+  return { ...pool, fighting, finished, advancing, levelAtCut, withdrawn };
 }
 
 const poolPages: PageMaker = (state, now) =>
@@ -492,7 +502,7 @@ const poolPages: PageMaker = (state, now) =>
       const { tables, advancePerPool } = shownTables(division);
       const { pages, clubs } = poolLayout(tables.map((pool) => pool.rows.length));
       return pages.map((columns, index): OverviewPage => {
-        const stacks = columns.map((column) => column.map((at) => poolCard(tables[at], { id: division.id, advancePerPool }, state.rings)));
+        const stacks = columns.map((column) => column.map((at) => poolCard(tables[at], { id: division.id, advancePerPool, withdrawn: division.withdrawn }, state.rings)));
         const pools = stacks.flat();
         return {
           kind: "pools",

@@ -262,6 +262,7 @@ describe("a ring's tile", () => {
     expect(heldShort("Waiting for Wren Cindershaw, fighting on ring 7")).toBe("Wren Cindershaw is on ring 7");
     expect(heldShort("Waiting for Marit Solberg, resting between fights")).toBe("Marit Solberg is resting");
     expect(heldShort("Waiting for Rowan Pike")).toBe("Waiting for Rowan Pike");
+    expect(heldShort("Waiting for Marit Solberg, who needs the gear check at the ring")).toBe("Marit Solberg: gear check");
   });
 
   it("names rings plainly", () => {
@@ -495,6 +496,21 @@ describe("pool tables and brackets in the rotation", () => {
     const rows = [tableRow(members[0], 1), tableRow(members[1], 2, { tied: true }), tableRow(members[2], 2, { tied: true }), tableRow(members[3], 4)];
     const card = poolCard(pool(1, members, { rows, done: 6, total: 6 }), division("d1", { advancePerPool: 2 }), []);
     expect(card).toMatchObject({ levelAtCut: true, advancing: [members[0].id] });
+  });
+
+  it("marks a withdrawn person in their pool, and the next person goes on in their place", () => {
+    const members = people(5, "w");
+    const rows = members.map((fighter, index) => tableRow(fighter, index + 1, { fought: 4 }));
+    const withdrawn = [members[1], people(1, "elsewhere")[0]];
+    const card = poolCard(pool(1, members, { rows, done: 10, total: 10 }), division("d1", { advancePerPool: 2, withdrawn }), []);
+    expect(card.withdrawn).toEqual([members[1].id]);
+    expect(card.advancing).toEqual([members[0].id, members[2].id]);
+    // A picture from an older version has no list: nobody is marked.
+    expect(poolCard(pool(1, members), division("d1", { withdrawn: undefined }), []).withdrawn).toEqual([]);
+    // The page carries the mark through.
+    const pages = buildPages(withDivisions(division("d1", { pools: [pool(1, members, { rows, done: 6, total: 10 })], withdrawn })), HERE);
+    const page = pages.find((item) => item.kind === "pools");
+    expect(page?.kind === "pools" && page.pools[0].withdrawn).toEqual([members[1].id]);
   });
 
   it("shows the bracket in place of the pool tables once the bracket is made", () => {
