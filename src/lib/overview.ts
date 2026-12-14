@@ -6,6 +6,7 @@
 // No server-only imports: this runs in the browser.
 import { todaysDivisions } from "./public-days";
 import { EVERYTHING, type OverviewView } from "./overview-view";
+import { formatClock } from "./scoring/describe";
 import type { FinishReason } from "./scoring/score";
 import { sectionsOfFirstRound } from "./tournament/bracket-rings";
 import type {
@@ -904,9 +905,15 @@ export function clockShown(
 }
 
 // The words under a clock: whether it is running, stopped, or the match is
-// paused for a medical hold.
-export function clockLabel(match: Pick<PublicCurrent, "clock" | "onHold" | "phase" | "finishText">, timeUp: boolean): string {
-  if (match.onHold) return "Medical hold";
+// paused for a medical hold (and for how long, given the server's time now).
+export function clockLabel(
+  match: Pick<PublicCurrent, "clock" | "onHold" | "phase" | "finishText" | "holdSince">,
+  timeUp: boolean,
+  serverNow?: number,
+): string {
+  if (match.onHold) {
+    return match.holdSince != null && serverNow !== undefined ? `On hold for ${formatClock(Math.max(0, serverNow - match.holdSince))}` : "Medical hold";
+  }
   if (match.finishText) return "Result to be confirmed";
   if (match.phase === "overtime") return "Overtime";
   if (match.phase === "suddenDeath") return "Sudden death";

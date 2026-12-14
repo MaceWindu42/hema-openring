@@ -161,6 +161,14 @@ describe("who is on deck on the scoreboard", () => {
     expect(html).not.toContain("Linnea Storm against Oscar Whitlow");
   });
 
+  it("names the second corner's fighter before their club, as in the first corner", () => {
+    const html = draw(board(match(GOLD_AND_BLACK), { onDeck: { ...next, blue: { name: "Ines Varga", club: "Hollow Oak" } }, queued: 2 }));
+    const line = html.slice(html.indexOf('data-on-deck-side="blue"'));
+    expect(line.indexOf(">Ines Varga<")).toBeGreaterThan(-1);
+    expect(line.indexOf(">Ines Varga<")).toBeLessThan(line.indexOf(">Hollow Oak<"));
+    expect(line.indexOf(">Hollow Oak<")).toBeLessThan(line.indexOf("data-corner-chip"));
+  });
+
   it("keeps one line in the middle when no pair is on deck", () => {
     const html = draw(board(match(GOLD_AND_BLACK), { onDeck: null, queued: 2 }));
     expect(html).not.toContain("data-on-deck-side");
@@ -213,5 +221,12 @@ describe("a long name on the scoreboard", () => {
       }),
     );
     expect(html).toMatch(/text-tv-title"[^>]*data-winner-name/);
+  });
+});
+
+describe("a medical hold on the scoreboard", () => {
+  it("says how long the match has been on hold", () => {
+    const html = draw(board(match(GOLD_AND_BLACK, { onHold: true, holdSince: NOW - 134_000 })));
+    expect(html).toContain("Medical hold: the match is paused. On hold for 2:14");
   });
 });

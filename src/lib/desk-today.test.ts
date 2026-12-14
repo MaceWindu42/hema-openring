@@ -55,6 +55,21 @@ describe("what needs attention", () => {
     await setGear(db, "demo-fighter-9", "demo-division-2", "passed");
     expect(deskAlerts(await loadDeskData(db, "desk")).some((alert) => alert.gearHold)).toBe(false);
   });
+
+  it("says how long a medical hold has lasted", async () => {
+    await ringDevice(db, 1);
+    const now = Date.now();
+    const entry = (id: string, kind: string, ago: number) => ({ id, matchId: "demo-match-1", kind, clockMs: 20_000, createdAt: now - ago });
+    await receiveEntries(db, {
+      ringNumber: 1,
+      deviceId: null,
+      sentAt: now,
+      now,
+      entries: [entry("today-hold-0001", "clock_start", 200_000), entry("today-hold-0002", "hold_start", 134_000)],
+    });
+    const alert = deskAlerts(await loadDeskData(db, "desk", now)).find((item) => item.tone === "info");
+    expect(alert?.text).toBe("Ring 1: medical hold. Aldous Venn against Marit Solberg is paused. On hold for 2:14.");
+  });
 });
 
 describe("gear checks to do", () => {

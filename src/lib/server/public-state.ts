@@ -190,6 +190,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
       suddenDeathFromMs: state.suddenDeath?.fromMs ?? null,
       phase: state.phase,
       onHold: state.onHold,
+      holdSince: state.holdSince,
       finishText: state.finish ? describeFinish(rules, state.finish, names, cornersOf(row.eventId)) : null,
       finish: state.finish ? { winner: state.finish.winner, reason: state.finish.reason } : null,
       call: callInfo(rules, state, names),

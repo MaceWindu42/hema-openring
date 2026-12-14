@@ -399,6 +399,7 @@ describe("the clock on a panel", () => {
     expect(clockLabel(running, false)).toBe("Clock running");
     expect(clockLabel(stopped, false)).toBe("Clock stopped");
     expect(clockLabel({ ...stopped, onHold: true }, false)).toBe("Medical hold");
+    expect(clockLabel({ ...stopped, onHold: true, holdSince: 1_000 }, false, 135_000)).toBe("On hold for 2:14");
     expect(clockLabel(stopped, true)).toBe("Time is up");
     expect(clockLabel({ ...stopped, finishText: "Aldous Venn (Red) wins by a 7 point lead" }, false)).toBe("Result to be confirmed");
   });

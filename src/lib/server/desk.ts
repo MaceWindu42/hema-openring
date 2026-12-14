@@ -955,6 +955,9 @@ export interface DeskData {
       call: string | null;
       // A state worth pointing out (see status.state above), or null.
       state: MatchStateKey | null;
+      // When the medical hold under way began, on the server's clock, or
+      // null. Optional for pictures made before it was added.
+      holdSince?: number | null;
       score: { red: number; blue: number } | null;
       winner: string | null;
       // How the match ended, in plain words, with the organiser's private note.
@@ -1090,6 +1093,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
         let score: { red: number; blue: number } | null = null;
         let call: string | null = null;
         let state: MatchStateKey | null = null;
+        let holdSince: number | null = null;
         if (finished) {
           score = { red: match.redScore ?? 0, blue: match.blueScore ?? 0 };
         } else if (match.exchanges.length > 0) {
@@ -1097,6 +1101,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
           if (worked.started) score = worked.score;
           if (worked.call) call = `Final call for ${worked.call.side === "red" ? match.red.name : match.blue.name}`;
           state = deskMatchState(worked, now);
+          holdSince = worked.holdSince;
         }
         const busy = queue.busy.get(match.id);
         const resting = queue.rest.get(match.id);
@@ -1117,6 +1122,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
           canPutOnNow: place !== -1 && (place > 0 || resting !== undefined),
           call,
           state,
+          holdSince,
           score,
           winner: match.winner,
           ending:

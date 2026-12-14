@@ -162,6 +162,9 @@ export interface BoardMatch {
   phase: "regular" | "overtime" | "suddenDeath";
   // True while a medical hold is on.
   onHold: boolean;
+  // When that hold began, on the server's clock, or null. Missing from an
+  // older server's answer.
+  holdSince?: number | null;
   // The final call under way for one of the fighters, before the match.
   call: CallInfo | null;
   // True while the ring is checking gear before the match starts.

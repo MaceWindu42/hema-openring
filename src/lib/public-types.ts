@@ -46,6 +46,9 @@ export interface PublicCurrent extends PublicMatchBase {
   phase: "regular" | "overtime" | "suddenDeath";
   // True while the match is paused for a medical hold.
   onHold: boolean;
+  // When that hold began, on the server's clock, or null. Missing from a
+  // picture sent by an older version.
+  holdSince?: number | null;
   // Set when the rules say the match is over but the result is not confirmed.
   finishText: string | null;
   // Who the rules say has won, and how, while "finishText" is set. Null
