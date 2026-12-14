@@ -127,8 +127,11 @@ Every time of day on the desk and the screens (the ring scorekeepers, the scoreb
 **Settings**, **Organisers**:
 
 - **Your password**: type the current one, then the new one twice. At least 8 characters, the same rule as at setup. Changing it signs you out on every other computer; the one you are using stays signed in.
-- **Organisers**: everyone who may use the desk. Every organiser can do everything. **Add an organiser** with a sign-in name and a starting password, and tell them it: they can change it on the same page. **Remove** signs that person out on every computer at once. Nobody can remove themself, and the last organiser cannot be removed.
-- **Signing in** asks for your own sign-in name and password. The bottom of the desk's menu says who is signed in.
+- **Organisers and check-in helpers**: everyone who may use the desk, each with what they can do under their name. **Add a person** with a sign-in name, a starting password and what they can do, and tell them the password:
+  - **Organiser (everything)**: the whole desk, as before. An organiser changes their password on this page.
+  - **Check-in helper (check-in, gear and Today only)**: for a volunteer's phone at the door. They can check people in, check gear and look at Today, and nothing else: their menu shows only **Check-in** and **Today** (with **Help** and **Sign out**), Today has no buttons that change things, and the server refuses them every other page and action, so a phone left at the door cannot delete a division or change the event code. They do not see the event code. Withdrawing someone from the event stays with the organisers. A helper changes their own password under **Change my password** at the bottom of Check-in. Signing in takes them straight to Check-in; another desk page tells them a check-in helper cannot open it, with a link back to Check-in.
+- **Make a check-in helper** and **Make an organiser** change someone's role; it counts from their next tap, with no need to sign in again. **Remove** signs that person out on every computer at once. Nobody can remove themself or change their own role, and the last organiser can be neither removed nor made a check-in helper.
+- **Signing in** asks for your own sign-in name and password. The bottom of the desk's menu says who is signed in. Everyone who signed in before this version is an organiser and keeps the whole desk.
 
 **Forgot the password?** If nobody can sign in, someone at the server itself makes a one-time reset code. On the sign-in page, choose **Forgot the password?**, which says where to get the code:
 
@@ -575,7 +578,7 @@ A person is stored once however many divisions they enter. That is what will let
 
 ## Check-in and gear
 
-In the desk's menu, choose **Check-in** (`/desk/check-in`). It is made for one person with a phone or a laptop at the door, and needs the organiser sign-in.
+In the desk's menu, choose **Check-in** (`/desk/check-in`). It is made for one person with a phone or a laptop at the door. It needs a sign-in: give each door volunteer their own **check-in helper** sign-in (under **Settings**, **Organisers**, see [Organisers and passwords](#organisers-and-passwords)) rather than an organiser's. A check-in helper can do everything on this page except **Withdraw from the event**, which is left to the organisers.
 
 - **Find a person** by typing part of a name or a club. The search box stays at the top as the list scrolls, and while a name is typed the filters fold to one line (**Show the filters** opens them), so on a phone the people found sit right under the box, above the keyboard. Choose a **Division** to list only the people entered in it, and **Everyone**, **Not checked in** or **Gear to check**. The three work together: for example the women's division, gear to check. The line under the filters counts what is listed: people, checked in, gear passed and gear to check (for the chosen division, or all). Someone withdrawn from every division listed is still shown, marked withdrawn, but is not counted and is not under **Not checked in**, so the counts here and on **Today** agree. What a tap did shows just under the search box.
 - **One row per person**: their name, club, whether they are checked in, and their gear for each division (or the chosen one) as a short status. **Check in** is on the row itself: one tap. It can be undone until the person's first match starts; after that they stay checked in.
