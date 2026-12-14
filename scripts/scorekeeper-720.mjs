@@ -7,20 +7,30 @@
 //   1024 by 600   the other common cheap 7 inch size, about 170
 //   480 by 800    the 800 by 480 screen turned to portrait
 //
-// For each screen and each state (a match offered, a match under way with a
-// hit and a penalty entered, every step of entering something: which call,
-// check then confirm, a penalty, the clock adjust panel, a medical hold,
-// finishing early, undo, the last entry's "This match and what's next",
-// then time up with Confirm result, the result to confirm and the next
-// match after confirming it, a final call, the gear check round open under
-// an offered match, and the Change ring page) it checks that:
+// The fighters on rings 1 to 3 are given long names and clubs first, as
+// real events have, so a line that only fits a short name is caught.
+//
+// For each screen and each state (a match offered, a hit entered and taken
+// back before the clock started, a match under way with a hit with an
+// afterblow and a penalty entered, every step of entering something: which
+// call, check then confirm, a penalty with its ladder, the clock adjust
+// panel while the clock runs and once stopped, a medical hold with how long
+// it has lasted, finishing early, undo, the last entry's "This match and
+// what's next", then time up with Confirm result, the result to confirm
+// and the next match after a double tap on Confirm result, with the
+// result said to be saved, a final call, the gear check round open under
+// an offered match, and the Change ring page; and, drawn from a changed
+// copy of the server's answer, level at time in a match that needs a
+// winner, sudden death, sudden death won, and sudden death run out with
+// the referee to decide) it checks that:
 //   - the page does not scroll, up and down or sideways: everything that
 //     matters is on the first screen (the gear check list may scroll inside
 //     itself, and must start on the first screen);
 //   - a step that takes over the screen fills it, keeps the two scores and
 //     the clock in view, and has every one of its buttons on the screen;
 //   - every button in view is at least 48 pixels tall and lies wholly on
-//     the screen;
+//     the screen, not cut off by the box it scrolls in;
+//   - at most one primary (yellow) button is in view;
 //   - the corner scoring buttons are at least 15 by 25 mm on the glass, and
 //     Start or Stop clock, Confirm, Cancel and the other scoring buttons at
 //     least 9.5 mm tall (10 mm wanted, half a millimetre for rounding);
@@ -153,6 +163,19 @@ await org("/api/desk", { action: "updateSettings", restSeconds: 0 });
 await org("/api/desk", { action: "addMatch", ringNumber: 1, eventId: "demo-division", redFighterId: "demo-fighter-1", blueFighterId: "demo-fighter-5" });
 await org("/api/desk", { action: "addMatch", ringNumber: 1, eventId: "demo-division", redFighterId: "demo-fighter-3", blueFighterId: "demo-fighter-7" });
 
+// Long names and clubs for everyone on rings 1 to 3, as real events have.
+const LONG_PEOPLE = [
+  ["demo-fighter-1", "Annaliese Vandermeulen-Okafor", "Northern Federation of Historical Fencing", ["demo-division"]],
+  ["demo-fighter-2", "Marit Solberg-Haugland", "Harbour Lane Historical Fencing Society", ["demo-division", "demo-division-2"]],
+  ["demo-fighter-3", "Bartholomew Achterberg-Lindqvist", "Royal Borough Longsword and Messer Academy", ["demo-division"]],
+  ["demo-fighter-4", "Ines Carvalho-Montgomery", "Greywater Fencing Society of the North Coast", ["demo-division", "demo-division-2"]],
+  ["demo-fighter-5", "Seraphina Okonkwo-Lindgren", "Saltmarsh Company of the Sword and Buckler", ["demo-division"]],
+  ["demo-fighter-6", "Kaveh Darzi-Featherstone", "Harbour Lane Historical Fencing Society", ["demo-division"]],
+  ["demo-fighter-7", "Cornelius Wetherby-Ashdown", "Old Quarry Historical Martial Arts Guild", ["demo-division", "demo-division-2"]],
+  ["demo-fighter-8", "Oscar Whitlow-Abernathy", "Greywater Fencing Society of the North Coast", ["demo-division"]],
+];
+for (const [fighterId, name, club, divisionIds] of LONG_PEOPLE) await org("/api/desk", { action: "updateFighter", fighterId, name, club, divisionIds });
+
 const devices = new Map();
 async function ringDevice(number) {
   if (!devices.has(number)) {
@@ -197,7 +220,21 @@ function measure() {
   const touchable = [...scope.querySelectorAll("button, a[href], input, textarea, select, summary")]
     .filter(shown)
     .filter((element) => !element.closest("[data-scrolls-inside]"))
-    .map((element) => ({ text: (element.textContent.trim() || element.getAttribute("aria-label") || element.id || element.tagName).slice(0, 40), ...box(element) }));
+    .map((element) => {
+      // Cut off by a box it scrolls in (a step's choices): counted as off
+      // the screen, as it cannot be seen whole without scrolling.
+      let clipped = false;
+      const r = element.getBoundingClientRect();
+      for (let a = element.parentElement; a && a !== document.body; a = a.parentElement) {
+        const style = getComputedStyle(a);
+        if (style.overflowY === "visible" && style.overflowX === "visible") continue;
+        const ar = a.getBoundingClientRect();
+        if (r.top < ar.top - 0.5 || r.bottom > ar.bottom + 0.5 || r.left < ar.left - 0.5 || r.right > ar.right + 0.5) clipped = true;
+        break;
+      }
+      return { text: (element.textContent.trim() || element.getAttribute("aria-label") || element.id || element.tagName).slice(0, 40), clipped, ...box(element) };
+    });
+  const primaries = [...scope.querySelectorAll(".btn-primary")].filter(shown).filter((element) => !element.disabled).map((element) => element.textContent.trim().slice(0, 30));
   const pill = document.querySelector("[data-penalties]");
   const pillLine = pill ? parseFloat(getComputedStyle(pill).lineHeight) || 24 : 0;
   const title = document.querySelector("[data-ring-title]");
@@ -211,13 +248,15 @@ function measure() {
     stripScores: [...document.querySelectorAll("[data-score-strip] [data-strip-score]")].map(box),
     corners: [...document.querySelectorAll("[data-scoring] button")].map(box),
     clock: box(named(/^(Start|Stop) clock$/)[0]),
-    confirm: box(named(/^(Confirm|Confirm result|Confirm the forfeit|Undo it|Set the clock.*|Start anyway)$/)[0]),
+    confirm: box(named(/^(Confirm|Confirm result|Confirm the forfeit|Undo it|Set the clock.*|Start anyway|Stop it and adjust)$/)[0]),
+    referee: [...document.querySelectorAll("[data-referee-choice] button")].map(box),
     cancel: box(takeover?.querySelector("[data-step-cancel]")),
     others: ["Double", "No exchange", "Ring-out", "Undo"].map((label) => box(named(new RegExp(`^${label}$`))[0])).filter(Boolean),
     cards: [...document.querySelectorAll("[data-corner]")].map(box),
     forfeit: box(named(/^Give the match as a forfeit$/)[0]),
     gearList: box(document.querySelector("[data-gear-round-list]")),
     touchable,
+    primaries,
     pill: pill ? { height: pill.getBoundingClientRect().height, line: pillLine, text: pill.title || pill.textContent.trim() } : null,
     lastEntry: box(document.querySelector("[data-last-entry]")),
     title: title ? { clipped: title.scrollWidth > title.clientWidth + 1, text: title.textContent.trim(), shown: shown(title) } : null,
@@ -233,7 +272,7 @@ function measure() {
     nextUp: (() => {
       // Who is next in each corner, the last line of each corner card: each
       // name must be whole, on the screen, inside its card and not covered
-      // (looked at its two ends and its middle).
+      // (looked at the two ends and the middle of each line it takes).
       const lines = [...document.querySelectorAll("[data-corner] [data-next-side]")];
       if (lines.length === 0 || takeover) return null;
       const onTop = (el, x, y) => {
@@ -243,12 +282,15 @@ function measure() {
       const names = [...document.querySelectorAll("[data-corner] [data-next-name]")].map((el) => {
         const r = box(el);
         const card = box(el.closest("[data-corner]"));
-        const y = (r.top + r.bottom) / 2;
+        const lines = [...el.getClientRects()].filter((line) => line.width > 1);
         return {
           text: el.textContent.trim(),
           ...r,
           inLine: r.left >= card.left - 0.5 && r.right <= card.right + 0.5 && r.top >= card.top - 0.5 && r.bottom <= card.bottom + 0.5,
-          onTop: onTop(el, r.left + 2, y) && onTop(el, (r.left + r.right) / 2, y) && onTop(el, r.right - 2, y),
+          onTop: lines.every((line) => {
+            const y = (line.top + line.bottom) / 2;
+            return onTop(el, line.left + 2, y) && onTop(el, (line.left + line.right) / 2, y) && onTop(el, line.right - 2, y);
+          }),
         };
       });
       const reasons = [...document.querySelectorAll("[data-corner] [data-next-reason]")];
@@ -287,12 +329,14 @@ async function check(page, screen, state, needs, expected = {}) {
   } else if (m.cards.length === 2 && m.cards.every(inView)) pass(`${label}: both fighters and their scores are in view`);
   else fail(`${label}: a fighter card is out of view`);
 
-  const off = m.touchable.filter((item) => !inView(item));
+  const off = m.touchable.filter((item) => !inView(item) || item.clipped);
   const small = m.touchable.filter((item) => inView(item) && item.height < 47.5);
   if (off.length === 0) pass(`${label}: all ${m.touchable.length} buttons and fields are wholly on the screen`);
   else fail(`${label}: off the screen: ${off.map((item) => `"${item.text}"`).join(", ")}`);
   if (small.length === 0) pass(`${label}: every button is at least 48px tall`);
   else fail(`${label}: under 48px tall: ${small.map((item) => `"${item.text}" ${Math.round(item.height)}px`).join(", ")}`);
+  if (m.primaries.length <= 1) pass(`${label}: at most one primary button in view${m.primaries.length ? ` ("${m.primaries[0]}")` : ""}`);
+  else fail(`${label}: ${m.primaries.length} primary buttons in view: ${m.primaries.map((text) => `"${text}"`).join(", ")}`);
 
   if (needs.includes("corners")) {
     const ok = m.corners.length === 2 && m.corners.every((c) => inView(c) && c.height * mm >= 15 && c.width * mm >= 25);
@@ -305,6 +349,12 @@ async function check(page, screen, state, needs, expected = {}) {
     const corner = Math.min(...m.corners.map((c) => c.height));
     if (m.others.every((o) => o.height < corner)) pass(`${label}: the corner buttons are the biggest targets`);
     else fail(`${label}: a scoring button is taller than the corner buttons`);
+  }
+  if (needs.includes("referee")) {
+    const ok = m.referee.length === 2 && m.referee.every((c) => inView(c) && c.height * mm >= 15 && c.width * mm >= 25);
+    const sizes = m.referee.map((c) => `${(c.width * mm).toFixed(0)} by ${(c.height * mm).toFixed(1)} mm`).join(", ");
+    if (ok) pass(`${label}: the referee's two choices take the corners' place, ${sizes}`);
+    else fail(`${label}: the referee's choices are ${sizes || "missing"} (want two, 25 by 15 mm, in view)`);
   }
   if (needs.includes("clock")) {
     if (inView(m.clock) && tall(m.clock, 9.5)) pass(`${label}: the clock button is ${mmText(m.clock)}`);
@@ -370,6 +420,44 @@ async function openScorekeeper(screen, ringNumber) {
   return page;
 }
 const tap = (page, name) => page.getByRole("button", { name }).first().click();
+
+// The scorekeeper page for a ring, with the current match's entries (and
+// its rule set's sudden death doubles limit) changed in every answer from
+// the server, to draw an end of a match that needs a winner. Nothing is
+// sent back.
+function endOfMatch(state) {
+  let n = 0;
+  const e = (kind, clockMs, extra = {}) => ({ id: `drawn-${++n}`, kind, clockMs, at: Date.now() - 60_000 + n * 100, ...extra });
+  const level = [e("clock_start", 0), e("hit", 3000, { side: "red", categoryId: "high" }), e("hit", 6000, { side: "blue", categoryId: "high" }), e("clock_stop", 120000)];
+  const begun = [...level, e("sudden_death_start", 120000), e("clock_start", 120000)];
+  if (state === "level-at-time") return { entries: level };
+  if (state === "sudden-death") return { entries: [...begun, e("double", 125000), e("clock_stop", 126000)] };
+  if (state === "sudden-death-won") return { entries: [...begun, e("hit", 125000, { side: "blue", categoryId: "low" }), e("clock_stop", 126000)] };
+  return { entries: [...begun, e("double", 125000), e("clock_stop", 126000)], doublesLimit: 1 };
+}
+async function openChanged(screen, ringNumber, state) {
+  const context = await browser.newContext({ viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: 1, colorScheme: "dark", reducedMotion: "reduce", hasTouch: true });
+  await context.addCookies((await ringDevice(ringNumber)).cookies());
+  const page = await context.newPage();
+  const { entries, doublesLimit } = endOfMatch(state);
+  await page.route(`**/api/rings/${ringNumber}/score`, async (route) => {
+    try {
+      const snapshot = await (await route.fetch()).json();
+      const match = snapshot.matches[0];
+      if (match) {
+        Object.assign(match, { entries, needsWinner: true });
+        if (doublesLimit) snapshot.ruleSets[match.ruleSetId].suddenDeath.doublesLimit = doublesLimit;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot) });
+    } catch {
+      // The page has gone.
+    }
+  });
+  await page.route(`**/api/rings/${ringNumber}/exchanges`, (route) => route.abort());
+  await page.goto(`${base}/ring/${ringNumber}/score`, { waitUntil: "domcontentloaded" });
+  await page.locator("[data-corner]").first().waitFor({ timeout: 30000 });
+  return page;
+}
 
 // A pretend ring station at a made-up address: its own program asks the
 // server for its settings from there (see src/lib/server/stations.ts), so
@@ -527,15 +615,20 @@ function measureBoard() {
   const names = [...document.querySelectorAll("[data-on-deck-name]")].map((el) => {
     const r = el.getBoundingClientRect();
     const line = el.closest("[data-on-deck-side]").getBoundingClientRect();
-    const y = (r.top + r.bottom) / 2;
-    const onTop = (x) => {
+    const onTop = (x, y) => {
       const hit = document.elementFromPoint(x, y);
       return Boolean(hit && (hit === el || el.contains(hit)));
     };
-    const covered = [r.left + 2, (r.left + r.right) / 2, r.right - 2].filter((x) => !onTop(x)).map((x) => {
-      const hit = document.elementFromPoint(x, y);
-      return `${Math.round(x)},${Math.round(y)} by ${hit ? `${hit.tagName.toLowerCase()} "${(hit.textContent ?? "").trim().slice(0, 20)}"` : "nothing"}`;
-    });
+    // A long name may take two lines: each is looked at, at its two ends
+    // and its middle.
+    const covered = [...el.getClientRects()]
+      .filter((part) => part.width > 1)
+      .flatMap((part) => [part.left + 2, (part.left + part.right) / 2, part.right - 2].map((x) => [x, (part.top + part.bottom) / 2]))
+      .filter(([x, y]) => !onTop(x, y))
+      .map(([x, y]) => {
+        const hit = document.elementFromPoint(x, y);
+        return `${Math.round(x)},${Math.round(y)} by ${hit ? `${hit.tagName.toLowerCase()} "${(hit.textContent ?? "").trim().slice(0, 20)}"` : "nothing"}`;
+      });
     const inside = r.left >= line.left - 0.5 && r.right <= line.right + 0.5 && r.top >= 0 && r.bottom <= vh + 0.5;
     const whole = inside && covered.length === 0;
     return { text: el.textContent.trim(), whole, side: el.closest("[data-on-deck-side]").getAttribute("data-on-deck-side"), ...(whole ? {} : { inside, covered }) };
@@ -699,6 +792,9 @@ async function checkRecord(page, screen) {
   else fail(`${label}: the step is titled "${facts.title}"`);
   if (facts.entries.length >= 2 && /^Penalty/.test(facts.entries[0])) pass(`${label}: ${facts.entries.length} entries, newest first ("${facts.entries[0]}")`);
   else fail(`${label}: the entries are missing or not newest first: ${JSON.stringify(facts.entries)}`);
+  const takenBack = facts.entries.find((text) => /taken back$/.test(text));
+  if (takenBack && /\d+ points?, taken back$/.test(takenBack)) pass(`${label}: an entry taken back says what it was: "${takenBack}"`);
+  else fail(`${label}: the entry taken back reads "${takenBack ?? "(none)"}"`);
   if (/On deck: /.test(facts.next) && /After that: /.test(facts.next) && facts.nextInView && !facts.nextClipped) pass(`${label}: who is on deck and after that are in full and in view`);
   else fail(`${label}: who is on deck and after that are missing, cut off or out of view ("${facts.next}")`);
 }
@@ -723,12 +819,36 @@ for (const screen of SCREENS) {
   // Ring 1: offered, then under way, then each step of entering something.
   const page = await openScorekeeper(screen, 1);
   await check(page, screen, "ready", [...everything, "next"], { next: await onDeckNames(1) });
+  // A hit entered before the clock was started says so, and taking it back
+  // leaves the match not started: Not here is back, Medical hold is not.
+  await page.locator("[data-scoring] button").first().click();
+  await stepButtons(page).first().click();
+  if (await page.locator("[data-takeover] [data-clock-not-started]").waitFor({ timeout: 10000 }).then(() => true, () => false)) pass(`${sizeName(screen)} early-hit: the check says the clock has not started`);
+  else fail(`${sizeName(screen)} early-hit: nothing says the clock has not started`);
+  await check(page, screen, "early-hit", ["takeover", "confirm"]);
+  await tap(page, /^Confirm$/);
+  await tap(page, /^Undo$/);
+  await tap(page, /^Undo it$/);
+  await sleep(800);
+  const notHere = await page.getByRole("button", { name: "Not here" }).count();
+  const medicalOff = await page.getByRole("button", { name: "Medical hold" }).isDisabled();
+  if (notHere === 2 && medicalOff) pass(`${sizeName(screen)} early-hit-undone: the match is not started again (Not here back, Medical hold off)`);
+  else fail(`${sizeName(screen)} early-hit-undone: ${notHere} Not here buttons, Medical hold ${medicalOff ? "off" : "on"}`);
   await tap(page, /^Start clock$/);
   await sleep(500);
   await page.locator("[data-scoring] button").first().click();
   await check(page, screen, "which-call", ["takeover"]);
   await stepButtons(page).first().click();
   await check(page, screen, "confirm", ["takeover", "confirm"]);
+  // With an afterblow too, every button of the check is whole on the screen.
+  if (await page.getByRole("button", { name: /^Afterblow$/ }).count()) {
+    await tap(page, /^Afterblow$/);
+    await sleep(300);
+    // Unless this rule set only marks it, the afterblow is asked about.
+    if (!(await page.locator("[data-takeover] h2", { hasText: /^Check, then confirm/ }).count())) await stepButtons(page).first().click();
+    await page.getByRole("button", { name: /^Remove afterblow$/ }).waitFor({ timeout: 10000 });
+    await check(page, screen, "confirm-afterblow", ["takeover", "confirm"]);
+  }
   await tap(page, /^Confirm$/);
   await sleep(300);
   await tap(page, /^Penalty$/);
@@ -737,6 +857,11 @@ for (const screen of SCREENS) {
   await sleep(300);
   // A rule set with more than one penalty asks which one.
   if (await page.locator("[data-takeover] h2", { hasText: /which one\?/ }).count()) await stepButtons(page).first().click();
+  // Every step of the ladder is offered, the next one chosen.
+  const ladder = await page.locator("[data-penalty-steps] button").evaluateAll((buttons) => buttons.map((button) => ({ text: button.textContent.trim(), on: button.getAttribute("aria-pressed") === "true" })));
+  if (ladder.length > 1 && ladder.filter((step) => step.on).length === 1 && /Next step$/.test(ladder.find((step) => step.on).text)) pass(`${sizeName(screen)} penalty-ladder: ${ladder.length} steps offered, the next one chosen ("${ladder.find((step) => step.on).text}")`);
+  else fail(`${sizeName(screen)} penalty-ladder: the steps are ${JSON.stringify(ladder)}`);
+  await check(page, screen, "penalty-ladder", ["takeover", "confirm"]);
   await tap(page, /^Confirm$/);
   await sleep(300);
   const nextHere = await onDeckNames(1);
@@ -749,13 +874,19 @@ for (const screen of SCREENS) {
   await checkRecord(page, screen);
   await page.locator("[data-takeover] [data-step-cancel]").click();
   await sleep(300);
-  await tap(page, /^Stop clock$/);
-  await sleep(300);
+  // Adjust clock with the clock running offers to stop it first.
   await tap(page, /^Adjust clock$/);
+  await check(page, screen, "adjust-clock-running", ["takeover", "confirm"]);
+  await tap(page, /^Stop it and adjust$/);
+  if (await page.locator("#clockMinutes").waitFor({ timeout: 10000 }).then(() => true, () => false)) pass(`${sizeName(screen)} adjust-clock: Stop it and adjust stops the clock and opens the adjustment`);
+  else fail(`${sizeName(screen)} adjust-clock: Stop it and adjust did not open the adjustment`);
   await check(page, screen, "adjust-clock", ["takeover"]);
   await page.locator("[data-takeover] [data-step-cancel]").click();
   await tap(page, /^Medical hold$/);
   await check(page, screen, "medical-hold", ["takeover"]);
+  const held = (await page.locator("[data-takeover] [data-hold-time]").textContent().catch(() => "")) ?? "";
+  if (/^On hold for \d+:\d\d$/.test(held.trim())) pass(`${sizeName(screen)} medical-hold: says "${held.trim()}"`);
+  else fail(`${sizeName(screen)} medical-hold: does not say how long the match has been on hold`);
   await page.locator("[data-takeover] [data-step-cancel]").click();
   await sleep(300);
   await tap(page, /^Finish match early$/);
@@ -774,14 +905,39 @@ for (const screen of SCREENS) {
   await page.locator("[data-finish-offer] button").click();
   await check(page, screen, "confirm-result", ["takeover", "confirm"]);
   // The match ends here, so the next screen starts from a fresh one. The
-  // next match then comes up, offered, with its own pair on deck.
-  await tap(page, /^Confirm result$/);
+  // next match then comes up, offered, with its own pair on deck. Confirm
+  // result is tapped twice quickly, as a hurried finger does: the second
+  // tap must not open anything on the next match.
+  const confirmAt = await page.getByRole("button", { name: /^Confirm result$/ }).boundingBox();
+  await page.touchscreen.tap(confirmAt.x + confirmAt.width / 2, confirmAt.y + confirmAt.height / 2);
+  await sleep(150);
+  await page.touchscreen.tap(confirmAt.x + confirmAt.width / 2, confirmAt.y + confirmAt.height / 2);
   await page.locator("[data-takeover]").waitFor({ state: "detached", timeout: 10000 }).catch(() => undefined);
   await sleep(800);
   if ((await currentOn(1)) !== matchId) pass(`${sizeName(screen)} result-confirmed: the result is confirmed and ring 1 moved on`);
   else fail(`${sizeName(screen)} result-confirmed: ring 1 is still on the same match`);
+  if ((await page.locator("[data-takeover]").count()) === 0) pass(`${sizeName(screen)} result-confirmed: the second tap of a double tap opened nothing`);
+  else fail(`${sizeName(screen)} result-confirmed: the second tap opened "${await page.locator("[data-takeover] h2").textContent()}"`);
+  const saved = ((await page.locator("[data-result-saved]").textContent().catch(() => "")) ?? "").trim();
+  if (/^Result saved: .+ (won \d+ to \d+|won by forfeit)\.$|^Result saved: (a draw|both fighters lost), \d+ to \d+\.$/.test(saved)) pass(`${sizeName(screen)} result-confirmed: the next match says "${saved}"`);
+  else fail(`${sizeName(screen)} result-confirmed: no line says the result was saved ("${saved}")`);
   await check(page, screen, "result-confirmed", [...everything, "next"], { next: await onDeckNames(1) });
   await page.context().close();
+
+  // The ends of a match that needs a winner, drawn by the real page from a
+  // changed copy of the server's answer (the made-up tournament has no
+  // bracket match on ring 1): level at time, sudden death under way, won,
+  // and run out with the referee to decide.
+  for (const [state, needs] of [
+    ["level-at-time", [...everything, "next"]],
+    ["sudden-death", [...everything, "next"]],
+    ["sudden-death-won", [...everything, "next"]],
+    ["referee-decides", ["clock", "header", "next", "referee"]],
+  ]) {
+    const drawn = await openChanged(screen, 1, state);
+    await check(drawn, screen, state, needs, { next: await onDeckNames(1) });
+    await drawn.context().close();
+  }
 
   // Ring 2: the gear check round open under the offered match.
   const gear = await openScorekeeper(screen, 2);
