@@ -108,6 +108,13 @@ export function csvText(value: string): string {
   return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
 }
 
+// Reads such a cell back: the apostrophe csvText added before a formula
+// character is taken off, so a list that went out and comes back in keeps
+// its names as they were.
+export function fromCsvText(value: string): string {
+  return /^'[=+\-@\t\r]/.test(value) ? value.slice(1) : value;
+}
+
 function csvCell(value: string | number | null): string {
   const text = value === null ? "" : String(value);
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;

@@ -20,6 +20,7 @@
 // already saved, and returns a plan that the desk shows as a preview. No
 // server-only imports.
 import { parseCsv } from "./csv";
+import { csvText, fromCsvText } from "./tournament/results-csv";
 
 export interface ExistingEntry {
   eventId: string;
@@ -249,7 +250,11 @@ export function planImport(
     canApply: false,
   };
 
-  const table = parseCsv(text, detectDelimiter(text)).filter((cells) => cells.some((cell) => cell.trim() !== ""));
+  // A cell this app exported with an apostrophe before a formula character
+  // (see exportPeople) is read back without it.
+  const table = parseCsv(text, detectDelimiter(text))
+    .filter((cells) => cells.some((cell) => cell.trim() !== ""))
+    .map((cells) => cells.map(fromCsvText));
   if (table.length === 0) {
     plan.problems.push("There is nothing to read. The first row must name the columns.");
     return plan;
@@ -446,8 +451,11 @@ function csvCell(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
+// Every cell is written through csvText, so a name, club or division that
+// starts like a spreadsheet formula ("=HYPERLINK(...)", "+Formula Club")
+// is shown as text and never run when the file is opened.
 function csvLine(cells: string[]): string {
-  return cells.map(csvCell).join(",");
+  return cells.map((cell) => csvCell(csvText(cell))).join(",");
 }
 
 function headerRow(events: ExistingEvent[]): string[] {
