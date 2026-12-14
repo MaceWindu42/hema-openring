@@ -58,7 +58,7 @@ export function BoardScreen({
   if (justFinished && board.lastResult) {
     return (
       <Frame marks={marks}>
-        <TopBand board={board} />
+        <TopBand board={board} rehearsal={board.lastResult.rehearsal === true} />
         <WinnerView last={board.lastResult} fallback={board.look} />
       </Frame>
     );
@@ -158,14 +158,22 @@ function Marks({ link, scorekeeperConnected }: { link: LinkStatus; scorekeeperCo
 // The band along the top: the logo (the division's, the event's, or the
 // OpenRing mark), the division and the stage, something in the middle (the
 // clock while a match is on) and the ring.
-function TopBand({ board, match, middle }: { board: BoardState; match?: BoardMatch; middle?: ReactNode }) {
+function TopBand({ board, match, middle, rehearsal }: { board: BoardState; match?: BoardMatch; middle?: ReactNode; rehearsal?: boolean }) {
   const logo = (match ?? board.current)?.look.logo ?? board.look?.logo ?? null;
   const division = match ?? board.current;
+  // The rehearsal's practice match (or its result just confirmed) is
+  // marked, so nobody in the hall takes it for a real one.
+  const practice = rehearsal ?? division?.rehearsal === true;
   return (
     <header className="grid min-h-[9vh] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-[2vw] rounded-tv border border-line bg-panel px-[1.4vw] py-[1vh] shadow-card">
       <div className="flex min-w-0 items-center gap-[1vw]">
         <LogoOrMark src={logo} className="h-[min(4.2vw,7.5vh)] max-w-[12vw] rounded-[0.5vw]" />
         <div className="min-w-0">
+          {practice && (
+            <p className="mb-[0.4vh] inline-flex rounded-full border border-info bg-info-soft px-[1vw] text-tv-caption font-bold" data-board-rehearsal>
+              Rehearsal: not a real match
+            </p>
+          )}
           <p className="truncate text-tv-body font-bold" title={division ? division.division : board.tournamentName}>
             {division ? division.division : board.tournamentName}
           </p>
@@ -190,7 +198,7 @@ function TopBand({ board, match, middle }: { board: BoardState; match?: BoardMat
 function ResultLine({ last }: { last: LastResult }) {
   return (
     <p className="text-tv-body">
-      <span className="text-soft">Last match: </span>
+      <span className="text-soft">{last.rehearsal ? "Last match (rehearsal, not a real result): " : "Last match: "}</span>
       {last.text}, <span className="digits">{last.score.red} to {last.score.blue}</span>
     </p>
   );
@@ -244,7 +252,7 @@ function GetReady({ board, match, serverNow, marks }: { board: BoardState; match
       {(board.lastResult || board.onDeck) && (
         <div className={`grid min-h-0 flex-1 gap-[1.4vw] ${board.lastResult && board.onDeck ? "grid-cols-2" : "grid-cols-1"}`} data-get-ready-info>
           {board.lastResult && (
-            <InfoPanel label="Last match">
+            <InfoPanel label={board.lastResult.rehearsal ? "Last match (rehearsal)" : "Last match"}>
               {board.lastResult.text},{" "}
               <span className="digits">
                 {board.lastResult.score.red} to {board.lastResult.score.blue}

@@ -32,6 +32,7 @@ import type { Db } from "./db";
 import { canBeMoved } from "./desk";
 import { loadPublicDivisions } from "./divisions";
 import { HttpError } from "./http";
+import { REAL_DIVISION, REAL_ENTRY, REAL_MATCH, REAL_PERSON } from "./rehearsal-filter";
 import { arrangeQueue, loadLiveFighters, loadRestInfo, queuedInclude, queuedOrder, restWaitText, stageOf } from "./ring-state";
 import { loadCommitments } from "./website-link/commitments";
 
@@ -125,15 +126,16 @@ export async function loadPlanner(db: Db, now = Date.now(), wantedDay?: string |
   const tournament = await getTournament(db);
   if (!tournament) throw new HttpError(409, "The event has not been set up yet.");
   const [all, live, rest, allEvents, finished, people, allDivisions, context, entered, commitments] = await Promise.all([
-    db.match.findMany({ where: { status: "queued", ring: { number: { lte: tournament.ringCount } } }, orderBy: queuedOrder, include: queuedInclude }),
+    // The rehearsal is never planned (see rehearsal-filter.ts).
+    db.match.findMany({ where: { status: "queued", ring: { number: { lte: tournament.ringCount } }, ...REAL_MATCH }, orderBy: queuedOrder, include: queuedInclude }),
     loadLiveFighters(db),
     loadRestInfo(db, tournament.restSeconds, now),
-    db.event.findMany({ where: { tournamentId: tournament.id }, orderBy: { createdAt: "asc" } }),
-    db.match.findMany({ where: { status: "finished", startedAt: { not: null }, finishedAt: { not: null } }, select: { eventId: true, startedAt: true, finishedAt: true } }),
-    db.person.findMany({ where: { tournamentId: tournament.id }, include: { entries: { where: { status: "entered" }, include: { event: true } } } }),
+    db.event.findMany({ where: { tournamentId: tournament.id, ...REAL_DIVISION }, orderBy: { createdAt: "asc" } }),
+    db.match.findMany({ where: { status: "finished", startedAt: { not: null }, finishedAt: { not: null }, ...REAL_MATCH }, select: { eventId: true, startedAt: true, finishedAt: true } }),
+    db.person.findMany({ where: { tournamentId: tournament.id, ...REAL_PERSON }, include: { entries: { where: { status: "entered" }, include: { event: true } } } }),
     loadPublicDivisions(db),
     loadDayContext(db, now),
-    db.entry.groupBy({ by: ["eventId"], where: { status: "entered" }, _count: { _all: true } }),
+    db.entry.groupBy({ by: ["eventId"], where: { status: "entered", ...REAL_ENTRY }, _count: { _all: true } }),
     loadCommitments(db),
   ]);
 

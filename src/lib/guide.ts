@@ -45,13 +45,17 @@ export interface GuideState {
   // When the organiser last downloaded the event report for the
   // developers, or opened it on GitHub (Settings, Send a report).
   reportAt: number | null;
+  // The rings that finished their rehearsal match before the rehearsal
+  // division was removed, so the Rehearsal step stays done once its matches
+  // are gone (see src/lib/server/rehearsal.ts).
+  rehearsedRings: number[];
 }
 
-export const EMPTY_GUIDE: GuideState = { ticked: [], skipped: [], results: {}, backupAt: null, reportAt: null };
+export const EMPTY_GUIDE: GuideState = { ticked: [], skipped: [], results: {}, backupAt: null, reportAt: null, rehearsedRings: [] };
 
 // Reads the stored text. Anything it cannot read is an empty guide.
 export function readGuideState(text: string | null | undefined): GuideState {
-  if (!text) return { ...EMPTY_GUIDE, ticked: [], skipped: [], results: {} };
+  if (!text) return { ...EMPTY_GUIDE, ticked: [], skipped: [], results: {}, rehearsedRings: [] };
   try {
     const value = JSON.parse(text) as Partial<GuideState>;
     const strings = (list: unknown) => (Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : []);
@@ -65,9 +69,10 @@ export function readGuideState(text: string | null | undefined): GuideState {
       results,
       backupAt: typeof value.backupAt === "number" ? value.backupAt : null,
       reportAt: typeof value.reportAt === "number" ? value.reportAt : null,
+      rehearsedRings: Array.isArray(value.rehearsedRings) ? value.rehearsedRings.filter((item): item is number => Number.isInteger(item)) : [],
     };
   } catch {
-    return { ...EMPTY_GUIDE, ticked: [], skipped: [], results: {} };
+    return { ...EMPTY_GUIDE, ticked: [], skipped: [], results: {}, rehearsedRings: [] };
   }
 }
 
@@ -114,6 +119,10 @@ export interface GuideStep {
   // Set while it cannot be done yet: why, and the page that fixes it with
   // the words for its button.
   blocked: { reason: string; href: string; action: string } | null;
+  // The Rehearsal step only: whether the rehearsal division can be made
+  // from the card, and the one there is (to remove it), with the rings
+  // whose rehearsal match is being fought now.
+  rehearsal?: { canMake: boolean; division: { id: string; name: string } | null; onNow: number[] };
 }
 
 // What drawBlocked needs, from the desk's data for one division.
@@ -262,18 +271,26 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     href: "/desk/settings?tab=website",
     action: "Open the website link",
   });
-  const rehearsed = data.rehearsal.ringsWithResult.filter((number) => number <= ringCount);
+  // A confirmed result on a ring counts, in the rehearsal division or (as
+  // events did before it existed) in any other, and so do the rings that
+  // finished their rehearsal match before the rehearsal was removed.
+  const rehearsal = data.rehearsal;
+  const rehearsed = [...new Set([...rehearsal.ringsWithResult, ...state.rehearsedRings])].filter((number) => number <= ringCount).sort((a, b) => a - b);
   const notRehearsed = Array.from({ length: ringCount }, (_, index) => index + 1).filter((number) => !rehearsed.includes(number));
+  const stillToDo = notRehearsed.length > 0 ? ` Still to do: ${notRehearsed.length === 1 ? "ring" : "rings"} ${listNumbers(notRehearsed)}.` : "";
   add({
     id: "rehearsal",
     stage: "before",
     label: "Rehearsal",
-    todo: `Score a test match on every ring, with its scorekeeper and scoreboard where they will be on the day.${notRehearsed.length > 0 ? ` Still to do: ${notRehearsed.length === 1 ? "ring" : "rings"} ${listNumbers(notRehearsed)}.` : ""}`,
-    detail: notRehearsed.length > 0 && anyStarted ? "The divisions have started" : `A match scored on ${rehearsed.length} of ${count(ringCount, "ring")}`,
+    todo: rehearsal.division
+      ? `Score the practice match waiting on each ring, with its scorekeeper and scoreboard where they will be on the day. Nobody else sees it.${stillToDo} Remove the rehearsal once every ring is done.`
+      : `Score a practice match on every ring, with its scorekeeper and scoreboard where they will be on the day. Make a rehearsal division to put one on each ring, with made-up fighters and hidden from the public.${stillToDo}`,
+    detail: notRehearsed.length > 0 && anyStarted ? "The divisions have started" : `A match scored on ${rehearsed.length} of ${count(ringCount, "ring")}${rehearsal.division ? ", rehearsal division ready" : ""}`,
     done: notRehearsed.length === 0 || anyStarted,
     tick: "We rehearsed",
-    href: "/desk/rings",
-    action: "Open Rings and screens",
+    href: rehearsal.division ? `/desk/division/${rehearsal.division.id}` : "/desk/rings",
+    action: rehearsal.division ? "Open the rehearsal" : "Open Rings and screens",
+    rehearsal: { canMake: !rehearsal.division && !anyStarted, division: rehearsal.division ? { id: rehearsal.division.id, name: rehearsal.division.name } : null, onNow: rehearsal.division?.onNow ?? [] },
   });
 
   // At the door.
@@ -422,6 +439,16 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     });
   }
   return steps;
+}
+
+// What the desk asks before "Remove the rehearsal". A practice match being
+// fought now does not stop it: the ring is named, so nobody is surprised.
+export function removeRehearsalConfirm(onNow: readonly number[]): string {
+  const cut =
+    onNow.length === 0
+      ? ""
+      : ` The practice match on ${onNow.length === 1 ? "ring" : "rings"} ${listNumbers([...onNow])} is still being fought: it ends there, and that scorekeeper is told the match is gone.`;
+  return `Remove the rehearsal? Its division, its practice matches with their scores, and the practice fighters are deleted. No real division or result is touched.${cut}`;
 }
 
 // Whether a division is under way: one of its steps on the day is done.

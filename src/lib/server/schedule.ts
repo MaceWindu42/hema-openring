@@ -25,6 +25,7 @@ import { loadDayContext, setDivisionDay } from "./days";
 import { MATCH_MINUTES } from "./divisions";
 import { tidyTime } from "@/lib/time-text";
 import { HttpError } from "./http";
+import { REAL_DIVISION, REAL_MATCH, REAL_PERSON } from "./rehearsal-filter";
 import { loadPlanner } from "./planner";
 import { loadCommitments } from "./website-link/commitments";
 
@@ -77,14 +78,14 @@ export async function loadSchedule(db: Db, now = Date.now()): Promise<ScheduleDa
   const [context, events, finished, commitments] = await Promise.all([
     loadDayContext(db, now),
     db.event.findMany({
-      where: { tournamentId: tournament.id },
+      where: { tournamentId: tournament.id, ...REAL_DIVISION },
       orderBy: { createdAt: "asc" },
       include: {
         entries: { where: { status: "entered" }, select: { personId: true, bracketSeed: true } },
         pools: { select: { ringNumber: true, _count: { select: { entries: { where: { status: "entered" } } } } } },
       },
     }),
-    db.match.findMany({ where: { status: "finished", startedAt: { not: null }, finishedAt: { not: null } }, select: { eventId: true, startedAt: true, finishedAt: true } }),
+    db.match.findMany({ where: { status: "finished", startedAt: { not: null }, finishedAt: { not: null }, ...REAL_MATCH }, select: { eventId: true, startedAt: true, finishedAt: true } }),
     loadCommitments(db),
   ]);
   const { days, zone, hour24 } = context;
@@ -246,8 +247,8 @@ export async function loadFighterSchedule(db: Db, now = Date.now()): Promise<Fig
   const tournament = await getTournament(db);
   if (!tournament) throw new HttpError(409, "The event has not been set up yet.");
   const [people, events] = await Promise.all([
-    db.person.findMany({ where: { tournamentId: tournament.id, entries: { some: { status: "entered" } } }, include: { entries: { where: { status: "entered" }, select: { eventId: true, poolId: true, bracketSeed: true } } } }),
-    db.event.findMany({ where: { tournamentId: tournament.id }, select: { id: true, name: true, advancedAt: true, _count: { select: { pools: true } } } }),
+    db.person.findMany({ where: { tournamentId: tournament.id, ...REAL_PERSON, entries: { some: { status: "entered" } } }, include: { entries: { where: { status: "entered" }, select: { eventId: true, poolId: true, bracketSeed: true } } } }),
+    db.event.findMany({ where: { tournamentId: tournament.id, ...REAL_DIVISION }, select: { id: true, name: true, advancedAt: true, _count: { select: { pools: true } } } }),
   ]);
   const clock = (at: number) => clockAt(at, tentative.zone, tentative.hour24);
   const multi = tentative.days.length > 1;

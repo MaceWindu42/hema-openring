@@ -11,6 +11,11 @@
 //
 // Pool tables, brackets and placings come from publicDivision in
 // divisions.ts, which is built the same way.
+//
+// The rehearsal division (see rehearsal.ts) is left out entirely: its
+// division, its practice matches, their results and its made-up fighters.
+// A ring fighting its rehearsal match shows here as if that match were not
+// listed.
 import crypto from "node:crypto";
 import { gearWaitLiveText } from "@/lib/gear-at-ring";
 import { waitingForText } from "@/lib/queue";
@@ -38,6 +43,7 @@ import type { Db } from "./db";
 import { loadPublicDivisions } from "./divisions";
 import { divisionLook, eventLook, namesOf } from "./looks";
 import { dbFile } from "./paths";
+import { REAL_DIVISION, REAL_MATCH } from "./rehearsal-filter";
 import { plannedStarts } from "./planner";
 import {
   arrangeQueue,
@@ -103,7 +109,7 @@ export async function loadPublicScorecard(db: Db, matchId: string): Promise<Publ
     where: { id: matchId },
     include: { event: true, red: true, blue: true, ring: true, pool: true, ruleSet: true, exchanges: { orderBy: { seq: "asc" } } },
   });
-  if (!row || row.status !== "finished" || !row.winner) return null;
+  if (!row || row.status !== "finished" || !row.winner || row.event.rehearsal) return null;
   const rules = rulesFromConfig(row.ruleSet.config);
   const corners = namesOf(divisionLook(tournament, row.event));
   const entries = row.exchanges.map(toLogEntry);
@@ -127,12 +133,12 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
 
   const [queued, finished, live, links, divisions, events, rest, dayFilter] = await Promise.all([
     db.match.findMany({
-      where: { status: "queued", ring: { number: { lte: tournament.ringCount } } },
+      where: { status: "queued", ring: { number: { lte: tournament.ringCount } }, ...REAL_MATCH },
       orderBy: queuedOrder,
       include: queuedInclude,
     }),
     db.match.findMany({
-      where: { status: "finished" },
+      where: { status: "finished", ...REAL_MATCH },
       // Newest first. Two results confirmed in the same instant go by their
       // place in the list.
       orderBy: [{ finishedAt: "desc" }, { position: "desc" }],
@@ -142,7 +148,7 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
     loadLiveFighters(db),
     loadRingLinks(db, tournament.codeEpoch, now),
     loadPublicDivisions(db),
-    db.event.findMany({ where: { tournamentId: tournament.id }, orderBy: { createdAt: "asc" }, include: { entries: { where: { status: "entered" }, select: { personId: true } } } }),
+    db.event.findMany({ where: { tournamentId: tournament.id, ...REAL_DIVISION }, orderBy: { createdAt: "asc" }, include: { entries: { where: { status: "entered" }, select: { personId: true } } } }),
     loadRestInfo(db, tournament.restSeconds, now),
     loadDayFilter(db, now),
   ]);

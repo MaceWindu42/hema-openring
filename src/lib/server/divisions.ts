@@ -60,6 +60,7 @@ import { keyOfRow, makeBracketMatches } from "./bracket-matches";
 import type { Db, DbOrTx } from "./db";
 import { computeRow, divisionDayOf, divisionInclude, entryOnDay, labelOf, loadDivision, matchStatus, talliesFor, type DivisionMatchRow, type DivisionRow, type LoadedDivision } from "./division-data";
 import { HttpError } from "./http";
+import { REAL_DIVISION, REAL_PERSON } from "./rehearsal-filter";
 import { loadRingPicks, recordingLevelFor } from "./ring-state";
 import { markBracketNext } from "@/lib/bracket-next";
 import { recordingChoices, type RecordingChoice } from "@/lib/scoring/recording-words";
@@ -1580,7 +1581,7 @@ export async function loadDivisionView(db: Db, eventId: string, organiser: strin
       return own.bracketDayId !== own.dayId && advancesFromPools(format) ? `Pools on ${text(own.dayId)}. ${finalFormat ? "Final pool" : "Bracket"} on ${text(own.bracketDayId)}.` : `${text(own.dayId)}.`;
     })(),
     drawReady: drawable(row).length,
-    others: (await db.person.findMany({ where: { tournamentId: tournament.id }, select: { id: true, name: true, club: true }, orderBy: { name: "asc" } }))
+    others: (await db.person.findMany({ where: { tournamentId: tournament.id, ...REAL_PERSON }, select: { id: true, name: true, club: true }, orderBy: { name: "asc" } }))
       .filter((person) => !entryOf.has(person.id))
       .map((person) => ({ id: person.id, name: person.name, club: person.club })),
     locks: {
@@ -1743,7 +1744,7 @@ export async function loadPublicDivisions(db: Db): Promise<PublicDivision[]> {
   const tournament = await getTournament(db);
   if (!tournament) return [];
   const rows = await db.event.findMany({
-    where: { tournamentId: tournament.id, OR: [{ pools: { some: {} } }, { entries: { some: { bracketSlot: { not: null } } } }] },
+    where: { tournamentId: tournament.id, ...REAL_DIVISION, OR: [{ pools: { some: {} } }, { entries: { some: { bracketSlot: { not: null } } } }] },
     orderBy: { createdAt: "asc" },
     include: divisionInclude,
   });
@@ -1763,6 +1764,7 @@ export async function divisionResultsCsv(db: Db, eventId: string): Promise<{ fil
   const tournament = await requireTournament(db);
   const loaded = await loadDivision(db, eventId);
   const { row, rules, computed } = loaded;
+  if (row.rehearsal) throw new HttpError(409, "The rehearsal has no results to download: its practice matches are not real results.");
   const corners = namesOf(divisionLook(tournament, row));
   const shown = publicDivision(loaded);
   const columns = tableColumns(rules);

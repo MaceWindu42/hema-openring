@@ -104,10 +104,22 @@ The big card at the top of **Today** always shows the one next thing to do, from
 - **Four stages:** before the day (event, divisions, fighters, rings, the website link, a rehearsal on every ring), at the door (ring screens, overview screens, check-in, gear), running the divisions (for each division: pools drawn, pool matches on the rings, the gear check round at the ring when it has one, pools finished, who advances, the bracket finished, marked final), and the end (results and a backup downloaded, then, once every division is final, an optional report to the developers).
 - **Worked out from what happened** wherever it can be: screens that joined, people checked in, pools drawn, a confirmed result on each ring for the rehearsal, the results file and the backup downloaded from the desk.
 - **Ticked where it cannot know:** that the divisions' settings and the number of rings are right, and a rehearsal held another way. The card shows the tick button.
+- **The rehearsal division:** see [Rehearsing every ring](#rehearsing-every-ring) below.
 - **Several days:** before the day and the end cover the whole event; at the door and running the divisions are for one day, with a line for each other day (see [Events over several days](#events-over-several-days)).
 - **Each step checks what it needs first.** A step that cannot be done yet says why on the card and its button opens what fixes it: a division with nobody, or one person, entered is never offered its draw; people entered but not checked in, in a division that draws only those checked in, lead to that division's check-in.
 - **A running event comes first.** Once a division is under way, an optional setup step left undone never takes the card: it moves to a quiet "Optional setup left" line under it, with **Skip**.
 - **Optional steps** (the website link, overview screens) have **Skip this**. Ticks and skips are kept on the server, so every desk sees the same guide. **Every step**, below the card, lists them all with where each stands, and **Undo** takes a tick or a skip back.
+
+### Rehearsing every ring
+
+Before the day, every ring should score one match from start to finish, with its scorekeeper and scoreboard where they will be on the day. A real match cannot be taken back once it is scored, and its result would show on the live page, so the guide's **Rehearsal** step makes a division for it instead.
+
+- **Make a rehearsal division** (on the guide's card) makes one division called "Rehearsal", two made-up fighters for each ring ("Practice Red 1" and "Practice Blue 1", and so on) and one practice match on each ring, first in the ring's list so the ring offers it next. It uses the rule set most of your divisions use and the strictest gear check at the ring any of them has, so each ring practises what it will do on the day. It can be made until the first division is drawn.
+- **Score it at each ring** as on the day: the gear check (when your divisions check gear at the ring), the clock, the scoring and the result. The scorekeeper shows a **Rehearsal** label and a line saying the result is not real; the ring's scoreboard says **Rehearsal: not a real match**.
+- **Nobody else sees it.** The rehearsal and its made-up fighters are left out of the live page, the overview screens, the website link, the results files, the event report, Check-in and its counts, the counts on Today, the people list and its download, the planner and the schedule. The desk's **Matches** page lists its matches, marked "Rehearsal, not public", and each ring tile on Today says how its rehearsal stands.
+- **Its page** (the guide's **Open the rehearsal**) shows each ring's practice match, with links to that ring's scorekeeper and scoreboard.
+- **The step ticks itself** once every ring has finished its practice match. A match scored on a ring before this existed, in any division, still counts.
+- **Remove the rehearsal** (on the guide's step and on the rehearsal's page) deletes the rehearsal division, its practice matches with their scores and the made-up fighters, after you confirm. No real division or result is touched, and the guide remembers which rings rehearsed, so the step stays done. A practice match still being fought can be removed too: the confirm names the ring, and that ring's scorekeeper is told the match is gone when it next sends a score. Today reminds you to remove it once every ring is done, and warns if it is still there once a division has started, because its practice match would go before the real ones on its ring.
 
 ### Times and the time zone
 

@@ -30,6 +30,7 @@ import {
 import type { Db, DbOrTx } from "./db";
 import { tidyTime } from "@/lib/time-text";
 import { HttpError } from "./http";
+import { REAL_MATCH } from "./rehearsal-filter";
 
 const TOURNAMENT_ID = "main";
 
@@ -59,7 +60,7 @@ function dayOf(row: DayRow): EventDay {
 // day its first match started or finished, or today.
 async function firstDayDate(db: DbOrTx, now: number): Promise<string> {
   const first = await db.match.findFirst({
-    where: { OR: [{ startedAt: { not: null } }, { finishedAt: { not: null } }] },
+    where: { OR: [{ startedAt: { not: null } }, { finishedAt: { not: null } }], ...REAL_MATCH },
     orderBy: [{ startedAt: "asc" }],
     select: { startedAt: true, finishedAt: true },
   });
@@ -133,10 +134,10 @@ function tidyLabel(label: string): string {
 }
 
 // Whether anything has been played on a day: a match of it that started or
-// finished.
+// finished. The rehearsal does not count.
 async function playedOn(tx: DbOrTx, dayId: string, days: readonly EventDay[]): Promise<boolean> {
   const matches = await tx.match.findMany({
-    where: { OR: [{ startedAt: { not: null } }, { status: "finished" }] },
+    where: { OR: [{ startedAt: { not: null } }, { status: "finished" }], ...REAL_MATCH },
     select: { stage: true, event: { select: { dayId: true, bracketDayId: true } } },
   });
   return matches.some((match) => dayOfMatch(match, days) === dayId);

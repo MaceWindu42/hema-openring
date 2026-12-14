@@ -23,6 +23,7 @@ import { getTournament } from "./auth";
 import { dayOfMatch, loadDayContext } from "./days";
 import type { Db, DbOrTx } from "./db";
 import { HttpError } from "./http";
+import { REAL_DIVISION, REAL_MATCH, REAL_PERSON } from "./rehearsal-filter";
 import { formatOf, hasPools } from "@/lib/tournament/formats";
 import { publicBody } from "./public-state";
 
@@ -110,9 +111,11 @@ export async function loadCheckIn(db: Db, now = Date.now(), wantedDay?: string |
   const tournament = await getTournament(db);
   if (!tournament) throw new HttpError(409, "The event has not been set up yet.");
   const [events, people, fought, context, dayRows] = await Promise.all([
-    db.event.findMany({ where: { tournamentId: tournament.id }, orderBy: { createdAt: "asc" }, include: { entries: { include: { person: true } } } }),
+    // The rehearsal's division and its practice fighters are not on the
+    // check-in list and not in its counts (see rehearsal-filter.ts).
+    db.event.findMany({ where: { tournamentId: tournament.id, ...REAL_DIVISION }, orderBy: { createdAt: "asc" }, include: { entries: { include: { person: true } } } }),
     db.person.findMany({
-      where: { tournamentId: tournament.id },
+      where: { tournamentId: tournament.id, ...REAL_PERSON },
       orderBy: [{ name: "asc" }, { createdAt: "asc" }],
       include: {
         entries: {
@@ -124,7 +127,7 @@ export async function loadCheckIn(db: Db, now = Date.now(), wantedDay?: string |
         },
       },
     }),
-    db.match.findMany({ where: { startedAt: { not: null } }, select: { redFighterId: true, blueFighterId: true, stage: true, event: { select: { dayId: true, bracketDayId: true } } } }),
+    db.match.findMany({ where: { startedAt: { not: null }, ...REAL_MATCH }, select: { redFighterId: true, blueFighterId: true, stage: true, event: { select: { dayId: true, bracketDayId: true } } } }),
     loadDayContext(db, now),
     loadCheckedInDays(db),
   ]);

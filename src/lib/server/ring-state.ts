@@ -318,8 +318,11 @@ export interface DayFilter {
 
 // Whether a match is not of the running day. Always false on a one-day
 // event.
+// The rehearsal's practice match belongs to no day: it is offered whichever
+// day is running.
 export function isOtherDay(row: Pick<QueuedRow, "stage" | "event">, day: DayFilter | undefined): boolean {
   if (!day || day.days.length < 2) return false;
+  if (row.event.rehearsal) return false;
   return dayOfMatch(row, day.days) !== day.currentDayId;
 }
 
@@ -465,6 +468,7 @@ function lastResultFrom(
   const look = divisionLook(tournament, finished.event);
   return {
     matchId: finished.id,
+    ...(finished.event.rehearsal ? { rehearsal: true } : {}),
     reason,
     finishedAt: (finished.finishedAt ?? new Date(0)).getTime(),
     red: fighter(finished.red),
@@ -535,6 +539,7 @@ export async function loadRingSnapshot(db: DbOrTx, ringNumber: number, now = Dat
       rest: queue.rest.get(row.id) ?? null,
       look: divisionLook(tournament, row.event),
       gear: gearForRow(row),
+      ...(row.event.rehearsal ? { rehearsal: true } : {}),
     };
   });
 
@@ -577,6 +582,7 @@ export function boardMatch(row: QueuedRow, now: number, tournament: Tournament):
   return {
     id: row.id,
     division: row.event.name,
+    ...(row.event.rehearsal ? { rehearsal: true } : {}),
     stage: stageOf(row),
     red: fighter(row.red),
     blue: fighter(row.blue),

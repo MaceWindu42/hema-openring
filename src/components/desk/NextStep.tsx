@@ -4,7 +4,7 @@
 // with one button that opens the right page, and every step of the event
 // below it with where it stands. The steps are worked out in
 // src/lib/guide.ts.
-import { GUIDE_STAGES, guideDayLines, guideSteps, nextGuideStep, optionalLeft, type GuideStep } from "@/lib/guide";
+import { GUIDE_STAGES, guideDayLines, guideSteps, nextGuideStep, optionalLeft, removeRehearsalConfirm, type GuideStep } from "@/lib/guide";
 import { Icon } from "../ui/icons";
 import { Badge, Button, ButtonLink, Card, ProgressBar } from "../ui/parts";
 import type { DeskSection } from "./use-desk";
@@ -19,6 +19,8 @@ export function NextStep({ data, act, busy, dayId = data.days.currentId }: DeskS
   const later = optionalLeft(steps);
   const done = steps.filter((step) => step.state !== "todo").length;
   const change = (step: GuideStep, what: "tick" | "skip" | "undo") => act({ action: "guide", step: step.id, change: what });
+  const removeRehearsal = (step: GuideStep) => act({ action: "removeRehearsal" }, { confirm: removeRehearsalConfirm(step.rehearsal?.onNow ?? []) });
+  const makeFirst = next?.rehearsal?.canMake === true && !next.blocked;
   return (
     <div className="flex flex-col gap-3" data-guide>
       {next ? (
@@ -37,9 +39,19 @@ export function NextStep({ data, act, busy, dayId = data.days.currentId }: DeskS
             </p>
           )}
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <ButtonLink variant="primary" href={next.blocked?.href ?? next.href} className="min-h-14 px-6 text-lg">
+            {makeFirst && (
+              <Button variant="primary" disabled={busy} className="min-h-14 px-6 text-lg" onClick={() => act({ action: "makeRehearsal" })} data-make-rehearsal>
+                Make a rehearsal division
+              </Button>
+            )}
+            <ButtonLink variant={makeFirst ? "secondary" : "primary"} href={next.blocked?.href ?? next.href} className={makeFirst ? "" : "min-h-14 px-6 text-lg"}>
               {next.blocked?.action ?? next.action}
             </ButtonLink>
+            {next.rehearsal?.division && (
+              <Button variant="danger" disabled={busy} onClick={() => removeRehearsal(next)} data-remove-rehearsal>
+                Remove the rehearsal
+              </Button>
+            )}
             {next.blocked && <ButtonLink href={next.href}>{next.action}</ButtonLink>}
             {next.tick && (
               <Button disabled={busy} onClick={() => change(next, "tick")}>
@@ -114,7 +126,7 @@ export function NextStep({ data, act, busy, dayId = data.days.currentId }: DeskS
                       {own
                         .filter((step) => (step.division?.id ?? "") === id)
                         .map((step) => (
-                          <StepRow key={step.id} step={step} current={step.id === next?.id} busy={busy} onUndo={() => change(step, "undo")} />
+                          <StepRow key={step.id} step={step} current={step.id === next?.id} busy={busy} onUndo={() => change(step, "undo")} onRemoveRehearsal={() => removeRehearsal(step)} />
                         ))}
                     </ol>
                   </div>
@@ -128,7 +140,7 @@ export function NextStep({ data, act, busy, dayId = data.days.currentId }: DeskS
   );
 }
 
-function StepRow({ step, current, busy, onUndo }: { step: GuideStep; current: boolean; busy: boolean; onUndo: () => void }) {
+function StepRow({ step, current, busy, onUndo, onRemoveRehearsal }: { step: GuideStep; current: boolean; busy: boolean; onUndo: () => void; onRemoveRehearsal: () => void }) {
   const done = step.state === "done";
   return (
     <li className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2 ${current ? "border-accent" : "border-line"}`} data-step={step.id} data-state={step.state}>
@@ -149,6 +161,11 @@ function StepRow({ step, current, busy, onUndo }: { step: GuideStep; current: bo
       {(step.state === "skipped" || step.ticked) && (
         <Button small variant="quiet" disabled={busy} onClick={onUndo}>
           Undo
+        </Button>
+      )}
+      {step.rehearsal?.division && !current && (
+        <Button small variant="danger" disabled={busy} onClick={onRemoveRehearsal}>
+          Remove the rehearsal
         </Button>
       )}
     </li>

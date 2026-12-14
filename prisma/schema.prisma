@@ -270,6 +270,13 @@ model Event {
   bracketStartTime String  @default("")
   expectedEntrants Int?
   isDemo         Boolean   @default(false)
+  // The rehearsal division the Next step guide makes (see
+  // src/lib/server/rehearsal.ts): one made-up match on each ring, so every
+  // ring station can score a match before the day. It and everything in it
+  // is left out of every public screen, the website link, the report,
+  // check-in, the counts and the people list. False for every division
+  // saved by an earlier version.
+  rehearsal      Boolean   @default(false)
   createdAt      DateTime  @default(now())
 
   tournament Tournament @relation(fields: [tournamentId], references: [id])
@@ -310,6 +317,10 @@ model Person {
   // and the website has not been told yet. Null when never linked.
   websiteCheckedIn Boolean?
   isDemo         Boolean  @default(false)
+  // A made-up fighter of the rehearsal division (see Event.rehearsal),
+  // never listed with the real people. False for everyone saved by an
+  // earlier version.
+  rehearsal      Boolean  @default(false)
   createdAt      DateTime @default(now())
 
   tournament  Tournament @relation(fields: [tournamentId], references: [id])

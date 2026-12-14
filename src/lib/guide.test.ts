@@ -45,8 +45,11 @@ describe("the guide's state", () => {
       results: { d1: 10 },
       backupAt: 20,
       reportAt: null,
+      rehearsedRings: [],
     });
     expect(readGuideState('{"reportAt":30}').reportAt).toBe(30);
+    // The rings that rehearsed before the rehearsal division was removed.
+    expect(readGuideState('{"rehearsedRings":[1,"2",3.5,4]}').rehearsedRings).toEqual([1, 4]);
   });
 
   it("ticks, skips and takes back a step, never both at once", () => {

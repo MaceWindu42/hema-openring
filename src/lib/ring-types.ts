@@ -53,6 +53,10 @@ export interface SnapshotMatch {
   // Gear checked at the ring before the match starts (see
   // src/lib/gear-at-ring.ts). Null or missing when the division does not.
   gear?: SnapshotGear | null;
+  // True for the rehearsal division's practice match (see
+  // src/lib/server/rehearsal.ts): the screen says it is a rehearsal.
+  // Missing from a picture saved by an older version.
+  rehearsal?: boolean;
 }
 
 // The final call under way for a fighter who is not at the ring. The times
@@ -67,6 +71,8 @@ export interface CallInfo {
 
 export interface LastResult {
   matchId: string;
+  // True for the rehearsal's practice match.
+  rehearsal?: boolean;
   red: FighterInfo;
   blue: FighterInfo;
   score: Points;
@@ -132,6 +138,8 @@ export interface ReceiveResponse {
 export interface BoardMatch {
   id: string;
   division: string;
+  // True for the rehearsal's practice match: the board says so.
+  rehearsal?: boolean;
   // "Pool B", "Quarter-final", or null for a match added by hand.
   stage: string | null;
   red: FighterInfo;

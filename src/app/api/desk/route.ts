@@ -40,6 +40,7 @@ import { LOGO_MAX_BYTES } from "@/lib/server/logo-file";
 import { applyLook, deleteLook, importLook, removeLogo, renameLook, saveLook, setCorners, setLogo, type LookTarget } from "@/lib/server/looks";
 import { ENTER_AT_ONCE, addPerson, applyImport, describeImport, previewImport, removePerson, updatePerson } from "@/lib/server/people";
 import { forgetPublicBody } from "@/lib/server/public-state";
+import { makeRehearsal, removeRehearsal } from "@/lib/server/rehearsal";
 import { noteUsage } from "@/lib/server/usage-counts";
 import type { ImportPlan } from "@/lib/contestants";
 import { overviewViewSchema } from "@/lib/overview-view";
@@ -215,6 +216,9 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("setOverviewView"), deviceId: id, view: overviewViewSchema }),
   z.object({ action: z.literal("loadDemo") }),
   z.object({ action: z.literal("clearDemo") }),
+  // The guide's rehearsal division (see src/lib/server/rehearsal.ts).
+  z.object({ action: z.literal("makeRehearsal") }),
+  z.object({ action: z.literal("removeRehearsal") }),
   z.object({ action: z.literal("guide"), step: z.string().min(1).max(120), change: z.enum(["tick", "skip", "undo"]) }),
   z.object({
     action: z.literal("addMadeUpFighters"),
@@ -392,6 +396,12 @@ export const POST = route(async (request) => {
     case "clearDemo":
       await clearDemo(db);
       message = "The made-up tournament has been cleared.";
+      break;
+    case "makeRehearsal":
+      message = await makeRehearsal(db);
+      break;
+    case "removeRehearsal":
+      message = await removeRehearsal(db);
       break;
   }
   // The overview and the live page should see the change the next time
