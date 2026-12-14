@@ -38,7 +38,7 @@ describe("the state of each ring's match on the desk", () => {
     expect(desk.rings[0].status.state).toBe("medicalHold");
     expect(desk.rings[0].matches.find((match) => match.id === "demo-match-1")?.state).toBe("medicalHold");
     const hold = deskAlerts(desk).find((alert) => alert.tone === "info");
-    expect(hold?.text).toMatch(/^Ring 1: medical hold\. .+ against .+ is paused\.$/);
+    expect(hold?.text).toMatch(/^Ring 1: medical hold\. .+ against .+ is paused\.( On hold for \d+:\d\d\.)?$/);
     expect(hold?.href).toBe("/desk/matches?ring=1");
   });
 

@@ -599,6 +599,7 @@ export function boardMatch(row: QueuedRow, now: number, tournament: Tournament):
     finishText: state.finish ? describeFinish(rules, state.finish, names, corners) : null,
     phase: state.phase,
     onHold: state.onHold,
+    holdSince: state.holdSince,
     call: callInfo(rules, state, names),
     gearCheck: !state.started && gearStopsStart(row, corners) !== null,
   };

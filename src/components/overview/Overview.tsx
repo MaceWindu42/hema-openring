@@ -272,7 +272,7 @@ function Tile({ tile, state, serverNow, lost, layout }: { tile: RingTile; state:
   const notConnected = live !== null && (lost || tile.connected !== true);
   const call = main.kind === "next" && main.match.call && callShowing(main.match.call, serverNow) ? main.match.call : null;
   const shown = live ? clockShown(live, serverNow) : null;
-  const label = live && shown ? clockLabel(live, shown.timeUp) : null;
+  const label = live && shown ? clockLabel(live, shown.timeUp, serverNow) : null;
   // Anything that changes what happens at the ring is a chip people notice,
   // in the colour every screen gives that state (src/lib/match-state-tone.ts).
   const liveState = live && shown ? matchStateOf({ onHold: live.onHold, finishText: live.finishText, phase: live.phase, timeUp: shown.timeUp }) : null;

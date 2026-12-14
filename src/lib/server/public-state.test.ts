@@ -271,6 +271,8 @@ describe("private fields", () => {
         "finish",
         "finished",
         "finishedAt",
+        // When a medical hold began, so the screens can say for how long.
+        "holdSince",
         "id",
         "lastResult",
         "name",

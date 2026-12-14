@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_RULESET as RULES } from "./bundled";
-import { describeFinish, describeScored, formatClock } from "./describe";
+import { describeFinish, describeScored, formatClock, resultSavedText } from "./describe";
 import {
   checkEntryAgainstRules,
   clockReadingMs,
@@ -475,5 +475,106 @@ describe("checking an entry against a rule set", () => {
     expect(checkEntryAgainstRules(RULES, double("head", null))).not.toBeNull();
     expect(checkEntryAgainstRules(RULES, penalty("red", "white"))).not.toBeNull();
     expect(checkEntryAgainstRules(RULES, hit("red", "head", { modifiers: ["bound"] } as Partial<LogEntry>))).not.toBeNull();
+  });
+});
+
+describe("when a match counts as started", () => {
+  const call = (side: Side): LogEntry => ({ id: nextId(), kind: "call_start", side, clockMs: 0 });
+  const hold = (kind: "hold_start" | "hold_end", at?: number): LogEntry => ({ id: nextId(), kind, clockMs: 30_000, at });
+  const setClock = (fromMs: number, clockMs: number): LogEntry => ({ id: nextId(), kind: "clock_set", fromMs, clockMs });
+
+  it("is not started again when the only entry is taken back before the clock ran", () => {
+    const mistake = hit("red", "head", { clockMs: 0 });
+    const state = computeMatchState(RULES, [mistake, undo(mistake)]);
+    expect(state.started).toBe(false);
+    expect(state.clockStarted).toBe(false);
+    expect(state.score).toEqual({ red: 0, blue: 0 });
+  });
+
+  it("is not started again when every entry is taken back, so a final call can be made", () => {
+    const first = hit("red", "head", { clockMs: 0 });
+    const second = penalty("blue");
+    const state = computeMatchState(RULES, [first, second, undo(second), undo(first), call("blue")]);
+    expect(state.started).toBe(false);
+    expect(state.call?.side).toBe("blue");
+    expect(state.problems).toEqual([]);
+  });
+
+  it("stays started once the clock has run, even with everything taken back", () => {
+    const mistake = hit("red", "head");
+    const state = computeMatchState(RULES, [start(0), stop(5_000), mistake, undo(mistake)]);
+    expect(state.started).toBe(true);
+    expect(state.clockStarted).toBe(true);
+  });
+
+  it("stays started while one entry still counts", () => {
+    const kept = hit("red", "head", { clockMs: 0 });
+    const taken = hit("blue", "legs", { clockMs: 0 });
+    expect(computeMatchState(RULES, [kept, taken, undo(taken)]).started).toBe(true);
+  });
+
+  it("counts a clock adjustment until it is taken back", () => {
+    const adjusted = setClock(0, 30_000);
+    expect(computeMatchState(RULES, [adjusted]).started).toBe(true);
+    expect(computeMatchState(RULES, [adjusted, undo(adjusted)]).started).toBe(false);
+    expect(computeMatchState(RULES, [adjusted]).clockStarted).toBe(false);
+  });
+
+  it("ends a final call when something is entered, and does not bring it back on undo", () => {
+    const mistake = hit("red", "head", { clockMs: 0 });
+    const state = computeMatchState(RULES, [call("red"), mistake, undo(mistake)]);
+    expect(state.call).toBeNull();
+    expect(state.started).toBe(false);
+  });
+
+  it("knows when a medical hold began, and forgets it when the hold ends", () => {
+    const on = computeMatchState(RULES, [start(0, 1_000), hold("hold_start", 50_000)]);
+    expect(on.onHold).toBe(true);
+    expect(on.holdSince).toBe(50_000);
+    const again = computeMatchState(RULES, [start(0, 1_000), hold("hold_start", 50_000), hold("hold_start", 60_000)]);
+    expect(again.holdSince).toBe(50_000);
+    const off = computeMatchState(RULES, [start(0, 1_000), hold("hold_start", 50_000), hold("hold_end", 80_000)]);
+    expect(off.onHold).toBe(false);
+    expect(off.holdSince).toBeNull();
+  });
+});
+
+describe("a penalty at a chosen step", () => {
+  const at = (side: Side, step: number): LogEntry => ({ id: nextId(), kind: "penalty", side, typeId: "penalty", step, clockMs: 10_000 });
+
+  it("gives a later step straight away for a serious foul", () => {
+    const state = computeMatchState(RULES, [at("red", 3)]);
+    expect(state.score).toEqual({ red: 0, blue: 3 });
+    expect(state.log[0].penalty).toMatchObject({ step: 3, label: "3 points" });
+  });
+
+  it("goes on from the highest step given", () => {
+    const state = computeMatchState(RULES, [at("red", 2), penalty("red")]);
+    expect(state.log[1].penalty).toMatchObject({ step: 3, points: 3 });
+    expect(state.penalties.red.byType.penalty).toBe(3);
+  });
+
+  it("can give an earlier step without moving the ladder back", () => {
+    const state = computeMatchState(RULES, [penalty("red"), penalty("red"), at("red", 1), penalty("red")]);
+    expect(state.log[2].penalty).toMatchObject({ step: 1, label: "Warning" });
+    expect(state.log[3].penalty).toMatchObject({ step: 3 });
+  });
+
+  it("refuses a step the ladder does not have", () => {
+    expect(checkEntryAgainstRules(RULES, at("red", 3))).toBeNull();
+    expect(checkEntryAgainstRules(RULES, at("red", 4))).not.toBeNull();
+    expect(checkEntryAgainstRules(RULES, at("red", 0))).not.toBeNull();
+  });
+});
+
+describe("the line that says a result was saved", () => {
+  const names = { red: "Rowan Pike", blue: "Ines Varga" };
+  it("names the winner and the score, winner first", () => {
+    expect(resultSavedText({ winner: "blue", reason: "time" }, names, { red: 1, blue: 3 })).toBe("Result saved: Ines Varga won 3 to 1");
+    expect(resultSavedText({ winner: "red", reason: "forfeit" }, names, { red: 0, blue: 0 })).toBe("Result saved: Rowan Pike won by forfeit");
+  });
+  it("says a draw and a double loss plainly", () => {
+    expect(resultSavedText({ winner: "draw", reason: "time" }, names, { red: 2, blue: 2 })).toBe("Result saved: a draw, 2 to 2");
+    expect(resultSavedText({ winner: "doubleLoss", reason: "doubleLimit" }, names, { red: 4, blue: 4 })).toBe("Result saved: both fighters lost, 4 to 4");
   });
 });

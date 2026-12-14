@@ -281,7 +281,7 @@ function OnDeckPanel({ onDeck, currentDivision }: { onDeck: NonNullable<BoardSta
           <span className="min-w-0 break-words" data-on-deck-name>
             {onDeck[side].name}
           </span>
-          {onDeck[side].club && <ClubIfRoom club={onDeck[side].club} mirror={false} />}
+          {onDeck[side].club && <ClubIfRoom club={onDeck[side].club} endAligned={false} />}
         </p>
       ))}
     </section>
@@ -292,9 +292,12 @@ function OnDeckPanel({ onDeck, currentDivision }: { onDeck: NonNullable<BoardSta
 // long, and left out when there is no room for a useful part of it (it
 // drops to a second line that is hidden), rather than shown as a letter
 // or two. The name before it is never shortened.
-function ClubIfRoom({ club, mirror }: { club: string; mirror: boolean }) {
+// "endAligned": the line is set to the right, as under the second corner.
+// The club then follows the name as on the left, and takes only the room
+// it needs, giving way first when there is not enough.
+function ClubIfRoom({ club, endAligned }: { club: string; endAligned: boolean }) {
   return (
-    <span className={`flex h-[1.25em] min-w-0 flex-1 flex-wrap self-center overflow-hidden text-tv-caption font-normal leading-[1.25] text-soft ${mirror ? "flex-row-reverse" : ""}`} data-club>
+    <span className={`flex h-[1.25em] min-w-0 flex-wrap self-center overflow-hidden text-left text-tv-caption font-normal leading-[1.25] text-soft ${endAligned ? "flex-1 max-w-fit" : "flex-1"}`} data-club>
       <span className="h-full w-0" />
       <span className="min-w-[10vw] flex-1 truncate">{club}</span>
     </span>
@@ -445,19 +448,22 @@ function OnDeckRow({ board, match }: { board: BoardState; match: BoardMatch }) {
         const next = nextInCorner(onDeck, side);
         if (!next) return null;
         return (
+          // The second corner's line is set to the right, with its chip at
+          // the right end, but still reads name first, then club.
           <p
             key={side}
-            className={`flex min-w-0 items-center gap-[0.8vw] rounded-tv border border-line bg-panel px-[1vw] py-[0.6vh] text-tv-body ${side === "blue" ? "flex-row-reverse text-right" : ""}`}
+            className={`flex min-w-0 items-center gap-[0.8vw] rounded-tv border border-line bg-panel px-[1vw] py-[0.6vh] text-tv-body ${side === "blue" ? "justify-end text-right" : ""}`}
             data-on-deck-side={side}
           >
-            <CornerChip side={side} corner={onDeck.look[side].name} />
+            {side === "red" && <CornerChip side={side} corner={onDeck.look[side].name} />}
             <span className="min-w-0 break-words">
               <span className="text-soft">On deck: </span>
               <span className="font-bold" data-on-deck-name>
                 {next.name}
               </span>
             </span>
-            {next.club && <ClubIfRoom club={next.club} mirror={side === "blue"} />}
+            {next.club && <ClubIfRoom club={next.club} endAligned={side === "blue"} />}
+            {side === "blue" && <CornerChip side={side} corner={onDeck.look[side].name} />}
           </p>
         );
       })}
@@ -538,14 +544,22 @@ function ActionBar({ match, serverNow, actionAgeMs }: { match: BoardMatch; serve
   let look = "border-line bg-panel text-white";
   let icon: IconName | null = null;
   let label: string | null = null;
-  let text: string | null = null;
+  let text: ReactNode = null;
   // After a few seconds the last action stays, in quieter words, so the bar
   // never stands empty between exchanges and the layout never jumps.
   let quiet = false;
   if (match.onHold) {
     look = `${STATE_TONE_CLASSES[MATCH_STATE_TONE.medicalHold].border} ${STATE_TONE_CLASSES[MATCH_STATE_TONE.medicalHold].band}`;
     icon = "medical";
-    text = "Medical hold: the match is paused";
+    // How long the hold has lasted, so everyone in the hall can see it.
+    text =
+      match.holdSince != null ? (
+        <>
+          Medical hold: the match is paused. On hold for <span className="digits">{formatClock(Math.max(0, serverNow - match.holdSince))}</span>
+        </>
+      ) : (
+        "Medical hold: the match is paused"
+      );
   } else if (match.finishText) {
     look = `${STATE_TONE_CLASSES[MATCH_STATE_TONE.toConfirm].border} ${STATE_TONE_CLASSES[MATCH_STATE_TONE.toConfirm].band}`;
     icon = "done";

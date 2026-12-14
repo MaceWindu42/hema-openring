@@ -3,6 +3,7 @@
 // step" guide is src/lib/guide.ts. Plain functions, so they can be tested.
 //
 // No server-only imports: used by pages in the browser as well.
+import { formatClock } from "./scoring/describe";
 import type { DeskData } from "./server/desk";
 
 // "Ring 3", "Rings 1 and 2", "Rings 1, 2 and 5".
@@ -55,7 +56,11 @@ export function deskAlerts(data: DeskData): Alert[] {
   for (const ring of data.rings) {
     // A fighter being seen by first aid: the organiser should know.
     const held = ring.matches.find((match) => match.status === "on now" && match.state === "medicalHold");
-    if (held) alerts.push({ tone: "info", text: `Ring ${ring.number}: medical hold. ${held.red} against ${held.blue} is paused.`, href: `/desk/matches?ring=${ring.number}` });
+    if (held) {
+      const since = held.holdSince ?? null;
+      const forHow = since === null ? "" : ` On hold for ${formatClock(Math.max(0, data.serverNow - since))}.`;
+      alerts.push({ tone: "info", text: `Ring ${ring.number}: medical hold. ${held.red} against ${held.blue} is paused.${forHow}`, href: `/desk/matches?ring=${ring.number}` });
+    }
     for (const match of ring.matches) {
       if (match.call) alerts.push({ tone: "accent", text: `Ring ${ring.number}: ${match.call}.`, href: `/desk/matches?ring=${ring.number}` });
     }

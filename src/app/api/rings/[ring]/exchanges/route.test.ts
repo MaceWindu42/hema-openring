@@ -144,6 +144,26 @@ describe("storing entries", () => {
     expect((await db.match.findUniqueOrThrow({ where: { id: "demo-match-1" } })).startedAt).not.toBeNull();
   });
 
+  it("marks it not started again when its only entry is taken back before the clock ran", async () => {
+    const mistake = hit("demo-match-1", "red", "head", { clockMs: 0 });
+    await send([mistake]);
+    expect((await db.match.findUniqueOrThrow({ where: { id: "demo-match-1" } })).startedAt).not.toBeNull();
+    const undo = { id: id(), matchId: "demo-match-1", kind: "undo", undoesId: mistake.id, clockMs: 0, createdAt: SENT_AT };
+    expect((await send([undo])).body.results).toEqual([{ status: "accepted" }]);
+    expect((await db.match.findUniqueOrThrow({ where: { id: "demo-match-1" } })).startedAt).toBeNull();
+    // So the fighter can still be called, which a started match refuses.
+    const call = { id: id(), matchId: "demo-match-1", kind: "call_start", side: "blue", clockMs: 0, createdAt: SENT_AT };
+    expect((await send([call])).body.results).toEqual([{ status: "accepted" }]);
+  });
+
+  it("keeps it started when the clock has run, whatever is taken back", async () => {
+    const mistake = hit("demo-match-1", "red", "head");
+    await send([plain("demo-match-1", "clock_start"), plain("demo-match-1", "clock_stop", 5_000), mistake]);
+    const undo = { id: id(), matchId: "demo-match-1", kind: "undo", undoesId: mistake.id, clockMs: 5_000, createdAt: SENT_AT };
+    await send([undo]);
+    expect((await db.match.findUniqueOrThrow({ where: { id: "demo-match-1" } })).startedAt).not.toBeNull();
+  });
+
   it("refuses an entry it cannot read without holding up the others", async () => {
     const good = hit("demo-match-1", "red", "head");
     const result = await send([{ nonsense: true }, { ...hit("demo-match-1", "red", "head"), side: "green" }, good]);

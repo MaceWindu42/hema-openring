@@ -8,6 +8,7 @@
 // docs/DESIGN.md.
 import {
   Activity,
+  ArrowLeft,
   ArrowLeftRight,
   Ban,
   CalendarDays,
@@ -116,6 +117,7 @@ const ICONS = {
   stop: Square,
   timer: Timer,
   undo: Undo2,
+  back: ArrowLeft,
   double: ArrowLeftRight,
   noExchange: Ban,
   ringOut: Footprints,
