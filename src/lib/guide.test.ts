@@ -270,6 +270,16 @@ describe("each step checks what it needs first", () => {
     for (const step of ["divisions", "rings", "rehearsal"]) await changeGuideStep(db, step, "tick");
   };
 
+  it("passes over the empty division a new event starts with, until it is used or renamed", async () => {
+    db = await freshDemo();
+    const open = await db.event.findFirstOrThrow({ where: { name: "Open" } });
+    expect((await loadDeskData(db, "desk")).divisions.find((division) => division.id === open.id)?.placeholder).toBe(true);
+    expect(await stateOf("fighters")).toBe("done");
+    // Renamed, it is the organiser's own division, and waits for people.
+    await db.event.update({ where: { id: open.id }, data: { name: "Open sabre" } });
+    expect((await steps()).find((step) => step.id === "fighters")).toMatchObject({ state: "todo", action: "Add people to Open sabre" });
+  });
+
   it("sends an empty division to adding people, and never offers its draw", async () => {
     await addDivision(db, { name: "Empty sabre", ruleSetId: await ruleSet() });
     const empty = (await db.event.findFirstOrThrow({ where: { name: "Empty sabre" } })).id;

@@ -11,6 +11,12 @@ export function ringList(numbers: readonly number[]): string {
   return `Rings ${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
 }
 
+// "Ana", "Ana and Bo", "Ana, Bo and Cy".
+function listNames(names: readonly string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 export interface Alert {
   // "warn" needs doing now. "accent" is happening now. "info" is a state
   // to know about, such as a medical hold. "neutral" is worth knowing.
@@ -64,6 +70,20 @@ export function deskAlerts(data: DeskData): Alert[] {
     if (passed && !data.gearHolds.some((hold) => passed.waitingFor?.includes(hold.name))) {
       alerts.push({ tone: "neutral", text: `Ring ${ring.number}: ${passed.waitingFor}. ${passed.red} against ${passed.blue} keeps its place.`, href: `/desk/matches?ring=${ring.number}` });
     }
+  }
+  // People who checked in after their division's draw, so are not in it.
+  for (const division of data.divisions) {
+    const late = division.arrivedAfterDraw;
+    if (late.names.length === 0) continue;
+    const who = late.names.length === 1 ? `${late.names[0]} checked in` : `${listNames(late.names)} checked in`;
+    const where = division.run.pooled ? "the pools" : "the bracket";
+    alerts.push({
+      tone: late.canRedraw ? "warn" : "neutral",
+      text: late.canRedraw
+        ? `Arrived after the draw: ${who} after ${division.name}'s draw, so ${late.names.length === 1 ? "is" : "are"} not in ${where}. ${division.run.pooled ? "Until the first pool match starts you can draw the pools again." : "Until the first bracket match starts you can take the bracket back and make it again."}`
+        : `Arrived after the draw: ${who} after ${division.name}'s draw, so ${late.names.length === 1 ? "is" : "are"} not in ${where}, which ${division.run.pooled ? "are" : "is"} fixed now.`,
+      href: `/desk/division/${division.id}`,
+    });
   }
   const reminder = backupReminder(data);
   if (reminder) alerts.push(reminder);

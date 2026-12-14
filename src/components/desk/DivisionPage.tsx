@@ -27,6 +27,7 @@ import { WORDS, formatSentence, gearChoiceOf, gearSentence } from "@/lib/divisio
 import { checkInPage, currentStep, divisionSteps, type DivisionFacts, type DivisionStep } from "@/lib/division-steps";
 import { GEAR_AT_RING_CHOICES } from "@/lib/gear-at-ring";
 import { lookStyle } from "@/lib/look";
+import { sharedMedals } from "@/lib/shared-medals";
 import type { DivisionView, DrawPreview } from "@/lib/server/divisions";
 import { ADVANCE_MODES, advancesFromPools, hasBracket, hasFinalPool, hasPools, isRoundRobin } from "@/lib/tournament/formats";
 import { POOL_SIZE, ROUND_ROBIN, describeSizes, poolCountForSize, poolSizeWords, poolSizes, roundRobinWords } from "@/lib/tournament/pools";
@@ -207,6 +208,8 @@ export function DivisionPage({ initial }: { initial: DivisionView }) {
             {note}
           </p>
         ))}
+
+        {!view.final && view.checkIn.outsideDraw.arrived.length > 0 && <ArrivedAfterDraw view={view} />}
 
         <Stepper steps={steps} view={view}>
           {(step) => <StepWork step={step} {...props} preview={preview} clearPreview={() => setPreview(null)} rings={rings} onGoOn={() => setGoOn(true)} />}
@@ -461,11 +464,16 @@ function StepWork({
       return <PoolMatchesWork view={view} act={act} busy={busy} preview={preview} clearPreview={clearPreview} rings={rings} />;
     case "poolsDone":
       return (
-        <div className="flex flex-wrap gap-2">
-          <ButtonLink variant="primary" href="#pools">
-            {isRoundRobin(view.format) ? "Follow the table" : "Follow the pool tables"}
-          </ButtonLink>
-        </div>
+        <>
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink variant="primary" href="#pools">
+              {isRoundRobin(view.format) ? "Follow the table" : "Follow the pool tables"}
+            </ButtonLink>
+          </div>
+          {/* The matches are on the rings, but none has started: the pools
+              can still be drawn again, for someone who arrived late. */}
+          <ChangePools view={view} act={act} busy={busy} preview={preview} clearPreview={clearPreview} />
+        </>
       );
     case "advance":
       return <AdvancePanel view={view} act={act} busy={busy} rings={rings} />;
@@ -485,10 +493,27 @@ function StepWork({
           </ButtonLink>
         </div>
       );
-    case "final":
+    case "final": {
+      // A medal place two people share is said plainly, before and in the
+      // confirm, with the tie-break match offered when one can settle it.
+      const medals = sharedMedals(view.placings);
+      const canSettle = view.ties.length > 0;
       return (
         <>
-          {view.ties.length > 0 && (
+          {medals.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-xl border-2 border-warn p-4" data-shared-medals>
+              <p className="text-lg font-semibold">{medals.join(" ")}</p>
+              <p className="text-base text-soft">
+                {canSettle
+                  ? "Add a tie-break match to settle it, or mark the division final with the place shared."
+                  : hasBracket(view.format) && !view.bronzeMatch
+                    ? "There is no bronze match, so the two beaten semi-finalists share 3rd place. That is how this division was set up."
+                    : "Nothing in the ranking separates them. Mark the division final with the place shared, or reopen a match below if a result was wrong."}
+              </p>
+              {canSettle && <TieButtons view={view} act={act} busy={busy} />}
+            </div>
+          )}
+          {view.ties.length > 0 && medals.length === 0 && (
             <Disclosure title={`People who are level (${view.ties.length})`} bodyClassName="flex flex-col gap-2 px-4 pb-4 text-base">
               <p className="text-soft">
                 Nothing in the ranking separates these people. They share a place unless you settle it
@@ -506,7 +531,14 @@ function StepWork({
             <Button
               variant="primary"
               disabled={busy}
-              onClick={() => act({ action: "markFinal", final: true }, { confirm: "Mark this division final? Its placings are then shown as final on the live page. You can take this back." })}
+              onClick={() =>
+                act(
+                  { action: "markFinal", final: true },
+                  {
+                    confirm: `${medals.length > 0 ? `${medals.join(" ")} ${canSettle ? "It is not settled: cancel and add a tie-break match to settle it. " : ""}` : ""}Mark this division final${medals.length > 0 ? " with the place shared" : ""}? Its placings are then shown as final on the live page. You can take this back.`,
+                  },
+                )
+              }
               data-mark-final
             >
               Mark this division final
@@ -515,6 +547,7 @@ function StepWork({
           </div>
         </>
       );
+    }
     default:
       return null;
   }
@@ -890,7 +923,6 @@ function PoolsDrawPanel({ view, act, busy, preview, clearPreview, onDone }: Card
 // The pools are drawn: each pool's ring, then the matches onto the rings.
 // Until a pool match starts, the pools can be drawn again or discarded.
 function PoolMatchesWork({ view, act, busy, preview, clearPreview, rings }: CardProps & { preview: DrawPreview | null; clearPreview: () => void; rings: number[] }) {
-  const [drawing, setDrawing] = useState(false);
   const oneBig = isRoundRobin(view.format);
   return (
     <>
@@ -912,29 +944,66 @@ function PoolMatchesWork({ view, act, busy, preview, clearPreview, rings }: Card
           {oneBig ? "Put the matches on the ring" : "Put the pool matches on the rings"}
         </Button>
       </div>
-      {!view.locks.pools && (
-        <Disclosure title={oneBig ? "Change the draw" : "Change the pools"} open={drawing}>
-          <p>
-            {oneBig
-              ? "Until the first match starts you can draw the order again, or discard the draw."
-              : "Until the first pool match starts you can move a person (with Move in a pool's table below), draw again, or discard the pools."}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {!drawing && <Button onClick={() => setDrawing(true)}>{oneBig ? "Draw again" : "Draw the pools again"}</Button>}
-            <Button
-              variant="danger"
-              disabled={busy}
-              onClick={() =>
-                act({ action: "discardPools" }, { confirm: "Discard the pools? The pools and any pool matches that are on the rings are removed. No pool match has started, so no result is lost." })
-              }
-            >
-              Discard the pools
-            </Button>
-          </div>
-          {drawing && <DrawPanel view={view} act={act} busy={busy} preview={preview} clearPreview={clearPreview} onDone={() => setDrawing(false)} />}
-        </Disclosure>
-      )}
+      <ChangePools view={view} act={act} busy={busy} preview={preview} clearPreview={clearPreview} />
     </>
+  );
+}
+
+// Drawing the pools again, or discarding them, until a pool match starts:
+// on the step that puts the matches on the rings and on the next one, while
+// the matches wait on the rings. Open by itself when someone checked in
+// after the draw.
+function ChangePools({ view, act, busy, preview, clearPreview }: CardProps & { preview: DrawPreview | null; clearPreview: () => void }) {
+  const [drawing, setDrawing] = useState(false);
+  const oneBig = isRoundRobin(view.format);
+  if (view.locks.pools) return null;
+  const late = view.checkIn.outsideDraw.arrived.length > 0;
+  return (
+    <Disclosure title={oneBig ? "Change the draw" : "Change the pools"} open={drawing || late} data-change-pools>
+      <p>
+        {oneBig
+          ? "Until the first match starts you can draw the order again, or discard the draw."
+          : "Until the first pool match starts you can move a person (with Move in a pool's table below), draw again, or discard the pools."}
+        {view.poolMatchesMade ? " The matches already on the rings are taken off and made again from the new draw." : ""}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {!drawing && <Button onClick={() => setDrawing(true)}>{oneBig ? "Draw again" : "Draw the pools again"}</Button>}
+        <Button
+          variant="danger"
+          disabled={busy}
+          onClick={() =>
+            act({ action: "discardPools" }, { confirm: "Discard the pools? The pools and any pool matches that are on the rings are removed. No pool match has started, so no result is lost." })
+          }
+        >
+          Discard the pools
+        </Button>
+      </div>
+      {drawing && <DrawPanel view={view} act={act} busy={busy} preview={preview} clearPreview={clearPreview} onDone={() => setDrawing(false)} />}
+    </Disclosure>
+  );
+}
+
+// People who checked in after the draw was made, so are not in it, and
+// what can still be done about it.
+function ArrivedAfterDraw({ view }: { view: DivisionView }) {
+  const arrived = view.checkIn.outsideDraw.arrived;
+  const pooled = hasPools(view.format);
+  const names = arrived.map((person) => person.name).join(", ");
+  return (
+    <div className="notice notice-warn flex flex-col gap-1" role="status" data-arrived-after-draw>
+      <p className="font-semibold">
+        Arrived after the draw ({arrived.length}): {names}
+      </p>
+      <p>
+        {!pooled
+          ? view.canUndoBracket
+            ? `${arrived.length === 1 ? "They are" : "They are all"} checked in but not in the bracket, which was made before they arrived. While no bracket match has started you can take the bracket back (under the bracket below) and confirm the seeding again to put them in.`
+            : `${arrived.length === 1 ? "They are" : "They are all"} checked in but not in the bracket. A bracket match has started, so they cannot join this division now.`
+          : view.locks.pools
+            ? `${arrived.length === 1 ? "They are" : "They are all"} checked in but not in the pools. A pool match has started, so the pools are fixed and they cannot join this division now.`
+            : `${arrived.length === 1 ? "They are" : "They are all"} checked in but not in the pools. Until the first pool match starts you can draw the pools again to put them in, under Change the pools in the step below.`}
+      </p>
+    </div>
   );
 }
 

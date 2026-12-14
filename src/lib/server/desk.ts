@@ -144,6 +144,11 @@ export async function earlierSetup(db: Db, input: Pick<SetupInput, "organiserNam
   throw new HttpError(409, "This server has already been set up. Sign in instead.");
 }
 
+// The one division a new event starts with, empty, to rename, fill or
+// remove. The guide passes over it while it is untouched (see
+// DeskData.divisions[].placeholder).
+export const SETUP_DIVISION_NAME = "Open";
+
 export async function setUpTournament(db: Db, input: SetupInput): Promise<{ staffId: string }> {
   const eventCode = checkCode(input.eventCode);
   const passwordHash = await hashPassword(input.password);
@@ -159,7 +164,7 @@ export async function setUpTournament(db: Db, input: SetupInput): Promise<{ staf
     await createDays(tx, input.firstDay ?? localDate(Date.now(), eventZone(zone)), input.dayCount ?? 1);
     const rules = await defaultRuleSetRow(tx);
     await tx.event.create({
-      data: { tournamentId: TOURNAMENT_ID, name: "Open", ruleSetId: rules.id, recordingLevel: defaultLevel(rules.config), dayId: FIRST_DAY_ID },
+      data: { tournamentId: TOURNAMENT_ID, name: SETUP_DIVISION_NAME, ruleSetId: rules.id, recordingLevel: defaultLevel(rules.config), dayId: FIRST_DAY_ID },
     });
     const staff = await tx.staff.create({ data: { name: input.organiserName, passwordHash } });
     return { staffId: staff.id };
@@ -886,6 +891,13 @@ export interface DeskData {
       gearToPass: number;
     };
     matches: number;
+    // People checked in after the draw was made, so not in it, and whether
+    // the draw can still be made again (see the division's page).
+    arrivedAfterDraw: { names: string[]; canRedraw: boolean };
+    // The empty "Open" division every new event starts with, still as the
+    // setup made it: nobody entered, nothing drawn, no match. The guide
+    // does not wait for people in it while another division has some.
+    placeholder: boolean;
     isDemo: boolean;
   }[];
   ruleSets: { id: string; key: string; version: number; name: string; description: string; builtIn: boolean; inUse: boolean }[];
@@ -1001,7 +1013,7 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     loadLiveFighters(db),
     loadDeskLooks(db, tournament),
     loadRestInfo(db, tournament.restSeconds, now),
-    db.entry.findMany({ where: { status: "entered" }, select: { eventId: true, gearStatus: true, gearDayId: true, gearHeld: true, personId: true, person: { select: { checkedIn: true } } } }),
+    db.entry.findMany({ where: { status: "entered" }, select: { eventId: true, gearStatus: true, gearDayId: true, gearHeld: true, personId: true, poolId: true, bracketSeed: true, person: { select: { checkedIn: true, name: true } } } }),
     loadDayContext(db, now),
     db.dayCheckIn.findMany({ select: { personId: true, dayId: true } }),
   ]);
@@ -1018,6 +1030,22 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
     // Gear sent back to the gear table from a ring is not passed any more:
     // the same count as the check-in page's (see gearChecksToDo).
     return { entered: own.length, checkedIn: here.length, gearPassed: here.filter((entry) => gearOnDay(entry, dayId, tournament.gearEachDay) === "passed" && !entry.gearHeld).length };
+  };
+  // People checked in on the division's day after its draw was made, so
+  // not in it ("Arrived after the draw"), by name, and whether the draw can
+  // still be made again (no pool match started, or with no pools, no
+  // bracket match).
+  const arrivedAfterDraw = (event: (typeof events)[number]) => {
+    const pooled = hasPools(formatOf(event.format));
+    const drawn = pooled ? event._count.pools > 0 : event.advancedAt !== null;
+    if (!drawn || event.finalAt) return { names: [] as string[], canRedraw: false };
+    const dayId = (ownDays.get(event.id) as { dayId: string }).dayId;
+    const names = entries
+      .filter((entry) => entry.eventId === event.id && (pooled ? entry.poolId === null : entry.bracketSeed === null) && hereOn(entry.personId, entry.person.checkedIn, dayId))
+      .map((entry) => entry.person.name)
+      .sort((a, b) => a.localeCompare(b));
+    const begun = matches.some((match) => match.eventId === event.id && (pooled ? match.stage === "pool" : match.stage !== null) && (match.startedAt !== null || match.status === "finished"));
+    return { names, canRedraw: !begun };
   };
   const today = ringsOfDay(days.find((day) => day.id === context.current.dayId), tournament.ringCount);
   const [gearHolds, activity, link] = await Promise.all([loadGearHolds(db), loadActivity(db), loadLink(db)]);
@@ -1235,6 +1263,8 @@ export async function loadDeskData(db: Db, organiser: string, now = Date.now()):
       started: event._count.pools > 0 || event.advancedAt !== null,
       run: { ...divisionRun(event, matches, publicDivisions), ...drawReadiness(event, checkInOn(event.id, (ownDays.get(event.id) as { dayId: string }).dayId)) },
       matches: event._count.matches,
+      arrivedAfterDraw: arrivedAfterDraw(event),
+      placeholder: event.id === events[0]?.id && event.name === SETUP_DIVISION_NAME && event._count.entries === 0 && event._count.pools === 0 && event._count.matches === 0,
       isDemo: event.isDemo,
     })),
     ruleSets: ruleSets.map((row) => ({

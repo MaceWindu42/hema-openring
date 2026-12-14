@@ -206,7 +206,10 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     href: divisions.length === 0 ? "/desk/divisions/new" : "/desk/divisions",
     action: divisions.length === 0 ? "Add a division" : "Open Divisions",
   });
-  const thin = divisions.filter((division) => division.checkIn.entered < 2);
+  // The empty "Open" division a new event starts with does not hold the
+  // step up once there is another division: it is only a starting point.
+  const others = divisions.filter((division) => !division.placeholder);
+  const thin = divisions.filter((division) => division.checkIn.entered < 2 && !(division.placeholder && others.length > 0));
   add({
     id: "fighters",
     stage: "before",
