@@ -188,3 +188,13 @@ export async function removeRehearsal(db: Db): Promise<string> {
     return `The rehearsal is removed: its division, its ${matches.length === 1 ? "match" : `${matches.length} matches`} and the practice fighters. No real result was touched.${cut}`;
   });
 }
+
+// The rehearsal division is made and removed whole, from its own page and
+// the guide. The ordinary division actions (draw, add a match, remove the
+// division, its rules or day) never offer it; this refuses them if one is
+// sent by hand, so the practice match stays as the rehearsal made it.
+export async function refuseRehearsalChange(db: DbOrTx, eventId: string | null | undefined): Promise<void> {
+  if (!eventId) return;
+  const division = await db.event.findUnique({ where: { id: eventId }, select: { rehearsal: true } });
+  if (division?.rehearsal) throw new HttpError(409, "The rehearsal division cannot be changed like a real one. Remove the rehearsal and make it again.");
+}

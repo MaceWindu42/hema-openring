@@ -40,7 +40,7 @@ import { LOGO_MAX_BYTES } from "@/lib/server/logo-file";
 import { applyLook, deleteLook, importLook, removeLogo, renameLook, saveLook, setCorners, setLogo, type LookTarget } from "@/lib/server/looks";
 import { ENTER_AT_ONCE, addPerson, applyImport, describeImport, previewImport, removePerson, updatePerson } from "@/lib/server/people";
 import { forgetPublicBody } from "@/lib/server/public-state";
-import { makeRehearsal, removeRehearsal } from "@/lib/server/rehearsal";
+import { makeRehearsal, refuseRehearsalChange, removeRehearsal } from "@/lib/server/rehearsal";
 import { noteUsage } from "@/lib/server/usage-counts";
 import type { ImportPlan } from "@/lib/contestants";
 import { overviewViewSchema } from "@/lib/overview-view";
@@ -253,6 +253,7 @@ export const POST = route(async (request) => {
   }
   const input = action.parse(json);
   const db = await getDb();
+  if ("eventId" in input) await refuseRehearsalChange(db, input.eventId);
 
   // A short message for the desk to show, when there is something to say.
   let message: string | null = null;

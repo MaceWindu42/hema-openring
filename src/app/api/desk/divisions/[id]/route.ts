@@ -32,6 +32,7 @@ import { HttpError, assertSameOrigin, ok, readJson, route } from "@/lib/server/h
 import { clearOfClassesText, keepClearOfClasses } from "@/lib/server/class-times";
 import { GEAR_LINE_MAX, GEAR_LINES_MAX } from "@/lib/check-in";
 import { MATCH_MINUTES, setDivisionCheckIn } from "@/lib/server/divisions";
+import { refuseRehearsalChange } from "@/lib/server/rehearsal";
 import { WITHDRAW_NOTE_MAX, undoWithdrawal, withdrawFromDivision } from "@/lib/server/withdrawals";
 import { describeRingPlan } from "@/lib/tournament/bracket-rings";
 import { forgetPublicBody } from "@/lib/server/public-state";
@@ -153,6 +154,7 @@ export const POST = route(async (request, context: Context) => {
   const { id: eventId } = await context.params;
   const input = await readJson(request, action);
   const db = await getDb();
+  await refuseRehearsalChange(db, eventId);
 
   let message: string | null = null;
   let preview: DrawPreview | null = null;

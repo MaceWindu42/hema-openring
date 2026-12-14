@@ -4,6 +4,16 @@ What changed in each release of HEMA OpenRing, in plain words. The newest is fir
 
 ## Not released yet
 
+### Check-in helpers, rehearsing every ring, and restoring a backup
+
+- **Check-in helpers.** On Settings, Organisers, add a person as an **Organiser** (everything) or a **Check-in helper** (check-in, gear and Today only). The list shows each person's role, which can be changed. The last organiser can be neither removed nor made a helper, and nobody changes their own role. Everyone who signed in before this version is an organiser and keeps the whole desk.
+- **What a helper can do.** A check-in helper signs in straight to Check-in. Their menu has only Check-in and Today, Today is read-only, and the server refuses them every other page and action, including any added later. They do not see the event code, cannot withdraw anyone, and change their own password at the bottom of Check-in. Only an organiser's sign-in lets a browser join as a ring screen without the event code.
+- **A rehearsal division.** The guide's Rehearsal step can make a practice match with made-up fighters, first on every ring. Only the ring's own screens show it, labelled Rehearsal. It is left out of the live page, the overview screens, the website link, the results file, the event report, check-in, Today's counts, the people list, the planner and the schedule, and the ordinary division actions refuse it.
+- **Remove the rehearsal**, on the guide step and the rehearsal's own page, deletes the rehearsal division, its matches and its made-up fighters, and nothing real. The Rehearsal step ticks itself once every ring has finished its practice match, remembers it after the removal, and still counts a match scored on a ring before this version.
+- **Restore from a backup, on Settings, Backup.** Choose a backup file to see what is in it (the event's name and dates, when it was made, its divisions, people and finished matches, and its data version), then type the current event's code to put it back. No commands at the server and no restart; screens carry on by themselves.
+- **What the restore keeps and checks.** What was on the server is kept as `scoring-before-restore-DATE-TIME.db` in the data folder. A file that is not an OpenRing backup, a damaged one, or one from a newer version ("update the server first") is refused; an older backup is brought up to date. The confirm step warns about rings scoring a match right now, says whether you stay signed in (listing the backup's organisers if not) and which screens need the event code again. The shell steps stay as a fallback for when the desk itself cannot start.
+- **Data upgrade:** two columns added (`Event.rehearsal`, `Person.rehearsal`); nothing else changes.
+
 ### At the ring
 
 - **The ring fits a 7 inch screen with real names.** Every scorekeeper state, including time up, sudden death and the referee's decision, now fits 800 by 480 and 480 by 800 with long names and clubs. The ring choice fits too with 14 rings, with Back to ring always on screen.

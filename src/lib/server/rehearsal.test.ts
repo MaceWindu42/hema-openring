@@ -22,7 +22,7 @@ import { exportCsv } from "./people";
 import { loadPlanner } from "./planner";
 import { forgetPublicBody, loadPublicScorecard, loadPublicState, publicBody } from "./public-state";
 import { receiveEntries } from "./receive";
-import { makeRehearsal, removeRehearsal } from "./rehearsal";
+import { makeRehearsal, refuseRehearsalChange, removeRehearsal } from "./rehearsal";
 import { loadBoardState, loadRingSnapshot, rulesFromConfig } from "./ring-state";
 import { loadFighterSchedule } from "./schedule";
 import { buildObjects } from "./website-link/build";
@@ -122,6 +122,13 @@ describe("making the rehearsal division", () => {
     await acceptDraw(db, OPEN, { poolCount: 2, drawNumber: 424242 });
     await expect(makeRehearsal(db)).rejects.toThrow(/divisions have started/);
     expect(await db.event.count({ where: { rehearsal: true } })).toBe(0);
+  });
+
+  it("refuses the ordinary division actions on the rehearsal, and only on it", async () => {
+    await makeRehearsal(db);
+    await expect(refuseRehearsalChange(db, (await rehearsalDivision()).id)).rejects.toThrow(/cannot be changed like a real one/);
+    await expect(refuseRehearsalChange(db, OPEN)).resolves.toBeUndefined();
+    await expect(refuseRehearsalChange(db, null)).resolves.toBeUndefined();
   });
 
   it("takes another name when a real division is already called Rehearsal", async () => {
