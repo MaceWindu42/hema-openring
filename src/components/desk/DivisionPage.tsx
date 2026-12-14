@@ -505,7 +505,9 @@ function StepWork({
               <p className="text-lg font-semibold">{medals.join(" ")}</p>
               <p className="text-base text-soft">
                 {canSettle
-                  ? "Add a tie-break match to settle it, or mark the division final with the place shared."
+                  ? view.finalPool
+                    ? "Add tie-break matches to settle it, or mark the division final with the place shared."
+                    : "Add tie-break matches or draw lots to settle it, or mark the division final with the place shared."
                   : hasBracket(view.format) && !view.bronzeMatch
                     ? "There is no bronze match, so the two beaten semi-finalists share 3rd place. That is how this division was set up."
                     : "Nothing in the ranking separates them. Mark the division final with the place shared, or reopen a match below if a result was wrong."}
@@ -535,7 +537,7 @@ function StepWork({
                 act(
                   { action: "markFinal", final: true },
                   {
-                    confirm: `${medals.length > 0 ? `${medals.join(" ")} ${canSettle ? "It is not settled: cancel and add a tie-break match to settle it. " : ""}` : ""}Mark this division final${medals.length > 0 ? " with the place shared" : ""}? Its placings are then shown as final on the live page. You can take this back.`,
+                    confirm: `${medals.length > 0 ? `${medals.join(" ")} ${canSettle ? "To settle it first, cancel and use the buttons above. " : ""}` : ""}Mark this division final${medals.length > 0 ? " with the place shared" : ""}? Its placings are then shown as final on the live page. You can take this back.`,
                   },
                 )
               }
