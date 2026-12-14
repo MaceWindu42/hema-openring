@@ -18,12 +18,16 @@
 // an error for it.
 import { getDb } from "@/lib/server/db";
 import { ok, route } from "@/lib/server/http";
+import { noteHost } from "@/lib/server/plain-address";
 import { publicBody } from "@/lib/server/public-state";
 import { pollHeaders } from "@/lib/server/storage-health";
 
 export const dynamic = "force-dynamic";
 
 export const GET = route(async (request) => {
+  // A phone or a TV that reached the server by its number tells it its
+  // number, for the poster (see plain-address.ts).
+  noteHost(request.headers.get("host"));
   const answer = await publicBody(await getDb());
   const poll = pollHeaders(new URL(request.url).searchParams.get("for") === "live" ? "live" : "overview");
   if (!answer) return ok({ notSetUp: true, message: "The event has not been set up yet." }, { headers: { ...poll, "Cache-Control": "no-store" } });

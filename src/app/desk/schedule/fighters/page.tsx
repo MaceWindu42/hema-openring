@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { FighterSchedulePrint } from "@/components/desk/FighterSchedulePrint";
 import { getTournament } from "@/lib/server/auth";
 import { organiserFromCookies } from "@/lib/server/auth-pages";
 import { getDb } from "@/lib/server/db";
+import { knownPlainAddress } from "@/lib/server/plain-address";
 import { loadFighterSchedule } from "@/lib/server/schedule";
 
 export const dynamic = "force-dynamic";
@@ -17,5 +19,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ b
   const organiser = await organiserFromCookies();
   if (!organiser) redirect("/sign-in");
   const { by } = await searchParams;
-  return <FighterSchedulePrint data={await loadFighterSchedule(db)} by={by === "club" ? "club" : "name"} />;
+  const live = knownPlainAddress((await headers()).get("host"));
+  return <FighterSchedulePrint data={await loadFighterSchedule(db)} by={by === "club" ? "club" : "name"} liveAddress={live ? `${live}/live` : null} />;
 }
