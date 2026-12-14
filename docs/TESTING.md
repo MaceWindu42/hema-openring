@@ -4,7 +4,7 @@ How far each part of OpenRing has been checked, and what has not been tried yet.
 
 This version was checked on one Windows 11 laptop. Nothing below has been tried at a real event.
 
-**Before the 0.4.0 release** (on the release commit): `sh installer/pi/test/run-tests.sh`, every check passed. The image build, the VM tests and the QEMU test are written here as they finish.
+**Before the 0.4.0 release** (on the release commit): `sh installer/pi/test/run-tests.sh`, every check passed. `sh installer/build.sh all` built both images (exit 0). `sh installer/pc/test/run-vm-tests.sh` ran every case (stick, install, copy, update, bundle, interrupted, nodisk, bios, secureboot, slow): 189 checks passed, 0 failures. `sh installer/pi/test/run-qemu-test.sh`: 18 checks passed, 0 failures. The release rehearsal (Installers run 49227821645) made every file, and its draft was deleted.
 
 **Sign-in after a password change, and the clock's double tap (0.4.0):**
 

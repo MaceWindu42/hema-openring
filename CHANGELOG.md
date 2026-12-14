@@ -2,6 +2,8 @@
 
 What changed in each release of HEMA OpenRing, in plain words. The newest is first.
 
+## Not released yet
+
 ## 0.4.0
 
 **A 0.3.0 server updates to this from the organiser desk** (Settings, Updates, from the internet or a USB stick), and its ring stations then update themselves from the server. A server on a 0.4.0 test version updates the same way. Nothing needs writing again, and a ring station does not need a new SD card: the logo at start-up and the Wi-Fi fixes come with its update.
