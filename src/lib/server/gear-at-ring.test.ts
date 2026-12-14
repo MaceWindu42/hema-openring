@@ -72,7 +72,8 @@ describe("the gear check round at the ring", () => {
     expect((await loadRingSnapshot(db, 1, T))?.matches[0].gear).toBeNull();
 
     // Nothing can start yet: the scoreboard says gear check, the desk says
-    // who is waiting for one, and the public picture only who is awaited.
+    // who is waiting for one, and so does the public picture, so a fighter
+    // does not think they are late.
     const board = await loadBoardState(db, 2, T);
     expect(board?.current).toBeNull();
     expect(board?.gearRound).toBe(true);
@@ -80,7 +81,8 @@ describe("the gear check round at the ring", () => {
     expect((await loadBoardState(db, 1, T))?.gearRound).toBe(false);
     const desk = await loadDeskData(db, "desk", T);
     expect(desk.rings[1].matches.find((match) => match.id === "demo-match-5")?.waitingFor).toBe("Waiting for gear check: Marit Solberg");
-    expect(JSON.stringify(await loadPublicState(db, T))).not.toContain("gear check");
+    const open = (await loadPublicState(db, T))?.rings[1];
+    expect(open?.waiting.find((match) => match.id === "demo-match-5")?.waitingFor).toBe("Waiting for Marit Solberg, who needs the gear check at the ring");
   });
 
   it("lets a match start as soon as both of its fighters are checked, in any order", async () => {
@@ -169,6 +171,8 @@ describe("the gear check round at the ring", () => {
     expect(pub).not.toContain("No sticker");
     expect(pub).not.toContain("gear table");
     expect(pub).not.toContain("gearNote");
+    const held = (await loadPublicState(db, T))?.rings[1].waiting.find((match) => match.id === "demo-match-5");
+    expect(held?.waitingFor).toBe("Waiting for Freya Lindqvist");
 
     // The gear table passes her: she is back in the list to be checked at
     // the ring again. Marit's check still stands.

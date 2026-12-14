@@ -4,7 +4,7 @@
 // each ring once, in ring order. "Next" is each ring's list of matches still
 // to start, on deck first.
 import { useState } from "react";
-import { aboutOf, ringsNext, ringsNow, type RingNow } from "@/lib/live-view";
+import { ringsNext, ringsNow, whenText, type RingNow } from "@/lib/live-view";
 import { PUBLIC_TIMES_NOTE } from "@/lib/schedule";
 import type { PublicState } from "@/lib/public-types";
 import { divisionAndStage } from "@/lib/tournament/stage";
@@ -71,7 +71,7 @@ export function NextTab({ state }: { state: PublicState }) {
   const short = ringsNext(state, 3);
   const full = ringsNext(state, 0);
   if (short.length === 0) return <Quiet>No rings are set up yet.</Quiet>;
-  const timed = full.some((ring) => ring.items.some((item) => !item.onDeck && aboutOf(item.match)));
+  const timed = full.some((ring) => ring.items.some((item) => !item.onDeck && whenText(item.match)));
   return (
     <div className="flex flex-col gap-3">
       <p className="text-base text-soft">
@@ -100,9 +100,9 @@ export function NextTab({ state }: { state: PublicState }) {
                       <span className="digits w-6 shrink-0 pt-0.5 text-soft">{place + 1}.</span>
                       <span className="min-w-0 flex-1">
                         {item.onDeck && <span className="mb-0.5 inline-block rounded-md bg-accent px-2 text-sm font-bold text-black">On deck</span>}
-                        {!item.onDeck && aboutOf(item.match) && (
+                        {!item.onDeck && whenText(item.match) && (
                           <span className="digits mb-0.5 block text-sm font-bold text-accent" data-about={item.match.id}>
-                            About {aboutOf(item.match)}
+                            {upperFirst(whenText(item.match) ?? "")}
                           </span>
                         )}
                         <Pair match={item.match} />
@@ -125,3 +125,5 @@ export function NextTab({ state }: { state: PublicState }) {
     </div>
   );
 }
+
+const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

@@ -12,7 +12,7 @@
 // Pool tables, brackets and placings come from publicDivision in
 // divisions.ts, which is built the same way.
 import crypto from "node:crypto";
-import { gearWaitPublicText } from "@/lib/gear-at-ring";
+import { gearWaitLiveText } from "@/lib/gear-at-ring";
 import { waitingForText } from "@/lib/queue";
 import {
   FINISHED_LIMIT,
@@ -202,11 +202,13 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
   // Written in the event's time zone and on its clock ("11:40 am"), the
   // same on every screen whatever its own settings.
   const zone = eventZone(tournament.timeZone);
-  const aboutOf = (matchId: string): string | undefined => {
+  // A time that rounds down to now or earlier is "soon", never left blank,
+  // so a ring's list never has a gap between two timed matches.
+  const aboutOf = (matchId: string): { about: string } | { soon: true } | undefined => {
     const at = starts.get(matchId);
     if (at === undefined) return undefined;
     const shown = publicMoment(at);
-    return shown > now ? clockAt(shown, zone, tournament.hour24) : undefined;
+    return shown > now ? { about: clockAt(shown, zone, tournament.hour24) } : { soon: true };
   };
 
   // Bracket matches still to be made on each ring, of today's brackets.
@@ -240,8 +242,8 @@ export async function loadPublicState(db: Db, now = Date.now()): Promise<PublicS
         stage: stageOf(row),
         red: publicFighter(row.red),
         blue: publicFighter(row.blue),
-        waitingFor: busy ? waitingForText(busy) : queue.gear.get(row.id) ? gearWaitPublicText(queue.gear.get(row.id)!) : resting ? restWaitText(resting) : null,
-        ...(about ? { about } : {}),
+        waitingFor: busy ? waitingForText(busy) : queue.gear.get(row.id) ? gearWaitLiveText(queue.gear.get(row.id)!) : resting ? restWaitText(resting) : null,
+        ...(about ?? {}),
       };
     });
     rings.push({

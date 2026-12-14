@@ -167,7 +167,9 @@ export function LivePage() {
       <Shell title={state.tournamentName} logo={state.look?.logo ?? null} status={link} heardAt={live.heardAt} now={now}>
         <div ref={tabsHome} aria-hidden="true" />
         <div className="sticky top-0 z-20 -mx-4 -mt-3 bg-ink/95 px-4 py-2 backdrop-blur">
-          <div className="grid grid-cols-5 gap-0.5 rounded-2xl border border-line bg-panel p-0.5 min-[400px]:gap-1 min-[400px]:p-1" role="tablist" aria-label="Live page">
+          {/* On the narrowest phones each tab is as wide as its word plus a share of what is left, so the words keep a gap
+              between them; from 400 pixels the five are the same width. */}
+          <div className="flex gap-0.5 rounded-2xl border border-line bg-panel p-0.5 min-[400px]:grid min-[400px]:grid-cols-5 min-[400px]:gap-1 min-[400px]:p-1" role="tablist" aria-label="Live page">
             {LIVE_TABS.map((item) => {
               const selected = item.id === tab;
               const count = item.id === "mine" && stars.length > 0 ? stars.length : null;
@@ -179,7 +181,7 @@ export function LivePage() {
                   id={`tab-${item.id}`}
                   aria-selected={selected}
                   aria-controls="live-panel"
-                  className={`flex min-h-12 min-w-0 items-center justify-center rounded-xl px-0.5 text-center text-sm font-semibold leading-tight tracking-tight min-[400px]:tracking-normal sm:text-base ${
+                  className={`flex min-h-12 min-w-0 flex-auto items-center justify-center rounded-xl px-1 text-center text-sm font-semibold leading-tight tracking-tight min-[400px]:tracking-normal sm:text-base ${
                     selected ? "bg-raised text-white shadow-[inset_0_-3px_0_var(--color-accent)]" : "text-soft hover:bg-raised/60 hover:text-white"
                   }`}
                   onClick={() => choose(item.id)}

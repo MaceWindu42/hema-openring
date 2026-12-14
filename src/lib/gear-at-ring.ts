@@ -162,6 +162,16 @@ export function gearWaitPublicText(hold: Pick<GearHold, "name">): string {
   return `Waiting for ${hold.name}`;
 }
 
+// The wait in the public picture (the overview and the live page). The
+// usual gear check at the ring is said, so a fighter does not think they
+// are late: "Waiting for Rowan Pike, who needs the gear check at the
+// ring". Someone sent to the gear table is only awaited, as above: that is
+// a gear problem, and the organiser's business.
+export function gearWaitLiveText(hold: Pick<GearHold, "name" | "waiting">): string {
+  if (hold.waiting === "check") return `Waiting for ${hold.name}, who needs the gear check at the ring`;
+  return gearWaitPublicText(hold);
+}
+
 // What the person's gear note says after a ring sent them back.
 export function ringFailNote(ringNumber: number, check: "sticker" | "full", note: string): string {
   const what = check === "sticker" ? `No sticker at ring ${ringNumber}` : `Failed the gear check at ring ${ringNumber}`;

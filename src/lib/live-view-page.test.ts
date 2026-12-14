@@ -29,6 +29,7 @@ import {
   todayWindowText,
   todayWindows,
   toggleStar,
+  whenText,
   type StoreLike,
 } from "./live-view";
 
@@ -350,6 +351,25 @@ describe("rough times", () => {
     const pike = todayWindows(fighterMatches(timed, PIKE.id)).map(todayWindowText);
     // His first is on deck: no time for it.
     expect(pike).toEqual(["Open longsword, Matches: 1 match on ring 3", "Open longsword, Pool A: 1 match on ring 3, about 11:55"]);
+  });
+
+  // The second waiting match's time has come round already: "soon", not
+  // a blank between the match on deck and a timed one.
+  const soonish = publicState([
+    ring(3, {
+      current: current("c", VENN, SOLBERG),
+      waiting: [waiting("a", PIKE, DARZI), { ...waiting("b", ACHTERBERG, CARVALHO), stage: "Pool A", soon: true }, { ...waiting("d", CARVALHO, PIKE), stage: "Pool A", about: "11:55" }],
+    }),
+  ]);
+
+  it("says soon for a match whose rough time has come round, and nothing for the match on deck", () => {
+    const list = ringsNext(soonish, 0)[0].items;
+    expect(list.map((item) => (item.onDeck ? "on deck" : whenText(item.match)))).toEqual(["on deck", "soon", "about 11:55"]);
+    expect(nextFor(soonish, ACHTERBERG.id).text).toBe("Ring 3, 2 matches before theirs, soon");
+    expect(todayWindows(fighterMatches(soonish, CARVALHO.id)).map(todayWindowText)).toEqual(["Open longsword, Pool A: 2 matches on ring 3, the first soon, the last about 11:55"]);
+    expect(todayWindows(fighterMatches(soonish, ACHTERBERG.id)).map(todayWindowText)).toEqual(["Open longsword, Pool A: 1 match on ring 3, soon"]);
+    // A time wins over "soon" if a picture ever had both.
+    expect(whenText({ ...waiting("x", PIKE, DARZI), about: "12:00", soon: true })).toBe("about 12:00");
   });
 
   it("words a window whose first match has no time", () => {

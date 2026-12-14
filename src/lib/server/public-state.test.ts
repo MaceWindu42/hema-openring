@@ -377,6 +377,8 @@ describe("private fields", () => {
         // About when a waiting match may start ("11:40"), from the day
         // planner (see public-times.test.ts).
         "about",
+        // In place of "about" when that time has come round already.
+        "soon",
       ].sort(),
     );
   });
