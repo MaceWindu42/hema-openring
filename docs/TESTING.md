@@ -4,9 +4,11 @@ How far each part of OpenRing has been checked, and what has not been tried yet.
 
 This version was checked on one Windows 11 laptop. Nothing below has been tried at a real event.
 
+**Before the 0.4.1 release** (on the release commit): written here as each check finishes.
+
 **Before the 0.4.0 release** (on the release commit): `sh installer/pi/test/run-tests.sh`, every check passed. `sh installer/build.sh all` built both images (exit 0). `sh installer/pc/test/run-vm-tests.sh` ran every case (stick, install, copy, update, bundle, interrupted, nodisk, bios, secureboot, slow): 189 checks passed, 0 failures. `sh installer/pi/test/run-qemu-test.sh`: 18 checks passed, 0 failures. The release rehearsal (Installers run 49227821645) made every file, and its draft was deleted.
 
-**Check-in helpers, the rehearsal division and Restore on the Backup tab (not released yet):**
+**Check-in helpers, the rehearsal division and Restore on the Backup tab (0.4.1):**
 
 - **Why:** every door volunteer signed in as a full organiser, so a phone at the door could delete divisions or change the event code; a match scored to test a ring could not be removed and showed publicly as a real result; and putting a backup back needed shell commands. Three agents built one each on separate branches, merged together.
 - **Checked:** on the merged code, `npx tsc --noEmit`, eslint on every changed file and the full vitest suite (1948 passed, 1 skipped). Before merging, on each branch:
@@ -16,7 +18,7 @@ This version was checked on one Windows 11 laptop. Nothing below has been tried 
 - **Restore in Docker** (after the merge, on 4b77c8c): the app image built from main, run as on the server stick (`restart: unless-stopped`, the app as the `node` user, the data on a Linux Docker volume at `/data`). In Chromium: set up the made-up tournament, a ring scorekeeper at 800x480 on `/ring/1/score` and an overview TV at 1920x1080 joined with the event code, a backup downloaded, the event renamed and the password changed, then restored from the Backup tab. The wrong code was refused; the restore went through with no container restart (RestartCount 0); the backup's password signed in and the newer one got 401; the desk, an open live page and the overview TV showed the restored event by themselves, and the ring scorekeeper stayed connected on ring 1's match without asking for the code. `/data` then held `scoring.db` and `scoring-before-restore-DATE-TIME.db`, both owned by `node`; the safety copy passed `integrity_check` and held the renamed event. After `docker restart` the restored event was still there.
 - **Not checked:** a real phone with a helper sign-in; changing a role and a helper's password change in a browser; a real ring station scoring the practice match; the restore on the real server stick, behind Caddy's https, or with a large backup on a slow USB stick; a real Pi ring station watching during a restore.
 
-**The hands-on review's fixes: the ring, the desk and the door (not released yet):**
+**The hands-on review's fixes: the ring, the desk and the door (0.4.1):**
 
 - **Why:** a review of the whole app as a coordinator, a ring scorer and event staff found the ring scrolled at 800 by 480 with real names, double taps carried over, keyboard-only boxes on the station, late arrivals and shared medal places went unsaid, backups were easy to forget, and the door and the overview left out where people go and who withdrew. Three agents fixed them on separate branches, merged together after 0.4.0.
 - **Checked:** on the merged code, `npx tsc --noEmit`, eslint on every changed file and the full vitest suite (1896 passed, 1 skipped). Before merging, each branch was checked on its own:

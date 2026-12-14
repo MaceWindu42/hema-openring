@@ -2,7 +2,9 @@
 
 What changed in each release of HEMA OpenRing, in plain words. The newest is first.
 
-## Not released yet
+## 0.4.1
+
+**A 0.4.0 or 0.3.0 server updates to this from the organiser desk** (Settings, Updates, from the internet or a USB stick), and its ring stations then update themselves from the server. The data file gains two columns for the rehearsal division as it starts; nothing else in it changes, and everyone who signed in before is still an organiser.
 
 ### Check-in helpers, rehearsing every ring, and restoring a backup
 
