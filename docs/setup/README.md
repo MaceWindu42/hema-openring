@@ -61,7 +61,7 @@ Be honest with yourself about this before an event depends on it.
 | A Raspberry Pi as a ring station (touchscreen plus TV) | **Not tested yet.** The steps in [Ring stations](4-ring-stations.md) are a starting point, not a proven recipe |
 | A Raspberry Pi as the server | Not tested yet |
 | The ready-made server stick | Tested only in virtual PCs: running from the stick, installing, copying, updating, power cuts, BIOS and Secure Boot |
-| The status screen on the rack | **Never run on a real board.** Its screens were drawn on a PC, and the server's side tested with a pretend board |
+| The status screen on the rack | Tried on one real board (a XIAO ESP32S3 with Seeed's driver board and 2.9 inch screen, 2026-12-10): it showed the server's address and Ready straight away. The Waveshare module, the printed carrier and the rack panel are not tried yet |
 | The ready-made ring station card | **Never run on a real Raspberry Pi 5 or the real touchscreen.** Its window placement was tested on a Linux desktop with two pretend screens, and its start-up in an emulated arm64 computer |
 | The UniFi network steps | **Not tested yet.** Written from how UniFi works; menu names change between versions |
 | Real Wi-Fi in a full hall | Not tested yet |

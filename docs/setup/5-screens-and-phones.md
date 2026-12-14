@@ -15,7 +15,9 @@ Any computer with a browser and an HDMI port will do: a Raspberry Pi, an old lap
 
 ### With a Raspberry Pi
 
-**Not tested yet.** Set the Pi up as in [Ring stations](4-ring-stations.md), steps 2 and 3, without a touchscreen. For the start-up script, use only one page:
+**The easy way:** write the ready-made ring station SD card for it, named `overview1`, and use a Pi with only a TV: see [An overview screen from the same card](0-easy-install.md#an-overview-screen-from-the-same-card). Enter the event code once with a mouse and choose **Overview screen**; after that it starts as an overview screen by itself.
+
+**By hand** (not tried as written): set the Pi up as in [Ring stations](4-ring-stations.md), steps 2 and 3, without a touchscreen. For the start-up script, use only one page:
 
 ```sh
 #!/bin/sh
@@ -32,25 +34,23 @@ The first time, plug in a mouse or keyboard to enter the event code and choose *
 
 On the organiser desk, every overview screen is listed with its own setting: everything, chosen rings only, chosen divisions only, or one section of a bracket. Two or three TVs around the hall can each show a different part. The screen picks up a change within a few seconds, so nobody needs to touch the TV.
 
+To tell the TVs apart ("Screen 4", "Screen 5"), press **Show its name** beside one on the desk's **Rings and screens** page: that TV shows its name large for about 10 seconds. **Rename** gives it a name you will recognise, such as "TV by the door".
+
 The page time and the scorecard time are set once for the whole event on the desk.
 
 ## Spectators' phones
 
 Spectators open the live page: scores, what is up next, results, pool tables, brackets and **Find a fighter**. It is read only and needs no sign-in.
 
-The address is `http://<server address>:3400/live`, using the server's **number**, not `openring.local`, because names do not cross from the spectator Wi-Fi to the scoring network.
+The address is `http://<server address>:3400/live`, using the server's **number**, not `openring.local`: names do not cross from the spectator Wi-Fi to the scoring network, and many phones do not look up `.local` names at all. Use plain `http://`, not the secure `https://` address, which warns on every phone that has not trusted the server.
 
 ### Posters
 
-Put a poster at the door and by each ring with:
+On the desk's **Rings and screens** page, under **Screens for everyone**, press **Make a poster with a QR code**. It makes a one-page poster in the browser, with no internet: the event's name, a line for the spectator Wi-Fi's name (type it on the page, or leave it empty and write it on), the live page's address in large letters and a QR code that opens it, and "Scores only, no internet. Stay connected when your phone asks." Print it, or save it as a PDF. The address is the server's number: the page fills it in when you opened the desk at the number, or when a phone or a screen has reached the server by its number; otherwise type the number from the server's own screen.
 
-1. **A QR code that joins the spectator Wi-Fi.** Most phones understand a QR code containing
-   `WIFI:T:WPA;S:Live scores;P:the-password;;`
-   (for a network with no password: `WIFI:T:nopass;S:Live scores;;`). Change the name and password to yours.
-2. **A QR code that opens the live page**, containing `http://<server address>:3400/live`.
-3. **One line of advice:** "Scores only. Stay connected when your phone says there is no internet."
+Put one at the door and by each ring, and test the QR code with two different phones on the spectator Wi-Fi. The printed **Fighter schedule** carries the same address and QR code at the top.
 
-Make the QR codes with any QR code maker before the event, and test them with two different phones on the spectator Wi-Fi.
+If you also want a QR code that joins the spectator Wi-Fi, most phones understand one containing `WIFI:T:WPA;S:Live scores;P:the-password;;` (for a network with no password: `WIFI:T:nopass;S:Live scores;;`). OpenRing does not make that one: it would put the Wi-Fi password on the server.
 
 ### If you have no spectator Wi-Fi
 

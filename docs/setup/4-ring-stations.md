@@ -22,7 +22,7 @@ Do not use a private or incognito window: the scorekeeper page saves entries in 
 
 ## Option B: a Raspberry Pi 5 with a touchscreen
 
-**Not tested yet.** The steps below are a reasonable starting point, written before the first Pi was in hand. Expect to adjust them, and please report what you changed. A ready-made SD card image is planned to replace this page.
+**Use the ready-made SD card instead if you can**: [The easy way: ready-made images](0-easy-install.md#a-ring-station-raspberry-pi) writes one file to the card and needs no commands. The hand-built steps below were written before the first Pi was in hand and have not been tried as written. Expect to adjust them, and please report what you changed.
 
 ### 1. Put it together
 
@@ -121,7 +121,7 @@ When the event code changes (a new event), every screen asks for the new code on
 
 Write a card for each ring the same way, with hostname `ring2`, `ring3`, and `RING=2`, `RING=3` in the script. Label each Pi, its case, its power supply and its tote with the ring number.
 
-A tested ready-made image will make this a matter of writing a card and choosing the ring on the screen. Until then, once one Pi works, you can copy its card (Raspberry Pi Imager and other tools can read a card into an image file), and change the hostname and `RING` on each copy.
+With the [ready-made SD card](0-easy-install.md#a-ring-station-raspberry-pi) this is a matter of writing a card for each ring and choosing the ring on its screen. Building by hand, once one Pi works, you can copy its card (Raspberry Pi Imager and other tools can read a card into an image file), and change the hostname and `RING` on each copy.
 
 ## Which touchscreen
 
