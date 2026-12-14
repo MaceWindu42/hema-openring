@@ -250,7 +250,8 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
 
   // Many rings: more to a row and lower buttons, so the page fits with
   // nothing to scroll. On a short screen (800 by 480, 1024 by 600) up to
-  // sixteen fit in two rows, each "Ring 14" on one line.
+  // fifteen fit in two rows, each "Ring 14" on one line; upright, three to
+  // a row.
   const many = rings.length > 9;
   return frame(
     <>
@@ -294,7 +295,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           many. On a short screen (1280 by 720 and less) more to a row and
           lower, so the page fits without scrolling. */}
       <div
-        className={`grid grid-cols-2 gap-4 sm:grid-cols-3 compact:gap-3 short:gap-2 ${many ? "lg:grid-cols-5 compact:grid-cols-6 short:grid-cols-8" : "compact:grid-cols-4 short:grid-cols-5"}`}
+        className={`grid gap-4 sm:grid-cols-3 compact:gap-3 short:gap-2 ${many ? "grid-cols-3 max-sm:gap-3 lg:grid-cols-5 compact:grid-cols-6 short:grid-cols-8" : "grid-cols-2 compact:grid-cols-4 short:grid-cols-5"}`}
         data-ring-choice
       >
         {rings.map((number) => (
@@ -302,7 +303,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
             key={number}
             type="button"
             disabled={busy}
-            className={`btn digits whitespace-nowrap px-2 font-black ${many ? "min-h-24 text-3xl sm:min-h-28 sm:text-4xl compact:min-h-14 compact:text-2xl short:min-h-12 short:text-xl" : "min-h-32 text-4xl sm:min-h-40 sm:text-5xl compact:min-h-24 compact:text-4xl short:min-h-16 short:text-3xl"} ${number === currentRing || heldRings.includes(number) ? "btn-on" : ""}`}
+            className={`btn digits whitespace-nowrap px-2 font-black ${many ? "min-h-16 text-xl sm:min-h-28 sm:text-4xl compact:min-h-14 compact:text-2xl short:min-h-12 short:text-xl" : "min-h-32 text-4xl sm:min-h-40 sm:text-5xl compact:min-h-24 compact:text-4xl short:min-h-16 short:text-3xl"} ${number === currentRing || heldRings.includes(number) ? "btn-on" : ""}`}
             onClick={() => void claim("ring", number)}
           >
             Ring {number}
@@ -311,10 +312,12 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
         <button
           type="button"
           disabled={busy}
-          className={`btn min-h-32 whitespace-nowrap px-2 text-2xl font-bold sm:min-h-40 sm:text-3xl ${many ? "compact:min-h-14 compact:text-xl short:col-span-2 short:min-h-12" : "compact:min-h-24 compact:text-2xl short:min-h-16 short:text-xl"} ${device?.role === "overview" ? "btn-on" : ""}`}
+          className={`btn px-2 font-bold ${many ? "min-h-16 text-lg sm:min-h-28 sm:text-3xl compact:min-h-14 compact:text-xl short:col-span-2 short:min-h-12 short:whitespace-nowrap short:text-lg" : "min-h-32 text-2xl sm:min-h-40 sm:text-3xl compact:min-h-24 compact:text-2xl short:min-h-16 short:text-xl"} ${device?.role === "overview" ? "btn-on" : ""}`}
           onClick={() => void claim("overview")}
         >
-          <Icon name="screen" className="h-8 w-8 short:h-6 short:w-6" />
+          {/* On a short screen with many rings it has two ring buttons'
+              width, room for its words on one line but not its icon. */}
+          <Icon name="screen" className={`h-8 w-8 ${many ? "max-sm:h-6 max-sm:w-6 short:hidden" : "short:h-6 short:w-6"}`} />
           Overview screen
         </button>
       </div>
