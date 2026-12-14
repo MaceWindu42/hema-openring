@@ -75,6 +75,12 @@ function memo(): Memo {
   return holder.__divisionMemo;
 }
 
+// Forgets everything worked out, after a backup is put back in place of the
+// data file (the file's name stays the same, its contents do not).
+export function forgetDivisionMemo(): void {
+  holder.__divisionMemo = undefined;
+}
+
 async function rulesById(db: DbOrTx, ids: readonly string[]): Promise<Map<string, RuleSet>> {
   const kept = memo().rules;
   const missing = [...new Set(ids)].filter((id) => !kept.has(id));

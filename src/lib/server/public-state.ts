@@ -309,6 +309,12 @@ export function publicTimesRuns(): number {
   return timesHolder.__publicTimesRuns ?? 0;
 }
 
+// Forgets the kept times, after a backup is put back in place of the data
+// file.
+export function forgetPublicTimes(): void {
+  timesHolder.__publicTimes = null;
+}
+
 // What the planned times depend on: every waiting match's ring, place and
 // start, the newest result, and the running day.
 function timesKey(queued: readonly QueuedRow[], finished: readonly { id: string }[], dayId: string): string {

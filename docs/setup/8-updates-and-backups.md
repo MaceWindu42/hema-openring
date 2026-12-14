@@ -18,6 +18,22 @@ The `data` folder also holds the uploaded logos, the access code for the website
 
 ### Putting a backup back
 
+**From the organiser desk** (the usual way): **Settings**, **Backup**, **Restore from a backup**.
+
+1. Press **Choose a backup file** and pick the file (`openring-backup-DATE-TIME.db`). Nothing changes yet: the server checks the file and shows what is in it: the event's name and dates, when the backup was made, how many divisions, people and finished matches it holds, and its data version.
+2. Read what will happen, then type the **current** event's code (the one on **Settings**, **Event**) and press **Restore this backup**.
+
+The server then swaps the files itself, while it runs. Screens pause for a moment and carry on with the restored event by themselves; nothing needs a restart.
+
+- **Everything on the server is replaced** by the backup. Anything entered after the backup was made is lost: results, people, check-ins and changes at the desk. If a ring is scoring a match, the desk says so: wait until it is finished.
+- **A safety copy** of what was on the server is kept in the data folder, named `scoring-before-restore-DATE-TIME.db` (`/opt/openring/data` on the ready-made server stick). To go back to it, put it back the same way (copy it to a computer first) or with the commands below.
+- **Organiser sign-ins** come from the backup. If your sign-in is in it unchanged you stay signed in. Otherwise (for example on a new server, or after a password change) sign in again with an organiser name and password from the backup: the desk lists the names before you confirm.
+- **Screens** that had entered the code when the backup was made carry on by themselves. A screen that joined after it asks for the event code again: the backup's code, which the desk shows if it differs from the current one. On a different server every screen asks for the code once, unless `data/secret.key` was copied across too.
+- The desk refuses a file that is not an OpenRing backup, a damaged one, and one made by a **newer** version of OpenRing than the server has (update the server first). A backup from an **older** version is fine: it is brought up to date as it is put back, as at any start, and the desk says so. Backups up to 200 MB are taken, far more than a big event needs.
+- On a **new server** (for example the spare drive), set it up with any event name and code first and sign in: the backup replaces that event.
+
+**At the server**, when the desk itself cannot start:
+
 ```
 cd ~/hema-openring
 docker compose stop

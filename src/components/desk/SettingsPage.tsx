@@ -19,6 +19,7 @@ import { ClockSetting } from "./ClockSetting";
 import { TimeZoneSetting } from "./TimeZoneSetting";
 import { Looks } from "./Looks";
 import { Organisers } from "./Organisers";
+import { RestoreBackup } from "./RestoreBackup";
 import { TryIt } from "./TryIt";
 import { Updates } from "./Updates";
 import { DeskNotice, useDesk, type DeskSection } from "./use-desk";
@@ -75,32 +76,35 @@ export function SettingsPage({ initial, tab: firstTab }: { initial: DeskData; ta
   );
 }
 
-// The backup download, when the last one was made, and how to put a copy
-// back by hand.
+// The backup download, when the last one was made, putting a copy back
+// from here, and how to do that at the server if the desk cannot start.
 function BackupCard({ data }: { data: DeskData }) {
   const { backupAt } = data.guide;
   const zone = data.tournament.zone;
   const sameDay = backupAt !== null && localDate(backupAt, zone) === localDate(data.serverNow, zone);
   const when = backupAt === null ? null : `${sameDay ? "" : `${shortDateText(localDate(backupAt, zone))}, `}${clockAt(backupAt, zone, data.tournament.hour24)}`;
   return (
-    <Card title="Backup" description="Everything is kept in one data file. Download a copy to a USB stick at every break, and again at the end.">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <ButtonLink variant="primary" href="/api/desk/backup">
-          Download a backup copy
-        </ButtonLink>
-        <p className="text-base text-soft" data-last-backup>
-          {when ? (
-            <>
-              Last backup downloaded at <span className="digits font-semibold text-white">{when}</span>.
-            </>
-          ) : (
-            "No backup has been downloaded yet."
-          )}
-        </p>
-      </div>
-      <div className="mt-3">
-        <HowThisWorks title="Putting a copy back">
-          <ol className="flex list-decimal flex-col gap-1 pl-6">
+    <div className="flex flex-col gap-4">
+      <Card title="Backup" description="Everything is kept in one data file. Download a copy to a USB stick at every break, and again at the end.">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <ButtonLink variant="primary" href="/api/desk/backup">
+            Download a backup copy
+          </ButtonLink>
+          <p className="text-base text-soft" data-last-backup>
+            {when ? (
+              <>
+                Last backup downloaded at <span className="digits font-semibold text-white">{when}</span>.
+              </>
+            ) : (
+              "No backup has been downloaded yet."
+            )}
+          </p>
+        </div>
+      </Card>
+      <RestoreBackup hour24={data.tournament.hour24}>
+        <HowThisWorks title="If the desk itself cannot start">
+          <p>Put a copy back at the server instead:</p>
+          <ol className="mt-2 flex list-decimal flex-col gap-1 pl-6">
             <li>Stop the app.</li>
             <li>
               In the data folder, delete the files named scoring.db-wal and scoring.db-shm if they are there. After a power cut they can still hold changes for the old file, which would spoil the copy you put back.
@@ -115,8 +119,8 @@ function BackupCard({ data }: { data: DeskData }) {
             </GuideLink>
           </div>
         </HowThisWorks>
-      </div>
-    </Card>
+      </RestoreBackup>
+    </div>
   );
 }
 
