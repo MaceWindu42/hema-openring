@@ -1,8 +1,11 @@
 // The organiser's desk: one address to read everything the desk page shows
-// (GET) and one to make a change (POST). Both need the organiser sign-in.
+// (GET) and one to make a change (POST). Making a change needs the organiser
+// sign-in. Reading it is allowed to a check-in helper too, for Today
+// read-only, without the event code (see desk-access.ts).
 import { z } from "zod";
-import { requireOrganiser } from "@/lib/server/auth";
+import { requireDeskUser, requireOrganiser } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
+import { loadDeskDataFor } from "@/lib/server/desk-access";
 import { addMadeUpFighters, clearDemo, loadDemo, loadTwoDayDemo, MADE_UP_FIGHTERS } from "@/lib/server/demo";
 import { DAY_LABEL_MAX, addDay, removeDay, setCurrentDay, setDivisionDay, setGearEachDay, updateDay } from "@/lib/server/days";
 import { EXPECTED_MAX, saveDivisionSchedule } from "@/lib/server/schedule";
@@ -228,8 +231,8 @@ const action = z.discriminatedUnion("action", [
 // Asked every few seconds by each open desk page: an unchanged picture is a
 // short "nothing new" answer (see src/lib/server/etag.ts).
 export const GET = route(async (request) => {
-  const organiser = await requireOrganiser(request);
-  const data = await loadDeskData(await getDb(), organiser.name);
+  const user = await requireDeskUser(request);
+  const data = await loadDeskDataFor(await getDb(), user);
   return jsonOrNotModified(request, data as unknown as Record<string, unknown>, data.serverNow);
 });
 

@@ -2,13 +2,16 @@
 
 // Today: the desk's home page. Every ring at a glance, what needs attention
 // now, how far getting ready has got (for a first event), each division's
-// progress and what happened lately.
+// progress and what happened lately. A check-in helper sees it read-only:
+// no buttons that change things (the server refuses them too) and no links
+// to pages they cannot open.
 import { deskAlerts, deskBadges, type Alert } from "@/lib/desk-today";
 import { useServerHealth } from "@/lib/client/server-health";
 import { clockText } from "@/lib/event-days";
 import { clockTime } from "@/lib/queue";
 import type { DeskData } from "@/lib/server/desk";
 import { gearChecksText } from "@/lib/check-in-filter";
+import { helperMayOpen } from "@/lib/staff-roles";
 import { Badge, Button, ButtonLink, Card, EmptyState, GuideLink, PageHeader, ProgressBar, StatTile, type Tone } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 import { DayPicker, RunningDay, useShownDay } from "./days";
@@ -41,16 +44,19 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
   // Once real people are entered, the made-up tournament shrinks to a line.
   const realEvent = data.fighters.some((fighter) => !fighter.isDemo) || data.divisions.some((division) => !division.isDemo && division.checkIn.entered > 0);
   const activity = usePaged(data.activity, 5);
+  const helper = data.helper === true;
+  // A link a check-in helper cannot follow is left out for them.
+  const linkFor = (href: string) => (helper && !helperMayOpen(href) ? undefined : href);
 
   return (
-    <DeskShell dayTitle={deskDayTitle(data)} page="today" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
+    <DeskShell dayTitle={deskDayTitle(data)} page="today" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)} helper={helper}>
       <PageHeader
         title="Today"
-        description={`${data.tournament.name}: every ring at a glance, and what needs you now.`}
+        description={helper ? `${data.tournament.name}: every ring at a glance. Check-in helpers can look here but not change anything.` : `${data.tournament.name}: every ring at a glance, and what needs you now.`}
         actions={
           <>
             <ButtonLink href="/desk/check-in">Check-in</ButtonLink>
-            <ButtonLink href="/desk/matches">Matches</ButtonLink>
+            {!helper && <ButtonLink href="/desk/matches">Matches</ButtonLink>}
           </>
         }
       />
@@ -69,11 +75,11 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
 
       <DayPicker days={data.days.list} value={dayId} currentId={data.days.currentId} onChange={setDay} label="Which day to show" />
 
-      <NextStep data={data} act={act} busy={busy} dayId={dayId} />
+      {!helper && <NextStep data={data} act={act} busy={busy} dayId={dayId} />}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile label="Rings on" value={`${running} of ${data.tournament.ringCount}`} hint={`${connected} with a screen`} icon="rings" href="/desk/rings" />
-        <StatTile label="Waiting" value={waiting} hint={waiting === 0 ? "No matches listed" : "Matches, all rings"} icon="matches" href="/desk/matches" />
+        <StatTile label="Rings on" value={`${running} of ${data.tournament.ringCount}`} hint={`${connected} with a screen`} icon="rings" href={linkFor("/desk/rings")} />
+        <StatTile label="Waiting" value={waiting} hint={waiting === 0 ? "No matches listed" : "Matches, all rings"} icon="matches" href={linkFor("/desk/matches")} />
         <StatTile
           label={multi ? `Checked in, ${shownDay?.name ?? ""}` : "Checked in"}
           value={`${checkedIn} of ${entered}`}
@@ -102,16 +108,16 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
       </p>
 
       {alerts.length > 0 && (
-        <Card title="Needs attention" description="Each one links to the page that deals with it." tone={alerts.some((alert) => alert.tone === "warn") ? "warn" : undefined} data-alerts>
+        <Card title="Needs attention" description={helper ? "What needs someone now. Tell an organiser about anything that is not check-in or gear." : "Each one links to the page that deals with it."} tone={alerts.some((alert) => alert.tone === "warn") ? "warn" : undefined} data-alerts>
           <ul className="flex flex-col gap-2">
             {alerts.map((alert) => (
-              <AlertRow key={alert.text} alert={alert} busy={busy} onPass={passGear} />
+              <AlertRow key={alert.text} alert={alert} busy={busy} onPass={passGear} href={linkFor(alert.href)} />
             ))}
           </ul>
         </Card>
       )}
 
-      {multi && (
+      {multi && !helper && (
         <div id="running-day" className="scroll-mt-24">
           <RunningDay data={data} act={act} busy={busy} />
         </div>
@@ -121,21 +127,21 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
         <div className="flex min-w-0 flex-col gap-5">
           <Card
             title="Rings now"
-            description={multi && dayId !== data.days.currentId ? `What the rings are doing now, on the running day. Tap a ring for its matches.` : "Tap a ring for its matches."}
-            actions={<ButtonLink small href="/desk/rings">Screens</ButtonLink>}
+            description={[multi && dayId !== data.days.currentId ? "What the rings are doing now, on the running day." : helper ? "What each ring is doing now." : "", helper ? "" : "Tap a ring for its matches."].filter(Boolean).join(" ")}
+            actions={helper ? undefined : <ButtonLink small href="/desk/rings">Screens</ButtonLink>}
           >
-            <RingGrid data={data} />
+            <RingGrid data={data} linked={!helper} />
           </Card>
           <Card
             title={multi ? `Divisions on ${shownDay?.name ?? "this day"}` : "Divisions"}
             description="How far each division has got."
-            actions={<ButtonLink small href="/desk/divisions">All divisions</ButtonLink>}
+            actions={helper ? undefined : <ButtonLink small href="/desk/divisions">All divisions</ButtonLink>}
           >
-            <DivisionProgress data={data} divisions={divisions} dayId={multi ? dayId : null} />
+            <DivisionProgress data={data} divisions={divisions} dayId={multi ? dayId : null} linked={!helper} />
           </Card>
         </div>
         <div className="flex min-w-0 flex-col gap-5">
-          {data.demoLoaded && <TryIt data={data} act={act} busy={busy} place={realEvent ? "line" : "today"} />}
+          {data.demoLoaded && !helper && <TryIt data={data} act={act} busy={busy} place={realEvent ? "line" : "today"} />}
           <Card title="Recent activity" description="What happened lately, newest first.">
             {data.activity.length === 0 ? (
               <EmptyState title="Nothing yet">Results, check-ins and gear checks appear here as they happen.</EmptyState>
@@ -165,14 +171,17 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
               </>
             )}
           </Card>
-          {!data.demoLoaded && data.fighters.length === 0 && <TryIt data={data} act={act} busy={busy} />}
+          {!data.demoLoaded && !helper && data.fighters.length === 0 && <TryIt data={data} act={act} busy={busy} />}
         </div>
       </div>
     </DeskShell>
   );
 }
 
-function AlertRow({ alert, busy, onPass }: { alert: Alert; busy: boolean; onPass: (personId: string, divisionId: string) => void }) {
+// "href" is the alert's own link, or undefined when it goes to a page the
+// person signed in cannot open. Passing gear is check-in, so a check-in
+// helper may do it.
+function AlertRow({ alert, busy, onPass, href }: { alert: Alert; busy: boolean; onPass: (personId: string, divisionId: string) => void; href: string | undefined }) {
   const tone: Tone = alert.tone === "warn" ? "warn" : alert.tone === "accent" ? "accent" : alert.tone === "info" ? "info" : "neutral";
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line p-3" data-alert={alert.tone}>
@@ -184,17 +193,21 @@ function AlertRow({ alert, busy, onPass }: { alert: Alert; busy: boolean; onPass
             Gear passed
           </Button>
         )}
-        <ButtonLink small href={alert.href}>
-          Open
-        </ButtonLink>
+        {href && (
+          <ButtonLink small href={href}>
+            Open
+          </ButtonLink>
+        )}
       </div>
     </li>
   );
 }
 
 // Each division with its status and a bar for its matches.
-function DivisionProgress({ data, divisions, dayId }: { data: DeskData; divisions: DeskData["divisions"]; dayId: string | null }) {
-  if (data.divisions.length === 0) return <EmptyState title="No divisions yet" action={<ButtonLink href="/desk/divisions">Add a division</ButtonLink>} />;
+// "linked" makes each division a link to its page; a check-in helper cannot
+// open those.
+function DivisionProgress({ data, divisions, dayId, linked = true }: { data: DeskData; divisions: DeskData["divisions"]; dayId: string | null; linked?: boolean }) {
+  if (data.divisions.length === 0) return <EmptyState title="No divisions yet" action={linked ? <ButtonLink href="/desk/divisions">Add a division</ButtonLink> : undefined} />;
   if (divisions.length === 0) return <EmptyState title="No divisions on this day">Put a division on this day from Divisions.</EmptyState>;
   return (
     <ul className="flex flex-col divide-y divide-line">
@@ -204,7 +217,7 @@ function DivisionProgress({ data, divisions, dayId }: { data: DeskData; division
         const start = dayId && division.startTime && division.dayId === dayId ? `From ${clockText(division.startTime)}. ` : "";
         return (
         <li key={division.id} className="py-3 first:pt-0 last:pb-0">
-          <a href={`/desk/division/${division.id}`} className="block min-h-12 rounded-lg hover:bg-raised/40">
+          <a href={linked ? `/desk/division/${division.id}` : undefined} className={`block min-h-12 rounded-lg ${linked ? "hover:bg-raised/40" : ""}`}>
             <span className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold">{division.name}</span>
               <Badge tone={divisionTone(division.progress)}>{division.progress}</Badge>

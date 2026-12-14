@@ -26,7 +26,7 @@ const WHO_ICON: Record<Who, IconName> = { desk: "screen", door: "checkIn", ring:
 export function HelpPage({ initial }: { initial: DeskData }) {
   const data = initial;
   return (
-    <DeskShell page="help" dayTitle={deskDayTitle(data)} eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser}>
+    <DeskShell page="help" dayTitle={deskDayTitle(data)} eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} helper={data.helper}>
       <PageHeader
         title="How a tournament runs"
         description="The whole event on one page: what happens, in order, who does it and where. Use it to explain OpenRing to a new helper."

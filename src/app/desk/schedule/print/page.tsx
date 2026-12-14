@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { SchedulePrint } from "@/components/desk/SchedulePrint";
 import { getTournament } from "@/lib/server/auth";
-import { organiserFromCookies } from "@/lib/server/auth-pages";
+import { requireOrganiserPage } from "@/lib/server/auth-pages";
 import { getDb } from "@/lib/server/db";
 import { loadSchedule } from "@/lib/server/schedule";
 
@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Printable schedule" };
 export default async function Page() {
   const db = await getDb();
   if (!(await getTournament(db))) redirect("/setup");
-  const organiser = await organiserFromCookies();
-  if (!organiser) redirect("/sign-in");
+  // Organisers only: a check-in helper is told they cannot open it.
+  await requireOrganiserPage();
   return <SchedulePrint data={await loadSchedule(db)} />;
 }

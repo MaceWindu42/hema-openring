@@ -1,7 +1,9 @@
 "use client";
 
 // The organiser desk's frame: the side menu with every desk page, grouped
-// the way an event runs, and the line saying who is signed in.
+// the way an event runs, and the line saying who is signed in. A check-in
+// helper's menu has only Check-in and Today: the server refuses them the
+// rest (see src/lib/staff-roles.ts).
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { APP_NAME, APP_VERSION } from "@/lib/app";
@@ -35,9 +37,11 @@ export function DeskShell({
   badges = {},
   crumb,
   dayTitle,
+  helper = false,
   children,
 }: {
-  page: DeskPage;
+  // Null for a page that is not in the menu.
+  page: DeskPage | null;
   eventName?: string;
   logo?: string | null;
   organiser?: string;
@@ -49,6 +53,8 @@ export function DeskShell({
   // On an event of several days, the running day as "Day 2 of 3,
   // Saturday", shown at the top of every page.
   dayTitle?: string;
+  // A check-in helper is signed in.
+  helper?: boolean;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -64,11 +70,18 @@ export function DeskShell({
     badge: badges[id] ?? null,
     badgeTone: id === "checkIn" || id === "today" ? ("warn" as const) : ("neutral" as const),
   });
-  const groups: NavGroup[] = [
-    { label: "During the event", items: [item("today", "home"), item("rings", "rings"), item("matches", "matches"), item("checkIn", "checkIn"), item("planner", "planner"), item("brackets", "bracket")] },
-    { label: "Set up", items: [item("divisions", "divisions"), item("schedule", "schedule"), item("fighters", "fighters"), item("stations", "station"), item("settings", "settings")] },
-  ];
-  const breadcrumb = page === "today" && !crumb ? ["Desk", "Today"] : ["Desk", ...(crumb ? [DESK_PAGES[page].label, crumb] : [DESK_PAGES[page].label])];
+  const groups: NavGroup[] = helper
+    ? [{ label: "At the door", items: [item("checkIn", "checkIn"), item("today", "home")] }]
+    : [
+        { label: "During the event", items: [item("today", "home"), item("rings", "rings"), item("matches", "matches"), item("checkIn", "checkIn"), item("planner", "planner"), item("brackets", "bracket")] },
+        { label: "Set up", items: [item("divisions", "divisions"), item("schedule", "schedule"), item("fighters", "fighters"), item("stations", "station"), item("settings", "settings")] },
+      ];
+  const breadcrumb =
+    page === null
+      ? ["Desk", ...(crumb ? [crumb] : [])]
+      : page === "today" && !crumb
+        ? ["Desk", "Today"]
+        : ["Desk", ...(crumb ? [DESK_PAGES[page].label, crumb] : [DESK_PAGES[page].label])];
 
   return (
     <AppShell

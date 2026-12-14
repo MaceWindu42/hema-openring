@@ -766,6 +766,9 @@ export interface DeskDay {
 export interface DeskData {
   serverNow: number;
   organiser: string;
+  // True when a check-in helper is signed in: the pages show Today read-only
+  // (see src/lib/server/desk-access.ts).
+  helper?: boolean;
   tournament: {
     name: string;
     eventCode: string;

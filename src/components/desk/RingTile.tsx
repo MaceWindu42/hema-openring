@@ -21,8 +21,9 @@ export function screenBadge(status: DeskRing["status"]): { tone: Tone; text: str
 }
 
 // "actions" (Scorekeeper, Scoreboard) turns the tile into a box with its own
-// buttons; without them the whole tile is one link to the ring's matches.
-export function RingTile({ ring, multiDay, actions }: { ring: DeskRing; multiDay: boolean; actions?: ReactNode }) {
+// buttons; without them the whole tile is one link to the ring's matches,
+// unless "linked" is false (a check-in helper cannot open Matches).
+export function RingTile({ ring, multiDay, actions, linked = true }: { ring: DeskRing; multiDay: boolean; actions?: ReactNode; linked?: boolean }) {
   const status = ring.status;
   const screen = screenBadge(status);
   const href = `/desk/matches?ring=${ring.number}`;
@@ -76,21 +77,25 @@ export function RingTile({ ring, multiDay, actions }: { ring: DeskRing; multiDay
   );
   return (
     <li id={actions ? `ring-${ring.number}` : undefined} data-ring-status={ring.number} className={actions ? "flex flex-col gap-2 rounded-xl border border-line p-3" : ""}>
-      {actions ? body : (
+      {actions ? (
+        body
+      ) : linked ? (
         <a href={href} className="flex h-full min-h-12 flex-col gap-2 rounded-xl border border-line p-3 hover:border-soft">
           {body}
         </a>
+      ) : (
+        <div className="flex h-full min-h-12 flex-col gap-2 rounded-xl border border-line p-3">{body}</div>
       )}
     </li>
   );
 }
 
-export function RingGrid({ data, actions }: { data: DeskData; actions?: (ring: DeskRing) => ReactNode }) {
+export function RingGrid({ data, actions, linked = true }: { data: DeskData; actions?: (ring: DeskRing) => ReactNode; linked?: boolean }) {
   const multiDay = data.days.list.length > 1;
   return (
     <ul className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${actions ? "xl:grid-cols-3 2xl:grid-cols-4" : "2xl:grid-cols-3"}`} data-ring-grid>
       {data.rings.map((ring) => (
-        <RingTile key={ring.number} ring={ring} multiDay={multiDay} actions={actions?.(ring)} />
+        <RingTile key={ring.number} ring={ring} multiDay={multiDay} actions={actions?.(ring)} linked={linked} />
       ))}
     </ul>
   );

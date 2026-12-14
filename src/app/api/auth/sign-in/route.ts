@@ -5,6 +5,7 @@ import { getDb } from "@/lib/server/db";
 import { HttpError, assertSameOrigin, clientAddress, ok, readJson, route } from "@/lib/server/http";
 import { hashPassword, verifyPassword } from "@/lib/server/password";
 import { clearFailures, isBlocked, recordFailure } from "@/lib/server/ratelimit";
+import { staffRole } from "@/lib/staff-roles";
 
 const schema = z.object({
   name: z.string("Enter your sign-in name.").trim().min(1, "Enter your sign-in name.").max(60),
@@ -32,5 +33,6 @@ export const POST = route(async (request) => {
   // With the organiser's current sign-in epoch: a cookie made with an older
   // one is refused (see organiserFromToken), so after a password change or
   // reset every fresh sign-in would have been sent back to the sign-in page.
-  return ok({ ok: true }, { headers: { "Set-Cookie": organiserCookie(staff.id, staff.signInEpoch) } });
+  // The role says where the page goes next: a check-in helper to Check-in.
+  return ok({ ok: true, role: staffRole(staff.role) }, { headers: { "Set-Cookie": organiserCookie(staff.id, staff.signInEpoch) } });
 });

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { DivisionPage } from "@/components/desk/DivisionPage";
 import { getTournament } from "@/lib/server/auth";
-import { organiserFromCookies } from "@/lib/server/auth-pages";
+import { requireOrganiserPage } from "@/lib/server/auth-pages";
 import { getDb } from "@/lib/server/db";
 import { loadDivisionView } from "@/lib/server/divisions";
 import { HttpError } from "@/lib/server/http";
@@ -15,8 +15,8 @@ export const metadata: Metadata = { title: "Division" };
 export default async function DivisionRoute({ params }: { params: Promise<{ id: string }> }) {
   const db = await getDb();
   if (!(await getTournament(db))) redirect("/setup");
-  const organiser = await organiserFromCookies();
-  if (!organiser) redirect("/sign-in");
+  // Organisers only: a check-in helper is told they cannot open it.
+  const organiser = await requireOrganiserPage();
   const { id } = await params;
   let view;
   try {

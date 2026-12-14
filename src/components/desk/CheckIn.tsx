@@ -21,13 +21,28 @@ import { Tabs } from "../ui/menus";
 import { ShowMore, usePaged } from "../ui/paging";
 import { Badge, Button, Card, Disclosure, EmptyState, HowThisWorks, PageHeader, type Tone } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
+import { OwnPassword } from "./Organisers";
 import { DayPicker } from "./days";
 
 type Message = { tone: "good" | "warn"; text: string };
 type Person = CheckInData["people"][number];
 type Entry = Person["entries"][number];
 
-export function CheckIn({ initial, show: firstShow, division: firstDivision, organiser }: { initial: CheckInData; show?: string; division?: string; organiser?: string }) {
+// "helper" is a check-in helper's sign-in: everything here but withdrawing
+// someone from the event, which is the organiser's.
+export function CheckIn({
+  initial,
+  show: firstShow,
+  division: firstDivision,
+  organiser,
+  helper = false,
+}: {
+  initial: CheckInData;
+  show?: string;
+  division?: string;
+  organiser?: string;
+  helper?: boolean;
+}) {
   const [data, setData] = useState(initial);
   const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
@@ -134,11 +149,12 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision, org
       onToggle={() => setOpenId(openId === person.id ? null : person.id)}
       busy={busy}
       act={act}
+      helper={helper}
     />
   );
 
   return (
-    <DeskShell page="checkIn" eventName={data.tournamentName} organiser={organiser} badges={{ checkIn: held }} dayTitle={multi ? running?.title : undefined}>
+    <DeskShell page="checkIn" eventName={data.tournamentName} organiser={organiser} badges={{ checkIn: held }} dayTitle={multi ? running?.title : undefined} helper={helper}>
       <PageHeader
         title={multi ? `Check-in, ${shownDay?.name ?? ""}` : "Check-in"}
         description={
@@ -251,7 +267,13 @@ export function CheckIn({ initial, show: firstShow, division: firstDivision, org
           division&apos;s page. A division that checks gear again at the ring draws everyone checked in.
         </p>
         <p>When a ring finds no sticker or fails someone&apos;s gear, they show here as Sent back from a ring. Passing their gear here lets their matches go ahead.</p>
+        {helper && <p>Someone leaving or hurt before they fight is withdrawn by an organiser at the desk, not here.</p>}
       </HowThisWorks>
+      {helper && (
+        <Disclosure title="Change my password" icon="key" bodyClassName="px-2 pb-2 sm:px-3" data-helper-password>
+          <OwnPassword />
+        </Disclosure>
+      )}
     </DeskShell>
   );
 }
@@ -308,6 +330,7 @@ function PersonRow({
   onToggle,
   busy,
   act,
+  helper,
 }: {
   person: Person;
   division: string;
@@ -316,6 +339,7 @@ function PersonRow({
   onToggle: () => void;
   busy: boolean;
   act: (body: Record<string, unknown>) => Promise<boolean>;
+  helper: boolean;
 }) {
   const entries = person.entries.filter((entry) => division === "all" || entry.divisionId === division);
   // Where they fight, for each division drawn: the door tells them.
@@ -384,6 +408,7 @@ function PersonRow({
             ))}
           </ul>
           {entered &&
+            !helper &&
             (withdrawing ? (
               <WithdrawFromEvent person={person} busy={busy} act={act} onClose={() => setWithdrawing(false)} />
             ) : (

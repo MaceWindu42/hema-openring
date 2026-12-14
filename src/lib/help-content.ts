@@ -106,7 +106,7 @@ export const ROLE_CARDS: RoleCard[] = [
     title: "Door and check-in volunteer",
     job: "You tick people in as they arrive and, for most divisions, check their gear.",
     steps: [
-      "Open Check-in on the phone or tablet you were given. The organiser signs it in for you.",
+      "Open Check-in on the phone or tablet you were given, signed in with the check-in helper name and password the organiser gives you.",
       "When someone arrives, type the first letters of their name in the search box.",
       "Press Check in under their name.",
       "If their division checks gear at the table, go through the checklist shown under their name with them, then press Passed. If something is missing, press Needs fixing and write what, in a few words.",
