@@ -1,8 +1,9 @@
 "use client";
 
-// Putting the clock to a time the referee asks for. Only offered with the
-// clock stopped. The scorekeeper works in the same terms the screens show:
-// time left when the rule set has a time limit, time gone when it has none.
+// Putting the clock to a time the referee asks for. Only done with the
+// clock stopped: while it runs, the step offers to stop it first. The
+// scorekeeper works in the same terms the screens show: time left when the
+// rule set has a time limit, time gone when it has none.
 import { useState } from "react";
 import { formatClock } from "@/lib/scoring/describe";
 import { Icon } from "../ui/icons";
@@ -11,6 +12,8 @@ export function ClockAdjust({
   readingMs,
   limitMs,
   running,
+  station,
+  onStop,
   onSet,
   onCancel,
 }: {
@@ -18,6 +21,11 @@ export function ClockAdjust({
   readingMs: number;
   limitMs: number | null;
   running: boolean;
+  // A ring station has no keyboard, so the reason box, which only a
+  // keyboard can fill, is left out there.
+  station: boolean;
+  // Stops the running clock, so it can be adjusted.
+  onStop: () => void;
   onSet: (newReadingMs: number, reason: string) => void;
   onCancel: () => void;
 }) {
@@ -33,7 +41,7 @@ export function ClockAdjust({
   // It takes over the screen like every other step (see Takeover in
   // Scorekeeper.tsx). Every change can be made by touch: the step buttons
   // go a minute or a few seconds at a time. The boxes and the reason can
-  // also be typed into where there is a keyboard.
+  // also be typed into where there is a keyboard (not on a ring station).
   const panel = "flex min-h-0 flex-1 flex-col rounded-2xl border-4 border-line bg-panel p-4 shadow-card md:p-5 compact:p-3 short:p-3";
   const back = "btn min-h-16 px-6 text-ring-body max-md:min-h-14 compact:min-h-[84px] short:min-h-[max(3.5rem,11.2vh)]";
   if (running) {
@@ -41,14 +49,24 @@ export function ClockAdjust({
       <div className={panel} data-step-panel>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <h2 id="step-title" className="flex min-w-0 flex-1 basis-64 items-center gap-3 self-center text-ring-title font-bold short:text-ring-action">
-            <Icon name="stop" className="h-7 w-7 text-soft" />
-            Stop the clock first
+            <Icon name="timer" className="h-7 w-7 text-soft" />
+            The clock is running
           </h2>
           <button type="button" className={back} onClick={onCancel} data-step-cancel>
-            OK
+            <Icon name="close" className="h-5 w-5" />
+            Go back
           </button>
         </div>
-        <p className="mt-2 text-ring-body text-soft">The clock can only be adjusted while it is stopped. Stop it, then tap Adjust clock again.</p>
+        <p className="mt-2 text-ring-body text-soft short:text-ring-label">The clock can only be adjusted while it is stopped.</p>
+        <button
+          type="button"
+          className="btn btn-primary mt-6 min-h-20 w-full text-ring-action sm:w-auto sm:px-12 compact:mt-4 short:mt-3 short:min-h-[max(3.5rem,11.2vh)]"
+          onClick={onStop}
+          data-stop-and-adjust
+        >
+          <Icon name="stop" className="h-6 w-6" />
+          Stop it and adjust
+        </button>
       </div>
     );
   }
@@ -131,19 +149,21 @@ export function ClockAdjust({
         ))}
       </div>
 
-      <div className="mt-3 short:mt-2">
-        <label className="label text-ring-label short:mb-0" htmlFor="clockReason">
-          Reason (optional)
-        </label>
-        <input
-          id="clockReason"
-          className="field min-h-14 text-ring-label short:min-h-12"
-          value={reason}
-          maxLength={200}
-          onChange={(event) => setReason(event.target.value)}
-          placeholder="For example: referee asked for 12 seconds back"
-        />
-      </div>
+      {!station && (
+        <div className="mt-3 short:mt-2">
+          <label className="label text-ring-label short:mb-0" htmlFor="clockReason">
+            Reason (optional)
+          </label>
+          <input
+            id="clockReason"
+            className="field min-h-14 text-ring-label short:min-h-12"
+            value={reason}
+            maxLength={200}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="For example: referee asked for 12 seconds back"
+          />
+        </div>
+      )}
       <p className="mt-3 text-ring-label text-soft short:hidden">
         The change is kept in the match record and shown on the scoreboard for a few seconds. Undo takes it back.
       </p>

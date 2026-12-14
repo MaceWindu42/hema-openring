@@ -70,6 +70,19 @@ export function GearRoundPanel({
 }) {
   const { checked, total } = gearRoundCounts(round);
   const takeover = mode === "takeover";
+  // Those still to check come first, so they are on the first screen. The
+  // order is set when the list opens and kept while it is open: a fighter
+  // just checked stays where they are, so the next tap never lands on a
+  // row that moved up under the finger.
+  const [firstOrder] = useState(() => {
+    const rank = (state: Person["state"]) => (state === "confirm" ? 0 : state === "held" ? 1 : 2);
+    const people = round.flatMap((division) => division.people.map((person) => ({ key: `${division.divisionId}:${person.personId}`, rank: rank(person.state) })));
+    return new Map(people.sort((a, b) => a.rank - b.rank).map((item, index) => [item.key, index]));
+  });
+  // The one primary button on the list: on the first fighter still to check.
+  const firstToCheck = round
+    .flatMap((division) => division.people.filter((person) => person.state === "confirm").map((person) => `${division.divisionId}:${person.personId}`))
+    .sort((a, b) => (firstOrder.get(a) ?? Number.MAX_SAFE_INTEGER) - (firstOrder.get(b) ?? Number.MAX_SAFE_INTEGER))[0];
   return (
     <section
       className={`flex min-h-0 flex-col rounded-2xl border-2 border-info bg-panel p-4 shadow-card md:p-5 compact:p-3 short:p-3 ${
@@ -106,15 +119,32 @@ export function GearRoundPanel({
       </p>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1" data-gear-round-list data-scrolls-inside>
         {round.map((division) => (
-          <Division key={division.divisionId} division={division} record={record} showName={round.length > 1} />
+          <Division key={division.divisionId} division={division} record={record} showName={round.length > 1} order={firstOrder} primary={firstToCheck} />
         ))}
       </div>
     </section>
   );
 }
 
-function Division({ division, record, showName }: { division: GearRoundView; record: (matchId: string, entry: NewEntry) => boolean; showName: boolean }) {
+function Division({
+  division,
+  record,
+  showName,
+  order,
+  primary,
+}: {
+  division: GearRoundView;
+  record: (matchId: string, entry: NewEntry) => boolean;
+  showName: boolean;
+  // Where each fighter goes in the list, by division and person (see
+  // firstOrder above). Someone added since the list opened goes last.
+  order: ReadonlyMap<string, number>;
+  // The fighter whose pass button is the primary one, if in this division.
+  primary: string | undefined;
+}) {
   const sticker = division.mode === "sticker";
+  const keyOf = (person: Person) => `${division.divisionId}:${person.personId}`;
+  const people = [...division.people].sort((a, b) => (order.get(keyOf(a)) ?? Number.MAX_SAFE_INTEGER) - (order.get(keyOf(b)) ?? Number.MAX_SAFE_INTEGER));
   return (
     <div className="mt-3" data-gear-round-division={division.divisionId}>
       {showName && (
@@ -132,15 +162,26 @@ function Division({ division, record, showName }: { division: GearRoundView; rec
         </Disclosure>
       )}
       <ul className="mt-2 grid gap-2 md:grid-cols-2">
-        {division.people.map((person) => (
-          <PersonRow key={person.personId} person={person} division={division} record={record} />
+        {people.map((person) => (
+          <PersonRow key={person.personId} person={person} division={division} record={record} primary={keyOf(person) === primary} />
         ))}
       </ul>
     </div>
   );
 }
 
-function PersonRow({ person, division, record }: { person: Person; division: GearRoundView; record: (matchId: string, entry: NewEntry) => boolean }) {
+function PersonRow({
+  person,
+  division,
+  record,
+  primary,
+}: {
+  person: Person;
+  division: GearRoundView;
+  record: (matchId: string, entry: NewEntry) => boolean;
+  // Whether this row's pass button is the list's one primary button.
+  primary: boolean;
+}) {
   const [failing, setFailing] = useState(false);
   const [changing, setChanging] = useState(false);
   const [items, setItems] = useState<string[]>([]);
@@ -205,7 +246,7 @@ function PersonRow({ person, division, record }: { person: Person; division: Gea
         </div>
       ) : showButtons ? (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" className={`btn min-h-14 text-ring-body ${state === "done" ? "border-good" : "btn-primary"}`} onClick={pass}>
+          <button type="button" className={`btn min-h-14 text-ring-body ${state === "done" ? "border-good" : primary ? "btn-primary" : ""}`} onClick={pass}>
             {sticker ? "Sticker seen" : "Gear passed"}
           </button>
           <button
