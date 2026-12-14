@@ -7,6 +7,8 @@
 // 14:30, so this is a plain field. Whatever is typed ("930", "9.30",
 // "2 pm") is tidied into the "09:30" the event keeps, which is what the
 // page is given, and shown in the event's way when the person leaves it.
+// An empty field shows the shape of a time ("h:mm am"), not a sample time
+// that could be read as a value.
 import { useState } from "react";
 import { clockText, shownClockHour24 } from "@/lib/event-days";
 import { tidyTime } from "@/lib/time-text";
@@ -43,7 +45,9 @@ export function TimeField({
       type="text"
       inputMode={hour24 ? "numeric" : "text"}
       autoComplete="off"
-      placeholder={hour24 ? "09:30" : "9:30 am"}
+      // The shape of a time, never a time, so an empty field cannot be
+      // taken for one that is filled in.
+      placeholder={hour24 ? "hh:mm" : "h:mm am"}
       title={hour24 ? "A time on the 24-hour clock, such as 09:30 or 14:00" : "A time such as 9:30 am or 2:00 pm"}
       maxLength={10}
       value={text}
