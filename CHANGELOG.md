@@ -4,6 +4,42 @@ What changed in each release of HEMA OpenRing, in plain words. The newest is fir
 
 ## Not released yet
 
+### At the ring
+
+- **The ring fits a 7 inch screen with real names.** Every scorekeeper state, including time up, sudden death and the referee's decision, now fits 800 by 480 and 480 by 800 with long names and clubs. The ring choice fits too with 14 rings, with Back to ring always on screen.
+- **A double tap cannot carry into the next match.** For half a second after a step closes, taps are ignored. The next match says "Result saved: Rowan Pike won 3 to 1" until it starts. A result is taken back with Reopen on the desk.
+- **Undo can put a match back to not started.** If every entry is taken back before the clock ran, Not here and the gear check come back. A hit entered before the clock started says "The clock has not started".
+- **A penalty can skip ahead.** The check shows every step of the ladder with the next one chosen, so the referee can give 3 points straight away for a serious foul.
+- **How long a medical hold has lasted.** The scorekeeper, the scoreboard, the overview and the desk's Today page say "On hold for 2:14".
+- **Adjust clock offers to stop the clock.** On a ring station, the boxes that need a keyboard are left out.
+- **Smaller ring fixes.** Second-corner "Next" and "On deck" lines read name before club. The gear check list puts those still to check first, with one yellow button. A taken-back entry says what it was.
+
+### The organiser desk
+
+- **Late arrivals after the draw are named.** Someone who checks in after their division's draw is told so at the door, and is listed under "Arrived after the draw" on the division's page and on Today. "Change the pools" stays available until a pool match starts, even once the matches are on the rings.
+- **A shared medal place is said plainly.** When 1st, 2nd or 3rd is shared, the division's last step and the Mark final confirm say who shares it, with Add tie-break matches right there.
+- **Pools of different sizes compare fairly by default.** The rule sets that come with the app now average pool rankings by matches fought (priority targets version 6, fixed afterblow version 4). Divisions made before keep the version they were made with and rank as they did.
+- **Backups.** The file is named with the event's own date and time, not UTC. The Backup tab says when the last copy was downloaded, and its restore steps include deleting `scoring.db-wal` and `scoring.db-shm`. Today reminds you once results have waited over an hour for a backup.
+- **The desk menu fits a laptop.** Every page is in view at 1280 by 720; who is signed in, Help and Sign out moved to the top bar on wide screens.
+- **Fixed: the downloaded people list wrote spreadsheet formulas raw.** A name such as `=HYPERLINK(...)` is now written as text, and reads back unchanged.
+- **Fixed: Check-in and Today counted people differently.** Someone withdrawn from every division is no longer counted at the door.
+- **Fixed: the Next step guide went back to "Overview screens joined" after the event.**
+- **Smaller desk fixes.** The time zone is picked from a list with this computer's zone first. An empty time field no longer shows a sample time. Add a division starts with the rule set for the weapon in the name. Remove the division says what goes with it. The fighter schedule says "not in the draw". Planner warnings are one line per person. The Schedule page no longer says the website link cannot send the schedule. The guide no longer waits for people in the empty "Open" division a new event starts with.
+
+### The door, the overview and the live page
+
+- **Withdraw from the event at the door.** On the check-in page, an open person's row has **Withdraw from the event**. It lists what happens in each of their divisions (their remaining matches go to their opponents as forfeits), takes one reason and one private note, and withdraws them from all of them at once. A division where their match has started is left alone and named.
+- **The door can tell a fighter where to go.** Once a division is drawn, each person's row on the check-in page says their pool or the bracket, its ring and about when, in the live page's words.
+- **Check-in on a phone.** While a name is typed the filters fold away, so the people found sit right under the search box, above the keyboard. What a tap did shows under the search box without covering the person just opened, and the page says who is signed in.
+- **Withdrawn fighters are marked on the overview.** Pool tables say "withdrawn" beside them, and the next person goes on in their place.
+- **Posters with a QR code, made on the desk.** Rings and screens, **Make a poster with a QR code**: a printable poster with the live page's address and a QR code drawn with no internet, and a line for the spectator Wi-Fi. The address is the server's number, which every phone can open. The fighter schedule carries the same address and code.
+- **Show its name.** Beside an overview screen on Rings and screens, it makes that TV show its name large for about 10 seconds, so you know which one is "Screen 4".
+- **"Soon" on the live page.** A waiting match whose rough time has come round now says "Soon" instead of nothing.
+- **Why a match waits for gear.** The live page and the overview now say when a fighter needs the gear check at the ring, so nobody thinks they are late. Someone sent to the gear table is still only "waited for".
+- **Long names on the overview.** With a few rings on the screen, long names and the division and stage take two lines instead of being cut short.
+- **The live page first on a phone**, on the server's front page. The live page's tabs keep a gap between their words on the narrowest phones.
+- **The setup guides agree with each other**: how to switch the server off, the ready-made images, the status screen and the button names.
+
 ## 0.4.0
 
 **A 0.3.0 server updates to this from the organiser desk** (Settings, Updates, from the internet or a USB stick), and its ring stations then update themselves from the server. A server on a 0.4.0 test version updates the same way. Nothing needs writing again, and a ring station does not need a new SD card: the logo at start-up and the Wi-Fi fixes come with its update.

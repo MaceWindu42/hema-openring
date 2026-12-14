@@ -6,6 +6,15 @@ This version was checked on one Windows 11 laptop. Nothing below has been tried 
 
 **Before the 0.4.0 release** (on the release commit): `sh installer/pi/test/run-tests.sh`, every check passed. `sh installer/build.sh all` built both images (exit 0). `sh installer/pc/test/run-vm-tests.sh` ran every case (stick, install, copy, update, bundle, interrupted, nodisk, bios, secureboot, slow): 189 checks passed, 0 failures. `sh installer/pi/test/run-qemu-test.sh`: 18 checks passed, 0 failures. The release rehearsal (Installers run 49227821645) made every file, and its draft was deleted.
 
+**The hands-on review's fixes: the ring, the desk and the door (not released yet):**
+
+- **Why:** a review of the whole app as a coordinator, a ring scorer and event staff found the ring scrolled at 800 by 480 with real names, double taps carried over, keyboard-only boxes on the station, late arrivals and shared medal places went unsaid, backups were easy to forget, and the door and the overview left out where people go and who withdrew. Three agents fixed them on separate branches, merged together after 0.4.0.
+- **Checked:** on the merged code, `npx tsc --noEmit`, eslint on every changed file and the full vitest suite (1896 passed, 1 skipped). Before merging, each branch was checked on its own:
+  - Ring: `scripts/scorekeeper-720.mjs` with long names and every end state at five sizes (1477 checks passed; 3 failed in one "Start anyway" state whose code was not changed, and passed when run alone) and `scripts/station-start.mjs` with 14 rings (all passed). Pictures at 800x480, 1024x600, 1280x720, 1280x800, 480x800 and both TV sizes.
+  - Desk: a dev server with the busy event from `scripts/screenshots.mjs`. Today, Backup, Day planner and Schedule at 1280x800, 1280x720 and 375x812; the menu measured whole at 1280x720; a late arrival through the real API; a shared 1st place in a round robin; the weapon rule set hint; the time zone list.
+  - Door: check-in at 375x812 and 375x500, the withdraw panel and Rings page at 1280x800, the poster and fighter schedule, the live Next tab at 320x640, the overview at 3 and 12 rings at 1920x1080, and Show its name on a real overview TV.
+- **Not checked:** a real Pi touchscreen and a real double tap on glass; scanning the QR codes with a real phone; printing a poster on paper; the Remove the division dialog in a browser; the backup reminder with a real download; the shared 3rd in a bracket in a browser; the withdraw form sent from a browser (tested through the API).
+
 **Sign-in after a password change, and the clock's double tap (0.4.0):**
 
 - **Why:** a review of the whole app as a coordinator, a ring scorer and event staff (three reviewers, each with its own copy of the app and a made-up two-day event) found both. After a password change or a reset, a fresh sign-in got a cookie made with the organiser's old sign-in epoch, which the desk then refused. On the scorekeeper page, two taps 80 ms apart on Stop clock left the clock running.
