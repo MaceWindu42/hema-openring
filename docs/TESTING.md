@@ -4,14 +4,24 @@ How far each part of OpenRing has been checked, and what has not been tried yet.
 
 This version was checked on one Windows 11 laptop. Nothing below has been tried at a real event.
 
-**Before the 0.4.1 release** (on the release commit): written here as each check finishes.
+**Before the 0.4.1 release** (on the release commit): `sh installer/pi/test/run-tests.sh`, 507 checks passed, 0 failures. `sh installer/build.sh all` built both images. `sh installer/pc/test/run-vm-tests.sh`: every case before `slow` passed, and `slow` passed on its last run but **failed on an earlier one on a quiet PC** (see below). `sh installer/pi/test/run-qemu-test.sh`: 18 checks passed, 0 failures. The release rehearsal (Installers run 49352040794) made every file, and its draft was deleted.
+
+**The slow stick test for 0.4.1.** With the load following the server's pace, one run had a single stall in which every screen waited together: p99 3338 ms, longest 3763 ms, 10 requests over 3 seconds, none refused. An earlier run on a busy PC, which failed both phases, is not counted. The same test, with the second phase run twice, was then done on 0.4.0 and 0.4.1 one after the other. Longest wait in each 4 minute phase:
+
+| Version | Usual pace | Server's pace | Server's pace again |
+|---|---|---|---|
+| 0.4.0 | 2011 ms | 1027 ms | 655 ms |
+| 0.4.1 | 972 ms | 983 ms | 2601 ms |
+| 0.4.1, the failed run | 907 ms | 3763 ms | not run |
+
+The median was 25 to 27 ms in every phase except the one that failed (30 ms). Both versions stall now and then, as 0.1.1 and later did, when a save waits for the stick. This is too few runs to rule out that 0.4.1 does it a little more often. The owner saw these numbers and chose to release. Running the server from the PC's own drive avoids the slow stick.
 
 **Before the 0.4.0 release** (on the release commit): `sh installer/pi/test/run-tests.sh`, every check passed. `sh installer/build.sh all` built both images (exit 0). `sh installer/pc/test/run-vm-tests.sh` ran every case (stick, install, copy, update, bundle, interrupted, nodisk, bios, secureboot, slow): 189 checks passed, 0 failures. `sh installer/pi/test/run-qemu-test.sh`: 18 checks passed, 0 failures. The release rehearsal (Installers run 49227821645) made every file, and its draft was deleted.
 
 **Check-in helpers, the rehearsal division and Restore on the Backup tab (0.4.1):**
 
 - **Why:** every door volunteer signed in as a full organiser, so a phone at the door could delete divisions or change the event code; a match scored to test a ring could not be removed and showed publicly as a real result; and putting a backup back needed shell commands. Three agents built one each on separate branches, merged together.
-- **Checked:** on the merged code, `npx tsc --noEmit`, eslint on every changed file and the full vitest suite (1948 passed, 1 skipped). Before merging, on each branch:
+- **Checked:** on the merged code, `npx tsc --noEmit`, eslint on every changed file and the full vitest suite (1947 passed, 1 skipped). Before merging, on each branch:
   - Helpers: `check-in-helper.test.ts` finds every route under `src/app/api/desk` on disk and calls every handler as a helper (403 except reading the desk data and check-in), with nobody signed in (401) and as an organiser; `helper-pages.test.ts` opens every desk page the same three ways; `upgrade-helper-role.test.ts` keeps an older database's staff as organisers. In Chromium on a dev server: an organiser added a helper, the helper signed in at 375x812, saw only Check-in and Today, checked someone in and passed their gear, and was refused Settings, Matches, Divisions, a division page and the poster; deleting a division and downloading a backup through the API got 403.
   - Rehearsal: `rehearsal.test.ts` (13 tests) makes it, scores a practice match through the gear sticker, clock, hits and result, checks every public output (public state, `/api/live`, live view, overview pages, website link payload, event report, people CSV, check-in, planner, fighter schedule) is deep-equal with and without it, keeps practice fighters out of a real draw, removes it leaving every real row identical, refuses the ordinary division actions on it, and walks the guide step; `upgrade-eighteenth.test.ts` with a new `seventeenth-slice.db`. In Chromium: made it from the guide, scored ring 1's practice match on the scorekeeper with the Rehearsal label, saw nothing of it on `/api/live`, `/live` or an overview screen, removed it.
   - Restore: `restore.test.ts` (14 tests): a round trip, refusals (not a backup, damaged, newer version, wrong code), an older backup upgraded, organisers only, the in-progress warning, who stays signed in, screen pairings before and after the backup, a request mid-swap waiting and getting the restored data, the old file going back when the new one cannot be opened. In Chromium against a production build: download, change, wrong code refused, restore, sign in with the backup's password, the desk and an open live page show the old event.
