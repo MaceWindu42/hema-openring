@@ -762,9 +762,8 @@ model Station {
   // JSON ({ rev, ok, text, at }).
   gotRev      Int       @default(0)
   result      String    @default("")
-  // The event code the station last joined with: the code's codeEpoch and
-  // a salted hash of the code (pbkdf2-sha256$ROUNDS$SALT$HASH), which the
-  // station keeps to protect its own settings screen.
+  // The event code the station last joined with: the code's codeEpoch, and
+  // "joined" (up to 0.4.1 a salted hash of the code). Never sent anywhere.
   codeEpoch   Int       @default(0)
   codeHash    String    @default("")
 }

@@ -81,6 +81,7 @@ export function ringNumberFrom(value: string): number {
   return Number(value);
 }
 
+// Set for every request by real-address.ts, so a visitor cannot choose it.
 export function clientAddress(request: Request): string {
   return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 }

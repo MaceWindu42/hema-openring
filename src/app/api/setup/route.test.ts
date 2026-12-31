@@ -4,7 +4,9 @@
 // through the same handler the server uses.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, type Db } from "@/lib/server/db";
+import { clearFailures } from "@/lib/server/ratelimit";
 import { freshDb } from "@/test/helpers";
+import { POST as signInPost } from "../auth/sign-in/route";
 import { POST } from "./route";
 
 let db: Db;
@@ -22,6 +24,7 @@ async function send(body: object): Promise<{ status: number; body: { ok?: boolea
 }
 
 beforeEach(async () => {
+  clearFailures("sign-in:unknown");
   db = await freshDb();
 });
 
@@ -55,6 +58,19 @@ describe("setup sent a second time", () => {
     expect(other.status).toBe(409);
     expect(other.body.error).toBe("This server has already been set up. Sign in instead.");
     expect(other.cookie).toBeNull();
+  });
+
+  it("is no way around the limit on guessing passwords, even with many sent at once", async () => {
+    await send(form);
+    const tries = await Promise.all(Array.from({ length: 20 }, (_, i) => send({ ...form, password: `a wrong guess ${i}` })));
+    expect(tries.filter((one) => one.status === 409)).toHaveLength(8);
+    expect(tries.filter((one) => one.status === 429)).toHaveLength(12);
+    // Not even the right one now, here or on the sign-in page.
+    expect((await send(form)).status).toBe(429);
+    const signIn = await signInPost(
+      new Request("http://scores.test/api/auth/sign-in", { method: "POST", headers: { host: "scores.test" }, body: JSON.stringify({ name: form.organiserName, password: form.password }) }),
+    );
+    expect(signIn.status).toBe(429);
   });
 
   it("does not let a different name in either", async () => {

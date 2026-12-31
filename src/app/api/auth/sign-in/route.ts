@@ -19,16 +19,16 @@ let decoy: Promise<string> | null = null;
 export const POST = route(async (request) => {
   assertSameOrigin(request);
   const key = `sign-in:${clientAddress(request)}`;
-  if (isBlocked(key)) throw new HttpError(429, "Too many wrong tries. Wait a minute, then try again.");
   const input = await readJson(request, schema);
+  if (isBlocked(key)) throw new HttpError(429, "Too many wrong tries. Wait a minute, then try again.");
+  // Counted before the password is checked, which takes a moment, so many
+  // tries sent at once are counted too. A right one clears the count.
+  recordFailure(key);
   const db = await getDb();
   const staff = (await db.staff.findMany()).find((row) => row.name.toLowerCase() === input.name.toLowerCase());
   decoy ??= hashPassword("not a real password");
   const matches = await verifyPassword(input.password, staff ? staff.passwordHash : await decoy);
-  if (!staff || !matches) {
-    recordFailure(key);
-    throw new HttpError(401, "That name and password do not match.");
-  }
+  if (!staff || !matches) throw new HttpError(401, "That name and password do not match.");
   clearFailures(key);
   // With the organiser's current sign-in epoch: a cookie made with an older
   // one is refused (see organiserFromToken), so after a password change or

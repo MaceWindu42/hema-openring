@@ -1,7 +1,6 @@
 // Ring stations asking for their settings, and the organiser changing them
 // at the desk. Against a real (temporary) data file, through the same
 // handlers the server uses.
-import crypto from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { GET as deskGet, POST as deskPost } from "@/app/api/desk/stations/route";
 import { POST as registerPost } from "@/app/api/device/register/route";
@@ -15,7 +14,7 @@ import { closeDb, type Db } from "./db";
 import { setUpTournament, updateSettings } from "./desk";
 import { forgetPresence } from "./presence";
 import { clearFailures } from "./ratelimit";
-import { codeMatches, forgetStationMemory, hashCode } from "./stations";
+import { forgetStationMemory } from "./stations";
 
 let db: Db;
 let organiser: string;
@@ -192,48 +191,32 @@ describe("the organiser changing a station's settings", () => {
 });
 
 describe("the event code's hash", () => {
-  it("is a salted, slow hash that only the right code matches, in any capitals and spacing", () => {
-    const salt = "00112233445566778899aabbccddeeff";
-    const stored = hashCode("RING42", salt, 1000);
-    expect(stored).toMatch(/^pbkdf2-sha256\$1000\$00112233445566778899aabbccddeeff\$[0-9a-f]{64}$/);
-    expect(stored).not.toContain("RING42");
-    expect(codeMatches("ring 42", stored)).toBe(true);
-    expect(codeMatches("RING43", stored)).toBe(false);
-    // The same hash as the station works it out (Python's hashlib.pbkdf2_hmac).
-    const expected = crypto.pbkdf2Sync("RING42", Buffer.from(salt, "hex"), 1000, 32, "sha256").toString("hex");
-    expect(stored.split("$")[3]).toBe(expected);
-  });
+  const joinedNow = async () => ((await desk()).body.stations as { hasEventCode: boolean }[])[0].hasEventCode;
 
-  it("is given to a station only once a screen at its address has joined the event, and stops with a new code", async () => {
-    expect((await poll(STATION_A, "10.0.0.21")).body.eventCode).toBeNull();
+  it("is never sent to a station, which counts as joined once a screen at its address has entered it", async () => {
+    await poll(STATION_A, "10.0.0.21");
     // A screen at another address joining does not count.
     await call(registerPost, "/api/device/register", { body: { code: "RING42" }, from: "10.0.0.50" });
-    expect((await poll(STATION_A, "10.0.0.21")).body.eventCode).toBeNull();
+    await poll(STATION_A, "10.0.0.21");
+    expect(await joinedNow()).toBe(false);
     // The station's own browser enters the code.
-    const joined = await call(registerPost, "/api/device/register", { body: { code: "ring42" }, from: "10.0.0.21" });
-    expect(joined.status).toBe(200);
-    const cookie = (joined.headers.get("set-cookie") ?? "").split(";")[0];
-    await call(mePost, "/api/device/me", { cookie, from: "10.0.0.21" });
-    const given = (await poll(STATION_A, "10.0.0.21")).body.eventCode as string;
-    expect(given).toMatch(/^pbkdf2-sha256\$100000\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
-    expect(codeMatches("RING42", given)).toBe(true);
-    // The same one each time, and another station at another address gets none.
-    expect((await poll(STATION_A, "10.0.0.21")).body.eventCode).toBe(given);
-    expect((await poll(STATION_B, "10.0.0.22")).body.eventCode).toBeNull();
-    // After a server restart, still the same one.
+    expect((await call(registerPost, "/api/device/register", { body: { code: "ring42" }, from: "10.0.0.21" })).status).toBe(200);
+    const answer = (await poll(STATION_A, "10.0.0.21")).body;
+    expect(answer.eventCode).toBeNull();
+    expect(JSON.stringify(answer)).not.toContain("pbkdf2");
+    expect(await joinedNow()).toBe(true);
+    // Still so after a server restart.
     forgetStationMemory();
     forgetPresence();
-    expect((await poll(STATION_A, "10.0.0.21")).body.eventCode).toBe(given);
-    // A new event code: none, until the station joins again with it.
+    await poll(STATION_A, "10.0.0.21");
+    expect(await joinedNow()).toBe(true);
+    // Not after a new event code, until the station joins again with it.
     await updateSettings(db, { eventCode: "SWORD7" });
-    expect((await poll(STATION_A, "10.0.0.21")).body.eventCode).toBeNull();
+    await poll(STATION_A, "10.0.0.21");
+    expect(await joinedNow()).toBe(false);
     await call(registerPost, "/api/device/register", { body: { code: "SWORD7" }, from: "10.0.0.21" });
-    const again = (await poll(STATION_A, "10.0.0.21")).body.eventCode as string;
-    expect(codeMatches("SWORD7", again)).toBe(true);
-    expect(again).not.toBe(given);
-    const [station] = (await desk()).body.stations as Record<string, unknown>[];
-    expect(station.hasEventCode).toBe(true);
-    expect(JSON.stringify(station)).not.toContain("pbkdf2");
+    expect((await poll(STATION_A, "10.0.0.21")).body.eventCode).toBeNull();
+    expect(await joinedNow()).toBe(true);
   });
 });
 

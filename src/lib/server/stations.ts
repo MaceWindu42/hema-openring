@@ -23,14 +23,13 @@
 // never sent back to the desk. If the server restarts first, the organiser
 // types it again.
 //
-// The event code. A station's own settings screen asked for the code of
-// the event it last joined, up to 0.4.0-test.6; from then on it asks for
-// none (a station that cannot reach the server may not know the current
-// code, and then nobody could fix its Wi-Fi). For those older stations the
-// server still gives each station a salted hash of the event code
-// (pbkdf2-sha256, so a short code is slow to guess from it), but only once
-// the station has joined: when a screen admitted with the current code
-// has been heard from at the station's address. Newer stations ignore it.
+// The event code is never sent to a station, nor anything worked out from it:
+// a short code can be guessed from its hash, and any program at a joined
+// screen's address could ask. Stations up to 0.4.0-test.6 were given a hash,
+// for a settings screen that asked for the code; the answer's eventCode is
+// now always null, which they take as "no code yet". The server only keeps
+// whether each station has joined the event, for the desk: whether a screen
+// admitted with the current code has been heard from at its address.
 //
 // Opening the station's settings screen from a page the server serves (the
 // ring start page): such a page cannot reach the station's own helper,
@@ -64,7 +63,6 @@ import { describeChange, stationLines, withoutPassword, type StationChange, type
 import { compareVersions } from "@/lib/updates-view";
 import { getTournament } from "./auth";
 import type { Db } from "./db";
-import { normaliseCode } from "./desk";
 import { ringsOf } from "./devices";
 import { HttpError } from "./http";
 import { joinedAt, recentJoined } from "./presence";
@@ -83,7 +81,6 @@ const JOINED_MS = 10 * 60 * 1000;
 // A request to open the settings screen is forgotten after this long.
 const OPEN_MS = 60 * 1000;
 const MOST_STATIONS = 200;
-export const CODE_ROUNDS = 100_000;
 // How long a request from the desk waits for the station to collect it:
 // an update (the station also finds a newer one by itself), a restart (a
 // restart much later would surprise), and a diagnostics report.
@@ -141,7 +138,8 @@ export interface PollInput {
 export interface PollAnswer {
   pollSeconds: number;
   settings: { rev: number; lines: Record<string, string> } | null;
-  eventCode: string | null;
+  // Always null: kept for stations up to 0.4.0-test.6.
+  eventCode: null;
   openSettings: boolean;
   // The ring station update this server holds, or null.
   updateVersion: string | null;
@@ -228,7 +226,6 @@ interface Memory {
   open: Map<string, number>;
   // "station id|event code" to the hash it gave: a quick way to tell the
   // code is still the one hashed, without working the hash out again.
-  codes: Map<string, string>;
   updateNow: Map<string, Asked>;
   restart: Map<string, Asked & { restartedAt: number | null }>;
   diagnosticsAsked: Map<string, Asked>;
@@ -245,7 +242,6 @@ function memory(): Memory {
     seen: new Map(),
     passwords: new Map(),
     open: new Map(),
-    codes: new Map(),
     updateNow: new Map(),
     restart: new Map(),
     diagnosticsAsked: new Map(),
@@ -277,32 +273,6 @@ function tidyUpdate(update: PollInput["update"]): StationUpdateState | null {
 
 function seenAt(station: Station): number {
   return Math.max(station.lastSeenAt.getTime(), memory().seen.get(station.id) ?? 0);
-}
-
-// ---- The event code's hash -------------------------------------------------------
-
-export function hashCode(code: string, salt: string, rounds = CODE_ROUNDS): string {
-  const hash = crypto.pbkdf2Sync(normaliseCode(code), Buffer.from(salt, "hex"), rounds, 32, "sha256").toString("hex");
-  return `pbkdf2-sha256$${rounds}$${salt}$${hash}`;
-}
-
-export function codeMatches(code: string, stored: string): boolean {
-  const [kind, rounds, salt, hash] = stored.split("$");
-  if (kind !== "pbkdf2-sha256" || !/^[0-9]+$/.test(rounds ?? "") || !/^[0-9a-f]{32}$/.test(salt ?? "") || !/^[0-9a-f]{64}$/.test(hash ?? "")) return false;
-  const again = hashCode(code, salt, Number(rounds)).split("$")[3];
-  return crypto.timingSafeEqual(Buffer.from(again, "hex"), Buffer.from(hash, "hex"));
-}
-
-// The hash to give this station, or null: only while its stored one is for
-// the event's current code.
-function currentCodeHash(station: { id: string; codeEpoch: number; codeHash: string }, eventCode: string, codeEpoch: number): string | null {
-  if (!station.codeHash || station.codeEpoch !== codeEpoch) return null;
-  const key = `${station.id}|${eventCode}`;
-  const known = memory().codes.get(key);
-  if (known === station.codeHash) return station.codeHash;
-  if (!codeMatches(eventCode, station.codeHash)) return null;
-  memory().codes.set(key, station.codeHash);
-  return station.codeHash;
 }
 
 // ---- The station asks ---------------------------------------------------------------
@@ -362,18 +332,13 @@ export async function stationPoll(db: Db, input: PollInput, fromAddress: string,
     if (!before || before.rev !== said.rev || before.ok !== said.ok || before.text !== said.text) data.result = JSON.stringify(said);
   }
 
-  // The event code, once a screen admitted with it is heard from here.
+  // Whether a screen admitted with the current code is heard from here.
   const tournament = await getTournament(db);
-  let eventCode: string | null = null;
-  if (tournament) {
-    const joined = joinedAt(address);
-    eventCode = currentCodeHash(station, tournament.eventCode, tournament.codeEpoch);
-    if (!eventCode && joined && joined.epoch === tournament.codeEpoch && now - joined.at < JOINED_MS) {
-      eventCode = hashCode(tournament.eventCode, crypto.randomBytes(16).toString("hex"));
-      data.codeEpoch = tournament.codeEpoch;
-      data.codeHash = eventCode;
-      memory().codes.set(`${station.id}|${tournament.eventCode}`, eventCode);
-    }
+  const joined = joinedAt(address);
+  const known = station.codeHash !== "" && station.codeEpoch === tournament?.codeEpoch;
+  if (tournament && !known && joined?.epoch === tournament.codeEpoch && now - joined.at < JOINED_MS) {
+    data.codeEpoch = tournament.codeEpoch;
+    data.codeHash = "joined";
   }
 
   // The change the organiser asked for, until the station has it.
@@ -434,7 +399,7 @@ export async function stationPoll(db: Db, input: PollInput, fromAddress: string,
   if (restartAsked?.collectedAt && !restartAsked.restartedAt && up !== null && up * 1000 < now - restartAsked.collectedAt) restartAsked.restartedAt = now;
   const restart = collect(memory().restart, RESTART_ASK_MS);
 
-  return { pollSeconds: POLL_SECONDS, settings, eventCode, openSettings, updateVersion: offeredStationVersion(now), updateNow, restart, diagnostics };
+  return { pollSeconds: POLL_SECONDS, settings, eventCode: null, openSettings, updateVersion: offeredStationVersion(now), updateNow, restart, diagnostics };
 }
 
 // ---- A page on the station ----------------------------------------------------------
@@ -473,7 +438,7 @@ export interface DeskStation {
   status: StationStatus;
   // The screen heard from at the station's address, and what it is.
   screen: { label: string; role: string; rings: number[] } | null;
-  // Whether the station has been given the current event code.
+  // Whether the station has joined with the current event code.
   hasEventCode: boolean;
   // A change asked for and not collected yet, in plain words.
   waiting: { rev: number; words: string[]; at: number; by: string } | null;

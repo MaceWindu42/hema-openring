@@ -4,6 +4,12 @@ What changed in each release of HEMA OpenRing, in plain words. The newest is fir
 
 ## Not released yet
 
+### Security
+
+- **Guessing passwords is limited everywhere.** After setup, the setup address no longer checks passwords without a limit: tries there count together with those on the sign-in page, also when many are sent at once.
+- **A device cannot pretend to be at another address.** The server now takes each visitor's address from the connection itself, or from its own secure address, and no longer believes one the visitor sends. Limits on wrong tries, and what a ring station may ask for, both go by that address.
+- **The event code is no longer sent to ring stations in any form.** Stations up to 0.4.0-test.6 asked for the code on their own settings screen, and the server sent them a scrambled copy. Update such a station from the server, as usual.
+
 ## 0.4.1
 
 **A 0.4.0 or 0.3.0 server updates to this from the organiser desk** (Settings, Updates, from the internet or a USB stick), and its ring stations then update themselves from the server. The data file gains two columns for the rehearsal division as it starts; nothing else in it changes, and everyone who signed in before is still an organiser.

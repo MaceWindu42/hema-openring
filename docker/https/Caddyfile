@@ -65,5 +65,9 @@ https:// {
 	tls internal {
 		on_demand
 	}
-	reverse_proxy 127.0.0.1:{$OPENRING_PORT:3400}
+	reverse_proxy 127.0.0.1:{$OPENRING_PORT:3400} {
+		# How the app knows this came from Caddy, and so believes the
+		# address Caddy says the visitor has. The key is made by caddy-run.
+		header_up X-OpenRing-Proxy-Key {$OPENRING_PROXY_KEY:none}
+	}
 }
