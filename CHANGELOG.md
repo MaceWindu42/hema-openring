@@ -32,6 +32,11 @@ This version is about setting a tournament up with no help from anyone who knows
 - **The menu follows the event:** Set up, On the day, More.
 - **A new event's Today shows only the next step** and what comes after it, starting with the rules. The made-up tournament is no longer ticked when you first set up: add it from Today when you want to practise.
 
+### When something goes wrong
+
+- **A page that breaks says so in plain words**, with **Try again** and a way back. A ring or wall screen tries again by itself every 10 seconds, so nobody has to find it a keyboard.
+- **A wrong address, or something that has been removed,** gets a page that says so, with a way to the first page and the desk.
+
 ### Security
 
 - **Guessing passwords is limited everywhere.** After setup, the setup address no longer checks passwords without a limit: tries there count together with those on the sign-in page, also when many are sent at once.
