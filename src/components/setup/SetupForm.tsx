@@ -19,7 +19,7 @@ export function SetupForm({ suggestedCode, today }: { suggestedCode: string; tod
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [eventCode, setEventCode] = useState(suggestedCode);
-  const [loadDemo, setLoadDemo] = useState(true);
+  const [loadDemo, setLoadDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
@@ -65,8 +65,7 @@ export function SetupForm({ suggestedCode, today }: { suggestedCode: string; tod
       <BrandLine name={APP_NAME} big />
       <h1 className="mt-6 text-3xl font-bold tracking-tight sm:text-4xl">Set up your event</h1>
       <p className="mt-3 text-lg text-soft">
-        This takes a minute and happens once. Everything is saved on this computer. You can change the event name, the days, the code
-        and the number of rings later.
+        This takes a minute and happens once. Everything is saved on this computer, and you can change all of it later.
       </p>
 
       <form className="card mt-6 flex flex-col gap-5" onSubmit={submit}>
@@ -115,7 +114,7 @@ export function SetupForm({ suggestedCode, today }: { suggestedCode: string; tod
 
         <div>
           <label className="label" htmlFor="organiserName">
-            Organiser sign-in name
+            Your sign-in name
           </label>
           <input
             id="organiserName"
@@ -131,7 +130,7 @@ export function SetupForm({ suggestedCode, today }: { suggestedCode: string; tod
 
         <div>
           <label className="label" htmlFor="password">
-            Organiser password
+            Your password
           </label>
           <input
             id="password"
@@ -144,7 +143,7 @@ export function SetupForm({ suggestedCode, today }: { suggestedCode: string; tod
             autoComplete="new-password"
             required
           />
-          <p className="hint">At least 8 characters. You need it to open the organiser desk, so write it down. If it is lost, someone at the server can make a reset code.</p>
+          <p className="hint">At least 8 characters. Write it down: you need it to get back in. If it is lost, someone at the server can make a reset code.</p>
           <label className="mt-2 flex min-h-12 cursor-pointer items-center gap-3 text-base">
             <input type="checkbox" className="h-6 w-6" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} />
             Show the password
@@ -167,18 +166,17 @@ export function SetupForm({ suggestedCode, today }: { suggestedCode: string; tod
             required
           />
           <p className="hint">
-            4 to 12 letters or numbers. Each ring screen asks for this code before it can record scores, so a spectator who finds the
-            address cannot. Keep it at the tournament desk.
+            The screens at your rings ask for this code, so a spectator cannot record scores. The one filled in is fine. Keep it at the
+            tournament desk.
           </p>
         </div>
 
         <label className="flex min-h-12 cursor-pointer items-start gap-3 text-base">
           <input type="checkbox" className="mt-1 h-6 w-6 shrink-0" checked={loadDemo} onChange={(event) => setLoadDemo(event.target.checked)} />
           <span>
-            <span className="font-semibold">Load a made-up tournament so I can try it straight away.</span>
+            <span className="font-semibold">Add a made-up tournament to practise with.</span>
             <span className="block text-soft">
-              Adds twelve invented fighters and matches on three rings. One button on the desk clears it again. Untick this if you
-              are setting up a real event.
+              Twelve invented fighters and matches on three rings. Leave this empty for a real event: you can add it later from Today, and one button clears it.
             </span>
           </span>
         </label>
@@ -196,6 +194,10 @@ export function SetupForm({ suggestedCode, today }: { suggestedCode: string; tod
             {error}
           </p>
         )}
+
+        <p className="text-base text-soft" data-what-next>
+          Next: the organiser desk opens on a page called Today. It shows one step at a time, from your rules and divisions to the rings.
+        </p>
 
         <div>
           <button type="submit" className="btn btn-primary min-h-14 w-full px-8 text-lg sm:w-auto" disabled={busy}>

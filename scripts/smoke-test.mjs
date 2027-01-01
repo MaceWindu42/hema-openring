@@ -477,7 +477,7 @@ check(
   r.status === 200 && r.json.format === "poolsThenElimination" && r.json.advanceCount === 4 && r.json.bronzeMatch === true && r.json.entrants.length === 8,
   `${r.json.format} ${r.json.advanceCount}`,
 );
-check("its ranking is written out in plain words", r.json.rankingText === "Ranked by wins minus losses, then clean exchanges minus dirty ones. If still level: drawing lots.", r.json.rankingText);
+check("its ranking is written out in plain words", r.json.rankingText === "Ranked by wins minus losses, then clean exchanges minus dirty ones. Every total is divided by the number of matches fought. If still level: drawing lots.", r.json.rankingText);
 r = await stranger(OPEN);
 check("a division's page needs the organiser sign-in", r.status === 401);
 r = await stranger(OPEN, { action: "previewDraw", poolCount: 2 });
@@ -901,7 +901,7 @@ if (!fakeUp) {
     JSON.stringify(sentMatch?.data),
   );
   const kindsThere = [...new Set(arrived.objects.map((item) => item.kind))].sort().join(",");
-  check("and so did the rings, pools, bracket, placings and final marks", kindsThere === "bracket,desk_entrant,division_state,match,placing,pool,ring,tournament_state", kindsThere);
+  check("and so did the rings, pools, bracket, placings and final marks", kindsThere === "bracket,desk_entrant,division_schedule,division_state,match,placing,pool,ring,tournament_state", kindsThere);
   check(
     "the longsword division is final on the website, as it is here",
     arrived.objects.find((item) => item.kind === "division_state" && item.id === "fake-div-longsword")?.data.status === "final",

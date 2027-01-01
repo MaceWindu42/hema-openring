@@ -4,7 +4,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { GET as deskGet, POST as deskPost } from "@/app/api/desk/stations/route";
 import { POST as registerPost } from "@/app/api/device/register/route";
-import { GET as mePost } from "@/app/api/device/me/route";
 import { GET as herePost } from "@/app/api/station/here/route";
 import { POST as openPost } from "@/app/api/station/open-settings/route";
 import { POST as pollPost } from "@/app/api/station/poll/route";

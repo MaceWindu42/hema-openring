@@ -29,6 +29,7 @@ import {
   removeMatch,
   removeRuleSet,
   reopenMatch,
+  saveRuleSet,
   setDivisionRecording,
   setDivisionRuleSet,
   shiftMatch,
@@ -211,6 +212,8 @@ const action = z.discriminatedUnion("action", [
     file: z.string("Choose a file to import.").min(1, "The file is empty.").max(200_000, "The file is too large."),
   }),
   z.object({ action: z.literal("removeRuleSet"), ruleSetId: id }),
+  // The editor's rules. Checked whole in saveRuleSet.
+  z.object({ action: z.literal("saveRuleSet"), sourceId: id, rules: z.record(z.string(), z.unknown(), "There are no rules to save.") }),
   z.object({ action: z.literal("removeDevice"), deviceId: id }),
   z.object({ action: z.literal("renameDevice"), deviceId: id, label: name("a name for the screen", 60) }),
   z.object({ action: z.literal("setOverviewView"), deviceId: id, view: overviewViewSchema }),
@@ -260,6 +263,8 @@ export const POST = route(async (request) => {
   let plan: ImportPlan | null = null;
   // The id of a division the wizard just made, so the page can open it.
   let created: string | null = null;
+  // The rule set the editor just saved, and who still uses the old one.
+  let saved: Awaited<ReturnType<typeof saveRuleSet>> = null;
   switch (input.action) {
     case "setCorners":
       message = await setCorners(db, targetOf(input.divisionId), input.corners);
@@ -375,6 +380,10 @@ export const POST = route(async (request) => {
     case "removeRuleSet":
       await removeRuleSet(db, input.ruleSetId);
       break;
+    case "saveRuleSet":
+      saved = await saveRuleSet(db, input.sourceId, input.rules);
+      message = saved ? `"${saved.name}" version ${saved.version} is saved.` : "Nothing was changed, so nothing was saved.";
+      break;
     case "removeDevice":
       await removeDevice(db, input.deviceId);
       break;
@@ -408,5 +417,5 @@ export const POST = route(async (request) => {
   // The overview and the live page should see the change the next time
   // they ask.
   forgetPublicBody();
-  return ok({ message, plan, created, data: await loadDeskData(db, organiser.name) });
+  return ok({ message, plan, created, saved, data: await loadDeskData(db, organiser.name) });
 });

@@ -10,8 +10,9 @@ import { linkReady, loadLink } from "./website-link/settings";
 import { waitingForText } from "@/lib/queue";
 import { DEVICE_ONLINE_MS } from "@/lib/ring-types";
 import { deviceSeenAt, ringSeenAt } from "./presence";
-import { DEFAULT_RULESET } from "@/lib/scoring/bundled";
-import { parseRuleSet, type RecordingLevel, type RuleSet } from "@/lib/scoring/ruleset-schema";
+import { BUNDLED_RULESETS, DEFAULT_RULESET } from "@/lib/scoring/bundled";
+import { nameTaken, sameRules, suggestName, uniqueId } from "@/lib/scoring/ruleset-edit";
+import { RULESET_FORMAT, RULESET_FORMAT_VERSION, parseRuleSet, type RecordingLevel, type RuleSet } from "@/lib/scoring/ruleset-schema";
 import { describeFinish } from "@/lib/scoring/describe";
 import { computeMatchState, type FinishReason, type MatchState, type Side, type Winner } from "@/lib/scoring/score";
 import { resultWords } from "@/lib/live-view";
@@ -673,6 +674,74 @@ export async function importRuleSet(db: Db, fileText: string): Promise<{ name: s
     data: { key: rules.id, version: rules.version, name: rules.name, formatVersion: rules.formatVersion, config },
   });
   return { name: rules.name, version: rules.version, alreadyThere: false };
+}
+
+// What the editor's Saved screen shows: the new version, and the divisions
+// still on the rules it was made from.
+export interface SavedRuleSet {
+  id: string;
+  name: string;
+  version: number;
+  // "started" counts matches that have begun: they keep their old rules.
+  divisions: { id: string; name: string; started: number }[];
+}
+
+// Saves what the organiser changed in the editor. The browser sends the rules
+// and which version it started from. The key and version are decided here:
+// rules that come with the app are copied under a new key, the organiser's
+// own get the next version, and no saved version is ever written over.
+// Answers null when nothing was changed.
+export async function saveRuleSet(db: Db, sourceId: string, edited: Record<string, unknown>): Promise<SavedRuleSet | null> {
+  return db.$transaction(async (tx) => {
+    const source = await tx.ruleSet.findUnique({ where: { id: sourceId } });
+    if (!source) throw new HttpError(404, "The rules you started from are no longer here. Go back to the list of rule sets.");
+    const before = rulesFromConfig(source.config);
+    const parsed = parseRuleSet({ ...edited, format: RULESET_FORMAT, formatVersion: RULESET_FORMAT_VERSION, kind: "match", id: source.key, version: 1 });
+    if (!parsed.ok) throw new HttpError(400, `These rules cannot be saved yet. ${parsed.problems.join(" ")}`);
+    const rules: RuleSet = parsed.ruleSet;
+
+    const all = await tx.ruleSet.findMany({ select: { key: true, version: true, name: true } });
+    // An imported file can carry the key of rules that come with the app.
+    // It is copied too, so a later version of the app can still add its own.
+    const bundled = BUNDLED_RULESETS.map((item) => item.id);
+    const copy = source.builtIn || bundled.includes(source.key);
+    const untouchedName = copy ? suggestName(source.name, all.map((row) => row.name)) : source.name;
+    if (sameRules(before, rules) || (rules.name === untouchedName && sameRules({ ...before, name: rules.name, description: rules.description }, rules))) {
+      return null;
+    }
+    const others = all.filter((row) => copy || row.key !== source.key).map((row) => row.name);
+    if (nameTaken(rules.name, others)) throw new HttpError(409, "Other rules already have that name. Change it a little.");
+
+    if (copy) {
+      rules.id = uniqueId(rules.name, new Set([...all.map((row) => row.key), ...bundled]), 60);
+      rules.version = 1;
+      rules.source = `Started from ${before.name}, version ${before.version}, and changed by this event's organiser.`.slice(0, 600);
+      rules.sourceUrl = "";
+    } else {
+      rules.id = source.key;
+      rules.version = Math.max(...all.filter((row) => row.key === source.key).map((row) => row.version)) + 1;
+      if (rules.version > 9999) throw new HttpError(409, "These rules have too many versions. Make a copy under a new name.");
+    }
+    const row = await tx.ruleSet.create({
+      data: { key: rules.id, version: rules.version, name: rules.name, formatVersion: rules.formatVersion, config: JSON.stringify(rules) },
+    });
+
+    const events = await tx.event.findMany({
+      where: { ...REAL_DIVISION, ...(copy ? { ruleSetId: source.id } : { ruleSet: { key: source.key }, ruleSetId: { not: row.id } }) },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        name: true,
+        _count: { select: { matches: { where: { OR: [{ status: { not: "queued" } }, { startedAt: { not: null } }, { exchanges: { some: {} } }] } } } },
+      },
+    });
+    return {
+      id: row.id,
+      name: row.name,
+      version: row.version,
+      divisions: events.map((event) => ({ id: event.id, name: event.name, started: event._count.matches })),
+    };
+  });
 }
 
 export async function exportRuleSet(db: Db, ruleSetId: string): Promise<{ fileName: string; text: string }> {

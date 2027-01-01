@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
   // part of the app: without this, a local build reads every one of them
   // while tracing and can run out of memory.
   outputFileTracingExcludes: { "*": ["installer/out/**"] },
+  // The guides are read from docs/ while the server runs, which tracing
+  // cannot see, so they are named here (the list is GUIDES in src/lib/app.ts).
+  outputFileTracingIncludes: { "/desk/help/guide/*": ["./docs/FIRST-TOURNAMENT.md", "./docs/USER-GUIDE.md", "./docs/setup/[0-8]-*.md"] },
   // AGENTS.md is kept by hand, so Next.js must not rewrite it.
   agentRules: false,
   // Ring devices open the development server by its network address.

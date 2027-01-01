@@ -2,7 +2,35 @@
 
 What changed in each release of HEMA OpenRing, in plain words. The newest is first.
 
-## Not released yet
+## 0.5.0
+
+**A 0.4.x or 0.3.0 server updates to this from the organiser desk** (Settings, Updates, from the internet or a USB stick), and its ring stations then update themselves from the server. The data file is not changed.
+
+This version is about setting a tournament up with no help from anyone who knows the app.
+
+### Set up the rings, step by step
+
+- **A page that talks you through it.** Rings and screens, **Set up the rings**: how many rings, what each one will use (a ring station, a laptop and a TV, or a tablet), what plugs into what with drawings, the address to open, and what you should see after every step, with what to check when you do not. It watches for each ring's screen and turns green when it has joined.
+- **A card for each ring to print.** The event code is left off unless you tick it.
+
+### Make your own rules in the browser
+
+- **Make your own from this**, beside each rule set under Settings, Rule sets. Seven short screens with every answer filled in: what a hit scores, both hit, the ring and penalties, how a match ends, and pool ranking. The last one shows what you changed and will not save rules that cannot work.
+- **Change these rules** saves a new version of your own, then offers to move your divisions to it. The rules that come with the app, and matches already started, never change. Editing a file by hand is no longer needed.
+
+### Divisions and pools
+
+- **Adding a division is shorter.** Each rule set is one line and each format a small card, with the details folded away.
+- **Pools are picked, not worked out.** Each choice says how many pools and people, how many matches, how many fights each and about how long it takes, and the best for most events is already picked. Then **Show me the pools**, and **Use these pools** or **Shuffle again**.
+- **How busy each ring will be**, before the matches go on, with **Share them out evenly** when one ring has much more than another.
+- **Every step is named as what to do** ("Make the pools", "Put the pools on rings"), the same on Today and on the division's page. The empty starter division no longer counts as one of yours unless you choose to use it.
+
+### Help, the menu and Today
+
+- **The guides are on the server**, under Help, so they can be read in a hall with no internet.
+- **Help starts with "What do you want to do?"**, then how a tournament runs.
+- **The menu follows the event:** Set up, On the day, More.
+- **A new event's Today shows only the next step** and what comes after it, starting with the rules. The made-up tournament is no longer ticked when you first set up: add it from Today when you want to practise.
 
 ### Security
 

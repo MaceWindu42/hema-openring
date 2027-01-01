@@ -1,10 +1,10 @@
 "use client";
 
 // The "Next step" guide on Today: the one next thing to do as a big card
-// with one button that opens the right page, and every step of the event
-// below it with where it stands. The steps are worked out in
+// with one button that opens the right page, the few steps after it, and
+// every step of the event folded away with where it stands. The steps are worked out in
 // src/lib/guide.ts.
-import { GUIDE_STAGES, guideDayLines, guideSteps, nextGuideStep, optionalLeft, removeRehearsalConfirm, type GuideStep } from "@/lib/guide";
+import { comingUp, GUIDE_STAGES, guideDayLines, guideSteps, nextGuideStep, optionalLeft, removeRehearsalConfirm, type GuideStep } from "@/lib/guide";
 import { Icon } from "../ui/icons";
 import { Badge, Button, ButtonLink, Card, ProgressBar } from "../ui/parts";
 import type { DeskSection } from "./use-desk";
@@ -17,6 +17,7 @@ export function NextStep({ data, act, busy, dayId = data.days.currentId }: DeskS
   const day = data.days.list.length > 1 ? data.days.list.find((item) => item.id === dayId) : undefined;
   const next = nextGuideStep(steps);
   const later = optionalLeft(steps);
+  const after = comingUp(steps, next);
   const done = steps.filter((step) => step.state !== "todo").length;
   const change = (step: GuideStep, what: "tick" | "skip" | "undo") => act({ action: "guide", step: step.id, change: what });
   const removeRehearsal = (step: GuideStep) => act({ action: "removeRehearsal" }, { confirm: removeRehearsalConfirm(step.rehearsal?.onNow ?? []) });
@@ -67,6 +68,24 @@ export function NextStep({ data, act, busy, dayId = data.days.currentId }: DeskS
         </Card>
       ) : (
         <Card tone="good" title="Every step is done" description="The event has run from start to finish. Keep the backup copy somewhere safe." data-next-step-card="none" />
+      )}
+      {after.length > 0 && (
+        <div className="rounded-2xl border border-line bg-panel px-4 py-3" data-coming-up>
+          <h3 className="text-base font-semibold text-soft">After that</h3>
+          <ol className="mt-1 flex flex-col">
+            {after.map((step) => (
+              <li key={step.id}>
+                <a className="flex min-h-12 items-center gap-2 break-words hover:underline" href={step.href}>
+                  <Icon name="start" className="h-4 w-4 shrink-0 text-faint" />
+                  <span className="min-w-0">
+                    {step.label}
+                    {step.division ? `: ${step.division.name}` : ""}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ol>
+        </div>
       )}
       {later.length > 0 && (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base text-soft" data-optional-left>

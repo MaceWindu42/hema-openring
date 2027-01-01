@@ -90,7 +90,13 @@ export function StationsPage({ initial }: { initial: DeskData }) {
     <DeskShell dayTitle={deskDayTitle(data)} page="stations" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
       <PageHeader
         title="Ring stations"
-        description="The Raspberry Pi computers at the rings. Change a station's Wi-Fi, server address or screens from here, update it or restart it, with no keyboard at the station."
+        description="This page is for the Raspberry Pi stations: their Wi-Fi, screens and updates. To see which screens have joined, open Rings and screens."
+        actions={
+          <>
+            <ButtonLink href="/desk/rings">Open Rings and screens</ButtonLink>
+            <ButtonLink href="/desk/rings/setup">Set up the rings, step by step</ButtonLink>
+          </>
+        }
       />
       {message && (
         <div className={`notice ${message.tone === "good" ? "notice-good" : "notice-warn"} flex flex-wrap items-center justify-between gap-3`} role={message.tone === "warn" ? "alert" : "status"}>

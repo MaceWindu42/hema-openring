@@ -224,8 +224,6 @@ interface Memory {
   seen: Map<string, number>;
   passwords: Map<string, { rev: number; password: string }>;
   open: Map<string, number>;
-  // "station id|event code" to the hash it gave: a quick way to tell the
-  // code is still the one hashed, without working the hash out again.
   updateNow: Map<string, Asked>;
   restart: Map<string, Asked & { restartedAt: number | null }>;
   diagnosticsAsked: Map<string, Asked>;

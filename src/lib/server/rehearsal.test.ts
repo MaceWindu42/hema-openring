@@ -296,7 +296,7 @@ describe("the guide's Rehearsal step", () => {
 
   it("offers to make the rehearsal, ticks itself once every ring is done, and stays done after removal", async () => {
     const first = await step();
-    expect(first).toMatchObject({ state: "todo", href: "/desk/rings", rehearsal: { canMake: true, division: null, onNow: [] } });
+    expect(first).toMatchObject({ state: "todo", href: "/desk/rings/setup", rehearsal: { canMake: true, division: null, onNow: [] } });
     expect(first?.todo).toMatch(/Make a rehearsal division/);
     expect(first?.todo).toMatch(/Still to do: rings 1, 2 and 3\./);
 

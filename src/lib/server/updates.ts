@@ -219,7 +219,9 @@ export function readUsb(): { looked: string; files: UsbFile[] } | null {
 // ---- The ring station update the server holds ------------------------------------
 
 export function stationFile(name: "manifest" | "manifest.sig" | "kiosk.tar.gz"): string {
-  return path.join(stationUpdatesDir(), name);
+  // The folder is outside the app, so the build must not trace it: it would
+  // pack the whole project into the server.
+  return path.join(/* turbopackIgnore: true */ stationUpdatesDir(), name);
 }
 
 // A field of the manifest ("version 0.2.0"): the first word after the key.

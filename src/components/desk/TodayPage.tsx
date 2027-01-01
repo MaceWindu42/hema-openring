@@ -2,12 +2,14 @@
 
 // Today: the desk's home page. Every ring at a glance, what needs attention
 // now, how far getting ready has got (for a first event), each division's
-// progress and what happened lately. A check-in helper sees it read-only:
+// progress and what happened lately. While there is nothing to count yet it
+// shows little more than the next step. A check-in helper sees it read-only:
 // no buttons that change things (the server refuses them too) and no links
 // to pages they cannot open.
 import { deskAlerts, deskBadges, type Alert } from "@/lib/desk-today";
 import { useServerHealth } from "@/lib/client/server-health";
 import { clockText } from "@/lib/event-days";
+import { guideSteps } from "@/lib/guide";
 import { clockTime } from "@/lib/queue";
 import type { DeskData } from "@/lib/server/desk";
 import { gearChecksText } from "@/lib/check-in-filter";
@@ -47,14 +49,26 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
   const helper = data.helper === true;
   // A link a check-in helper cannot follow is left out for them.
   const linkFor = (href: string) => (helper && !helperMayOpen(href) ? undefined : href);
+  // A new event: nobody entered, no match, no screen. Rings, tiles and lists
+  // would all read nought, so only the way forward is shown.
+  const quiet =
+    !helper && data.fighters.every((fighter) => fighter.divisions.length === 0) && running === 0 && waiting === 0 && connected === 0 && data.gearHolds.length === 0 && data.divisions.every((division) => !division.run.started);
+  const steps = quiet ? guideSteps(data, dayId) : [];
+  const stepsDone = steps.filter((step) => step.state !== "todo").length;
 
   return (
     <DeskShell dayTitle={deskDayTitle(data)} page="today" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)} helper={helper}>
       <PageHeader
         title="Today"
-        description={helper ? `${data.tournament.name}: every ring at a glance. Check-in helpers can look here but not change anything.` : `${data.tournament.name}: every ring at a glance, and what needs you now.`}
+        description={
+          helper
+            ? `${data.tournament.name}: every ring at a glance. Check-in helpers can look here but not change anything.`
+            : quiet
+              ? `${data.tournament.name} is not ready yet: ${stepsDone} of ${steps.length} steps done. Do the next one below.`
+              : `${data.tournament.name}: every ring at a glance, and what needs you now.`
+        }
         actions={
-          <>
+          quiet ? undefined : <>
             <ButtonLink href="/desk/check-in">Check-in</ButtonLink>
             {!helper && <ButtonLink href="/desk/matches">Matches</ButtonLink>}
           </>
@@ -77,7 +91,7 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
 
       {!helper && <NextStep data={data} act={act} busy={busy} dayId={dayId} />}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {!quiet && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="Rings on" value={`${running} of ${data.tournament.ringCount}`} hint={`${connected} with a screen`} icon="rings" href={linkFor("/desk/rings")} />
         <StatTile label="Waiting" value={waiting} hint={waiting === 0 ? "No matches listed" : "Matches, all rings"} icon="matches" href={linkFor("/desk/matches")} />
         <StatTile
@@ -95,9 +109,9 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
           tone={data.gearHolds.length > 0 ? "warn" : undefined}
           href={`/desk/check-in?show=gearToCheck${dayLink}`}
         />
-      </div>
+      </div>}
 
-      <p className="flex flex-wrap items-center gap-x-2 text-base text-soft" data-help-links>
+      {!quiet && <p className="flex flex-wrap items-center gap-x-2 text-base text-soft" data-help-links>
         <span>Showing someone new how it works?</span>
         <ButtonLink small variant="quiet" href="/desk/help">
           How a tournament runs
@@ -105,7 +119,7 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
         <ButtonLink small variant="quiet" href="/desk/help/cards">
           Print the role cards
         </ButtonLink>
-      </p>
+      </p>}
 
       {alerts.length > 0 && (
         <Card title="Needs attention" description={helper ? "What needs someone now. Tell an organiser about anything that is not check-in or gear." : "Each one links to the page that deals with it."} tone={alerts.some((alert) => alert.tone === "warn") ? "warn" : undefined} data-alerts>
@@ -123,7 +137,9 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
         </div>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+      {quiet && !data.demoLoaded && data.fighters.length === 0 && <TryIt data={data} act={act} busy={busy} />}
+
+      {!quiet && <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-5">
           <Card
             title="Rings now"
@@ -173,7 +189,7 @@ export function TodayPage({ initial, day }: { initial: DeskData; day?: string })
           </Card>
           {!data.demoLoaded && !helper && data.fighters.length === 0 && <TryIt data={data} act={act} busy={busy} />}
         </div>
-      </div>
+      </div>}
     </DeskShell>
   );
 }

@@ -35,7 +35,7 @@ vi.mock("next/navigation", async (original) => ({
 }));
 
 const DESK = path.resolve(import.meta.dirname);
-const HELPER_PAGES = new Set(["", "check-in", "help", "help/cards", "not-allowed"]);
+const HELPER_PAGES = new Set(["", "check-in", "help", "help/cards", "help/guide/[name]", "not-allowed"]);
 
 // Every page.tsx under src/app/desk, as its folder.
 function deskPages(): string[] {

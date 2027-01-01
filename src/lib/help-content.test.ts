@@ -1,6 +1,6 @@
 // The desk's Help: the stages of an event and the three role cards.
 import { describe, expect, it } from "vitest";
-import { ROLE_CARDS, STAGES } from "./help-content";
+import { ROLE_CARDS, STAGES, TASKS, WORDS } from "./help-content";
 
 describe("how a tournament runs", () => {
   it("has the seven stages in order, each with who and where", () => {
@@ -9,6 +9,17 @@ describe("how a tournament runs", () => {
       expect(stage.who.length).toBeGreaterThan(0);
       expect(stage.where.every((place) => place.href.startsWith("/desk"))).toBe(true);
     }
+  });
+});
+
+describe("what do you want to do", () => {
+  it("answers each with a desk page, and explains the words", () => {
+    expect(TASKS.length).toBe(10);
+    expect(TASKS.every((task) => task.href.startsWith("/desk"))).toBe(true);
+    for (const word of ["Division", "Pool", "Bracket", "Seed", "Bye", "Afterblow", "Double", "Ring-out", "Rule set", "Round robin", "Event code", "Scorekeeper", "Scoreboard", "Ring station"]) {
+      expect(WORDS.map((item) => item.word)).toContain(word);
+    }
+    expect(JSON.stringify({ TASKS, WORDS })).not.toMatch(/[\u2013\u2014]/);
   });
 });
 

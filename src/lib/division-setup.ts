@@ -5,10 +5,10 @@
 //
 // No server-only imports: used by pages in the browser as well.
 import type { GearAtRing } from "./gear-at-ring";
-import type { RecordingLevel } from "./scoring/ruleset-schema";
+import type { RecordingLevel, RuleSet } from "./scoring/ruleset-schema";
 import type { BracketType } from "./tournament/division";
 import { DEFAULT_FORMAT, type AdvanceMode, type FormatId } from "./tournament/formats";
-import { POOL_SIZE, ROUND_ROBIN, matchesInPool } from "./tournament/pools";
+import { POOL_SIZE, ROUND_ROBIN } from "./tournament/pools";
 
 // How gear is checked, as the wizard asks it. Each is a pair of the
 // division's stored settings (see gearSettings).
@@ -51,33 +51,29 @@ export const GEAR_CHOICES: { id: GearChoice; label: string; usual: boolean; expl
     id: "table",
     label: "At the check-in table",
     usual: true,
-    explain: "Gear is checked once, at a table by the door, against this division's checklist.",
-    volunteers:
-      "The door volunteer checks each person in, then goes through the checklist with them and presses Passed (or Needs fixing, with what to fix). Only people checked in with their gear passed go into the draw.",
+    explain: "Checked once, at a table by the door.",
+    volunteers: "The door volunteer checks people in and presses Passed or Needs fixing.",
   },
   {
     id: "sticker",
     label: "At the ring: check the sticker",
     usual: false,
-    explain: "The gear table puts a sticker on gear that passes. Before a person's first match, the ring's scorekeeper looks for the sticker.",
-    volunteers:
-      "The door volunteer checks people in and stickers their gear. The scorekeeper taps once per fighter to confirm the sticker before their first match. No sticker sends them back to the gear table.",
+    explain: "Passed gear gets a sticker, checked before a person's first match.",
+    volunteers: "The door volunteer stickers gear. The scorekeeper taps once to confirm the sticker.",
   },
   {
     id: "full",
     label: "At the ring: full check",
     usual: false,
-    explain: "The whole checklist is done at the ring, before each person's first match in this division.",
-    volunteers:
-      "The door volunteer only checks people in. The scorekeeper goes through the checklist with each fighter before their first match. A failed check sends them to the gear table.",
+    explain: "The whole checklist, before a person's first match.",
+    volunteers: "The door volunteer checks people in. The scorekeeper goes through the checklist.",
   },
   {
     id: "none",
     label: "No gear check in OpenRing",
     usual: false,
-    explain: "Nothing about gear is recorded here, for example when gear is checked some other way.",
-    volunteers:
-      "Nobody records gear in OpenRing. The draw takes everyone entered in the division, checked in or not, so look at the list before you draw.",
+    explain: "Gear is not recorded here.",
+    volunteers: "Nobody records gear. The draw takes everyone entered, checked in or not.",
   },
 ];
 
@@ -106,54 +102,56 @@ export const FORMAT_CHOICES: { id: FormatId; label: string; usual: boolean; expl
     id: "poolsThenElimination",
     label: "Pools, then a bracket",
     usual: true,
-    explain:
-      "Everyone is put into small groups called pools, and fights everyone else in their pool. The best from the pools then go on to a bracket: a knockout tree where the winner of each match moves on and the loser is out.",
+    explain: "Small groups where everyone fights everyone (pools), then a knockout (bracket).",
   },
-  {
-    id: "poolsOnly",
-    label: "Pools only",
-    usual: false,
-    explain: "Everyone fights everyone else in their pool, and the pool tables decide the placings. Good for a small division or a friendly.",
-  },
-  {
-    id: "roundRobin",
-    label: "Round robin: everyone fights everyone",
-    usual: false,
-    explain: `The whole division is one pool. Everyone fights everyone else once, and the table decides the placings. Fair, but long, and all on one ring: 6 people mean ${matchesInPool(6)} matches, 8 people ${matchesInPool(8)}, 12 people ${matchesInPool(12)}. For up to ${ROUND_ROBIN.max} people.`,
-  },
-  {
-    id: "poolsThenFinalPool",
-    label: "Pools, then a final pool",
-    usual: false,
-    explain:
-      "Everyone fights in a pool first. The best few, usually 4 to 6, then go on to a final pool, where they all fight each other once more. The final pool's table decides 1st, 2nd, 3rd and onwards, and everyone else is placed after them by the pool tables.",
-  },
-  {
-    id: "eliminationOnly",
-    label: "Bracket only",
-    usual: false,
-    explain: "A knockout bracket from the start. Quick, but half the people fight only once. Give the strongest a seed number (1 is the strongest) to keep them apart early.",
-  },
+  { id: "poolsOnly", label: "Pools only", usual: false, explain: "Small groups where everyone fights everyone. No knockout." },
+  { id: "roundRobin", label: "Round robin: everyone fights everyone", usual: false, explain: `One group, all on one ring. For up to ${ROUND_ROBIN.max} people.` },
+  { id: "poolsThenFinalPool", label: "Pools, then a final pool", usual: false, explain: "The best from the pools all fight each other once more." },
+  { id: "eliminationOnly", label: "Bracket only", usual: false, explain: "Knockout from the start. Half the people fight only once." },
 ];
 
 export const BRACKET_CHOICES: { id: BracketType; label: string; usual: boolean; explain: string }[] = [
   { id: "single", label: "Single elimination", usual: true, explain: "Lose once and you are out." },
-  {
-    id: "double",
-    label: "Double elimination",
-    usual: false,
-    explain: "A first loss sends a person to a second bracket, the losers bracket. A second loss puts them out. The two bracket winners meet in a grand final. About twice as many matches.",
-  },
+  { id: "double", label: "Double elimination", usual: false, explain: "Lose twice and you are out. About twice as many matches." },
 ];
 
 // A few words that are used everywhere, said once where they first appear.
 export const WORDS = {
   pool: "A pool is a small group, usually 5 to 7 people, where everyone fights everyone else once.",
   bracket: "A bracket is a knockout tree: the winner of each match moves on, the loser is out.",
-  seed: "A seed number puts the strongest apart: seed 1 is the strongest. Seeds are optional.",
+  seed: "A seed is a number for your strongest people (1 is the strongest), so they do not meet early.",
   bye: "A bye is a free pass to the next round, given to the top seeds when the number of people is not 4, 8, 16 and so on.",
   bronze: "A bronze match is a match for third place between the two people who lose the semi-finals.",
 } as const;
+
+// "90 seconds", "2 minutes".
+function timeWords(seconds: number): string {
+  if (seconds % 60 === 0) return `${seconds / 60} ${seconds === 60 ? "minute" : "minutes"}`;
+  return `${seconds} seconds`;
+}
+
+const points = (count: number) => `${count} ${Math.abs(count) === 1 ? "point" : "points"}`;
+
+// How a match ends, in one line: "First to 7 points, or 90 seconds."
+export function ruleLine(end: Pick<RuleSet["end"], "timeLimitSeconds" | "pointsCap" | "leadToWin">): string {
+  const time = end.timeLimitSeconds === null ? null : timeWords(end.timeLimitSeconds);
+  const first = end.pointsCap !== null ? `First to ${points(end.pointsCap)}` : end.leadToWin !== null ? `${points(end.leadToWin)} ahead wins` : null;
+  if (first) return time ? `${first}, or ${time}.` : `${first}.`;
+  return time ? `${time}, then the higher score wins.` : "No time or points limit.";
+}
+
+// What scores what, as a few short lines.
+export function scoringLines(rules: Pick<RuleSet, "categories" | "afterblow" | "doubles">): string[] {
+  const lines = rules.categories.map((category) => `${category.label}: ${points(category.points)}.`);
+  const afterblow = rules.afterblow;
+  const compared = "only the higher target scores";
+  const back =
+    afterblow.mode === "none" ? "not scored" : afterblow.mode === "deduct" ? `takes ${points(afterblow.deductPoints)} off` : afterblow.mode === "full" ? "both score" : compared;
+  lines.push(`Afterblow (a hit straight back): ${back}.`);
+  lines.push(`Double (both hit at once): ${rules.doubles.mode === "none" ? "no score" : compared}.`);
+  if (rules.doubles.limit !== null) lines.push(`After ${rules.doubles.limit} doubles both fighters lose.`);
+  return lines;
+}
 
 const people = (count: number) => `${count} ${count === 1 ? "person" : "people"}`;
 

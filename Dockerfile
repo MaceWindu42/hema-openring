@@ -32,6 +32,9 @@ COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 COPY --from=build /app/prisma/migrations ./prisma/migrations
+# The guides the desk shows under Help, so they can be read with no internet.
+COPY --from=build /app/docs/FIRST-TOURNAMENT.md /app/docs/USER-GUIDE.md ./docs/
+COPY --from=build /app/docs/setup/*.md ./docs/setup/
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 # A reset code for a forgotten organiser password, made at the server:
 #   docker compose exec openring openring-reset-password

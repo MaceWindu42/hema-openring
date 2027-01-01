@@ -10,7 +10,7 @@ import { deskBadges } from "@/lib/desk-today";
 import type { DeskData } from "@/lib/server/desk";
 import { Tabs } from "../ui/menus";
 import { clockAt, localDate, shortDateText } from "@/lib/event-days";
-import { Button, ButtonLink, Card, GuideLink, HowThisWorks, PageHeader, SaveRow } from "../ui/parts";
+import { Button, ButtonLink, Card, Disclosure, GuideLink, HowThisWorks, PageHeader, SaveRow } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 import { deskDayTitle } from "./days";
 import { EventDays } from "./EventDays";
@@ -301,52 +301,71 @@ function RuleSets({ data, act, busy }: DeskSection) {
     await act({ action: "importRuleSet", file: await file.text() });
     if (fileInput.current) fileInput.current.value = "";
   };
+  // The newest version of each rule set is listed; older ones are folded.
+  const newest = data.ruleSets.filter((rules) => !data.ruleSets.some((other) => other.key === rules.key && other.version > rules.version));
+  const older = data.ruleSets.filter((rules) => !newest.includes(rules));
+
+  const row = (rules: DeskData["ruleSets"][number], current: boolean) => (
+    <li key={rules.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3" data-rule-set={rules.id}>
+      <div className="min-w-0 flex-1 basis-60">
+        <p className="font-semibold">
+          {rules.name} <span className="font-normal text-soft">(version {rules.version})</span>
+        </p>
+        {current && <p className="text-sm text-soft">{rules.description}</p>}
+      </div>
+      {current && (
+        <ButtonLink small variant="primary" href={`/desk/rulesets/${rules.id}/change`} data-change-rules={rules.id}>
+          {rules.builtIn ? "Make your own from this" : "Change these rules"}
+        </ButtonLink>
+      )}
+      <ButtonLink small href={`/desk/rulesets/${rules.id}`} data-read-rules={rules.id}>
+        Read this rule set
+      </ButtonLink>
+      {!rules.builtIn && !rules.inUse && (
+        <Button small variant="danger" disabled={busy} onClick={() => act({ action: "removeRuleSet", ruleSetId: rules.id }, { confirm: `Remove ${rules.name} version ${rules.version}?` })}>
+          Remove
+        </Button>
+      )}
+    </li>
+  );
 
   return (
-    <Card
-      title="Rule sets"
-      description="What each hit scores and how a match ends. A division chooses its rule set on its own page."
-      actions={
-        <label className="btn btn-primary cursor-pointer">
-          Import a rule set file
-          <input ref={fileInput} type="file" accept=".json,application/json" className="sr-only" disabled={busy} onChange={(event) => importFile(event.target.files?.[0])} />
-        </label>
-      }
-    >
-      <ul className="flex flex-col divide-y divide-line">
-        {data.ruleSets.map((rules) => (
-          <li key={rules.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-            <div className="min-w-0 flex-1 basis-60">
-              <p className="font-semibold">
-                {rules.name} <span className="font-normal text-soft">(version {rules.version})</span>
-              </p>
-              <p className="text-sm text-soft">{rules.description}</p>
-            </div>
-            <ButtonLink small href={`/desk/rulesets/${rules.id}`} data-read-rules={rules.id}>
-              Read this rule set
-            </ButtonLink>
-            <ButtonLink small href={`/api/desk/rulesets/${rules.id}`}>
-              Export
-            </ButtonLink>
-            {!rules.builtIn && !rules.inUse && (
-              <Button small variant="danger" disabled={busy} onClick={() => act({ action: "removeRuleSet", ruleSetId: rules.id }, { confirm: `Remove ${rules.name} version ${rules.version}?` })}>
-                Remove
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
+    <Card title="Rule sets" description="What each hit scores and how a match ends. A division chooses its rule set on its own page.">
+      <ul className="flex flex-col divide-y divide-line">{newest.map((rules) => row(rules, true))}</ul>
+      {older.length > 0 && (
+        <Disclosure title="Earlier versions" className="mt-3">
+          <p>Kept for matches that used them.</p>
+          <ul className="flex flex-col divide-y divide-line">{older.map((rules) => row(rules, false))}</ul>
+        </Disclosure>
+      )}
       {data.ruleSets.length > 1 && <CompareRuleSets ruleSets={data.ruleSets} />}
-      <div className="mt-3">
+      <div className="mt-3 flex flex-col gap-3">
+        <Disclosure title="Move rules between servers (files)">
+          <p>To use your rules on another server, download the file here and import it there.</p>
+          <label className="btn cursor-pointer self-start">
+            Import a rule set file
+            <input ref={fileInput} type="file" accept=".json,application/json" className="sr-only" disabled={busy} onChange={(event) => importFile(event.target.files?.[0])} />
+          </label>
+          <ul className="flex flex-col gap-2">
+            {data.ruleSets.map((rules) => (
+              <li key={rules.id}>
+                <ButtonLink small href={`/api/desk/rulesets/${rules.id}`}>
+                  Export {rules.name}, version {rules.version}
+                </ButtonLink>
+              </li>
+            ))}
+          </ul>
+        </Disclosure>
         <HowThisWorks>
           <p>
-            Read this rule set explains a rule set in plain words, from its settings, with a page to print for the ring table. The two that
-            come with the app are written for it, in the style of common longsword rules: they are not any event&apos;s official rules.
+            To change rules, press Change these rules or Make your own from this. You are asked one thing at a time, then you save. Then
+            choose them for a division.
           </p>
           <p>
-            A rule set is a file of settings: what each target scores, how afterblows, doubles and penalties work, and how a match ends. Export
-            one to share it or to change it in a text editor, then import the changed file with a higher version number.
+            The rules that come with the app never change: yours is a copy. Changing your own makes a new version, and matches already
+            started keep the rules they used.
           </p>
+          <p>The rules that come with the app are written for it, in the style of common longsword rules: they are not any event&apos;s official rules.</p>
         </HowThisWorks>
       </div>
     </Card>

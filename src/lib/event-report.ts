@@ -144,20 +144,21 @@ export interface EventReport {
 
 // The guide's own steps, which are the only ones a report may name.
 export const GUIDE_STEP_WORDS: Record<string, string> = {
-  event: "Event set up",
-  divisions: "Divisions set up",
-  fighters: "Fighters added",
-  days: "Divisions on their days",
-  rings: "Rings set",
-  website: "Website link",
-  rehearsal: "Rehearsal",
-  ringScreens: "Ring screens joined",
-  overviewScreens: "Overview screens joined",
-  checkIn: "People checked in",
-  gear: "Gear checked",
-  results: "Results downloaded",
-  backup: "Backup downloaded",
-  report: "Report to the developers",
+  event: "Set up the event",
+  rules: "Choose or make your rules",
+  divisions: "Add your divisions",
+  fighters: "Add the fighters",
+  days: "Put each division on its day",
+  rings: "Set the number of rings",
+  ringScreens: "Set up the rings",
+  rehearsal: "Practise with a rehearsal",
+  website: "Link your club website",
+  overviewScreens: "Put up an overview screen",
+  checkIn: "Check people in",
+  gear: "Check their gear",
+  results: "Download the results",
+  backup: "Download a backup",
+  report: "Send the developers a report",
 };
 
 // ---- Sums ------------------------------------------------------------------

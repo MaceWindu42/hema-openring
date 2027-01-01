@@ -131,13 +131,14 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           <div>
             <h1 className="text-3xl font-bold sm:text-4xl">Cannot reach the server</h1>
             <p className="mt-2 text-xl text-soft">
-              This screen will keep trying by itself. Check that it is on the scoring network and that the server is switched on.
+              Check that the server is switched on and this screen is on the same Wi-Fi: it keeps trying and carries on by itself.
             </p>
           </div>
         </div>
       ) : (
         <div className="flex flex-col gap-4" role="status" aria-live="polite">
           <h1 className="text-3xl font-bold sm:text-4xl">Starting</h1>
+          <p className="text-xl text-soft">Wait a moment: this screen is asking the server what to show.</p>
           <Skeleton className="h-6 w-2/3" />
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
             <Skeleton className="h-32 rounded-xl" />
@@ -153,7 +154,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
     return frame(
       <>
         <h1 className="text-3xl font-bold sm:text-4xl">The server is not set up yet</h1>
-        <p className="text-xl text-soft">The organiser sets the event up first, at the server. Then come back to this screen.</p>
+        <p className="text-xl text-soft">The organiser sets up the event first, and this screen then asks for the event code by itself.</p>
         <div>
           <Link href="/setup" className="btn btn-primary min-h-16 px-8 text-xl">
             <Icon name="settings" className="h-6 w-6" />
@@ -176,7 +177,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
       >
         <h1 className={`font-bold tracking-tight ${keypad === "open" ? "text-3xl sm:text-4xl short:text-2xl" : "text-3xl sm:text-5xl"}`}>Enter the event code</h1>
         <p className={`text-xl text-soft ${keypad === "open" ? "max-sm:text-base short:text-base" : ""}`}>
-          The code is at the tournament desk for {info.tournamentName}. It lets this screen record scores.
+          Type the code for {info.tournamentName}, then choose the ring. The organiser finds it on the desk under Rings and screens.
         </p>
         <label htmlFor="code" className="sr-only">
           Event code
@@ -273,7 +274,7 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           ? `This screen is set as ring ${currentRing}. Tap a ring to change it.`
           : device?.role === "overview"
             ? "This screen is set as an overview screen. Tap a ring to change it."
-            : `Tap the ring this screen sits beside. ${info.tournamentName} has ${info.ringCount === 1 ? "one ring" : `${info.ringCount} rings`}.`}
+            : `Tap the ring this screen sits beside, and its scorekeeper page opens. ${info.tournamentName} has ${info.ringCount === 1 ? "one ring" : `${info.ringCount} rings`}.`}
       </p>
       {stillWaiting > 0 && (
         <p className="notice notice-warn flex items-start gap-3 short:py-1.5" role="alert">
@@ -325,8 +326,10 @@ export function StartScreen({ change, wantedRing }: { change: boolean; wantedRin
           still fits a 1280 by 800 screen with nothing to scroll. */}
       <div className="flex items-center gap-4">
         <p className="min-w-0 flex-1 text-base text-soft short:leading-snug">
-          Each ring&apos;s scoreboard has its own page: open Scoreboard for that ring on the desk&apos;s Rings and screens page. An overview
-          screen shows every ring at once.
+          {station
+            ? "The TV shows the ring's scoreboard by itself."
+            : "For the scoreboard on a TV, choose the ring, then press Open the scoreboard."}{" "}
+          An overview screen shows every ring at once.
         </p>
         <StationSettingsButton className="max-w-xs shrink-0" station={station} />
       </div>

@@ -1,14 +1,15 @@
 "use client";
 
-// Rings and screens: the address and code a ring screen needs, every ring
-// as a small tile with its scorekeeper and scoreboard, the screens that
-// have entered the code, and the addresses of the screens for everyone.
+// Rings and screens: the way into the ring walkthrough, every ring as a
+// small tile with its scorekeeper and scoreboard, the address and code for
+// a screen added by hand, the screens that have entered the code, and the addresses of the screens for everyone.
 import { useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/client/api";
 import { deskBadges } from "@/lib/desk-today";
 import type { OverviewView } from "@/lib/overview-view";
+import { screenAddress } from "@/lib/ring-setup";
 import type { DeskData } from "@/lib/server/desk";
-import { Badge, Button, ButtonLink, Card, EmptyState, HowThisWorks, PageHeader, SaveRow } from "../ui/parts";
+import { Badge, Button, ButtonLink, Card, Disclosure, EmptyState, HowThisWorks, PageHeader, SaveRow } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 import { deskDayTitle } from "./days";
 import { RingGrid } from "./RingTile";
@@ -26,10 +27,12 @@ export function RingsPage({ initial, plainAddress = null }: { initial: DeskData;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setOrigin(window.location.origin);
   }, []);
-  const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(origin);
+  // The address to type on another device: never "localhost".
+  const screens = screenAddress(origin, plainAddress);
   // The live page's address for a poster: always the plain number address,
   // which every phone can open (see src/lib/server/plain-address.ts).
   const posterAddress = plainAddress ? `${plainAddress}/live` : null;
+  const allIn = data.rings.every((ring) => ring.status.connectedScreens > 0);
   const showName = async (device: DeskData["devices"][number]) => {
     try {
       const answer = await api<{ message: string }>("/api/desk/screens", { body: { action: "showName", deviceId: device.id }, timeoutMs: 10_000 });
@@ -41,37 +44,16 @@ export function RingsPage({ initial, plainAddress = null }: { initial: DeskData;
 
   return (
     <DeskShell dayTitle={deskDayTitle(data)} page="rings" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
-      <PageHeader title="Rings and screens" description="Each ring needs a scorekeeper screen at the table. Open the start-up address on it and enter the event code." />
+      <PageHeader title="Rings and screens" description="A ring is one fighting area. Each needs a screen at its table to tap in the scores." />
       <DeskNotice message={message} onClose={() => setMessage(null)} busy={busy} />
 
-      <div className="grid gap-3 md:grid-cols-2">
-        <Card title="Start-up address for ring screens">
-          <p className="break-words text-2xl font-bold" data-start-address>
-            <Address origin={origin} path="start" />
-          </p>
-          {local && (
-            <p className="hint">
-              That address only works on this computer. Other devices use this computer&apos;s network address in place of &quot;localhost&quot;,
-              with the same number after the colon.
-            </p>
-          )}
-          <p className="hint mt-2">
-            On a server with the secure address, a laptop or phone can trust it once so the browser stops warning. Ring stations do this by
-            themselves.
-          </p>
-          <ButtonLink small className="mt-3" href="/certificate" target="_blank" rel="noreferrer">
-            Trust the secure address on this device
+      {!allIn && (
+        <Card title="Set up the rings, step by step" description="What to plug in, where, and what you should see. One step at a time." tone="accent">
+          <ButtonLink variant="primary" className="min-h-14 px-6 text-lg" href="/desk/rings/setup" data-ring-setup-link>
+            Start setting up
           </ButtonLink>
         </Card>
-        <Card title="Event code" description="A screen cannot score until it has entered this.">
-          <p className="text-4xl font-black tracking-widest" data-event-code>
-            {data.tournament.eventCode}
-          </p>
-          <ButtonLink small className="mt-3" href="/desk/settings">
-            Change the code
-          </ButtonLink>
-        </Card>
-      </div>
+      )}
 
       {data.ringClashes.map((number) => (
         <p key={number} className="notice notice-warn" role="alert">
@@ -94,7 +76,12 @@ export function RingsPage({ initial, plainAddress = null }: { initial: DeskData;
             </>
           )}
         />
-        <div className="mt-3">
+        <div className="mt-3 flex flex-col gap-3">
+          {allIn && (
+            <ButtonLink small className="self-start" href="/desk/rings/setup" data-ring-setup-link>
+              Set up the rings, step by step
+            </ButtonLink>
+          )}
           <HowThisWorks>
             <p>
               Scorekeeper opens that ring&apos;s scorekeeper on this computer. Each one adds its ring, so one computer can score several rings in
@@ -104,6 +91,42 @@ export function RingsPage({ initial, plainAddress = null }: { initial: DeskData;
             <p>The scoreboard needs no code and no clicks. Open it on the screen facing the fighters.</p>
           </HowThisWorks>
         </div>
+      </Card>
+
+      <Card title="To add a screen by hand" description="On the new screen, on the same Wi-Fi as the server:">
+        <ol className="flex list-decimal flex-col gap-3 pl-7 text-lg">
+          <li>
+            Open this address
+            <span className="block break-words text-2xl font-bold" data-start-address>
+              <Address origin={screens.base} path="start" />
+            </span>
+            {!screens.numbered && (
+              <span className="hint block">
+                If it does not open, use the numbers shown on the server&apos;s own screen in place of &quot;openring.local&quot;, for example
+                http://192.168.1.23:3400/start.
+              </span>
+            )}
+          </li>
+          <li>
+            Type this code
+            <span className="block text-4xl font-black tracking-widest" data-event-code>
+              {data.tournament.eventCode}
+            </span>
+          </li>
+          <li>Choose the ring. The screen then shows that ring&apos;s scorekeeper.</li>
+        </ol>
+        <ButtonLink small className="mt-3" href="/desk/settings">
+          Change the code
+        </ButtonLink>
+        <Disclosure title="The secure address (https)" className="mt-3">
+          <p>
+            Not needed to score. A laptop or phone can trust the server&apos;s certificate once, so the browser stops warning at the secure
+            address. Ring stations do this by themselves.
+          </p>
+          <ButtonLink small className="self-start" href="/certificate" target="_blank" rel="noreferrer">
+            Trust the secure address on this device
+          </ButtonLink>
+        </Disclosure>
       </Card>
 
       <Card title="Screens that have entered the code" description="Which ring each one is, and whether it is connected.">
@@ -123,7 +146,7 @@ export function RingsPage({ initial, plainAddress = null }: { initial: DeskData;
           <div className="rounded-xl border border-line p-4">
             <dt className="text-base font-semibold text-soft">Overview screen, for a TV away from the rings</dt>
             <dd className="mt-1 break-words text-xl font-bold">
-              <Address origin={origin} path="overview" />
+              <Address origin={screens.base} path="overview" />
             </dd>
             <ButtonLink small className="mt-3" href="/overview" target="_blank" rel="noreferrer">
               Open the overview

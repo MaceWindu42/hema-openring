@@ -1,10 +1,11 @@
 // The desk's "Next step" guide: the event from start to finish as a list of
 // steps, worked out from the desk's data, with the one next thing to do.
 //
-//   Before the day     event, divisions, fighters, rings, the website link
-//                      (optional), a rehearsal on every ring
-//   At the door        ring screens, overview screens (optional), check-in,
-//                      gear at the door
+//   Before the day     event, the rules (optional), divisions, fighters, the
+//                      number of rings, the rings set up, a rehearsal on
+//                      every ring, the website link (optional)
+//   At the door        overview screens (optional), check-in, gear at the
+//                      door
 //   Running the        per division: pools drawn, pool matches on the rings,
 //   divisions          the gear check round at the ring, pools finished, who
 //                      advances, the bracket finished, marked final
@@ -18,8 +19,9 @@
 // a line how far each other day has got.
 //
 // Everything that can be known from the data is worked out from it. The
-// organiser ticks only what cannot be known (that the divisions' settings
-// and the number of rings are right, a rehearsal held some other way), and
+// organiser ticks only what cannot be known (that the empty starter
+// division is the one to use, that the number of rings is right, a
+// rehearsal held some other way), and
 // can skip the optional steps. Ticks and skips are kept on the event (see
 // GuideState), so every desk sees the same guide.
 //
@@ -32,6 +34,7 @@
 //
 // No server-only imports: used by pages in the browser as well.
 import { drawBlocked, type DivisionFacts } from "./division-steps";
+import { isRoundRobin } from "./tournament/formats";
 import type { DeskData } from "./server/desk";
 
 export interface GuideState {
@@ -197,23 +200,51 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
   add({
     id: "event",
     stage: "before",
-    label: "Event set up",
+    label: "Set up the event",
     todo: "",
     detail: data.tournament.name,
     done: true,
     href: "/desk/settings",
     action: "Open Settings",
   });
+  // The empty division a new event starts with is not yet a division of the
+  // organiser's own: they add one, or say they will use it. An event that
+  // ticked this step before keeps its tick.
+  const real = divisions.filter((division) => !division.placeholder);
+  const divisionsDone = real.length > 0 || anyStarted;
+  const starter = real.length === 0 ? divisions.find((division) => division.placeholder) : undefined;
+  const ownRules = data.ruleSets.some((ruleSet) => !ruleSet.builtIn);
+  add({
+    id: "rules",
+    stage: "before",
+    label: "Choose or make your rules",
+    todo: "Rules say what each hit scores and when a match ends. The app comes with some ready made. Look at them, or make your own. Skip this to use them as they are.",
+    detail: ownRules ? "You have a rule set of your own" : divisionsDone ? "Chosen with your divisions" : "The ready made rules so far",
+    // Using the starter division settles the rules too: it has a rule set.
+    done: ownRules || divisionsDone || state.ticked.includes("divisions"),
+    optional: true,
+    href: "/desk/settings?tab=rules",
+    action: "Look at the rules",
+  });
   add({
     id: "divisions",
     stage: "before",
-    label: "Divisions set up",
-    todo: "Add each division and choose its rule set, its format and how gear is checked, on the division's own page. Then tick it here.",
-    detail: divisions.length === 0 ? "No divisions yet" : `${count(divisions.length, "division")}: ${divisions.map((division) => division.name).join(", ")}`,
-    done: divisions.length > 0 && anyStarted,
-    tick: divisions.length > 0 ? "Their settings are right" : null,
-    href: divisions.length === 0 ? "/desk/divisions/new" : "/desk/divisions",
-    action: divisions.length === 0 ? "Add a division" : "Open Divisions",
+    label: "Add your divisions",
+    todo: starter
+      ? `A division is one competition, such as "Women's longsword". Add yours. If you only need one, you can use the empty one called "${starter.name}".`
+      : `A division is one competition, such as "Women's longsword". Add each one you are running.`,
+    detail:
+      divisions.length === 0
+        ? "No divisions yet"
+        : starter
+          ? state.ticked.includes("divisions")
+            ? `Using the starter division, "${starter.name}"`
+            : `Only the empty starter division, "${starter.name}", so far`
+          : `${count(real.length, "division")}: ${real.map((division) => division.name).join(", ")}`,
+    done: divisionsDone,
+    tick: starter ? "Use the starter division" : null,
+    href: real.length === 0 ? "/desk/divisions/new" : "/desk/divisions",
+    action: real.length === 0 ? "Add a division" : "Open Divisions",
   });
   // The empty "Open" division a new event starts with does not hold the
   // step up once there is another division: it is only a starting point.
@@ -222,8 +253,8 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
   add({
     id: "fighters",
     stage: "before",
-    label: "Fighters added",
-    todo: "Add the people in each division, one by one or from a spreadsheet.",
+    label: "Add the fighters",
+    todo: "Enter who fights in each division, one by one or from a spreadsheet. Each division needs at least two.",
     detail:
       divisions.length === 0
         ? "No divisions yet"
@@ -240,7 +271,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     add({
       id: "days",
       stage: "before",
-      label: "Divisions on their days",
+      label: "Put each division on its day",
       todo: "Put each division on its day, with its planned start, on Divisions. Then tick it here.",
       detail: empty.length === 0 ? data.days.list.map((item) => `${item.name}: ${count(item.divisions, "division")}`).join(", ") : `Nothing on ${empty.map((item) => item.name).join(" or ")} yet`,
       done: empty.length === 0 && anyStarted,
@@ -252,24 +283,24 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
   add({
     id: "rings",
     stage: "before",
-    label: "Rings set",
-    todo: "Set how many rings the event has. Then tick it here.",
+    label: "Set the number of rings",
+    todo: "A ring is one fighting area. Say how many you have, then tick it here.",
     detail: count(ringCount, "ring"),
     done: screenRings.length > 0 || anyStarted,
     tick: "That is the right number",
-    href: "/desk/rings",
-    action: "Open Rings and screens",
+    href: "/desk/rings/setup",
+    action: "Set up the rings",
   });
+  const missingScreens = dayRings.filter((number) => !screenRings.includes(number));
   add({
-    id: "website",
+    id: "ringScreens",
     stage: "before",
-    label: "Website link",
-    todo: "If a club website sends entrants and shows results, set up the link and test it. Skip this if not.",
-    detail: data.websiteLinked ? "Set up" : "Not set up",
-    done: data.websiteLinked,
-    optional: true,
-    href: "/desk/settings?tab=website",
-    action: "Open the website link",
+    label: "Set up the rings",
+    todo: `Each ring needs a screen for its scorekeeper. The ring set-up page talks you through it.${missingScreens.length > 0 ? ` Still to join: ${missingScreens.length === 1 ? "ring" : "rings"} ${listNumbers(missingScreens)}.` : ""}`,
+    detail: `${dayRings.length - missingScreens.length} of ${count(dayRings.length, "ring")} with a screen`,
+    done: missingScreens.length === 0,
+    href: "/desk/rings/setup",
+    action: "Set up the rings",
   });
   // A confirmed result on a ring counts, in the rehearsal division or (as
   // events did before it existed) in any other, and so do the rings that
@@ -281,35 +312,36 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
   add({
     id: "rehearsal",
     stage: "before",
-    label: "Rehearsal",
+    label: "Practise with a rehearsal",
     todo: rehearsal.division
       ? `Score the practice match waiting on each ring, with its scorekeeper and scoreboard where they will be on the day. Nobody else sees it.${stillToDo} Remove the rehearsal once every ring is done.`
       : `Score a practice match on every ring, with its scorekeeper and scoreboard where they will be on the day. Make a rehearsal division to put one on each ring, with made-up fighters and hidden from the public.${stillToDo}`,
     detail: notRehearsed.length > 0 && anyStarted ? "The divisions have started" : `A match scored on ${rehearsed.length} of ${count(ringCount, "ring")}${rehearsal.division ? ", rehearsal division ready" : ""}`,
     done: notRehearsed.length === 0 || anyStarted,
     tick: "We rehearsed",
-    href: rehearsal.division ? `/desk/division/${rehearsal.division.id}` : "/desk/rings",
-    action: rehearsal.division ? "Open the rehearsal" : "Open Rings and screens",
+    href: rehearsal.division ? `/desk/division/${rehearsal.division.id}` : "/desk/rings/setup",
+    action: rehearsal.division ? "Open the rehearsal" : "Set up the rings",
     rehearsal: { canMake: !rehearsal.division && !anyStarted, division: rehearsal.division ? { id: rehearsal.division.id, name: rehearsal.division.name } : null, onNow: rehearsal.division?.onNow ?? [] },
   });
 
-  // At the door.
-  const missingScreens = dayRings.filter((number) => !screenRings.includes(number));
   add({
-    id: "ringScreens",
-    stage: "door",
-    label: "Ring screens joined",
-    todo: `Open the start-up address on each ring's scorekeeper screen and enter the event code.${missingScreens.length > 0 ? ` Still to join: ${missingScreens.length === 1 ? "ring" : "rings"} ${listNumbers(missingScreens)}.` : ""}`,
-    detail: `${dayRings.length - missingScreens.length} of ${dayRings.length}`,
-    done: missingScreens.length === 0,
-    href: "/desk/rings",
-    action: "Open Rings and screens",
+    id: "website",
+    stage: "before",
+    label: "Link your club website",
+    todo: "If a club website sends entrants and shows results, set up the link and test it. Skip this if not.",
+    detail: data.websiteLinked ? "Set up" : "Not set up",
+    done: data.websiteLinked,
+    optional: true,
+    href: "/desk/settings?tab=website",
+    action: "Open the website link",
   });
+
+  // At the door.
   const overviews = data.devices.filter((device) => device.role === "overview").length;
   add({
     id: "overviewScreens",
     stage: "door",
-    label: "Overview screens joined",
+    label: "Put up an overview screen",
     todo: "Open the overview screen on a TV away from the rings. Skip this if there is none.",
     detail: overviews === 0 ? "None yet" : count(overviews, "overview screen"),
     done: overviews > 0,
@@ -323,9 +355,9 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
   add({
     id: "checkIn",
     stage: "door",
-    label: "People checked in",
+    label: "Check people in",
     todo: multi ? `Check people in at the door as they arrive. Everyone fighting on ${day.name} checks in that day.` : "Check people in at the door as they arrive.",
-    detail: `${arrived} of ${entered.length}`,
+    detail: `${arrived} of ${entered.length} checked in`,
     done: (entered.length > 0 && arrived >= entered.length) || allStarted,
     href: `/desk/check-in?show=notCheckedIn${dayLink}`,
     action: "Open Check-in",
@@ -337,7 +369,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
   add({
     id: "gear",
     stage: "door",
-    label: "Gear checked",
+    label: "Check their gear",
     todo: "Check each person's gear for each division they are in, at the gear table.",
     detail: atTheDoor.length === 0 ? "Every division checks gear at the ring" : gearLeft === 0 ? "All checked so far" : `${count(gearLeft, "check")} to do`,
     done: atTheDoor.length === 0 || (arrived > 0 && gearLeft === 0) || allStarted,
@@ -351,20 +383,22 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     const pools = poolsToday(division);
     const bracket = bracketToday(division);
     const run = division.run;
+    // The same step names as the division's own page (division-steps.ts).
+    const oneBig = isRoundRobin(deskDivisionFacts(division).format);
     const page = `/desk/division/${division.id}`;
     const own = { stage: "divisions" as const, division: { id: division.id, name: division.name } };
     if (run.pooled && pools) {
-      add({ ...own, id: `${division.id}:draw`, label: "Pools drawn", todo: "Draw the pools, look at the draw, and accept it.", detail: run.poolsDrawn ? "Drawn" : "Not drawn yet", done: run.poolsDrawn, href: `${page}#now`, action: "Open the division", blocked: blockOf(deskDivisionFacts(division)) });
-      add({ ...own, id: `${division.id}:poolMatches`, label: "Pool matches on the rings", todo: "Check each pool's ring, then put the pool matches on the rings.", detail: run.poolMatchesMade ? "On the rings" : "Not yet", done: run.poolMatchesMade, href: `${page}#now`, action: "Open the division" });
+      add({ ...own, id: `${division.id}:draw`, label: oneBig ? "Make the draw" : "Make the pools", todo: oneBig ? "Look at the draw, then use it." : "Pick how to split people into pools, look at them, then use them.", detail: run.poolsDrawn ? "Drawn" : "Not drawn yet", done: run.poolsDrawn, href: `${page}#now`, action: "Open the division", blocked: blockOf(deskDivisionFacts(division)) });
+      add({ ...own, id: `${division.id}:poolMatches`, label: oneBig ? "Put the matches on a ring" : "Put the pools on rings", todo: oneBig ? "Check which ring, then put the matches on it." : "Check which ring each pool is on, then put the pool matches on the rings.", detail: run.poolMatchesMade ? "On the rings" : "Not yet", done: run.poolMatchesMade, href: `${page}#now`, action: "Open the division" });
     } else if (!run.pooled) {
-      add({ ...own, id: `${division.id}:draw`, label: "Seeding confirmed and bracket made", todo: "Check the seeding, choose the bracket's rings, and confirm it.", detail: run.advanced ? "Made" : "Not yet", done: run.advanced, href: `${page}#now`, action: "Open the division", blocked: blockOf(deskDivisionFacts(division)) });
+      add({ ...own, id: `${division.id}:draw`, label: "Confirm the seeding", todo: "Check the seeding, choose the bracket's rings, and confirm it.", detail: run.advanced ? "Made" : "Not yet", done: run.advanced, href: `${page}#now`, action: "Open the division", blocked: blockOf(deskDivisionFacts(division)) });
     }
     if (division.gearAtRing !== "none" && pools) {
       const onRings = run.pooled ? run.poolMatchesMade : run.advanced;
       add({
         ...own,
         id: `${division.id}:gearRound`,
-        label: "Gear check round at the ring",
+        label: "Check gear at the ring",
         todo: "Each ring's scorekeeper checks everyone's gear in the gear check list before their first match. A match starts as soon as both fighters are checked.",
         detail: !onRings ? "Starts when the matches are on the rings" : run.gearToCheck === 0 ? "Everyone due to fight is checked" : `${count(run.gearToCheck, "person", "people")} still to check`,
         done: onRings && run.gearToCheck === 0,
@@ -373,19 +407,19 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
       });
     }
     if (run.pooled && pools) {
-      add({ ...own, id: `${division.id}:poolsDone`, label: "Pools finished", todo: "The pool matches are fought at the rings. The tables follow as results are confirmed.", detail: run.poolsComplete ? "Every pool match has a result" : run.poolMatchesMade ? `${division.stageFinished} of ${count(division.stageMatches, "match", "matches")} finished` : "Not started", done: run.poolsComplete, href: `/desk/brackets?division=${division.id}`, action: "Open Pools and brackets" });
+      add({ ...own, id: `${division.id}:poolsDone`, label: oneBig ? "Fight the matches" : "Fight the pool matches", todo: "The pool matches are fought at the rings. The tables follow as results are confirmed.", detail: run.poolsComplete ? "Every pool match has a result" : run.poolMatchesMade ? `${division.stageFinished} of ${count(division.stageMatches, "match", "matches")} finished` : "Not started", done: run.poolsComplete, href: `/desk/brackets?division=${division.id}`, action: "Open Pools and brackets" });
     }
     if (run.pooled && run.bracketed && bracket) {
-      add({ ...own, id: `${division.id}:advance`, label: "Who advances confirmed", todo: "Check who advances and how the cut was made, settle any ties, then confirm to make the bracket.", detail: run.advanced ? "Bracket made" : "Not yet", done: run.advanced, href: `${page}#now`, action: "Open the division" });
+      add({ ...own, id: `${division.id}:advance`, label: "Confirm who goes through", todo: "Check who advances and how the cut was made, settle any ties, then confirm to make the bracket.", detail: run.advanced ? "Bracket made" : "Not yet", done: run.advanced, href: `${page}#now`, action: "Open the division" });
     }
     if (run.pooled && run.finalPool && bracket) {
-      add({ ...own, id: `${division.id}:advance`, label: "Who goes to the final pool confirmed", todo: "Check who goes through and how the cut was made, settle any tie across the cut, then confirm to draw the final pool.", detail: run.advanced ? "Final pool drawn" : "Not yet", done: run.advanced, href: `${page}#now`, action: "Open the division" });
+      add({ ...own, id: `${division.id}:advance`, label: "Confirm who goes to the final pool", todo: "Check who goes through and how the cut was made, settle any tie across the cut, then confirm to draw the final pool.", detail: run.advanced ? "Final pool drawn" : "Not yet", done: run.advanced, href: `${page}#now`, action: "Open the division" });
     }
     if (!bracket) continue;
     add({
       ...own,
       id: `${division.id}:finished`,
-      label: run.bracketed ? "Bracket finished" : run.finalPool ? "Final pool finished" : "Placings ready",
+      label: run.bracketed ? "Fight the bracket" : run.finalPool ? "Fight the final pool" : "Get the placings",
       todo: run.bracketed
         ? "The bracket is fought at the rings. Winners move on by themselves."
         : run.finalPool
@@ -396,7 +430,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
       href: `/desk/brackets?division=${division.id}`,
       action: "Open Pools and brackets",
     });
-    add({ ...own, id: `${division.id}:final`, label: "Marked final", todo: "Check the placings, then mark the division final.", detail: run.final ? "Final" : "Provisional", done: run.final, href: `${page}#now`, action: "Open the division" });
+    add({ ...own, id: `${division.id}:final`, label: "Finish the division", todo: "Check the placings, then mark the division final.", detail: run.final ? "Final" : "Provisional", done: run.final, href: `${page}#now`, action: "Open the division" });
   }
 
   // The end, for the whole event.
@@ -406,7 +440,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
   add({
     id: "results",
     stage: "end",
-    label: "Results downloaded",
+    label: "Download the results",
     todo: "Download each division's results file once it is marked final, to keep and to share.",
     detail: finals.length === 0 ? "No division is final yet" : `${finals.length - notDownloaded.length} of ${count(finals.length, "final division")}`,
     done: allFinal && notDownloaded.length === 0,
@@ -417,7 +451,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
   add({
     id: "backup",
     stage: "end",
-    label: "Backup downloaded",
+    label: "Download a backup",
     todo: "Download a backup copy of the data file to a USB stick, as at every break.",
     detail: state.backupAt === null ? "None yet" : "Downloaded",
     done: allFinal && state.backupAt !== null && state.backupAt >= lastFinal,
@@ -429,7 +463,7 @@ export function guideSteps(data: DeskData, dayId: string = data.days.currentId):
     add({
       id: "report",
       stage: "end",
-      label: "Report to the developers",
+      label: "Send the developers a report",
       todo: "If you like, send the people who make OpenRing a short report on how it ran: counts and timings, never names. You see all of it first. Skip this if not.",
       detail: state.reportAt === null ? "Not sent" : "Downloaded or opened",
       done: state.reportAt !== null,
@@ -449,6 +483,13 @@ export function removeRehearsalConfirm(onNow: readonly number[]): string {
       ? ""
       : ` The practice match on ${onNow.length === 1 ? "ring" : "rings"} ${listNumbers([...onNow])} is still being fought: it ends there, and that scorekeeper is told the match is gone.`;
   return `Remove the rehearsal? Its division, its practice matches with their scores, and the practice fighters are deleted. No real division or result is touched.${cut}`;
+}
+
+// The steps still to do after the next one, for the short list under the
+// card: what is coming, without opening every step.
+export function comingUp(steps: readonly GuideStep[], next: GuideStep | null, many = 3): GuideStep[] {
+  if (!next) return [];
+  return steps.slice(steps.findIndex((step) => step.id === next.id) + 1).filter((step) => step.state === "todo").slice(0, many);
 }
 
 // Whether a division is under way: one of its steps on the day is done.

@@ -9,10 +9,11 @@
 import { useState } from "react";
 import { clockText, shortDateText } from "@/lib/event-days";
 import { deskBadges } from "@/lib/desk-today";
-import { gearAtRingLabel } from "@/lib/gear-at-ring";
+import { checkInPage, currentStep, divisionSteps } from "@/lib/division-steps";
+import { deskDivisionFacts } from "@/lib/guide";
 import type { DeskData } from "@/lib/server/desk";
 import { MenuItem, MoreMenu } from "../ui/menus";
-import { Badge, Button, ButtonLink, Card, EmptyState, HowThisWorks, PageHeader, ProgressBar } from "../ui/parts";
+import { Badge, Button, ButtonLink, Card, EmptyState, PageHeader, ProgressBar } from "../ui/parts";
 import { TimeField } from "../ui/TimeField";
 import { DeskShell } from "./DeskShell";
 import { deskDayTitle } from "./days";
@@ -22,27 +23,48 @@ import { DeskNotice, useDesk, type DeskSection } from "./use-desk";
 export function DivisionsPage({ initial }: { initial: DeskData }) {
   const { data, message, setMessage, busy, act } = useDesk(initial);
   const multi = data.days.list.length > 1;
+  // The empty division a new event is given is not one the organiser added.
+  const starter = data.divisions.find((division) => division.placeholder) ?? null;
+  const divisions = data.divisions.filter((division) => !division.placeholder);
   // One group per day, in date order, on an event of several days.
   const groups = multi
-    ? data.days.list.map((day) => ({ id: day.id, title: `${day.name}, ${day.dateText}`, divisions: data.divisions.filter((division) => division.dayId === day.id) }))
-    : [{ id: "all", title: "", divisions: data.divisions }];
+    ? data.days.list.map((day) => ({ id: day.id, title: `${day.name}, ${day.dateText}`, divisions: divisions.filter((division) => division.dayId === day.id) }))
+    : [{ id: "all", title: "", divisions }];
 
   return (
     <DeskShell dayTitle={deskDayTitle(data)} page="divisions" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
       <PageHeader
         title="Divisions"
-        description="A division is one competition within the event, such as open longsword. Open one to set it up and run it."
+        description="A division is one competition in the event, such as open longsword."
         actions={
-          <ButtonLink variant="primary" icon="divisions" href="/desk/divisions/new" data-add-division>
-            Add a division
-          </ButtonLink>
+          // With none yet, the button is in the middle of the page instead.
+          divisions.length > 0 && (
+            <ButtonLink variant="primary" icon="divisions" href="/desk/divisions/new" data-add-division>
+              Add a division
+            </ButtonLink>
+          )
         }
       />
       <DeskNotice message={message} onClose={() => setMessage(null)} busy={busy} />
 
-      {data.divisions.length === 0 ? (
-        <EmptyState title="No divisions yet" action={<ButtonLink href="/desk/divisions/new">Add a division</ButtonLink>}>
-          A short set of questions sets one up: its rules, its format and how gear is checked.
+      {divisions.length === 0 ? (
+        <EmptyState
+          title="You have not added a division yet"
+          icon="divisions"
+          action={
+            <>
+              <ButtonLink variant="primary" href="/desk/divisions/new" data-add-division>
+                Add a division
+              </ButtonLink>
+              {starter && (
+                <ButtonLink variant="quiet" small href={`/desk/division/${starter.id}#now`} data-division-link={starter.id}>
+                  Use the starter division &quot;{starter.name}&quot; as it is
+                </ButtonLink>
+              )}
+            </>
+          }
+        >
+          A few questions set one up.
         </EmptyState>
       ) : (
         groups.map((group) => (
@@ -67,11 +89,9 @@ export function DivisionsPage({ initial }: { initial: DeskData }) {
                     <Badge tone={divisionTone(division.progress)}>{division.progress}</Badge>
                   </div>
                 </div>
-                <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
-                  <Count label="Entered" value={division.checkIn.entered} />
-                  <Count label="Checked in" value={division.checkIn.checkedIn} />
-                  <Count label="Gear passed" value={division.checkIn.gearPassed} />
-                </dl>
+                <p className="mt-2 text-base text-soft" data-check-in-counts={division.id}>
+                  {division.checkIn.entered} entered, {division.checkIn.checkedIn} checked in, {division.checkIn.gearPassed} gear passed.
+                </p>
                 {division.stageMatches > 0 && (
                   <div className="mt-3">
                     <p className="text-sm text-soft">
@@ -80,17 +100,9 @@ export function DivisionsPage({ initial }: { initial: DeskData }) {
                     <ProgressBar done={division.stageFinished} total={division.stageMatches} label={`${division.name} matches finished`} />
                   </div>
                 )}
-                <p className="mt-3 text-sm text-soft" data-check-in-counts={division.id}>
-                  {division.ruleSetName}. Gear at the ring: {gearAtRingLabel(division.gearAtRing).toLowerCase()}.
-                </p>
                 {multi && <DivisionDay key={`${division.dayId}-${division.bracketDayId}-${division.startTime}`} division={division} data={data} act={act} busy={busy} />}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <ButtonLink href={`/desk/division/${division.id}`} data-division-link={division.id}>
-                    Open the division
-                  </ButtonLink>
-                  <ButtonLink small href={`/desk/check-in?division=${division.id}`}>
-                    Its check-in
-                  </ButtonLink>
+                  <NextAction division={division} />
                   {division.matches === 0 && (
                     <MoreMenu label={`More for ${division.name}`} disabled={busy}>
                       {(close) => (
@@ -115,30 +127,33 @@ export function DivisionsPage({ initial }: { initial: DeskData }) {
         ))
       )}
 
-      <HowThisWorks>
-        <p>
-          Each division has a rule set, a format (pools, elimination, or both), and how much the scorekeeper enters for a hit. Those, the gear
-          checklist and whether gear is checked again at the ring are set on the division&apos;s own page, where its pools are drawn and its bracket
-          is run.
+      {divisions.length > 0 && starter && (
+        <p className="text-base text-soft" data-starter-division>
+          The starter division &quot;{starter.name}&quot; is empty and not shown above.{" "}
+          <a className="inline-flex min-h-12 items-center underline" href={`/desk/division/${starter.id}#now`} data-division-link={starter.id}>
+            Use it
+          </a>{" "}
+          <Button small variant="quiet" disabled={busy} onClick={() => act({ action: "removeDivision", eventId: starter.id }, { confirm: removeQuestion(starter) })}>
+            Remove it
+          </Button>
         </p>
-        <p>A division with matches cannot be removed.</p>
-        {multi && (
-          <p>
-            Each division is fought on one day, from its planned start. A division with pools and then a bracket can have its bracket on a later
-            day. The rings only offer the running day&apos;s matches, so the day of a division&apos;s pools or bracket stays once they have been fought.
-          </p>
-        )}
-      </HowThisWorks>
+      )}
     </DeskShell>
   );
 }
 
-function Count({ label, value }: { label: string; value: number }) {
+// The division's next step as one instruction and one button to do it.
+function NextAction({ division }: { division: DeskData["divisions"][number] }) {
+  const facts = deskDivisionFacts(division);
+  const step = currentStep(divisionSteps(facts));
+  const href = step?.id === "checkIn" ? checkInPage(division.id) : `/desk/division/${division.id}${step ? "#now" : "#results"}`;
   return (
-    <div className="rounded-xl bg-raised p-2">
-      <dt className="text-sm text-soft">{label}</dt>
-      <dd className="digits text-2xl font-bold">{value}</dd>
-    </div>
+    <>
+      <p className="w-full text-sm font-semibold text-soft">{step ? "Next step" : "Finished"}</p>
+      <ButtonLink variant="primary" href={href} data-division-link={division.id} data-next-step={step?.id ?? "done"}>
+        {step ? step.label : "See the results"}
+      </ButtonLink>
+    </>
   );
 }
 

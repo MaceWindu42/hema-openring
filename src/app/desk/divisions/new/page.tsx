@@ -3,7 +3,7 @@ import { DivisionWizard, type WizardRuleSet } from "@/components/desk/DivisionWi
 import { getDb } from "@/lib/server/db";
 import { defaultRuleSetRow } from "@/lib/server/desk";
 import { rulesFromConfig } from "@/lib/server/ring-state";
-import { explainRuleSet } from "@/lib/scoring/explain";
+import { ruleLine, scoringLines } from "@/lib/division-setup";
 import { recordingChoices } from "@/lib/scoring/recording-words";
 import { noteUsage } from "@/lib/server/usage-counts";
 import { deskPageData } from "../../load-desk";
@@ -23,12 +23,11 @@ export default async function Page() {
   const usual = await defaultRuleSetRow(db).then((row) => row.id).catch(() => rows[0]?.id ?? "");
   const ruleSets: WizardRuleSet[] = rows.map((row) => {
     const rules = rulesFromConfig(row.config);
-    const sections = explainRuleSet(rules);
-    const lines = (id: string, count: number) => (sections.find((section) => section.id === id)?.lines ?? []).slice(0, count).map((line) => line.text);
     return {
       id: row.id,
       name: `${row.name} (version ${row.version})`,
-      summary: [rules.description, ...lines("scoring", 3), ...lines("ending", 2)].filter(Boolean).join(" "),
+      summary: ruleLine(rules.end),
+      lines: scoringLines(rules),
       level: rules.recording.level,
       choices: recordingChoices(rules),
     };

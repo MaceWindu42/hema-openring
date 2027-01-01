@@ -5,7 +5,7 @@
 // spacing and shadows come from the tokens in src/app/globals.css, and the
 // rules for them are in docs/DESIGN.md.
 import type { ReactNode } from "react";
-import { guideUrl } from "@/lib/app";
+import { guideHref } from "@/lib/app";
 import { Icon, type IconName } from "./icons";
 
 // ---------------------------------------------------------------------------
@@ -319,12 +319,13 @@ export function HowThisWorks({ children, title = "How this works" }: { children:
   );
 }
 
-// A link to one of the project's guides on its website, in plain words:
-// never a file path. A small button of its own rather than a link inside a
-// sentence, so it is easy to tap. Opens in a new tab.
+// A link to one of the project's guides, in plain words: never a file path.
+// The guide is read on this server, so it works with no internet. A small
+// button of its own rather than a link inside a sentence, so it is easy to
+// tap. Opens in a new tab, so the page behind keeps its place.
 export function GuideLink({ page, anchor, children, className }: { page: string; anchor?: string; children: ReactNode; className?: string }) {
   return (
-    <ButtonLink small icon="external" className={className} href={guideUrl(page, anchor)} target="_blank" rel="noreferrer">
+    <ButtonLink small icon="help" className={className} href={guideHref(page, anchor)} target="_blank" rel="noreferrer">
       {children}
     </ButtonLink>
   );

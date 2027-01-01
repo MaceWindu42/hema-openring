@@ -7,6 +7,8 @@ A ring station shows two pages:
 
 **The easy way:** write the ready-made ring station image to the Pi's SD card. See [Ready-made images](0-easy-install.md). The Pi steps on this page are the manual way, and the fallback.
 
+**Setting up on the day:** on the organiser desk, **Rings and screens**, **Set up the rings** talks you through it ring by ring, with drawings and cards to print.
+
 There are two ways to build one: a laptop (works today, nothing to buy) or a Raspberry Pi 5 with a touchscreen (the neater kit, **not tested yet**).
 
 ## Option A: a laptop and a TV
@@ -156,7 +158,7 @@ To see the start-up text again, for example to find out why a station does not s
 
 A station made from the ready-made card keeps its settings in `openring.txt` on the card: the Wi-Fi, the server address, the touchscreen and how the screens are used. There are three ways to change them, and all three end up in that file:
 
-1. **From the organiser desk**, while the station reaches the server: **Ring stations**, under Set up. Every station that has reached the server is listed, with its ring, when it was last heard from, its version, its network, the screens and touch devices it found, and its settings. Change its Wi-Fi, its screens, its server address or its name there; the station collects the change within a few seconds and the page says what came of it. A Wi-Fi password typed there is sent once and never shown again.
+1. **From the organiser desk**, while the station reaches the server: **Ring stations**, under More. Every station that has reached the server is listed, with its ring, when it was last heard from, its version, its network, the screens and touch devices it found, and its settings. Change its Wi-Fi, its screens, its server address or its name there; the station collects the change within a few seconds and the page says what came of it. A Wi-Fi password typed there is sent once and never shown again.
 2. **On the station itself**, by touch: tap **Station settings** (top right of the "Looking for the OpenRing server" screen, or **Settings** in the top bar of the scorekeeper page, beside Change ring, at any time, or small at the bottom of the start page). This is the way in when the station cannot reach the server, for example on the wrong Wi-Fi at a new venue. If the station loses the server while it shows the scorekeeper page (the Wi-Fi changed, the router's password changed, the server moved), it offers **Station settings** itself after about half a minute: a small window in the top right corner of the touchscreen saying **Cannot reach the server**. Tap it. The scorekeeper page stays open underneath with everything entered kept, and the small window goes by itself once the server answers again. It never shows on the TV. It asks for no event code: a station that cannot reach the server may not know the current one, and anyone at the station could change `openring.txt` on its SD card anyway. Nothing changes until you tap **Save**.
 3. **On the card**, in any computer: see [Ready-made images: changing a station's settings later](0-easy-install.md#changing-a-stations-settings-later).
 
@@ -182,7 +184,7 @@ What each setting means:
 
 A station made from the ready-made card updates itself from the server, never from the internet. Once the server is updated, each station hears of it within a few seconds and updates within a minute or two. Stations update when no match is running on their ring. A station in the middle of a match updates as soon as the match ends.
 
-On **Ring stations**, under Set up:
+On **Ring stations**, under More:
 
 - **Update now** on a station that is behind, or **Update all stations** at the top, asks it to start straight away. It still waits for a match on its ring.
 - **Restart** restarts it (it asks first). While a match is running on its ring it is refused, with **Restart anyway** for when you must.
@@ -208,4 +210,4 @@ The page shows each station's progress: up to date, behind, waiting for its matc
 
 ## On the desk
 
-The organiser desk lists every screen that has entered the event code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring. **Ring stations**, under Set up, lists the Raspberry Pi stations themselves, with their settings (see [Changing a station's settings](#changing-a-stations-settings)), and older stations and other ring screens it knows of (see [Updating and restarting a station from the desk](#updating-and-restarting-a-station-from-the-desk)).
+The organiser desk lists every screen that has entered the event code, which ring it claims, and whether it is connected. It warns when two screens claim the same ring. **Ring stations**, under More, lists the Raspberry Pi stations themselves, with their settings (see [Changing a station's settings](#changing-a-stations-settings)), and older stations and other ring screens it knows of (see [Updating and restarting a station from the desk](#updating-and-restarting-a-station-from-the-desk)).

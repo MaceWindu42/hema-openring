@@ -19,7 +19,7 @@
 - **A forfeit when both fighters are missing**, and a final call for more than one fighter of a match at a time.
 - A **HEMA Ratings export**.
 - Reading the website's **scoring app CSV** file. The link reads the same data over the internet; with no connection, the people file is the way in.
-- A **rule set editor** in the browser, a "try an exchange" panel and a printable rule sheet.
+- A **"try an exchange" panel** in the rule set editor: tap a made-up hit and see what it scores under the rules being written.
 - **Judged solo events** such as cutting.
 - **Trying the ready-made images on real hardware.** The server stick has run only in virtual PCs, and the ring station image has never run on a real Raspberry Pi 5 or the real touchscreen (see [Ready-made images](setup/0-easy-install.md)).
 - **A flasher page on the server** for the [status screen](setup/status-screen.md): putting the program on the board from the server's own secure address (browsers allow Web Serial only on https or localhost), with no internet. For now it is Espressif's flasher page or esptool, from the release page's file. The status screen has also never run on a real board.

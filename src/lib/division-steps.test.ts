@@ -37,7 +37,7 @@ describe("the steps each format has", () => {
   });
   it("leaves out the pool steps for a bracket only, and calls the cut the seeding", () => {
     expect(ids({ format: "eliminationOnly" })).toEqual(["setup", "people", "checkIn", "advance", "bracket", "final"]);
-    expect(divisionSteps({ ...empty, format: "eliminationOnly" }).find((step) => step.id === "advance")?.label).toBe("Seeding confirmed");
+    expect(divisionSteps({ ...empty, format: "eliminationOnly" }).find((step) => step.id === "advance")?.label).toBe("Confirm the seeding");
   });
   it("numbers the steps from 1 and never uses a long dash", () => {
     const steps = divisionSteps(empty);
@@ -50,7 +50,7 @@ describe("the current step at each stage", () => {
   it("asks for people in an empty division, never for the draw", () => {
     const step = at({});
     expect(step?.id).toBe("people");
-    expect(step?.todo).toMatch(/^Add the people in this division/);
+    expect(step?.todo).toMatch(/^Tick people already in the event/);
     const steps = divisionSteps(empty);
     expect(steps.filter((item) => item.state === "done").map((item) => item.id)).toEqual(["setup"]);
     expect(steps.filter((item) => item.state === "later").map((item) => item.id)).toContain("draw");
@@ -64,7 +64,7 @@ describe("the current step at each stage", () => {
   it("asks for check-in when people are entered but not checked in, and the division wants it", () => {
     const step = at({ entered: 6, ready: 0, notCheckedIn: 6 });
     expect(step?.id).toBe("checkIn");
-    expect(step?.label).toBe("Checked in and gear passed");
+    expect(step?.label).toBe("Check people in and check their gear");
   });
 
   it("lets the organiser go on without everyone once two are ready", () => {
@@ -109,6 +109,29 @@ describe("the current step at each stage", () => {
     // Once the bracket is made, people and check-in count as done even if
     // someone has withdrawn since.
     expect(divisionSteps({ ...empty, format: "eliminationOnly", entered: 1, ready: 1, advanced: true }).slice(0, 3).map((step) => step.state)).toEqual(["done", "done", "done"]);
+  });
+});
+
+describe("the words for each step", () => {
+  it("gives an instruction until a step is done, then a short result", () => {
+    const labels = (facts: Partial<DivisionFacts>) => divisionSteps({ ...empty, ...facts }).map((step) => step.label);
+    expect(labels({})).toEqual([
+      "Set up",
+      "Add the people",
+      "Check people in and check their gear",
+      "Make the pools",
+      "Put the pools on rings",
+      "Fight the pool matches",
+      "Confirm who goes through",
+      "Fight the bracket",
+      "Finish the division",
+    ]);
+    expect(labels({ ...ready(8), poolsDrawn: true }).slice(1, 5)).toEqual(["People added", "Checked in and gear passed", "Pools made", "Put the pools on rings"]);
+  });
+  it("keeps the reason to one sentence", () => {
+    for (const format of ["poolsThenElimination", "poolsOnly", "roundRobin", "poolsThenFinalPool", "eliminationOnly"] as const) {
+      for (const step of divisionSteps({ ...empty, format })) expect(step.why.split(". ").length).toBe(1);
+    }
   });
 });
 

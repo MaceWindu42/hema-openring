@@ -2,10 +2,11 @@
 // settings, for organisers, referees and the ring table, with a clean
 // printed copy. And two rule sets side by side, showing what differs.
 //
-// Both are drawn on the server: they only show.
+// Both are drawn on the server: they only show. Changing rules is done in
+// RuleSetEditor.tsx.
 import type { CompareRow, ExplainSection } from "@/lib/scoring/explain";
 import { PrintButton } from "../ui/PrintButton";
-import { Badge, ButtonLink, Card, PageHeader } from "../ui/parts";
+import { Badge, ButtonLink, Card, Disclosure, PageHeader } from "../ui/parts";
 import { DeskShell } from "./DeskShell";
 
 export interface RuleSetSummary {
@@ -46,8 +47,10 @@ export function RuleSetPage({
           description="This rule set in plain words, worked out from its settings. Print it for the ring table."
           actions={
             <span className="flex flex-wrap gap-2 print:hidden">
+              <ButtonLink variant="primary" href={`/desk/rulesets/${rules.id}/change`} data-change-rules={rules.id}>
+                {rules.builtIn ? "Make your own from this" : "Change these rules"}
+              </ButtonLink>
               <PrintButton />
-              <ButtonLink href={`/api/desk/rulesets/${rules.id}`}>Download the file</ButtonLink>
             </span>
           }
         />
@@ -94,6 +97,12 @@ export function RuleSetPage({
             </ul>
           </Card>
         )}
+        <Disclosure title="Move rules between servers (files)" className="print:hidden">
+          <p>Download these rules as a file, then import it on the other server, under Settings, Rule sets.</p>
+          <ButtonLink className="self-start" href={`/api/desk/rulesets/${rules.id}`}>
+            Download the file
+          </ButtonLink>
+        </Disclosure>
         <div className="flex flex-wrap gap-2 print:hidden">
           <ButtonLink variant="quiet" href="/desk/settings?tab=rules">
             All rule sets

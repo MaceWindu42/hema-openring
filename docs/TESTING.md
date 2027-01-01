@@ -4,6 +4,11 @@ How far each part of OpenRing has been checked, and what has not been tried yet.
 
 This version was checked on one Windows 11 laptop. Nothing below has been tried at a real event.
 
+**For 0.5.0, before its release build** (31 December 2026). Unit tests, types, lint and the production build passed on a Linux test server. The smoke test passed in full against the production build; two of its expected texts were out of date since 0.4.1 and were corrected. The built server holds the eleven guides and serves them itself to a signed-in organiser.
+
+- **As a newcomer, in Chromium** on a development server with an empty data folder: the first set-up, skipping the rules, a division with twelve made-up people, the ring walkthrough for two laptops with two other browsers joining as rings 1 and 2, the practice match arriving at ring 1, check-in and gear for everyone, making the pools, and the pool matches on the rings. The rule editor was used to make a rule set, change it to a version 2 and give it to a division. Pages were measured at 1280 and 375px wide with no sideways scroll.
+- **Not tried for 0.5.0:** the ring walkthrough with a real Raspberry Pi, a real TV or a real tablet; the new division pages by hand on an event of several days, with a bracket only, or with a final pool (the unit and smoke tests cover the rules behind them); and anybody new to the app setting up an event with nobody helping.
+
 **Before the 0.4.1 release** (on the release commit): `sh installer/pi/test/run-tests.sh`, 507 checks passed, 0 failures. `sh installer/build.sh all` built both images. `sh installer/pc/test/run-vm-tests.sh`: every case before `slow` passed, and `slow` passed on its last run but **failed on an earlier one on a quiet PC** (see below). `sh installer/pi/test/run-qemu-test.sh`: 18 checks passed, 0 failures. The release rehearsal (Installers run 49352040794) made every file, and its draft was deleted.
 
 **The slow stick test for 0.4.1.** With the load following the server's pace, one run had a single stall in which every screen waited together: p99 3338 ms, longest 3763 ms, 10 requests over 3 seconds, none refused. An earlier run on a busy PC, which failed both phases, is not counted. The same test, with the second phase run twice, was then done on 0.4.0 and 0.4.1 one after the other. Longest wait in each 4 minute phase:

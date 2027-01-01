@@ -1,7 +1,8 @@
 "use client";
 
 // The organiser desk's frame: the side menu with every desk page, grouped
-// the way an event runs, and the line saying who is signed in. A check-in
+// as set up (in the order it is done), on the day and the rest, and the line
+// saying who is signed in. A check-in
 // helper's menu has only Check-in and Today: the server refuses them the
 // rest (see src/lib/staff-roles.ts).
 import { useRouter } from "next/navigation";
@@ -26,7 +27,7 @@ export const DESK_PAGES: Record<DeskPage, { href: string; label: string }> = {
   schedule: { href: "/desk/schedule", label: "Schedule" },
   fighters: { href: "/desk/fighters", label: "Fighters" },
   settings: { href: "/desk/settings", label: "Settings" },
-  help: { href: "/desk/help", label: "How a tournament runs" },
+  help: { href: "/desk/help", label: "Help" },
 };
 
 export function DeskShell({
@@ -73,8 +74,11 @@ export function DeskShell({
   const groups: NavGroup[] = helper
     ? [{ label: "At the door", items: [item("checkIn", "checkIn"), item("today", "home")] }]
     : [
-        { label: "During the event", items: [item("today", "home"), item("rings", "rings"), item("matches", "matches"), item("checkIn", "checkIn"), item("planner", "planner"), item("brackets", "bracket")] },
-        { label: "Set up", items: [item("divisions", "divisions"), item("schedule", "schedule"), item("fighters", "fighters"), item("stations", "station"), item("settings", "settings")] },
+        // Today stands alone, with no heading over it.
+        { label: "", items: [item("today", "home")] },
+        { label: "Set up", items: [item("divisions", "divisions"), item("fighters", "fighters"), item("rings", "rings"), item("schedule", "schedule")] },
+        { label: "On the day", items: [item("checkIn", "checkIn"), item("matches", "matches"), item("brackets", "bracket"), item("planner", "planner")] },
+        { label: "More", items: [item("stations", "station"), item("settings", "settings"), item("help", "help")] },
       ];
   const breadcrumb =
     page === null

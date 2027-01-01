@@ -68,7 +68,7 @@ export function BracketsPage({ initial, shown: firstShown, division: firstDivisi
     <DeskShell dayTitle={deskDayTitle(data)} page="brackets" eventName={data.tournament.name} logo={data.tournament.logo} organiser={data.organiser} badges={deskBadges(data)}>
       <PageHeader
         title="Pools and brackets"
-        description="Each division's pool tables and bracket as they stand. They follow the results as they are confirmed."
+        description="Every division's pool tables and knockout bracket. They update as results come in."
         actions={
           <span className="flex flex-wrap gap-2 print:hidden">
             <PrintButton />
@@ -80,7 +80,9 @@ export function BracketsPage({ initial, shown: firstShown, division: firstDivisi
       />
       <DeskNotice message={message} onClose={() => setMessage(null)} busy={busy} />
       {data.divisions.length === 0 ? (
-        <EmptyState title="No divisions yet" action={<ButtonLink href="/desk/divisions">Add a division</ButtonLink>} />
+        <EmptyState title="No divisions yet" action={<ButtonLink href="/desk/divisions/new">Add a division</ButtonLink>}>
+          A division is one competition in the event, such as open longsword.
+        </EmptyState>
       ) : (
         <>
           <div className="flex flex-col gap-3 print:hidden">
@@ -103,7 +105,7 @@ export function BracketsPage({ initial, shown: firstShown, division: firstDivisi
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={divisionTone(division.progress)}>{division.progress}</Badge>
                   <ButtonLink small href={`/desk/division/${division.id}`} className="print:hidden">
-                    Run this division
+                    Open the division
                   </ButtonLink>
                 </div>
               </div>
@@ -118,8 +120,8 @@ export function BracketsPage({ initial, shown: firstShown, division: firstDivisi
 
 function NotDrawn({ id }: { id: string }) {
   return (
-    <EmptyState title="Nothing drawn yet" action={<ButtonLink href={`/desk/division/${id}`}>Open the division to draw it</ButtonLink>}>
-      The pools appear here once they are drawn, and the bracket once it is made.
+    <EmptyState title="Nothing drawn yet" action={<ButtonLink href={`/desk/division/${id}#now`}>Do its next step</ButtonLink>}>
+      Pools show here once you make them.
     </EmptyState>
   );
 }

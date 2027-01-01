@@ -2,13 +2,13 @@
 // made-up tournament, the ticks and skips the organiser makes, and the one
 // next thing to do as the event goes from start to finish.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { freshDemo } from "@/test/helpers";
+import { freshDb, freshDemo } from "@/test/helpers";
 import { runToTheEnd } from "@/test/division-helpers";
 import { setCheckedIn, setGear } from "./server/check-in";
 import { closeDb, type Db } from "./server/db";
-import { changeGuideStep, loadDeskData, noteDownload, removeDivision, updateSettings } from "./server/desk";
+import { changeGuideStep, loadDeskData, noteDownload, removeDivision, setUpTournament, updateSettings } from "./server/desk";
 import { markDivisionFinal, setDivisionCheckIn } from "./server/divisions";
-import { changeGuide, EMPTY_GUIDE, guideDayLines, guideSteps, nextGuideStep, optionalLeft, readGuideState, type GuideStep } from "./guide";
+import { changeGuide, comingUp, EMPTY_GUIDE, guideDayLines, guideSteps, nextGuideStep, optionalLeft, readGuideState, type GuideStep } from "./guide";
 import { acceptDraw, setDivisionFormat } from "./server/divisions";
 import { addDivision } from "./server/desk";
 import { addPerson } from "./server/people";
@@ -67,12 +67,13 @@ describe("the steps of an event", () => {
     expect([...new Set(all.map((step) => step.stage))]).toEqual(["before", "door", "divisions", "end"]);
     expect(all.filter((step) => step.stage !== "divisions").map((step) => step.id)).toEqual([
       "event",
+      "rules",
       "divisions",
       "fighters",
       "rings",
-      "website",
-      "rehearsal",
       "ringScreens",
+      "rehearsal",
+      "website",
       "overviewScreens",
       "checkIn",
       "gear",
@@ -81,44 +82,46 @@ describe("the steps of an event", () => {
     ]);
     // The open division has pools and a bracket and checks gear at the door.
     expect(all.filter((step) => step.division?.id === OPEN).map((step) => step.label)).toEqual([
-      "Pools drawn",
-      "Pool matches on the rings",
-      "Pools finished",
-      "Who advances confirmed",
-      "Bracket finished",
-      "Marked final",
+      "Make the pools",
+      "Put the pools on rings",
+      "Fight the pool matches",
+      "Confirm who goes through",
+      "Fight the bracket",
+      "Finish the division",
     ]);
     // The women's division is a bracket from the start and checks the
     // sticker at the ring: its gear round is one of its steps.
     expect(all.filter((step) => step.division?.id === WOMENS).map((step) => step.label)).toEqual([
-      "Seeding confirmed and bracket made",
-      "Gear check round at the ring",
-      "Bracket finished",
-      "Marked final",
+      "Confirm the seeding",
+      "Check gear at the ring",
+      "Fight the bracket",
+      "Finish the division",
     ]);
     expect(all.every((step) => step.href.startsWith("/desk"))).toBe(true);
     expect(JSON.stringify(all)).not.toMatch(/[–—]/);
   });
 
   it("always shows the one next thing to do, from before the day to the end", async () => {
-    // The event is set up; the divisions' settings are for the organiser to
-    // confirm, because the guide cannot know they are right.
+    // The event is set up, and the made-up divisions are real ones, so there
+    // is nothing to tick for them or their rules.
     expect(await stateOf("event")).toBe("done");
-    expect(await next()).toBe("divisions");
+    expect(await stateOf("rules")).toBe("done");
     const divisions = (await steps()).find((step) => step.id === "divisions");
-    expect(divisions).toMatchObject({ tick: "Their settings are right", optional: false, href: "/desk/divisions" });
-    await changeGuideStep(db, "divisions", "tick");
-    expect(await stateOf("divisions")).toBe("done");
+    expect(divisions).toMatchObject({ state: "done", tick: null, optional: false, href: "/desk/divisions" });
 
     // Fighters are there. The rings are for the organiser to confirm.
     expect(await stateOf("fighters")).toBe("done");
     expect(await next()).toBe("rings");
     await changeGuideStep(db, "rings", "tick");
 
-    // The website link is optional: skipped, and remembered.
-    expect(await next()).toBe("website");
-    expect(await changeGuideStep(db, "website", "skip")).toMatch(/^Skipped/);
-    expect(await stateOf("website")).toBe("skipped");
+    // Then the ring screens are set up, worked out from the screens.
+    expect(await next()).toBe("ringScreens");
+    expect((await steps()).find((step) => step.id === "ringScreens")).toMatchObject({ label: "Set up the rings", href: "/desk/rings/setup" });
+    for (const ringNumber of [1, 2, 3]) {
+      const device = await db.device.create({ data: { label: `Ring ${ringNumber} table`, role: "ring", ringNumber, codeEpoch: 1 } });
+      await db.deviceRing.create({ data: { deviceId: device.id, ringNumber } });
+    }
+    expect(await stateOf("ringScreens")).toBe("done");
 
     // The rehearsal is worked out from a finished match on every ring, or
     // ticked.
@@ -126,19 +129,18 @@ describe("the steps of an event", () => {
     expect((await steps()).find((step) => step.id === "rehearsal")?.todo).toContain("Still to do: rings 1, 2 and 3.");
     await changeGuideStep(db, "rehearsal", "tick");
 
-    // At the door: ring screens joined, worked out from the screens.
-    expect(await next()).toBe("ringScreens");
-    for (const ringNumber of [1, 2, 3]) {
-      const device = await db.device.create({ data: { label: `Ring ${ringNumber} table`, role: "ring", ringNumber, codeEpoch: 1 } });
-      await db.deviceRing.create({ data: { deviceId: device.id, ringNumber } });
-    }
-    expect(await stateOf("ringScreens")).toBe("done");
+    // The website link is optional: skipped, and remembered.
+    expect(await next()).toBe("website");
+    expect(await changeGuideStep(db, "website", "skip")).toMatch(/^Skipped/);
+    expect(await stateOf("website")).toBe("skipped");
+
+    // At the door.
     expect(await next()).toBe("overviewScreens");
     await changeGuideStep(db, "overviewScreens", "skip");
 
     // Two people have not arrived, and one has gear to fix.
     expect(await next()).toBe("checkIn");
-    expect((await steps()).find((step) => step.id === "checkIn")?.detail).toBe("10 of 12");
+    expect((await steps()).find((step) => step.id === "checkIn")?.detail).toBe("10 of 12 checked in");
     await setCheckedIn(db, "demo-fighter-8", true);
     await setCheckedIn(db, "demo-fighter-12", true);
     expect(await next()).toBe("gear");
@@ -205,8 +207,8 @@ describe("the steps of an event", () => {
 
   it("ticks only what it cannot know, and takes a tick back", async () => {
     const all = await steps();
-    expect(all.filter((step) => step.tick !== null).map((step) => step.id)).toEqual(["divisions", "rings", "rehearsal"]);
-    expect(all.filter((step) => step.optional).map((step) => step.id)).toEqual(["website", "overviewScreens"]);
+    expect(all.filter((step) => step.tick !== null).map((step) => step.id)).toEqual(["rings", "rehearsal"]);
+    expect(all.filter((step) => step.optional).map((step) => step.id)).toEqual(["rules", "website", "overviewScreens"]);
     await changeGuideStep(db, "rings", "tick");
     expect((await steps()).find((step) => step.id === "rings")).toMatchObject({ state: "done", ticked: true });
     await changeGuideStep(db, "rings", "undo");
@@ -226,16 +228,16 @@ describe("an event over two days", () => {
     const desk = await loadDeskData(db, "desk");
     const [first, second] = desk.days.list;
     const today = guideSteps(desk);
-    expect(today.filter((step) => step.stage === "before").map((step) => step.id)).toEqual(["event", "divisions", "fighters", "days", "rings", "website", "rehearsal"]);
+    expect(today.filter((step) => step.stage === "before").map((step) => step.id)).toEqual(["event", "rules", "divisions", "fighters", "days", "rings", "ringScreens", "rehearsal", "website"]);
     expect(new Set(today.filter((step) => step.stage === "divisions").map((step) => step.division?.id))).toEqual(new Set([OPEN]));
     // Check-in counts only the people fighting on the first day.
-    expect(today.find((step) => step.id === "checkIn")?.detail).toBe("7 of 8");
+    expect(today.find((step) => step.id === "checkIn")?.detail).toBe("7 of 8 checked in");
     expect(today.find((step) => step.id === "checkIn")?.href).toBe(`/desk/check-in?show=notCheckedIn&day=${first.id}`);
 
     const tomorrow = guideSteps(desk, second.id);
     expect(new Set(tomorrow.filter((step) => step.stage === "divisions").map((step) => step.division?.id))).toEqual(new Set([WOMENS]));
     // Nobody has checked in for the second day yet.
-    expect(tomorrow.find((step) => step.id === "checkIn")?.detail).toBe("0 of 7");
+    expect(tomorrow.find((step) => step.id === "checkIn")?.detail).toBe("0 of 7 checked in");
     expect(tomorrow.filter((step) => step.stage === "end").map((step) => step.id)).toEqual(["results", "backup"]);
   });
 
@@ -270,7 +272,12 @@ describe("an event over two days", () => {
 describe("each step checks what it needs first", () => {
   const ruleSet = async () => (await db.ruleSet.findFirstOrThrow({ where: { builtIn: true } })).id;
   const tickBefore = async () => {
-    for (const step of ["divisions", "rings", "rehearsal"]) await changeGuideStep(db, step, "tick");
+    for (const step of ["rings", "rehearsal"]) await changeGuideStep(db, step, "tick");
+    // The ring screens are left for the tests that are about something else.
+    for (const ringNumber of [1, 2, 3]) {
+      const device = await db.device.create({ data: { label: `Ring ${ringNumber} table`, role: "ring", ringNumber, codeEpoch: 1 } });
+      await db.deviceRing.create({ data: { deviceId: device.id, ringNumber } });
+    }
   };
 
   it("passes over the empty division a new event starts with, until it is used or renamed", async () => {
@@ -350,6 +357,57 @@ describe("each step checks what it needs first", () => {
     // Before anything was under way, nothing was listed as left over.
     db = await freshDemo();
     expect(optionalLeft(await steps())).toEqual([]);
+  });
+});
+
+describe("a brand new event", () => {
+  const newEvent = async () => {
+    db = await freshDb();
+    await setUpTournament(db, { eventName: "Autumn Cup", organiserName: "desk", password: "correct horse battery", eventCode: "RING42" });
+  };
+
+  it("leads from the rules to the divisions, the fighters, the rings and the rehearsal", async () => {
+    await newEvent();
+    expect((await steps()).filter((step) => step.stage === "before").map((step) => step.id)).toEqual([
+      "event",
+      "rules",
+      "divisions",
+      "fighters",
+      "rings",
+      "ringScreens",
+      "rehearsal",
+      "website",
+    ]);
+    expect(await next()).toBe("rules");
+    await changeGuideStep(db, "rules", "skip");
+    expect(await next()).toBe("divisions");
+    // The empty starter division does not count until they say to use it.
+    expect((await steps()).find((step) => step.id === "divisions")).toMatchObject({
+      state: "todo",
+      tick: "Use the starter division",
+      href: "/desk/divisions/new",
+      detail: 'Only the empty starter division, "Open", so far',
+    });
+    expect(comingUp(await steps(), nextGuideStep(await steps())).map((step) => step.id)).toEqual(["fighters", "rings", "ringScreens"]);
+    await changeGuideStep(db, "divisions", "tick");
+    expect(await stateOf("divisions")).toBe("done");
+    expect(await next()).toBe("fighters");
+  });
+
+  it("keeps an older event's tick, and does not send it back to the rules", async () => {
+    await newEvent();
+    await changeGuideStep(db, "divisions", "tick");
+    expect(await stateOf("divisions")).toBe("done");
+    expect(await stateOf("rules")).toBe("done");
+  });
+
+  it("counts a division of their own, and the rules with it", async () => {
+    await newEvent();
+    const rules = (await db.ruleSet.findFirstOrThrow({ where: { builtIn: true } })).id;
+    await addDivision(db, { name: "Sabre", ruleSetId: rules });
+    expect(await stateOf("divisions")).toBe("done");
+    expect(await stateOf("rules")).toBe("done");
+    expect(await next()).toBe("fighters");
   });
 });
 

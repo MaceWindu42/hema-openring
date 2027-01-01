@@ -1,10 +1,18 @@
 # What it looks like
 
-Every screen is a web page from the one small server. These pictures are from the made-up tournament, with invented names.
+Every screen is a web page from the one small server. These pictures are from practice events, with invented names.
 
 **The organiser desk, Today.** The next thing to do, every ring at a glance, what needs attention and what happened lately.
 
 ![The organiser desk's Today page](screenshots/tour-desk-today.png)
+
+**Setting up the rings.** Talks you through it one ring at a time: what plugs into what, the address to open, and what you should see. It turns green when the ring's screen has joined.
+
+![Set up the rings, on the step that plugs a ring together](screenshots/tour-desk-ring-setup.png)
+
+**Making your own rules.** Start from rules that come with the app and change what differs. Every answer is already filled in.
+
+![Make your own rules, on what a hit scores](screenshots/tour-desk-rules.png)
 
 **Adding a division.** A short wizard, one question a screen, with the usual answer already picked and plain help on each choice.
 
@@ -18,9 +26,9 @@ Every screen is a web page from the one small server. These pictures are from th
 
 ![A new division's page asking for its people](screenshots/tour-desk-division-new.png)
 
-**How a tournament runs.** Under Help in the desk's menu: the whole event on one page, who does each part and where, and role cards to print for the door, the rings and the desk.
+**Help.** Starts with what you want to do. Below it, how a tournament runs, the whole event on one page, who does each part and where, and role cards to print for the door, the rings and the desk.
 
-![The How a tournament runs page](screenshots/tour-desk-help.png)
+![The Help page](screenshots/tour-desk-help.png)
 
 **Sending a report to the developers.** Optional, under Settings. The whole report is folded above the comments box so it can be read before anything leaves: counts and timings, never names. Download it to send later, or open the project's GitHub form with it filled in.
 

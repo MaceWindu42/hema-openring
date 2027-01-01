@@ -1,5 +1,6 @@
-// The words of the desk's Help: how a tournament runs, stage by stage, and
-// the three printable role cards. Kept here as plain data so the pages
+// The words of the desk's Help: the things people want to do, how a
+// tournament runs, stage by stage, a few words explained, and the three
+// printable role cards. Kept here as plain data so the pages
 // stay short and a test can check the words (no long dashes, every link a
 // desk page).
 //
@@ -12,6 +13,37 @@ export const WHO: Record<Who, { label: string; where: string }> = {
   door: { label: "Volunteer at the door", where: "a phone or tablet at the check-in table" },
   ring: { label: "Scorekeeper at the ring", where: "the touchscreen at each ring" },
 };
+
+// "What do you want to do?": each answer opens the place that does it.
+export const TASKS: { title: string; what: string; href: string }[] = [
+  { title: "Set up the rings", what: "Step by step: how many, and a screen for each.", href: "/desk/rings/setup" },
+  { title: "Add a division", what: "One competition, asked one question at a time.", href: "/desk/divisions/new" },
+  { title: "Make or change the rules", what: "What each hit scores and when a match ends.", href: "/desk/settings?tab=rules" },
+  { title: "Add fighters", what: "One by one, or from a spreadsheet.", href: "/desk/fighters" },
+  { title: "Check people in", what: "Tick people off as they arrive.", href: "/desk/check-in" },
+  { title: "Make the pools", what: "Open a division and follow its steps.", href: "/desk/divisions" },
+  { title: "Run a ring", what: "Print the scorekeeper's card: scoring is done on the screen at the ring.", href: "/desk/help/cards" },
+  { title: "Fix a wrong score", what: "Find the match and press Reopen. It goes back to its ring.", href: "/desk/matches" },
+  { title: "Show the scores", what: "On a TV, or on people's own phones.", href: "/desk/rings" },
+  { title: "Back up", what: "Download a copy of everything to a USB stick.", href: "/desk/settings?tab=backup" },
+];
+
+export const WORDS: { word: string; means: string }[] = [
+  { word: "Division", means: "One competition, such as the women's longsword, with its own entrants and results." },
+  { word: "Pool", means: "A small group in which everyone fights everyone else once." },
+  { word: "Round robin", means: "A division that is one pool of everyone, with no knockout after it." },
+  { word: "Bracket", means: "A knockout tree: the winner of each match moves on and the loser is out." },
+  { word: "Seed", means: "A number saying how strong a fighter is expected to be, 1 being strongest, used to keep the strongest apart." },
+  { word: "Bye", means: "A free pass to the next round when the bracket has more places than people." },
+  { word: "Afterblow", means: "A hit made back straight after being hit." },
+  { word: "Double", means: "Both fighters hit each other at the same time." },
+  { word: "Ring-out", means: "A fighter steps outside the fighting area." },
+  { word: "Rule set", means: "The saved rules of a division: what hits score, and when a match ends." },
+  { word: "Event code", means: "The short code a ring screen asks for, so that only your screens can record scores." },
+  { word: "Scorekeeper", means: "The person at a ring who records what the referee calls, and the screen they use for it." },
+  { word: "Scoreboard", means: "The screen facing the fighters that shows the score and the clock." },
+  { word: "Ring station", means: "A small computer with a screen that sits at a ring and runs its scorekeeper." },
+];
 
 export interface Stage {
   id: string;

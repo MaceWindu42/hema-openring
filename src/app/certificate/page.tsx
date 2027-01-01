@@ -5,9 +5,9 @@
 // the server yet cannot open the secure one without a warning.
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { APP_NAME, APP_SHORT_NAME } from "@/lib/app";
+import { APP_NAME, APP_SHORT_NAME, guideUrl } from "@/lib/app";
 import { fingerprintStart, hostWithoutPort, readRootCertificate } from "@/lib/server/certificate";
-import { GuideLink } from "@/components/ui/parts";
+import { ButtonLink } from "@/components/ui/parts";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Secure address" };
@@ -56,9 +56,11 @@ export default async function CertificatePage() {
           The ready-made server stick has the secure address built in. For a server run with Docker by hand, the server guide on the
           project&apos;s website says how to add it.
         </p>
-        <GuideLink className="mt-3" page="setup/2-server.md" anchor="the-secure-address-optional">
-          The secure address, in the server guide
-        </GuideLink>
+        {/* Nobody is signed in here, so the guides on this server are shut:
+            this one points at the project's website. */}
+        <ButtonLink small icon="external" className="mt-3" href={guideUrl("setup/2-server.md", "the-secure-address-optional")} target="_blank" rel="noreferrer">
+          The server guide (needs the internet)
+        </ButtonLink>
       </main>
     );
   }

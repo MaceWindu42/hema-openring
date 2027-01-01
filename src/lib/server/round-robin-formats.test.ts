@@ -108,7 +108,7 @@ describe("a round robin", () => {
     expect(before.advance).toBeNull();
     // Its steps never offer a bracket or anyone going through.
     expect((await stepsOf(id)).map((step) => step.id)).toEqual(["setup", "people", "checkIn", "draw", "poolMatches", "poolsDone", "final"]);
-    expect((await stepsOf(id)).find((step) => step.id === "draw")?.label).toBe("Round robin drawn");
+    expect((await stepsOf(id)).find((step) => step.id === "draw")?.label).toBe("Make the draw");
 
     // Asking for three pools still gives one: a round robin is one pool.
     const preview = await previewDraw(db, id, { poolCount: 3 });
